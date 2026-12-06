@@ -1,0 +1,6 @@
+{
+  "package": {
+    "name": "@malmhq/malm",
+    "directory": "apps/cli"
+  }
+}

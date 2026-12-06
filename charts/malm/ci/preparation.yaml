@@ -1,0 +1,22 @@
+# Hosted preparation pods (FOUND-279 PR D1): the preparation namespace,
+# coordinator identity and network boundary. The controller route that starts
+# the coordinator pod is D2, so this stays a render example, not an install.
+fullnameOverride: malm
+preparation:
+  pods:
+    enabled: true
+  builder:
+    # Placeholder for the Malm preparation builder image (infra/kubernetes/preparation/Dockerfile);
+    # publishing it is slice 2c, so this render example pins a fake digest.
+    image: 'malm/preparation-builder@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  networkPolicy:
+    # kube-router evaluates the policy after DNAT, so Service ClusterIPs
+    # (10.43.0.0/16 for Services, 10.43.0.10 for kube-dns) match nothing here.
+    # These are the endpoints' actual addresses on the k3d Docker network:
+    # the server node on 6443 and the CoreDNS pod CIDR on 53.
+    apiServerEndpoints:
+      - cidr: 172.16.0.0/12
+        port: 6443
+    dnsEndpoints:
+      - cidr: 10.42.0.0/16
+        port: 53

@@ -1,0 +1,181 @@
+{{- $fullname := include "malm.fullname" . }}
+{{- $credentials := include "malm.credentialsSecretName" . }}
+{{- $serviceVersion := include "malm.telemetryServiceVersion" . }}
+{{- $artifact := include "malm.image" .Values.image }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-report-publisher
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: report-publisher
+spec:
+  replicas: {{ .Values.reportPublisher.replicas }}
+  selector:
+    matchLabels:
+      {{- include "malm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: report-publisher
+  template:
+    metadata:
+      labels:
+        {{- include "malm.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: report-publisher
+      {{- with .Values.reportPublisher.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "malm.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "malm.podSecurityContext" 1000 | nindent 8 }}
+      initContainers:
+        - name: wait-for-database
+          image: {{ include "malm.image" .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              i=0
+              until [ "$(psql "$DATABASE_URL" -tAc "SELECT 1 FROM public.malm_schema_complete WHERE artifact = '{{ $artifact }}' LIMIT 1")" = "1" ]; do
+                i=$((i + 1))
+                if [ "$i" -ge 150 ]; then
+                  echo "migrations did not finish after 5 minutes" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: api-url
+            - name: HOME
+              value: /tmp
+          resources:
+            {{- include "malm.initResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        - name: wait-for-operator-role
+          image: {{ include "malm.image" .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              i=0
+              until [ "$(psql "$DISPATCH_DATABASE_URL" -tAc "SELECT 1 FROM public.malm_schema_complete WHERE artifact = '{{ $artifact }}' LIMIT 1")" = "1" ]; do
+                i=$((i + 1))
+                if [ "$i" -ge 150 ]; then
+                  echo "operator role or migrations were not ready after 5 minutes" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+          env:
+            - name: DISPATCH_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: operator-url
+            - name: HOME
+              value: /tmp
+          resources:
+            {{- include "malm.initResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        {{- if .Values.connections.existingSecret }}
+        {{- include "malm.connectionKeysInit" (dict "root" . "image" (include "malm.image" .Values.image) "pullPolicy" .Values.image.pullPolicy "user" 1000) | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: report-publisher
+          image: {{ include "malm.image" .Values.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - node
+            - dist/evals/publication/runtime/main.js
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: api-url
+            - name: DISPATCH_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: operator-url
+            - name: S3_ENDPOINT
+              value: {{ include "malm.objectStoreEndpoint" . | quote }}
+            - name: S3_REGION
+              value: {{ .Values.objectStore.region | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.objectStore.evidenceBucket | quote }}
+            - name: S3_PUBLICATION_BUCKET
+              value: {{ .Values.objectStore.publicationBucket | quote }}
+            - name: S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: object-store-access-key-id
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: object-store-secret-access-key
+            {{- if .Values.connections.existingSecret }}
+            - name: CONNECTION_KEYS_FILE
+              value: /run/malm/connection-keys.json
+            {{- end }}
+            {{- if .Values.telemetry.endpoint }}
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ .Values.telemetry.endpoint | quote }}
+            - name: OTEL_SERVICE_VERSION
+              value: {{ $serviceVersion | quote }}
+            {{- if .Values.telemetry.environment }}
+            - name: OTEL_DEPLOYMENT_ENVIRONMENT
+              value: {{ .Values.telemetry.environment | quote }}
+            {{- end }}
+            {{- end }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.reportPublisher.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.connections.existingSecret }}
+            - name: connection-keys
+              mountPath: /run/malm
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.connections.existingSecret }}
+        {{- include "malm.connectionKeysVolumes" . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.reportPublisher.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.reportPublisher.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.reportPublisher.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

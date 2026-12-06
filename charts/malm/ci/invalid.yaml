@@ -1,0 +1,10 @@
+# Deliberately invalid: values.schema.json must reject it.
+api:
+  service:
+    type: Ingress
+postgresql:
+  persistence:
+    size: eight
+preparation:
+  pods:
+    enabled: 'yes'

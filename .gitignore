@@ -1,0 +1,48 @@
+node_modules/
+dist/
+.pnpm-store/
+.env
+.env.*
+.data/
+.local/
+.DS_Store
+__pycache__/
+*.pyc
+output/
+outputs/
+coverage/
+/.malm/
+downloaded-files/
+/docs/crm/
+/market-research/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.tgz
+*.schema.json
+!charts/*/values.schema.json
+!plugins/malm/skills/malm-eval-setup/references/eval-config.schema.json
+evaluations/runs/
+intermesh-runs/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+malm-runs/
+
+# Exclude abandoned private state from version control.
+/.intermesh/
+
+# Agent settings containing personal access and local overrides.
+.claude/settings.local.json
+# Private development skills and agent configuration live outside this repository.
+/.agents/*
+!/.agents/plugins/
+/opencode.json
+/.mcp.json
+/.codex/
+
+# Local factory briefs and plans stay local.
+docs/plans/

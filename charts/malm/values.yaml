@@ -1,0 +1,425 @@
+# Malm product-plane chart values.
+#
+# Every host, bucket, origin and password comes from this file or from a
+# Secret referenced here. The bundled services are for local and small
+# self-hosted installs; production installs point at managed services.
+#
+# Credentials are generated once and kept on upgrade (via lookup). To manage
+# them yourself, set secrets.existingSecret and provide the keys listed in
+# README.md.
+
+nameOverride: ''
+fullnameOverride: ''
+
+image:
+  repository: malm/api
+  # Prefer digest for a reproducible install; tag is used when digest is empty.
+  digest: ''
+  tag: development
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ''
+  annotations: {}
+
+# Existing Secret holding every generated credential. When empty the chart
+# creates one. See README.md for the required keys.
+secrets:
+  existingSecret: ''
+
+connections:
+  # Optional Secret holding the customer-connection encryption keys. The file
+  # is mounted read-only into the API and report publisher.
+  existingSecret: ''
+  key: connection-keys.json
+
+postgresql:
+  enabled: true
+  image:
+    repository: postgres
+    tag: 18.7-bookworm
+    digest: sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    pullPolicy: IfNotPresent
+  database: malm
+  migratorUser: malm_migrator
+  persistence:
+    size: 8Gi
+    storageClass: ''
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: '1'
+      memory: 768Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+redis:
+  enabled: true
+  image:
+    repository: redis
+    tag: 8.12.0-trixie
+    digest: sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+    pullPolicy: IfNotPresent
+  maxmemory: 256mb
+  persistence:
+    size: 8Gi
+    storageClass: ''
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+objectStore:
+  enabled: true
+  evidenceBucket: malm-local-evidence
+  publicationBucket: malm-publications
+  extraBuckets: []
+  region: us-east-1
+  image:
+    repository: chrislusf/seaweedfs
+    tag: '4.56'
+    digest: sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 8Gi
+    storageClass: ''
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: '1'
+      memory: 512Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Connection strings and object-store credentials used when the matching
+# postgresql/redis/objectStore section is disabled. Ignored when
+# secrets.existingSecret is set.
+external:
+  postgresql:
+    migratorUrl: ''
+    apiUrl: ''
+    operatorUrl: ''
+    gatewayUrl: ''
+    # Controller role URL when the controller is enabled. Production must use
+    # malm_controller with sslmode=verify-full and sslrootcert pointing at
+    # controller.database.ca, which is mounted at
+    # /var/lib/malm-controller/postgres-ca.crt.
+    controllerUrl: ''
+    # Built-in sign-in: the malm_auth role (FOUND-230).
+    authUrl: ''
+  redis:
+    url: ''
+  objectStore:
+    endpoint: ''
+    accessKeyId: ''
+    secretAccessKey: ''
+
+telemetry:
+  # OTLP/HTTP traces endpoint, for example http://collector:4318/v1/traces.
+  endpoint: ''
+  environment: ''
+  # Defaults to the chart appVersion when empty.
+  serviceVersion: ''
+
+api:
+  replicas: 1
+  service:
+    type: ClusterIP
+    port: 3100
+    # Fixed NodePort for a local k3d port mapping, in the default range
+    # 30000-32767. Leave empty for a random port, or when the Service type is
+    # not NodePort.
+    nodePort: null
+    annotations: {}
+  privatePort: 3101
+  connectionOauthRedirectUri: ''
+  # Local-only: accept Claude plan submissions whose credential is a CLI-owned
+  # Kubernetes Secret. `malm server up` turns it on.
+  localPlanSecrets: false
+  # Public API origin: Better Auth's only trusted origin (BETTER_AUTH_URL). The
+  # default matches a local port-forward of the API Service.
+  publicOrigin: http://localhost:3100
+  resources:
+    requests:
+      cpu: 250m
+      memory: 192Mi
+    limits:
+      cpu: '1'
+      memory: 384Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+reportPublisher:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Private TLS model gateway (the worker API's model routes). It needs the
+# operator model configuration with provider credentials, so it is off by
+# default.
+modelGateway:
+  enabled: false
+  port: 3110
+  metricsPort: 3114
+  service:
+    type: ClusterIP
+    annotations: {}
+  tls:
+    # Use an existing kubernetes.io/tls Secret instead of the cert the chart
+    # generates at install. It must also carry ca.crt for the readiness probe.
+    existingSecret: ''
+    certificateKey: tls.crt
+    privateKeyKey: tls.key
+    caKey: ca.crt
+    caCommonName: malm-model-gateway-ca
+    commonName: ''
+    dnsNames: []
+    ipAddresses: []
+    caDays: 3650
+    certDays: 825
+  modelConfig:
+    # Secret holding the operator model configuration (provider URLs and keys,
+    # signing key). Required when the gateway is enabled.
+    existingSecret: ''
+    key: gateway.json
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: '1'
+      memory: 512Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Trusted execution controller (apps/api/controller.Dockerfile). It runs one
+# replica in the release namespace, places trials into trials.namespace and
+# drives bounded child pods there. Off by default: it needs a scoped
+# cluster identity and a prepared trial cluster.
+controller:
+  enabled: false
+  image:
+    repository: malm/controller
+    digest: ''
+    tag: development
+    pullPolicy: IfNotPresent
+  # Stable coordinator id written to the state owner file. Local installs
+  # require a lowercase UUID and initialize the file on a fresh volume.
+  # Changing the id against an existing state volume is refused at startup.
+  id: ''
+  # build-manifest.sha256 of the sealed runtime baked into the controller image.
+  runtimeSha256: ''
+  # Digest-pinned sealed compute image used by pod children and compute pods.
+  computeImage: ''
+  # required or local-unavailable. local-unavailable requires rehearsal or
+  # localInstall.
+  trialApparmor: required
+  # A `malm server up` local install runs real trials with bundled
+  # dependencies.
+  localInstall: false
+  # Recovery-only by default; new admissions also require the complete
+  # controller.registry configuration.
+  admissionEnabled: false
+  protectedAddresses: []
+  metricsPort: 3115
+  # Grants nodes/proxy get for kubelet configz (child pid check) and runningpods
+  # (stop proof). Over WebSocket it can reach kubelet exec, so it is allowed
+  # only with rehearsal or localInstall (k3d) until FOUND-225 replaces both checks.
+  nodeProxyAccess:
+    enabled: false
+  rehearsal:
+    enabled: false
+    # Directory on the state volume holding prepared rehearsal inputs.
+    inputs: ''
+    # Rehearsal without the private TLS model gateway uses this plain-HTTP
+    # model endpoint and its key.
+    modelUrl: ''
+    modelKeySecret:
+      name: ''
+      key: ''
+  database:
+    # Secret holding the controller database URL. Empty uses the chart
+    # credentials Secret (controller-url).
+    existingSecret: ''
+    key: controller-url
+    # CA that verifies the external PostgreSQL server certificate. Required
+    # outside rehearsal and local installs.
+    ca:
+      existingSecret: ''
+      key: ca.crt
+  model:
+    # Private TLS model gateway origin (an IPv4 literal origin) and its CA.
+    baseUrl: ''
+    ca:
+      existingSecret: ''
+      key: ca.crt
+  # Private image registry the controller publishes prepared trial images to.
+  # Set all three values or none: admissionEnabled=true requires all three.
+  registry:
+    # HTTPS origin only (no path, query, fragment or credentials).
+    endpoint: ''
+    # CA bundle that verifies the registry's TLS certificate.
+    caSecret:
+      name: ''
+      key: ca.crt
+    # kubernetes.io/tls Secret (tls.crt/tls.key) holding the push client
+    # certificate. Trial and child pods never receive it.
+    clientSecret:
+      name: ''
+  state:
+    size: 8Gi
+    storageClass: ''
+  # Controller egress allow-list in the release namespace. Off by default so a
+  # namespace with no default-deny is unchanged; turn it on with the API
+  # server's endpoint addresses and port.
+  networkPolicy:
+    enabled: false
+    # Each entry is {cidr, port}. Use the API server endpoints' actual IPs, not
+    # the Service ClusterIP: an enforcing CNI may evaluate this policy after the
+    # ClusterIP has been rewritten (k3d: the server node's Docker IP on 6443).
+    apiServerEndpoints: []
+    # The private registry over HTTPS ({cidr, port} entries). Pod-mode
+    # publication runs registry.py in the controller against
+    # controller.registry.endpoint, so an enforcing network policy must admit
+    # the registry's endpoint address (never the Service ClusterIP, which the
+    # CNI rewrites before this policy is evaluated). Required when enabled
+    # together with controller.registry.endpoint.
+    registryEndpoints: []
+    # Raw NetworkPolicy egress rules for external database, object store or
+    # model endpoints outside the release namespace.
+    extraEgress: []
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Trial namespace and its isolation. The controller and trial runtimes require
+# the namespace to enforce restricted pod security and to carry a complete
+# default-deny NetworkPolicy named default-deny.
+trials:
+  namespace: malm-trials
+  createNamespace: true
+  podSecurityEnforceVersion: v1.37
+  storageClass:
+    # Production installs the Rawfile CSI StorageClass named malm-trial-disk.
+    # Local k3d installs create that same name over rancher.io/local-path; the
+    # relaxation (no hard disk limit) is recorded in the chart README.
+    create: false
+    provisioner: rancher.io/local-path
+    reclaimPolicy: Retain
+    volumeBindingMode: WaitForFirstConsumer
+
+# Hosted preparation pods (FOUND-279). Off by default until D2 starts the
+# coordinator as a pod: this chart renders the preparation namespace, the
+# coordinator identity, the controller's placement Role and the network
+# boundary, not the workload yet.
+preparation:
+  namespace: malm-preparation
+  createNamespace: true
+  podSecurityEnforceVersion: v1.37
+  pods:
+    enabled: false
+    # B1 labels run pods malm.io/preparation-network: none for --network none
+    # and : networked for git clone and package metadata. The coordinator pod
+    # carries app.kubernetes.io/component: preparation-coordinator and the
+    # per-preparation BuildKit pod carries
+    # app.kubernetes.io/component: preparation-builder. The values are fixed
+    # label contracts so B1 and D2 set the keys these policies select.
+  # The per-preparation BuildKit pod runs in a namespace of its own: BuildKit
+  # needs seccomp and AppArmor Unconfined there, so that namespace cannot
+  # enforce restricted like this one, and the admission policy must be
+  # different. It holds no registry credential: the OCI output streams back to
+  # the coordinator over the BuildKit session and the controller pushes it.
+  builder:
+    namespace: malm-builder
+    createNamespace: true
+    #
+    # Rootless BuildKit runs with seccomp and AppArmor Unconfined (and no
+    # process sandbox), as its documented Kubernetes example requires
+    # (https://github.com/moby/buildkit/blob/v0.34.2/docs/rootless.md), so it
+    # cannot pass the restricted or even the baseline level. The namespace is
+    # therefore privileged, and the admission policy in admission.yaml is the
+    # compensating control. It admits only the pinned image under the builder
+    # ServiceAccount with automountServiceAccountToken: false, runAsNonRoot: true
+    # and runAsUser: 1000. It rejects privileged, capabilities.add, procMount,
+    # host namespaces and hostPort, every volume except emptyDir and configMap,
+    # sysctls, seLinuxOptions and windowsOptions. D2 must create the pod
+    # accordingly.
+    podSecurityEnforce: privileged
+    podSecurityEnforceVersion: v1.37
+    # The repository-form reference of the Malm preparation builder image (the
+    # producer) at a pinned digest. The image is built from
+    # infra/kubernetes/preparation/Dockerfile and published by the release
+    # pipeline; the digest is the pinned manifest. Required when
+    # preparation.pods.enabled. An install overrides this value with its
+    # registry-qualified reference, and the builder admission policy follows
+    # whatever this value names.
+    image: ''
+  networkPolicy:
+    # Each entry is {cidr, port}. Use the API server endpoints' actual IPs, not
+    # the Service ClusterIP: an enforcing CNI may evaluate this policy after the
+    # ClusterIP has been rewritten (k3d: the server node's Docker IP on 6443).
+    apiServerEndpoints: []
+    # Networked run pods may reach any public address on TCP 443 and 80 except
+    # these ranges.
+    privateExcept:
+      - 0.0.0.0/8
+      - 10.0.0.0/8
+      - 100.64.0.0/10
+      - 127.0.0.0/8
+      - 169.254.0.0/16
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 198.18.0.0/15
+      - 224.0.0.0/4
+      - 240.0.0.0/4
+    # DNS endpoints ({cidr, port}) for the coordinator and networked run pods.
+    # Each entry allows that port over UDP and TCP (truncated DNS falls back to
+    # TCP). On k3s CoreDNS is a pod, so after DNAT the policy must match the
+    # CoreDNS pod CIDR (10.42.0.0/16 by default), not a node IP; narrow it to the
+    # pod IPs when you know them. Never the kube-dns Service ClusterIP.
+    dnsEndpoints: []

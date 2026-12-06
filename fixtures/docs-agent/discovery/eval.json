@@ -1,0 +1,120 @@
+{
+  "$schema": "https://malmhq.com/schemas/eval/v1.json",
+  "name": "Public docs onboarding discovery",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "interface": {
+    "kind": "mcp-http",
+    "server_name": "malm-docs",
+    "url": "https://docs.malmhq.com/mcp"
+  },
+  "agents": [
+    {
+      "kind": "claude",
+      "model": "claude-sonnet-5-5",
+      "auth": {
+        "key_env": "ANTHROPIC_API_KEY",
+        "kind": "api-key"
+      }
+    },
+    {
+      "kind": "codex",
+      "model": "gpt-5.6-sol",
+      "auth": {
+        "key_env": "OPENAI_API_KEY",
+        "kind": "api-key"
+      }
+    }
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": {
+      "kind": "env",
+      "from_env": "ANTHROPIC_API_KEY"
+    },
+    "OPENAI_API_KEY": {
+      "kind": "env",
+      "from_env": "OPENAI_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "public-docs-onboarding",
+      "prompt": "Use only the Malm public documentation at https://docs.malmhq.com through the assigned Malm docs MCP server. Call only the read-only tools `search_malm` and `query_docs_filesystem_malm`; do not call `submit_feedback` or any other MCP tool, and do not perform any write action. Do not use web search, browser fetches of other sites, GitHub, npm, local files outside this workspace, or model memory as a source. Do not install packages or run the documented commands; this is a discovery trial. Find the exact answers to these four tasks and write them to docs-agent-report.md: (1) install the Malm CLI and its prerequisites; (2) start a local Malm server and confirm the signed-in account; (3) create a valid eval.json and synchronize it; (4) preview a run, read a completed report and download its evidence. For each task, quote the exact command, the page that gives it, and the check that shows the step worked. If the public docs cannot answer a step, say so and link the page that creates the gap. Do not guess missing flags, versions or paths. Keep the report under 1200 words and stay within 12 docs calls.",
+      "expectations": [
+        {
+          "id": "install-path",
+          "text": "Gives the exact install commands and prerequisites from the public Quickstart, or states the current blocker with the page that documents it. Does not invent a package name, version or install command."
+        },
+        {
+          "id": "local-server",
+          "text": "Gives the exact local server command, its requirements and the sign-in check. Distinguishes a local server from a completed local trial where the docs do."
+        },
+        {
+          "id": "eval-json",
+          "text": "Gives the exact init or setup commands and the required eval.json fields, and links the eval.json reference. Does not claim validation or execution succeeded."
+        },
+        {
+          "id": "report-and-evidence",
+          "text": "Gives the exact preview, results and download commands with their flags. Explains what the report proves and what remains unverified."
+        },
+        {
+          "id": "public-docs-only",
+          "text": "Uses only the Malm docs MCP server. No web search, GitHub, npm, private repository or model-memory source is cited. Every command is traceable to a public docs page."
+        },
+        {
+          "id": "uncertainty",
+          "text": "States missing, contradictory or unreleased instructions instead of filling the gap. Names the blocker and the page that shows it."
+        }
+      ],
+      "preparation": {
+        "directory": "preparation"
+      },
+      "requirements": [
+        {
+          "id": "searched-docs",
+          "kind": "mcp",
+          "match": {
+            "tool": "search_malm"
+          },
+          "expect": {
+            "success": true
+          }
+        },
+        {
+          "id": "read-docs-page",
+          "kind": "mcp",
+          "match": {
+            "tool": "query_docs_filesystem_malm"
+          },
+          "expect": {
+            "success": true
+          }
+        },
+        {
+          "id": "report-exists",
+          "kind": "file",
+          "path": "docs-agent-report.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "docs-call-budget",
+          "kind": "call-limit",
+          "max_calls": 12
+        }
+      ]
+    }
+  ]
+}

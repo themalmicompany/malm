@@ -1,0 +1,57 @@
+{{- if and .Values.controller.enabled .Values.controller.networkPolicy.enabled }}
+{{- $controller := include "malm.controllerName" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $controller }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "malm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: controller
+  policyTypes:
+    - Egress
+  egress:
+    # Cluster DNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Bundled PostgreSQL, Redis, object store and the model gateway.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+    # The API server is a host process on some distributions and kube-router
+    # evaluates this policy after the Service ClusterIP is rewritten to the
+    # endpoint, so a namespace/pod selector or the service CIDR cannot name it
+    # reliably. The operator supplies the endpoint CIDRs and port.
+    {{- range .Values.controller.networkPolicy.apiServerEndpoints }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ .port }}
+    {{- end }}
+    # The private registry over HTTPS for pod-mode publication (registry.py).
+    {{- range .Values.controller.networkPolicy.registryEndpoints }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ .port }}
+    {{- end }}
+    {{- with .Values.controller.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

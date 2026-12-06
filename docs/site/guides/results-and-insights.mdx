@@ -1,0 +1,78 @@
+---
+title: 'Results and insights'
+description: 'Check the outcome, open the report and ask for insights.'
+sidebarTitle: 'Results and insights'
+---
+
+import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+
+<AgentPrompt
+  page="/guides/results-and-insights"
+  prompt="Read the results of my Malm eval execution. Download the report into a new folder, summarize which tasks passed and failed and why, quoting the evidence (commands, tool calls, files). Ask me before starting Insights, since it uses model tokens. Then suggest one to three concrete changes to my product or eval."
+/>
+
+## Check the outcome
+
+```bash
+malm execution results --evaluation EVAL_ID --execution EXECUTION_ID
+```
+
+This prints each trial's grade. Add `--check` to use it in CI:
+
+| Exit code | Meaning                                |
+| --------- | -------------------------------------- |
+| `0`       | Every check passed.                    |
+| `2`       | At least one check failed.             |
+| `3`       | The execution is incomplete or failed. |
+
+## Open the report
+
+```bash
+malm execution download --evaluation EVAL_ID --execution EXECUTION_ID --output ./report
+```
+
+Open `report/report.html` in your browser. `--output` must be a new folder.
+
+The report shows every scenario as a row and every agent and model as a column:
+
+![Report overview: scenarios as rows, one column per agent and model, with pass rates](/images/reports/report-overview.png)
+
+Click a cell to open one trial. You see the task, each check, the result and the reviewer's notes.
+The **Trace** tab shows every command and tool call the agent made.
+
+![One trial: the prompt, the checks on the left, and the reviewer's feedback](/images/reports/report-trial.png)
+
+## Get insights
+
+Insights is an optional AI analysis of a finished execution: patterns across trials, with evidence and suggested changes.
+
+```bash
+malm analysis start --evaluation EVAL_ID --execution EXECUTION_ID --dry-run
+malm analysis start --evaluation EVAL_ID --execution EXECUTION_ID --yes
+```
+
+The preview shows its model allowance. `--yes` starts it.
+
+Then open the result:
+
+```bash
+malm analysis list --evaluation EVAL_ID --execution EXECUTION_ID
+malm analysis show --evaluation EVAL_ID --execution EXECUTION_ID --analysis ANALYSIS_ID --output ./insights
+```
+
+`show` also prints a `View:` link you can open in your browser after signing in.
+
+Good to know:
+
+- Insights never changes your grades. It is saved separately.
+- Suggestions are untested ideas. Run the eval again to see if a change helped.
+- To use another agent from your eval as the analyst, add `--reviewer <index>`.
+
+## Common problems
+
+| Problem                | Fix                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| A trial is ungradable  | The evidence is incomplete. Open the trial's Trace to see what was recorded. |
+| Results say incomplete | Run `malm execution watch` until the execution finishes.                     |
+
+More in [Troubleshooting](/reference/troubleshooting).

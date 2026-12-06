@@ -1,0 +1,31 @@
+{
+  "name": "malm-api-artifact",
+  "private": true,
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1181.0",
+    "@aws-sdk/lib-storage": "3.1181.0",
+    "@better-auth/api-key": "1.7.29",
+    "@better-auth/drizzle-adapter": "1.7.29",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+    "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/sdk-trace": "3.1.1",
+    "axios": "1.21.1",
+    "better-auth": "1.7.29",
+    "canonicalize": "5.1.0",
+    "drizzle-orm": "0.45.4",
+    "drizzle-zod": "0.8.3",
+    "fastify": "5.12.8",
+    "ioredis": "6.1.0",
+    "oauth4webapi": "3.8.9",
+    "pg": "8.23.1",
+    "uuid": "14.0.3",
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": ">=22.23.5"
+  }
+}

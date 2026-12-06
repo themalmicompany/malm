@@ -1,0 +1,13 @@
+{
+  "name": "malm",
+  "version": "0.1.0",
+  "description": "Skills for setting up the Malm CLI and authoring, running and inspecting Malm evaluations.",
+  "author": {
+    "name": "Malm",
+    "url": "https://malmhq.com"
+  },
+  "homepage": "https://malmhq.com",
+  "repository": "https://github.com/themalmicompany/malm",
+  "license": "Apache-2.0",
+  "skills": "./skills/"
+}

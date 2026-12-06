@@ -1,0 +1,74 @@
+name: Bug report
+description: Report a reproducible problem with Malm.
+title: '[Bug]: '
+labels: ['bug', 'triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Search existing issues first, and remove
+        credentials, customer data, evaluation evidence and other sensitive
+        information from anything you paste here.
+
+        Do not report a security vulnerability in a public issue. Use the
+        contact links instead.
+  - type: input
+    id: malm-version
+    attributes:
+      label: Malm version
+      description: The output of `malm --version`, or the commit you built.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: operating-system
+    attributes:
+      label: Operating system
+      description: The operating system and version.
+      placeholder: macOS 15.2 or Ubuntu 24.04
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Install method
+      description: How you installed the build you are using.
+      options:
+        - npm (@malmhq/malm)
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows the problem.
+      placeholder: |
+        1. Run `malm ...`
+        2. ...
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected-result
+    attributes:
+      label: Expected result
+      description: What you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual-result
+    attributes:
+      label: Actual result
+      description: What happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Sanitized logs, error codes or command output.
+      render: text
+    validations:
+      required: false

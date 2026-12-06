@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+# CI runs the full `pnpm check`; the hook only checks the working-tree copy of staged files so commits stay fast.
+git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r pnpm exec prettier --check --ignore-unknown
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.tsx' '*.js' '*.mjs' '*.cjs' '*.mts' '*.cts' '*.jsx' |
+  xargs -0 -r node --experimental-strip-types ./node_modules/eslint/bin/eslint.js --flag unstable_native_nodejs_ts_config --max-warnings 0 --no-warn-ignored

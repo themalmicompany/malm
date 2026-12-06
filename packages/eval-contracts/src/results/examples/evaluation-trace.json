@@ -1,0 +1,46 @@
+{
+  "schema_version": "0.2.0",
+  "generated_at": "2026-09-22T10:03:00.000Z",
+  "evaluation_id": "inventory-evaluation",
+  "execution_id": "eval-test",
+  "attempt": 1,
+  "trial_id": "scenario-0-coding-agent-0-repeat-1",
+  "scenario_id": "list-items",
+  "environment": {
+    "working_directory": "/workspace"
+  },
+  "steps": [
+    {
+      "step_id": 1,
+      "source": "agent",
+      "message": {
+        "kind": "markdown",
+        "value": "I will inspect the inventory.",
+        "truncated": false
+      },
+      "tool_calls": [
+        {
+          "id": "call-1",
+          "name": "exec_command",
+          "label": "inventory list",
+          "input": {
+            "kind": "plain",
+            "value": "{\n  \"command\": \"inventory list\"\n}",
+            "truncated": false
+          },
+          "outputs": [
+            {
+              "content": {
+                "kind": "plain",
+                "value": "item-a",
+                "truncated": false
+              }
+            }
+          ]
+        }
+      ],
+      "outputs": []
+    }
+  ],
+  "truncated": false
+}

@@ -1,0 +1,8 @@
+# Bundled defaults: every dependency runs in the cluster.
+fullnameOverride: malm
+objectStore:
+  extraBuckets:
+    - malm-backups
+telemetry:
+  endpoint: http://otel-collector.observability.svc:4318/v1/traces
+  environment: local

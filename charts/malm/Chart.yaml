@@ -1,0 +1,10 @@
+apiVersion: v2
+name: malm
+description: >-
+  Malm product plane: API, report publisher, PostgreSQL,
+  Redis, S3-compatible object storage and the optional Kubernetes trial
+  controller with its trial namespace, RBAC and network policies.
+type: application
+version: 0.1.0
+appVersion: '0.1.0'
+kubeVersion: '>=1.27.0-0'

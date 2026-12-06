@@ -1,0 +1,20 @@
+{
+  "name": "@malm/object-storage",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/src/objects.js"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1181.0",
+    "@aws-sdk/lib-storage": "3.1181.0",
+    "@malm/contracts": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

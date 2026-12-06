@@ -1,0 +1,189 @@
+name: Release CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag created by the release owner
+        required: true
+        type: string
+      commit:
+        description: Full release commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    # Canonical repo (exact owner/repo) + explicit opt-in only; `publish` needs
+    # this job, so forks skip both.
+    if: github.repository == 'themalmicompany/malm' && github.ref == 'refs/heads/main' && vars.MALM_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    permissions:
+      contents: read
+    outputs:
+      release_sha: ${{ steps.resolve.outputs.sha }}
+
+    steps:
+      # Full history fetches main and every tag so the guard below can resolve
+      # and verify the tag locally. Credentials are not persisted; every later
+      # step is a local git operation or a package-manager call.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Read-only preflight: validate the tag as one full v*.*.* string, resolve
+      # the full refs/tags/<tag> (peeling annotated tags), require the commit to
+      # be on trusted main, and require it to match the requested commit. Emits the immutable SHA to build.
+      - name: Resolve release tag to immutable commit
+        id: resolve
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          release_sha="$(.github/scripts/release-guard.sh \
+            --tag "$RELEASE_TAG" \
+            --expected-commit "$EXPECTED_COMMIT")"
+          echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
+
+      # Build the exact immutable commit the guard resolved, never the mutable tag.
+      - run: git checkout -q "${{ steps.resolve.outputs.sha }}"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.21.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+          cache: pnpm
+
+      - run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm rebuild @asamarts/alint
+      - run: pnpm check
+      - run: node --experimental-strip-types apps/cli/release/prepare-release.ts --contract .github/release-contract.json --tag "$RELEASE_TAG" --output-dir "$RUNNER_TEMP/malm-release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: malm-cli-release
+          path: ${{ runner.temp }}/malm-release
+          if-no-files-found: error
+          retention-days: 1
+
+  verify-approval-gate:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Confirm the release environment has the required reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REVIEWER_ID: ${{ vars.MALM_RELEASE_REVIEWER_ID }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_REVIEWER_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/environments/release" | jq -e --argjson id "$RELEASE_REVIEWER_ID" '
+            [.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]]
+            | length == 1 and .[0].type == "User" and .[0].reviewer.id == $id
+          ' >/dev/null
+
+  publish:
+    needs: [release, verify-approval-gate]
+    concurrency:
+      group: public-release
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Public npm + GitHub release publication requires Duc's approval via the
+    # `release` environment (FOUND-249: no public publish without approval).
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_SHA: ${{ needs.release.outputs.release_sha }}
+
+    steps:
+      # Check out the immutable commit, never the tag, so the tag cannot move
+      # between approval and publication.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.release_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+          registry-url: https://registry.npmjs.org
+
+      - run: npm install --global npm@11.5.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: malm-cli-release
+          path: ${{ runner.temp }}/malm-release
+      # Recheck tag equality immediately before any write: the approval gate can
+      # wait, and a tag moved in the meantime must never publish a different
+      # commit than the one that was reviewed and approved.
+      - name: Re-verify the tag still points to the approved commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          type="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.type')"
+          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha')"
+          if [ "$type" = "tag" ]; then
+            head="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$head" --jq '.object.sha')"
+          fi
+          if [ "$head" != "$RELEASE_SHA" ]; then
+            echo "::error::Release tag $RELEASE_TAG now points to $head, not the approved commit $RELEASE_SHA" >&2
+            exit 1
+          fi
+      - name: Check the release state
+        id: release-state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if state="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"; then
+            echo "state=$state" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=missing" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Prepare release assets on the draft
+        if: steps.release-state.outputs.state != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_STATE: ${{ steps.release-state.outputs.state }}
+        run: |
+          if [ "$RELEASE_STATE" = true ]; then
+            gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 --clobber
+          else
+            gh release create "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 --draft --generate-notes --verify-tag
+          fi
+      - name: Publish or verify the npm package
+        env:
+          RELEASE_STATE: ${{ steps.release-state.outputs.state }}
+        run: |
+          TARBALL="$(find "$RUNNER_TEMP/malm-release" -maxdepth 1 -name '*.tgz' -print -quit)"
+          RELEASE_JSON="$RUNNER_TEMP/malm-release/release.json"
+          PACKAGE="$(node -p "require(process.argv[1]).package" "$RELEASE_JSON")"
+          VERSION="$(node -p "require(process.argv[1]).version" "$RELEASE_JSON")"
+
+          if [ "$RELEASE_STATE" = false ] || npm view "$PACKAGE@$VERSION" dist.integrity >/dev/null 2>&1; then
+            node --experimental-strip-types apps/cli/tooling/verify-published-package.ts "$PACKAGE" "$VERSION" "$TARBALL"
+          else
+            npm publish "$TARBALL" --access public
+            node --experimental-strip-types apps/cli/tooling/verify-published-package.ts "$PACKAGE" "$VERSION" "$TARBALL"
+          fi
+      - if: steps.release-state.outputs.state != 'false'
+        run: gh release edit "$RELEASE_TAG" --draft=false
+        env:
+          GH_TOKEN: ${{ github.token }}

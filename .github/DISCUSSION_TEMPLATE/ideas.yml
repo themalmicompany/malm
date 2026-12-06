@@ -1,0 +1,27 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem before the solution. Check the
+        [roadmap](https://docs.malmhq.com/roadmap) and existing ideas first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: who
+    attributes:
+      label: Who has it
+      description: Who runs into this, and how often?
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround
+      description: What do you do today instead? Write "none" if nothing works.
+    validations:
+      required: true

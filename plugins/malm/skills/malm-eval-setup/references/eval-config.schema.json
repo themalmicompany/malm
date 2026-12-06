@@ -1,0 +1,962 @@
+{
+  "$id": "https://malmhq.com/schemas/eval/v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Human-readable evaluation name."
+    },
+    "company": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable company identity across its products and evaluations. Example: acme."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Official company name, not an evaluation title. Example: Acme, Inc."
+        },
+        "logo_url": {
+          "description": "Optional public company logo URL. Never include credentials or private URLs.",
+          "type": "string",
+          "format": "uri"
+        },
+        "product": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Stable identity of the real product across evaluations and interfaces. Reuse an existing product ID; do not substitute an evaluation ID or append a version/interface suffix. Example: acme."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Official product name only, not the evaluation title, interface or version. Example: Acme Search, not Acme seven research workflows or Acme CLI."
+            }
+          },
+          "required": ["id", "name"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["id", "name", "product"],
+      "additionalProperties": false,
+      "description": "The product and company being evaluated. Shown in result artifacts."
+    },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "npm" },
+            "package": {
+              "type": "string",
+              "pattern": "^(?:@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*$",
+              "description": "Published npm package name that provides the interface executable."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+              "description": "Exact published npm version, not a tag or range."
+            }
+          },
+          "required": ["kind", "package", "version"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "pypi" },
+            "package": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$",
+              "description": "Package name on PyPI that provides the interface executable."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^\\d+(?:\\.\\d+)*(?:(?:a|b|rc)\\d+)?(?:\\.post\\d+)?(?:\\.dev\\d+)?$",
+              "description": "Exact published Python version, not a range or URL."
+            }
+          },
+          "required": ["kind", "package", "version"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "go" },
+            "module": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+(?:\\/[A-Za-z0-9_~.-]+)+$",
+              "description": "Go module that owns the command package."
+            },
+            "package": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+(?:\\/[A-Za-z0-9_~.-]+)+$",
+              "description": "Go command package to install; it must be the module or belong to it."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+incompatible)?$",
+              "description": "Exact Go module version, such as v1.2.3 or a full pseudo-version."
+            }
+          },
+          "required": ["kind", "module", "package", "version"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "cargo" },
+            "package": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+              "description": "Package name published on crates.io."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$",
+              "description": "Exact published crate version."
+            }
+          },
+          "required": ["kind", "package", "version"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "local" },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Executable file to upload, as a path relative to eval.json."
+            }
+          },
+          "required": ["kind", "path"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "download" },
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "description": "HTTPS URL of the executable to download."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "description": "SHA-256 checksum of the downloaded file. Preparation fails on a mismatch."
+            }
+          },
+          "required": ["kind", "url", "sha256"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "interface": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "cli" },
+            "command": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$" },
+            "readiness_args": {
+              "description": "Arguments for an offline, read-only readiness command, such as [\"--version\"]. Runs as the trial user without network access or credentials during preparation. Omit only when the CLI has no supported offline probe.",
+              "minItems": 1,
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "required": ["kind", "command"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "mcp-stdio" },
+            "server_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Server name the agent uses; MCP calls are attributed to it."
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Executable that starts the local server process."
+            },
+            "args": {
+              "description": "Arguments passed to the server command.",
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "required": ["kind", "server_name", "command"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "mcp-http" },
+            "server_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Server name the agent uses; MCP calls are attributed to it."
+            },
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "description": "HTTPS endpoint of the remote MCP server."
+            },
+            "auth": {
+              "description": "Optional header authentication for the remote server.",
+              "type": "object",
+              "properties": {
+                "header": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "HTTP header that carries the credential, usually Authorization."
+                },
+                "key_env": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                  "description": "Environment variable holding the API key. Reference it from env; never store the value here."
+                },
+                "prefix": {
+                  "description": "Optional value prepended to the credential, such as \"Bearer \".",
+                  "type": "string"
+                }
+              },
+              "required": ["header", "key_env"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["kind", "server_name", "url"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "plugin" },
+            "format": {
+              "description": "Plugin package format. When omitted, Malm detects it from the package files; set it if detection is ambiguous.",
+              "type": "string",
+              "enum": ["claude", "codex", "opencode", "agent-plugins"]
+            },
+            "entry": {
+              "description": "OpenCode module entry relative to the plugin root, when the package has no main export.",
+              "type": "string",
+              "minLength": 1
+            },
+            "commands": {
+              "description": "Plugin CLI executables to record. Do not select coding-agent or runtime executables.",
+              "minItems": 1,
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$" }
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "connection_check": {
+      "description": "Explicit customer-authorized connection check in the prepared sandbox before paid model calls; may call external APIs. Never include secret values.",
+      "type": "object",
+      "properties": {
+        "command": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+        "args": {
+          "maxItems": 32,
+          "type": "array",
+          "items": { "type": "string", "maxLength": 1024 }
+        }
+      },
+      "required": ["command"],
+      "additionalProperties": false
+    },
+    "env": {
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string", "const": "env" },
+              "from_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+            },
+            "required": ["kind", "from_env"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string", "const": "connection" },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                "description": "Name of an organization connection that supplies this credential."
+              },
+              "field": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+                "description": "Credential field on the connection to deliver."
+              },
+              "file_path": {
+                "description": "Sandbox path where the credential value is written instead of an environment variable.",
+                "type": "string",
+                "maxLength": 512
+              }
+            },
+            "required": ["kind", "name", "field"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "Environment values for the evaluation. Use organization connection references for API keys; never store secret values here."
+    },
+    "agents": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string", "const": "claude" },
+              "model": { "type": "string", "minLength": 1 },
+              "auth": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "const": "api-key" },
+                  "key_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+                },
+                "required": ["kind", "key_env"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["kind", "model", "auth"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string", "const": "codex" },
+              "model": { "type": "string", "minLength": 1 },
+              "auth": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "const": "api-key" },
+                  "key_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+                },
+                "required": ["kind", "key_env"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["kind", "model", "auth"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string", "const": "opencode" },
+              "model": {
+                "type": "string",
+                "pattern": "^[^\\s/]+\\/\\S+$",
+                "description": "OpenCode provider/model identifier. Supply provider credentials through env; custom providers require OpenCode configuration."
+              },
+              "auth": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "const": "api-key" },
+                  "key_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+                },
+                "required": ["kind", "key_env"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["kind", "model", "auth"],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "settings": {
+      "default": { "repetitions": 1, "concurrency": 1 },
+      "type": "object",
+      "properties": {
+        "repetitions": {
+          "default": 1,
+          "description": "Times each scenario runs for every agent. Each repetition is a separate trial.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "concurrency": {
+          "default": 1,
+          "description": "Maximum trials that may run at the same time. The server may apply a lower limit.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false,
+      "description": "Trial execution settings. Both values default to 1."
+    },
+    "scenarios": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "prompt": { "type": "string", "minLength": 1 },
+          "expectations": {
+            "description": "Post-task AI-reviewed expectations that contribute to scenario verdicts and execution pass rates. A separate reviewer reviews each one against a snapshot of the finished trial.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "text": { "type": "string", "pattern": "\\S" }
+              },
+              "required": ["id", "text"],
+              "additionalProperties": false,
+              "description": "A post-task AI-reviewed expectation for the finished trial."
+            }
+          },
+          "preparation": {
+            "type": "object",
+            "properties": {
+              "directory": {
+                "description": "Relative path to one folder beside eval.json; its contents are copied into the trial working directory before the task. setup.sh and .malm-preparation.sh are reserved at its root.",
+                "type": "string",
+                "minLength": 1
+              },
+              "script": {
+                "description": "Relative path to a Bash script that runs in the trial working directory before the task starts.",
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string", "minLength": 1 },
+                    "kind": { "type": "string", "const": "cli" },
+                    "match": {
+                      "type": "object",
+                      "properties": {
+                        "any_of": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "prefix": {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": { "type": "string", "minLength": 1 },
+                                "description": "Observed command and leading arguments."
+                              },
+                              "flags": {
+                                "description": "Long options that must be present without a value.",
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^--[a-zA-Z][a-zA-Z0-9-]*$"
+                                }
+                              },
+                              "options": {
+                                "description": "Long options that must carry the given value.",
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^--[a-zA-Z][a-zA-Z0-9-]*$"
+                                },
+                                "additionalProperties": { "type": "string", "minLength": 1 }
+                              }
+                            },
+                            "required": ["prefix"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["any_of"],
+                      "additionalProperties": false,
+                      "description": "At least one observed invocation must match an alternative and satisfy every expectation."
+                    },
+                    "expect": {
+                      "type": "object",
+                      "properties": {
+                        "exit_code": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "output_contains": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": { "type": "string", "minLength": 1 }
+                        },
+                        "output": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "equals" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "value": {
+                                    "description": "Expected JSON value at this path.",
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                },
+                                "required": ["kind", "path", "value"],
+                                "additionalProperties": false,
+                                "description": "The value at this path equals the expected value."
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "same-as" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "requirement_id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "ID of an earlier CLI, MCP or tool requirement."
+                                  },
+                                  "from": {
+                                    "type": "string",
+                                    "enum": ["arguments", "output"],
+                                    "description": "Compare against call arguments or output."
+                                  },
+                                  "from_path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path into the referenced call argument or output."
+                                  }
+                                },
+                                "required": ["kind", "path", "requirement_id", "from", "from_path"],
+                                "additionalProperties": false,
+                                "description": "The value at this path matches a value from an earlier call."
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "kind", "match", "expect"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string", "minLength": 1 },
+                    "kind": { "type": "string", "const": "mcp" },
+                    "match": {
+                      "type": "object",
+                      "properties": {
+                        "server": { "type": "string", "minLength": 1 },
+                        "tool": {
+                          "anyOf": [
+                            { "type": "string", "minLength": 1 },
+                            {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": { "type": "string", "minLength": 1 }
+                            }
+                          ]
+                        },
+                        "arguments": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "equals" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "value": {
+                                    "description": "Expected JSON value at this path.",
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                },
+                                "required": ["kind", "path", "value"],
+                                "additionalProperties": false,
+                                "description": "The value at this path equals the expected value."
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "same-as" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "requirement_id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "ID of an earlier CLI, MCP or tool requirement."
+                                  },
+                                  "from": {
+                                    "type": "string",
+                                    "enum": ["arguments", "output"],
+                                    "description": "Compare against call arguments or output."
+                                  },
+                                  "from_path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path into the referenced call argument or output."
+                                  }
+                                },
+                                "required": ["kind", "path", "requirement_id", "from", "from_path"],
+                                "additionalProperties": false,
+                                "description": "The value at this path matches a value from an earlier call."
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": ["tool"],
+                      "additionalProperties": false,
+                      "description": "At least one call matching the tool (or any listed alternative) and specified input fields must satisfy every expectation."
+                    },
+                    "expect": {
+                      "type": "object",
+                      "properties": {
+                        "success": { "type": "boolean" },
+                        "output_contains": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": { "type": "string", "minLength": 1 }
+                        },
+                        "output": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "equals" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "value": {
+                                    "description": "Expected JSON value at this path.",
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                },
+                                "required": ["kind", "path", "value"],
+                                "additionalProperties": false,
+                                "description": "The value at this path equals the expected value."
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "same-as" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "requirement_id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "ID of an earlier CLI, MCP or tool requirement."
+                                  },
+                                  "from": {
+                                    "type": "string",
+                                    "enum": ["arguments", "output"],
+                                    "description": "Compare against call arguments or output."
+                                  },
+                                  "from_path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path into the referenced call argument or output."
+                                  }
+                                },
+                                "required": ["kind", "path", "requirement_id", "from", "from_path"],
+                                "additionalProperties": false,
+                                "description": "The value at this path matches a value from an earlier call."
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "kind", "match", "expect"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string", "minLength": 1 },
+                    "kind": { "type": "string", "const": "tool" },
+                    "match": {
+                      "type": "object",
+                      "properties": {
+                        "tool": {
+                          "anyOf": [
+                            { "type": "string", "minLength": 1 },
+                            {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": { "type": "string", "minLength": 1 }
+                            }
+                          ]
+                        },
+                        "arguments": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "equals" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "value": {
+                                    "description": "Expected JSON value at this path.",
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                },
+                                "required": ["kind", "path", "value"],
+                                "additionalProperties": false,
+                                "description": "The value at this path equals the expected value."
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "same-as" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "requirement_id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "ID of an earlier CLI, MCP or tool requirement."
+                                  },
+                                  "from": {
+                                    "type": "string",
+                                    "enum": ["arguments", "output"],
+                                    "description": "Compare against call arguments or output."
+                                  },
+                                  "from_path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path into the referenced call argument or output."
+                                  }
+                                },
+                                "required": ["kind", "path", "requirement_id", "from", "from_path"],
+                                "additionalProperties": false,
+                                "description": "The value at this path matches a value from an earlier call."
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": ["tool"],
+                      "additionalProperties": false
+                    },
+                    "expect": {
+                      "type": "object",
+                      "properties": {
+                        "success": { "type": "boolean" },
+                        "output_contains": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": { "type": "string", "minLength": 1 }
+                        },
+                        "output": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "equals" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "value": {
+                                    "description": "Expected JSON value at this path.",
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                },
+                                "required": ["kind", "path", "value"],
+                                "additionalProperties": false,
+                                "description": "The value at this path equals the expected value."
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": { "type": "string", "const": "same-as" },
+                                  "path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path to the compared value, such as [\"status\"]."
+                                  },
+                                  "requirement_id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "ID of an earlier CLI, MCP or tool requirement."
+                                  },
+                                  "from": {
+                                    "type": "string",
+                                    "enum": ["arguments", "output"],
+                                    "description": "Compare against call arguments or output."
+                                  },
+                                  "from_path": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "description": "Path into the referenced call argument or output."
+                                  }
+                                },
+                                "required": ["kind", "path", "requirement_id", "from", "from_path"],
+                                "additionalProperties": false,
+                                "description": "The value at this path matches a value from an earlier call."
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "kind", "match", "expect"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string", "minLength": 1 },
+                    "kind": { "type": "string", "const": "file" },
+                    "path": { "type": "string", "minLength": 1 },
+                    "expect": {
+                      "type": "object",
+                      "properties": {
+                        "exists": { "type": "boolean" },
+                        "nonempty": { "type": "boolean" },
+                        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "kind", "path", "expect"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string", "minLength": 1 },
+                    "kind": { "type": "string", "const": "call-limit" },
+                    "max_calls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Maximum task-phase calls to the evaluated CLI, MCP or plugin interface. Help calls and retries count; unrelated shell commands and debrief actions do not."
+                    }
+                  },
+                  "required": ["id", "kind", "max_calls"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string", "minLength": 1 },
+                    "kind": { "type": "string", "const": "sequence" },
+                    "steps": {
+                      "minItems": 2,
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1 },
+                      "description": "Distinct CLI, MCP or tool requirement IDs in expected order. Passing calls must complete before the next starts; unrelated calls and retries are allowed."
+                    }
+                  },
+                  "required": ["id", "kind", "steps"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": ["id", "prompt"],
+        "additionalProperties": false
+      }
+    },
+    "$schema": {
+      "description": "Optional JSON Schema URL for editor validation. Authoring-only; the synchronized definition omits it.",
+      "type": "string"
+    }
+  },
+  "required": ["name", "company", "interface", "agents", "scenarios"],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "anyOf": [
+        { "type": "string" },
+        { "type": "number" },
+        { "type": "boolean" },
+        { "type": "null" },
+        { "type": "array", "items": { "$ref": "#/$defs/__schema0" } },
+        {
+          "type": "object",
+          "propertyNames": { "type": "string" },
+          "additionalProperties": { "$ref": "#/$defs/__schema0" }
+        }
+      ]
+    }
+  }
+}

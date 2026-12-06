@@ -1,0 +1,28 @@
+# Every dependency is managed outside the cluster; the model gateway is on.
+fullnameOverride: malm-external
+postgresql:
+  enabled: false
+redis:
+  enabled: false
+objectStore:
+  enabled: false
+external:
+  postgresql:
+    migratorUrl: postgresql://malm_migrator:example-password@postgres.example.test:5432/malm
+    apiUrl: postgresql://malm_api:example-password@postgres.example.test:5432/malm
+    operatorUrl: postgresql://malm_operator:example-password@postgres.example.test:5432/malm
+    gatewayUrl: postgresql://malm_gateway:example-password@postgres.example.test:5432/malm
+    authUrl: postgresql://malm_auth:example-password@postgres.example.test:5432/malm
+  redis:
+    url: redis://:example-password@redis.example.test:6379/0
+  objectStore:
+    endpoint: https://objects.example.test
+    accessKeyId: example-access-key
+    secretAccessKey: example-secret-access-key
+telemetry:
+  endpoint: https://otel.example.test/v1/traces
+  environment: self-hosted
+modelGateway:
+  enabled: true
+  modelConfig:
+    existingSecret: malm-model-config

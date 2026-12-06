@@ -1,0 +1,73 @@
+{{- if .Values.preparation.pods.enabled }}
+{{- $builderNamespace := .Values.preparation.builder.namespace }}
+{{- $builder := include "malm.preparationBuilderName" . }}
+{{- $controller := include "malm.controllerName" . }}
+{{- if .Values.preparation.builder.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $builderNamespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    # BuildKit runs rootless with seccomp and AppArmor Unconfined, so it cannot
+    # pass baseline or restricted. admission.yaml limits pods here to the
+    # builder ServiceAccount and the pinned image instead.
+    pod-security.kubernetes.io/enforce: {{ .Values.preparation.builder.podSecurityEnforce }}
+    {{- with .Values.preparation.builder.podSecurityEnforceVersion }}
+    pod-security.kubernetes.io/enforce-version: {{ . | quote }}
+    {{- end }}
+{{- end }}
+---
+# The builder holds no credential. The controller streams the final archive and
+# probe evidence by exec. The builder account has no Kubernetes API access.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $builder }}
+  namespace: {{ $builderNamespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preparation-builder
+automountServiceAccountToken: false
+---
+# The controller creates and checks its named builder pod, executes the sealed
+# entry, and stops the pod by UID. It needs neither list nor watch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $controller }}-preparation-builder
+  namespace: {{ $builderNamespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  # create: the per-preparation BuildKit pod. get: its state. delete: the
+  # UID-checked stop path.
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [create, delete, get]
+  # get: BuildKit progress and failure output for the owned builder pod.
+  - apiGroups: ['']
+    resources: [pods/log]
+    verbs: [get]
+  # Only the controller binds this role. The coordinator and builder accounts
+  # cannot invoke the sealed builder entry or export its workspace.
+  - apiGroups: ['']
+    resources: [pods/exec]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $controller }}-preparation-builder
+  namespace: {{ $builderNamespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controller }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $controller }}-preparation-builder
+{{- end }}

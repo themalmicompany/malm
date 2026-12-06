@@ -1,0 +1,70 @@
+{
+  "name": "Context7 documentation smoke test",
+  "company": {
+    "id": "upstash",
+    "name": "Upstash",
+    "logo_url": "https://github.com/upstash.png",
+    "product": {
+      "id": "context7",
+      "name": "Context7"
+    }
+  },
+  "interface": {
+    "kind": "mcp-http",
+    "server_name": "context7",
+    "url": "https://mcp.context7.com/mcp"
+  },
+  "agents": [
+    {
+      "kind": "opencode",
+      "model": "deepseek/deepseek-flash",
+      "auth": {
+        "key_env": "DEEPSEEK_API_KEY",
+        "kind": "api-key"
+      }
+    }
+  ],
+  "env": {
+    "DEEPSEEK_API_KEY": {
+      "kind": "env",
+      "from_env": "DEEPSEEK_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "zod-docs",
+      "prompt": "Use Context7 to resolve the official Zod library, then retrieve its TypeScript safeParse documentation. Summarize the success and failure results. Use only Context7 MCP tools, with at most three calls; do not install packages or modify anything.",
+      "requirements": [
+        {
+          "id": "resolve",
+          "kind": "mcp",
+          "match": {
+            "tool": "resolve-library-id"
+          },
+          "expect": {
+            "success": true
+          }
+        },
+        {
+          "id": "docs",
+          "kind": "mcp",
+          "match": {
+            "tool": "query-docs"
+          },
+          "expect": {
+            "success": true
+          }
+        },
+        {
+          "id": "budget",
+          "kind": "call-limit",
+          "max_calls": 3
+        }
+      ]
+    }
+  ]
+}

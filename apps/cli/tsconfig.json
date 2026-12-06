@@ -1,0 +1,30 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "outDir": "dist",
+    "rootDir": "../.."
+  },
+  "include": [
+    "src/**/*.ts",
+    "postinstall.ts",
+    "tooling/**/*.ts",
+    "build.ts",
+    "build.schema.ts",
+    "release/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/eval-contracts"
+    },
+    {
+      "path": "../../packages/http-client"
+    },
+    {
+      "path": "../../packages/os-compat"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "82e00948375b46e7bfe2f8312e798a27aca8412d",
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "package-name": "@malmhq/malm",
+      "release-type": "node",
+      "release-as": "0.1.0",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "changelog-path": "apps/cli/CHANGELOG.md",
+      "extra-files": [
+        "apps/cli/package.json",
+        {
+          "type": "json",
+          "path": "plugins/malm/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "plugins/malm/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "plugins/malm/.codex-plugin/plugin.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    }
+  }
+}

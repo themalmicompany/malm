@@ -1,0 +1,80 @@
+---
+title: 'Contribute'
+description: 'How to report a problem, propose a change and get a pull request merged.'
+sidebarTitle: 'Overview'
+---
+
+import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+
+<AgentPrompt
+  page="/contribute"
+  prompt="Help me contribute to Malm. Check my change against this page: a focused change, a Conventional Commit title, updated docs, and no secrets or customer data. Draft the pull request description with the problem, the approach and how I verified it."
+/>
+
+Malm is a TypeScript monorepo on
+[GitHub](https://github.com/themalmicompany/malm). Issues, discussions and pull
+requests are open to everyone. This page describes how to contribute.
+
+## Before you start
+
+- Search existing issues and discussions before opening a new one.
+- For a significant change, open an issue or discussion first so the design and
+  scope can be agreed before you write code. Small fixes can go straight to a
+  pull request.
+- Do not include credentials, customer data, eval evidence or other
+  sensitive information in issues or pull requests.
+
+## What a good pull request looks like
+
+Keep the change focused and small enough to review. Describe the problem, the
+approach and how you verified the change.
+
+Merging to `main` needs:
+
+- one code-owner review (see `.github/CODEOWNERS`);
+- a squash merge;
+- passing `quality`, `api`, `infra` and `title` checks;
+- a
+  [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) title,
+  which the `title` check validates and release tooling reads.
+
+CI runs on GitHub-hosted `ubuntu-latest` runners.
+
+## Documentation
+
+Every pull request reviews its documentation impact. Update the affected docs in
+the same pull request, or explain in the description why the existing docs remain
+accurate. Documentation changes are required when a change alters a documented
+behavior or instruction, such as a command, a configuration field or a workflow.
+
+Keep one authoritative guide per workflow and link to it instead of copying its
+instructions. The pull request description must link the documentation updates or
+name the docs reviewed and say why no update is needed.
+
+## Where to go next
+
+| Page                                                  | Covers                                                                            |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [Development setup](/contribute/development-setup)    | Node, pnpm, Docker, cloning, installing, building and running the CLI from source |
+| [Codebase tour](/contribute/codebase-tour)            | What each application, package and top-level directory owns                       |
+| [Architecture](/contribute/architecture)              | How a submitted eval becomes a report                                             |
+| [Testing](/contribute/testing)                        | The standard checks, Vitest suites and service-backed tests                       |
+| [Page types and review rules](/contribute/page-types) | Choosing the page that owns each fact and reviewing docs changes in two gates     |
+| [Releasing](/contribute/releasing)                    | Conventional commits, release automation and the changelog                        |
+| [Decisions and policies](/contribute/decisions)       | Architecture decision records, how to propose one, and the project policies       |
+
+## Community and security
+
+All participants are expected to follow the Code of Conduct. How decisions,
+triage and maintainership work is in `GOVERNANCE.md`, and `AI_POLICY.md` covers
+AI-assisted contributions. Use [Support](/project/support) for questions and
+general product issues.
+
+Do not report a vulnerability in a public issue. Follow the
+[security policy](/project/security) and send a confidential report instead.
+
+## Licensing
+
+Malm's code is licensed under the Apache License 2.0 and its documentation under
+CC-BY-4.0, as described in the README. Contributions are accepted under the
+same licenses.

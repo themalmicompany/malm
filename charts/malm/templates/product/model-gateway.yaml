@@ -1,0 +1,205 @@
+{{- if .Values.modelGateway.enabled }}
+{{- $fullname := include "malm.fullname" . }}
+{{- $credentials := include "malm.credentialsSecretName" . }}
+{{- $service := include "malm.modelGatewayServiceName" . }}
+{{- $tlsSecret := include "malm.modelGatewayTlsSecretName" . }}
+{{- $serviceVersion := include "malm.telemetryServiceVersion" . }}
+{{- $certFile := .Values.modelGateway.tls.certificateKey }}
+{{- $keyFile := .Values.modelGateway.tls.privateKeyKey }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $service }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: model-gateway
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "malm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: model-gateway
+  template:
+    metadata:
+      labels:
+        {{- include "malm.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: model-gateway
+      {{- with .Values.modelGateway.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "malm.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "malm.podSecurityContext" 1000 | nindent 8 }}
+      initContainers:
+        # The gateway only reads its private files from an operator-owned path
+        # with fixed modes; prepare that path from the mounted Secrets.
+        - name: prepare-private-paths
+          image: {{ include "malm.image" .Values.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              mkdir -p /var/lib/malm-private/model /var/lib/malm-private/tls
+              cp /run/malm-model/{{ .Values.modelGateway.modelConfig.key }} /var/lib/malm-private/model/gateway.json
+              cp /run/malm-tls/{{ $certFile }} /var/lib/malm-private/tls/{{ $certFile }}
+              cp /run/malm-tls/{{ $keyFile }} /var/lib/malm-private/tls/{{ $keyFile }}
+              chmod 0700 /var/lib/malm-private/model /var/lib/malm-private/tls
+              chmod g-s /var/lib/malm-private/model /var/lib/malm-private/tls
+              chmod 0600 /var/lib/malm-private/model/gateway.json /var/lib/malm-private/tls/{{ $certFile }} /var/lib/malm-private/tls/{{ $keyFile }}
+          resources:
+            {{- include "malm.initResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: private
+              mountPath: /var/lib/malm-private
+            - name: model-config
+              mountPath: /run/malm-model
+              readOnly: true
+            - name: tls
+              mountPath: /run/malm-tls
+              readOnly: true
+      containers:
+        - name: model-gateway
+          image: {{ include "malm.image" .Values.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - node
+            - dist/evals/model-gateway/main.js
+          ports:
+            - name: model
+              containerPort: {{ .Values.modelGateway.port }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ .Values.modelGateway.metricsPort }}
+              protocol: TCP
+          env:
+            - name: DISPATCH_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: gateway-url
+            - name: MODEL_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: gateway-url
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: redis-url
+            - name: S3_ENDPOINT
+              value: {{ include "malm.objectStoreEndpoint" . | quote }}
+            - name: S3_REGION
+              value: {{ .Values.objectStore.region | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.objectStore.evidenceBucket | quote }}
+            - name: S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: object-store-access-key-id
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: object-store-secret-access-key
+            - name: CONTROL_HOST
+              value: 0.0.0.0
+            - name: CONTROL_PORT
+              value: {{ .Values.modelGateway.port | quote }}
+            - name: PRIVATE_TLS_CERT_FILE
+              value: /var/lib/malm-private/tls/{{ $certFile }}
+            - name: PRIVATE_TLS_KEY_FILE
+              value: /var/lib/malm-private/tls/{{ $keyFile }}
+            - name: MODEL_GATEWAY_CONFIG_FILE
+              value: /var/lib/malm-private/model/gateway.json
+            - name: LOCAL_PLAN_SECRETS
+              value: {{ ternary "1" "0" .Values.api.localPlanSecrets | quote }}
+            {{- if .Values.telemetry.endpoint }}
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ .Values.telemetry.endpoint | quote }}
+            - name: OTEL_SERVICE_VERSION
+              value: {{ $serviceVersion | quote }}
+            {{- if .Values.telemetry.environment }}
+            - name: OTEL_DEPLOYMENT_ENVIRONMENT
+              value: {{ .Values.telemetry.environment | quote }}
+            {{- end }}
+            {{- end }}
+          readinessProbe:
+            exec:
+              command:
+                - node
+                - dist/operations/readiness.js
+                - model-gateway
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 20
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.modelGateway.resources | nindent 12 }}
+          volumeMounts:
+            - name: private
+              mountPath: /var/lib/malm-private
+            - name: tls
+              mountPath: /run/malm-control-ca.pem
+              subPath: {{ .Values.modelGateway.tls.caKey }}
+              readOnly: true
+      volumes:
+        - name: private
+          emptyDir: {}
+        - name: model-config
+          secret:
+            secretName: {{ .Values.modelGateway.modelConfig.existingSecret }}
+            defaultMode: 0440
+        - name: tls
+          secret:
+            secretName: {{ $tlsSecret }}
+            defaultMode: 0440
+      {{- with .Values.modelGateway.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.modelGateway.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.modelGateway.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $service }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: model-gateway
+  {{- with .Values.modelGateway.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.modelGateway.service.type }}
+  selector:
+    {{- include "malm.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: model-gateway
+  ports:
+    - name: model
+      port: {{ .Values.modelGateway.port }}
+      targetPort: model
+      protocol: TCP
+{{- end }}

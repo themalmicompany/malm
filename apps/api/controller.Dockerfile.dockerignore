@@ -1,0 +1,9 @@
+# Build context for apps/api/controller.Dockerfile (repository root).
+# Only the prebuilt controller and evaluation artifacts are copied into the
+# image. Everything else, including local secrets and node_modules, stays on
+# the host.
+*
+!/.local
+/.local/*
+!/.local/controller-artifact
+!/.local/eval-artifact

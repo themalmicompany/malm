@@ -1,0 +1,42 @@
+# Controller-enabled local rehearsal: bundled dependencies, k3d trial namespace
+# and a local-path StorageClass under the production name. The k3d cluster must
+# label a node malm.io/child-pids=192:NoSchedule with kubelet pod-max-pids=192.
+fullnameOverride: malm
+controller:
+  enabled: true
+  image:
+    repository: malm/controller
+    tag: development
+  # Stable coordinator id; changing it on an existing state volume is refused.
+  id: 00000000-0000-4000-8000-000000000002
+  # Placeholder release identity: use the installed image's build-manifest.sha256.
+  runtimeSha256: '0000000000000000000000000000000000000000000000000000000000000000'
+  # Placeholder sealed compute image; use the digest the controller image installs.
+  computeImage: 'registry.example.test/malm/eval/compute@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  trialApparmor: local-unavailable
+  nodeProxyAccess:
+    enabled: true
+  rehearsal:
+    enabled: true
+    inputs: /var/lib/malm/rehearsal-inputs
+    modelUrl: http://10.68.0.10:8080
+    modelKeySecret:
+      name: malm-rehearsal-model
+      key: token
+  networkPolicy:
+    enabled: true
+    # kube-router evaluates this policy after rewriting the API Service ClusterIP
+    # (10.43.0.1:443) to the server node's Docker address on 6443, so the k3d
+    # Service CIDR 10.43.0.0/16 matches nothing. The Docker network that holds
+    # the k3d server node is inside 172.16.0.0/12.
+    apiServerEndpoints:
+      - cidr: 172.16.0.0/12
+        port: 6443
+trials:
+  namespace: malm-rehearsal
+  podSecurityEnforceVersion: v1.37
+  storageClass:
+    create: true
+    provisioner: rancher.io/local-path
+    reclaimPolicy: Retain
+    volumeBindingMode: WaitForFirstConsumer

@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+
+saveExact: true
+
+onlyBuiltDependencies:
+  - esbuild
+allowBuilds:
+  '@asamarts/alint': true
+  esbuild: true
+  msgpackr-extract: false
+  tree-sitter-bash: false
+  unrs-resolver: false
+overrides:
+  '@types/node': 22.20.7
+  vite: 8.3.3

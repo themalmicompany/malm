@@ -1,0 +1,45 @@
+name: Release dry run
+
+# Builds and packs the CLI, checks the tarball's file list, and smoke-installs
+# the tarball without publishing anything. This is the pre-merge guard for the
+# release packet; the protected `Release CLI` workflow still owns publication.
+on:
+  pull_request:
+    paths:
+      - apps/cli/**
+      - packages/**
+      - pnpm-lock.yaml
+      - .github/release-contract.json
+      - .github/workflows/release-dry-run.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+          cache: pnpm
+      - run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm rebuild @asamarts/alint
+      - name: Check the tarball file list and smoke-install it
+        run: |
+          VERSION="$(node -p "require('./apps/cli/package.json').version")"
+          node --experimental-strip-types apps/cli/release/prepare-release.ts \
+            --contract .github/release-contract.json \
+            --tag "v$VERSION" \
+            --output-dir "$RUNNER_TEMP/malm-release-dry-run"

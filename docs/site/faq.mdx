@@ -1,0 +1,85 @@
+---
+title: 'FAQ'
+description: 'Short answers to common questions about Malm.'
+sidebarTitle: 'FAQ'
+---
+
+## About Malm
+
+<AccordionGroup>
+  <Accordion title="What is Malm?">
+    Malm shows how AI agents use your product. Evals give agents real tasks through your CLI, MCP
+    server or plugin and grade what they did. The web page check tests whether agents can find and
+    read your docs.
+  </Accordion>
+  <Accordion title="Who is it for?">
+    Teams whose users increasingly work through agents like Claude Code and Codex, and want those
+    agents to succeed with their product.
+  </Accordion>
+  <Accordion title="Is it free and open source?">
+    Yes. The code is Apache-2.0 and the docs are CC BY 4.0. You run it on your own machine or
+    cluster.
+  </Accordion>
+</AccordionGroup>
+
+## Running evals
+
+<AccordionGroup>
+  <Accordion title="What do I need to run Malm?">
+    macOS or glibc Linux, Node.js 22.14+ and npm 11+, Git, Docker with Buildx and 6 GiB of memory,
+    and an `ANTHROPIC_API_KEY`. See the [Quickstart](/getting-started).
+  </Accordion>
+  <Accordion title="Which agents and models can I test with?">
+    The local server runs Claude Code. List several Claude models in one eval to compare them.
+  </Accordion>
+  <Accordion title="Can I use my ChatGPT or Claude subscription instead of an API key?">
+    Not yet. Plan sign-in is coming soon; see the [Roadmap](/roadmap). Use an API key for now.
+  </Accordion>
+  <Accordion title="How long does an eval take?">
+    The first `malm server up` takes the longest because it builds images. After that, a small eval
+    with a few trials usually finishes in minutes.
+  </Accordion>
+  <Accordion title="What does an eval cost?">
+    Malm is free. You pay your model provider for the tokens the agents use. The preview
+    (`--dry-run`) shows the trial count and model allowance before you start.
+  </Accordion>
+  <Accordion title="How does Malm decide if a task passed?">
+    From recorded evidence only: the commands and tool calls the agent made, and the files it wrote.
+    What the agent says about its own work never counts. See [How a trial is
+    graded](/guides/set-up-an-eval#how-a-trial-is-graded).
+  </Accordion>
+  <Accordion title="A trial is marked ungradable. What does that mean?">
+    The recorded evidence can't prove pass or fail, for example because a log is missing. Ungradable
+    never counts as a pass.
+  </Accordion>
+</AccordionGroup>
+
+## Data and security
+
+<AccordionGroup>
+  <Accordion title="Does Malm send data to you?">
+    No. Malm sends no analytics, crash reports or usage pings. [Network and
+    telemetry](/reference/network-and-telemetry) lists every outbound connection.
+  </Accordion>
+  <Accordion title="Where do my API keys and tokens go?">
+    Model keys stay in the server's private gateway. Product tokens go in
+    [connections](/reference/connections). Neither goes in `eval.json`, in prompts or into the
+    agent's chat.
+  </Accordion>
+  <Accordion title="Can the agent change my real systems?">
+    Each trial runs in its own isolated sandbox, but it can call your product with the credentials
+    you give it. Use a test account with limited permissions.
+  </Accordion>
+</AccordionGroup>
+
+## Help
+
+<AccordionGroup>
+  <Accordion title="Something failed. Where do I look?">
+    Every error prints a stable code. Look it up in [Error codes](/reference/error-codes) or see
+    [Troubleshooting](/reference/troubleshooting).
+  </Accordion>
+  <Accordion title="How do I ask a question or report a bug?">
+    See [Support](/project/support). For a security issue, see [Security](/project/security).
+  </Accordion>
+</AccordionGroup>

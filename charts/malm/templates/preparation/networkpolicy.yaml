@@ -1,0 +1,171 @@
+{{- if .Values.preparation.pods.enabled }}
+{{- $coordinator := include "malm.preparationCoordinatorName" . }}
+# kube-router evaluates these policies after the Service ClusterIP is rewritten
+# to the endpoint, so every peer is a {cidr, port} endpoint list, never a
+# Service ClusterIP.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $coordinator }}
+  namespace: {{ .Values.preparation.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: preparation-coordinator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    # The coordinator creates and stops run pods through the API server.
+    {{- range .Values.preparation.networkPolicy.apiServerEndpoints }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ .port }}
+    {{- end }}
+    # DNS, resolved to endpoint IPs like every other peer (see values.yaml).
+    {{- range .Values.preparation.networkPolicy.dnsEndpoints }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - protocol: UDP
+          port: {{ .port }}
+        - protocol: TCP
+          port: {{ .port }}
+    {{- end }}
+---
+# B1 sets malm.io/preparation-network: none on a run pod started with
+# --network none; this policy makes the denial explicit instead of relying only
+# on the namespace default-deny.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "malm.fullname" . }}-preparation-run-no-network
+  namespace: {{ .Values.preparation.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      malm.io/preparation-network: none
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress: []
+---
+# B1 sets malm.io/preparation-network: networked on the run pods that need
+# public network (git clone, package metadata): 443/80 everywhere except the
+# private ranges, plus DNS only to the listed endpoints.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "malm.fullname" . }}-preparation-run-networked
+  namespace: {{ .Values.preparation.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      malm.io/preparation-network: networked
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with .Values.preparation.networkPolicy.privateExcept }}
+            except:
+              {{- range . }}
+              - {{ . | quote }}
+              {{- end }}
+            {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+    {{- range .Values.preparation.networkPolicy.dnsEndpoints }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - protocol: UDP
+          port: {{ .port }}
+        - protocol: TCP
+          port: {{ .port }}
+    {{- end }}
+---
+# Complete denial in the builder namespace. The static builder policy below is
+# the only allowance: it gives the builder the same public-web and DNS egress as
+# a networked run pod. Nothing else in this namespace can reach the BuildKit pod
+# or open egress; the controller reaches the builder's daemon only through the
+# Kubernetes API (exec), over the builder's private Unix socket, so the pod
+# needs no ingress. The builder holds no registry credential: it streams its
+# OCI output back to the coordinator, which hands the tar to the controller; the
+# controller's registry.py pushes it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .Values.preparation.builder.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress: []
+---
+# The controller enters the builder over the Kubernetes API. The builder needs no pod ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "malm.fullname" . }}-preparation-builder
+  namespace: {{ .Values.preparation.builder.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: preparation-builder
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with .Values.preparation.networkPolicy.privateExcept }}
+            except:
+              {{- range . }}
+              - {{ . | quote }}
+              {{- end }}
+            {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+    {{- range .Values.preparation.networkPolicy.dnsEndpoints }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - protocol: UDP
+          port: {{ .port }}
+        - protocol: TCP
+          port: {{ .port }}
+    {{- end }}
+{{- end }}

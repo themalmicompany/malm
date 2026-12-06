@@ -1,0 +1,36 @@
+# gitleaks fingerprints (path:rule:line) for values checked by hand and found
+# not to be secrets. One entry per finding, with the reason above it. See
+# .github/scripts/export-public.md#verify-an-export before adding a line.
+
+# Test fixture: the matched value is the model name in the credentials matrix, not a key.
+apps/evals/src/execution/harbor/tests/test_direct_credentials.py:generic-api-key:26
+# Test fixture: the matched value is a checkpoint key in a saved artifact, not a key.
+tests/flows/analysis/download-report.test.ts:generic-api-key:266
+
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:25
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:165
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:225
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:265
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:691
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:706
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:719
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:1749
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:2015
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:2542
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:2562
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:2582
+# Model name in a pricing snapshot (source_model_key), not a key.
+apps/api/src/evals/model-gateway/prices.snapshot.ts:generic-api-key:2816
+tests/api/built-in-auth-roles.integration.test.ts:generic-api-key:155

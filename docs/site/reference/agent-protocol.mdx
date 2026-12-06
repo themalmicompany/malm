@@ -1,0 +1,24 @@
+---
+title: 'Agent protocol'
+description: 'How an agent should drive the Malm CLI.'
+---
+
+Add `--json` to every command an agent runs. Each result says what to do next.
+
+```bash
+malm --json eval setup --config ./eval.json
+malm --json eval execute --evaluation EVAL_ID --dry-run
+malm --json eval execute --evaluation EVAL_ID
+malm --json execution results --evaluation EVAL_ID --execution EXECUTION_ID --check
+```
+
+## What to do with each result
+
+| Result             | Next step                                         |
+| ------------------ | ------------------------------------------------- |
+| Success            | Follow `next_action`.                             |
+| Needs input        | Fill in the named `eval.json` field or file.      |
+| Validation failure | Fix the named field, then run `eval setup` again. |
+| Execution finished | Read the evidence before deciding anything.       |
+
+Never guess a package, build script, credential or pass result from incomplete output.

@@ -1,0 +1,50 @@
+{{- if and .Values.controller.enabled .Values.trials.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.trials.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    # The Harbor adapter refuses a trial namespace that does not enforce this.
+    pod-security.kubernetes.io/enforce: restricted
+    {{- with .Values.trials.podSecurityEnforceVersion }}
+    pod-security.kubernetes.io/enforce-version: {{ . | quote }}
+    {{- end }}
+{{- end }}
+{{- if .Values.controller.enabled }}
+---
+# The controller and the Harbor adapter read this exact policy name before any
+# placement.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .Values.trials.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress: []
+{{- end }}
+{{- if and .Values.controller.enabled .Values.trials.storageClass.create }}
+---
+# Local k3d relaxation: production installs the Rawfile CSI StorageClass named
+# malm-trial-disk (preallocated ext4, a hard disk boundary). local-path has no
+# hard disk limit. The runtime hardcodes the name malm-trial-disk, so this
+# reuses it rather than adding a second name.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: malm-trial-disk
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+provisioner: {{ .Values.trials.storageClass.provisioner }}
+reclaimPolicy: {{ .Values.trials.storageClass.reclaimPolicy }}
+volumeBindingMode: {{ .Values.trials.storageClass.volumeBindingMode }}
+{{- end }}

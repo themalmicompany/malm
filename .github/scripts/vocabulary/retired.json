@@ -1,0 +1,93 @@
+[
+  {
+    "id": "run-id",
+    "pattern": "(?<![A-Za-z0-9])runs?(_ids?|Ids?)(?![a-z0-9])",
+    "replacement": "execution$1"
+  },
+  {
+    "id": "run-type",
+    "pattern": "(?<![A-Za-z0-9])Run([A-Z][A-Za-z0-9]*)",
+    "replacement": "Execution$1"
+  },
+  {
+    "id": "runs-identifier",
+    "pattern": "(?<![A-Za-z0-9])(?!(?:should|can|will|must|may|to|before|dry)Runs?)([A-Za-z][A-Za-z0-9_]*)Run(?!As(?![a-z]))(s?)((?:[A-Z][A-Za-z0-9]*|_[A-Za-z0-9_]+)?)(?![a-z])",
+    "replacement": "$1Execution$2$3"
+  },
+  {
+    "id": "runs-path",
+    "pattern": "(?<!actions)(['\"/])runs(['\"/])",
+    "replacement": "$1executions$2"
+  },
+  {
+    "id": "judge",
+    "pattern": "(?<![A-Za-z0-9])judg(?:(e)(?![a-z])(s?)|e(s)(?![a-z])|(ed)(?![a-z])|(ing)(?![a-z])|e?ments?(?![a-z]))((?:[A-Z][A-Za-z0-9]*|_[A-Za-z0-9_]+)?)(?![a-z0-9])",
+    "replacement": "review$2$3$4$5$6"
+  },
+  {
+    "id": "judge-type",
+    "pattern": "(?<![A-Za-z0-9])([A-Za-z0-9_]*)Judg(?:(e)(?![a-z])(s?)|e(s)(?![a-z])|(ed)(?![a-z])|(ing)(?![a-z])|e?ments?(?![a-z]))((?:[A-Z][A-Za-z0-9]*|_[A-Za-z0-9_]+)?)(?![a-z0-9])",
+    "replacement": "$1Review$3$4$5$6$7"
+  },
+  {
+    "id": "judge-constant",
+    "pattern": "(?<![A-Za-z0-9])([A-Za-z0-9_]*)JUDG(?:(E)(?![a-z])(S?)|E(S)(?![a-z])|(ED)(?![a-z])|(ING)(?![a-z])|E?MENTS?(?![a-z]))((?:[A-Z][A-Z0-9]*|_[A-Z0-9_]+)?)(?![a-z0-9])",
+    "replacement": "$1REVIEW$3$4$5$6$7"
+  },
+  {
+    "id": "assessment",
+    "pattern": "(?<![A-Za-z0-9])assessment(s?)((?:[A-Z][A-Za-z0-9]*|_[A-Za-z0-9_]+)?)(?![a-z0-9])",
+    "replacement": "grade$1$2"
+  },
+  {
+    "id": "assessment-type",
+    "pattern": "(?<![A-Za-z0-9])([A-Za-z0-9_]*)Assessment(s?)((?:[A-Z][A-Za-z0-9]*|_[A-Za-z0-9_]+)?)(?![a-z0-9])",
+    "replacement": "$1Grade$2$3"
+  },
+  {
+    "id": "clerk-field",
+    "pattern": "(?<![A-Za-z0-9])clerk_([a-z][a-z0-9_]*)",
+    "replacement": "$1"
+  },
+  {
+    "id": "clerk",
+    "pattern": "(?<![A-Za-z0-9])clerk(s?)(?![_A-Za-z0-9])",
+    "replacement": "organization$1"
+  },
+  {
+    "id": "clerk-org",
+    "pattern": "(?<![A-Za-z0-9])clerkOrg([A-Za-z0-9]*)(?![a-z0-9])",
+    "replacement": "org$1"
+  },
+  {
+    "id": "clerk-prefix",
+    "pattern": "(?<![A-Za-z0-9])clerk(?!Org)([A-Z][A-Za-z0-9]*)(?![a-z0-9])",
+    "replacement": "$1",
+    "lowercaseFirst": true
+  },
+  {
+    "id": "clerk-type",
+    "pattern": "(?<![A-Za-z0-9])([A-Za-z0-9_]*)Clerk([A-Z][A-Za-z0-9]*)?(?![a-z0-9])",
+    "replacement": "$1$2"
+  },
+  {
+    "id": "coding-agent",
+    "pattern": "(?<![A-Za-z0-9])coding[-_]?[aA]gent(s?)((?:[A-Z][A-Za-z0-9]*|_[A-Za-z0-9_]+)?)(?![a-z0-9])",
+    "replacement": "agent$1$2"
+  },
+  {
+    "id": "coding-agent-type",
+    "pattern": "(?<![A-Za-z0-9])([A-Za-z0-9_]*)Coding[-_]?Agent(s?)((?:[A-Z][A-Za-z0-9]*|_[A-Za-z0-9_]+)?)(?![a-z0-9])",
+    "replacement": "$1Agent$2$3"
+  },
+  {
+    "id": "coding-agent-constant",
+    "pattern": "(?<![A-Za-z0-9])([A-Za-z0-9_]*)CODING[-_]?AGENT(S?)(?![a-z0-9])",
+    "replacement": "$1AGENT$2"
+  },
+  {
+    "id": "review-expectation",
+    "pattern": "(?<![A-Za-z0-9])review_expectation(s?)(?![A-Za-z0-9])",
+    "replacement": "expectation$1"
+  }
+]

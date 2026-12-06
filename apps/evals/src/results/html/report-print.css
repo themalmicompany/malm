@@ -1,0 +1,76 @@
+@page {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+@media print {
+  .print-context {
+    display: block;
+  }
+  :root,
+  :root.dark {
+    color-scheme: light;
+    --surface: #faf9f6;
+    --ink: #292929;
+    --muted: #5d5d5d;
+    --line: #e9e7e1;
+    --wash: #eae8e3;
+    --good: #176440;
+    --bad: #b44435;
+    --warn: #986813;
+  }
+
+  body,
+  main {
+    background: var(--surface);
+  }
+
+  main {
+    max-width: none;
+    min-height: 0;
+    padding: 0;
+    display: block;
+  }
+
+  .header-actions,
+  .theme-row,
+  .info-tip,
+  .outcome-info,
+  .result-action,
+  .toolbar,
+  .pagination,
+  #empty,
+  dialog,
+  footer details {
+    display: none !important;
+  }
+
+  footer {
+    justify-content: flex-end;
+  }
+
+  .table-wrap {
+    overflow: visible;
+    max-height: none;
+  }
+  th {
+    position: static;
+    z-index: auto;
+  }
+  .client,
+  .model {
+    display: block;
+  }
+  .client-logo {
+    vertical-align: middle;
+    margin-right: 10px;
+  }
+
+  .scenario-row {
+    display: table-row !important;
+    break-inside: avoid;
+  }
+  .scenario-result {
+    display: block;
+  }
+}

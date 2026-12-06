@@ -1,0 +1,260 @@
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { parseJson } from '@malm/contracts';
+import { createCli } from '../cli.ts';
+import * as presentation from '../presentation.ts';
+import { readClaudeContainerToken } from './container-token.ts';
+import type * as ContainerToken from './container-token.ts';
+
+vi.mock('./container-token.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof ContainerToken>();
+  return {
+    ...actual,
+    readClaudeContainerToken: vi.fn(),
+  };
+});
+
+// Stores a fake session in $CLAUDE_CONFIG_DIR/session; `auth status` reports it with personal fields.
+const FAKE_CLAUDE = `#!/bin/sh
+if [ -n "$CLAUDE_TEST_LOG" ]; then
+  {
+    printf 'argv=%s\\n' "$*"
+    printf 'config_dir=%s\\n' "\${CLAUDE_CONFIG_DIR:-}"
+    printf 'anthropic_api_key=%s\\n' "\${ANTHROPIC_API_KEY-<unset>}"
+    printf 'anthropic_auth_token=%s\\n' "\${ANTHROPIC_AUTH_TOKEN-<unset>}"
+    printf 'oauth_token=%s\\n' "\${CLAUDE_CODE_OAUTH_TOKEN-<unset>}"
+    printf 'base_url=%s\\n' "\${ANTHROPIC_BASE_URL-<unset>}"
+  } >> "$CLAUDE_TEST_LOG"
+fi
+case "$1" in
+  --version)
+    echo "2.1.331 (Claude Code)"
+    ;;
+  auth)
+    case "$2" in
+      status)
+        if [ -f "$CLAUDE_CONFIG_DIR/session" ]; then
+          printf '{"loggedIn":true,"authMethod":"%s","subscriptionType":"max","email":"person@example.com","orgId":"org-secret-id"}\\n' "$(cat "$CLAUDE_CONFIG_DIR/session")"
+        else
+          printf '{"loggedIn":false,"authMethod":"none"}\\n'
+        fi
+        ;;
+      logout)
+        rm -f "$CLAUDE_CONFIG_DIR/session"
+        exit "\${CLAUDE_TEST_LOGOUT_EXIT:-0}"
+        ;;
+    esac
+    ;;
+esac
+exit 0
+`;
+
+const personal = ['person@example.com', 'org-secret-id'];
+
+let workspace: string;
+let home: string;
+let bin: string;
+let logPath: string;
+
+const configDir = (profile = 'default') => join(home, 'agents', 'claude', profile);
+
+const collectWrite = (chunks: string[]) => (chunk: string | Uint8Array) => {
+  chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+  return true;
+};
+
+const runCli = async (argv: string[], mode: 'json' | 'human' = 'json') => {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const out = vi.spyOn(process.stdout, 'write').mockImplementation(collectWrite(stdout));
+  const err = vi.spyOn(process.stderr, 'write').mockImplementation(collectWrite(stderr));
+  try {
+    const program = createCli('/unused-package-root');
+    await program.parseAsync(mode === 'json' ? ['--json', ...argv] : argv, { from: 'user' });
+  } catch (error) {
+    presentation.printError(error instanceof Error ? error : new Error('non-error failure'), mode);
+  } finally {
+    out.mockRestore();
+    err.mockRestore();
+    process.exitCode = undefined;
+  }
+  return { stdout: stdout.join(''), stderr: stderr.join('') };
+};
+
+const connectAction = (profile = 'default') => ({
+  argv: ['malm', 'plan', 'connect', 'claude', '--container-token', '--profile', profile],
+  cwd: process.cwd(),
+});
+
+beforeEach(async () => {
+  workspace = await mkdtemp(join(tmpdir(), 'malm-claude-plan-'));
+  home = join(workspace, 'home');
+  bin = join(workspace, 'bin');
+  logPath = join(workspace, 'claude.log');
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, 'claude'), FAKE_CLAUDE, { mode: 0o755 });
+  await chmod(join(bin, 'claude'), 0o755);
+  vi.stubGlobal('MALM_CLI_VERSION', 'fixture');
+  vi.stubEnv('MALM_HOME', home);
+  vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+  vi.stubEnv('CLAUDE_TEST_LOG', logPath);
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  process.exitCode = undefined;
+  await rm(workspace, { recursive: true, force: true });
+});
+
+test('status reports not_connected without creating the profile', async () => {
+  const result = await runCli(['plan', 'status', 'claude']);
+  expect(parseJson(result.stdout)).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    data: {
+      profile: 'default',
+      state: 'not_connected',
+      auth_method: null,
+      subscription_type: null,
+      claude_version: '2.1.331',
+      container_token_present: false,
+      next_action: connectAction(),
+    },
+  });
+  await expect(stat(configDir())).rejects.toThrow();
+});
+
+test('status reports a connected plan without personal fields', async () => {
+  await mkdir(configDir(), { recursive: true });
+  await writeFile(join(configDir(), 'session'), 'claude.ai');
+  const result = await runCli(['plan', 'status', 'claude']);
+  expect(parseJson(result.stdout)).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    data: {
+      profile: 'default',
+      state: 'connected',
+      auth_method: 'claude.ai',
+      subscription_type: 'max',
+      claude_version: '2.1.331',
+      container_token_present: false,
+      next_action: null,
+    },
+  });
+  for (const value of personal) {
+    expect(`${result.stdout}${result.stderr}`).not.toContain(value);
+  }
+});
+
+test('status reports a non-plan sign-in as wrong_auth_method', async () => {
+  await mkdir(configDir(), { recursive: true });
+  await writeFile(join(configDir(), 'session'), 'console');
+  const result = await runCli(['plan', 'status', 'claude']);
+  expect(parseJson(result.stdout)).toMatchObject({
+    ok: true,
+    data: {
+      state: 'wrong_auth_method',
+      auth_method: 'console',
+      next_action: {
+        argv: ['malm', 'plan', 'disconnect', 'claude', '--profile', 'default', '--yes'],
+      },
+    },
+  });
+});
+
+test('disconnect logs out, removes the profile and a later status is not_connected', async () => {
+  await mkdir(configDir(), { recursive: true });
+  await writeFile(join(configDir(), 'session'), 'claude.ai');
+  const result = await runCli(['plan', 'disconnect', 'claude', '--yes']);
+  expect(parseJson(result.stdout)).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    data: {
+      profile: 'default',
+      state: 'not_connected',
+      logout: 'completed',
+      directory_removed: true,
+    },
+  });
+  await expect(stat(configDir())).rejects.toThrow();
+  const status = await runCli(['plan', 'status', 'claude']);
+  expect(parseJson(status.stdout)).toMatchObject({ data: { state: 'not_connected' } });
+});
+
+test('disconnect in JSON mode requires --yes', async () => {
+  const result = await runCli(['plan', 'disconnect', 'claude']);
+  expect(parseJson(result.stdout)).toMatchObject({
+    ok: false,
+    error: { code: 'CLAUDE_PLAN_CONFIRMATION_REQUIRED' },
+  });
+});
+
+test('a missing claude binary gives a stable code with install guidance', async () => {
+  vi.stubEnv('PATH', join(workspace, 'empty'));
+  const result = await runCli(['plan', 'status', 'claude']);
+  expect(parseJson(result.stdout)).toMatchObject({
+    ok: false,
+    error: {
+      code: 'CLAUDE_PLAN_CLI_MISSING',
+      details: { install: 'npm install --global @anthropic-ai/claude-code' },
+    },
+  });
+});
+
+const containerToken = `sk-ant-oat01-${'a'.repeat(80)}-cli-token-sentinel`;
+
+test('connect --container-token saves the pasted token without printing it', async () => {
+  vi.mocked(readClaudeContainerToken).mockResolvedValueOnce(`${containerToken}\n`);
+  const result = await runCli(['plan', 'connect', 'claude', '--container-token']);
+  expect(parseJson(result.stdout)).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    data: { profile: 'default', state: 'container_token_saved' },
+  });
+  const tokenPath = join(configDir(), 'oauth-token');
+  expect(await readFile(tokenPath, 'utf8')).toStrictEqual(containerToken);
+  expect((await stat(tokenPath)).mode & 0o777).toBe(0o600);
+  expect((await stat(configDir())).mode & 0o777).toBe(0o700);
+  expect(result.stdout.includes(containerToken)).toStrictEqual(false);
+  expect(result.stderr.includes(containerToken)).toStrictEqual(false);
+  expect((await readFile(logPath, 'utf8').catch(() => '')).includes(containerToken)).toStrictEqual(
+    false,
+  );
+  const status = await runCli(['plan', 'status', 'claude']);
+  expect(parseJson(status.stdout)).toMatchObject({
+    data: { container_token_present: true },
+  });
+  expect(status.stdout.includes(containerToken)).toStrictEqual(false);
+  await runCli(['plan', 'disconnect', 'claude', '--yes']);
+  await expect(stat(tokenPath)).rejects.toThrow();
+});
+
+test('the disconnect hint uses the profile that saved the container token', async () => {
+  vi.mocked(readClaudeContainerToken).mockResolvedValue(containerToken);
+  const outputMode = vi.spyOn(presentation, 'outputMode').mockReturnValue('human');
+  try {
+    const { stdout } = await runCli(
+      ['plan', 'connect', 'claude', '--container-token', '--profile', 'work'],
+      'human',
+    );
+    expect(stdout).toContain("'malm' 'plan' 'disconnect' 'claude' '--profile' 'work'");
+    expect(stdout).not.toContain(containerToken);
+  } finally {
+    outputMode.mockRestore();
+  }
+});
+
+test('connect --container-token rejects a non-setup token and keeps the profile clean', async () => {
+  vi.mocked(readClaudeContainerToken).mockResolvedValueOnce('sk-ant-api03-api-key-sentinel');
+  const result = await runCli(['plan', 'connect', 'claude', '--container-token']);
+  expect(parseJson(result.stdout)).toMatchObject({
+    ok: false,
+    error: { code: 'CLAUDE_PLAN_TOKEN_INVALID' },
+  });
+  expect(result.stdout.includes('api-key-sentinel')).toStrictEqual(false);
+  expect(result.stderr.includes('api-key-sentinel')).toStrictEqual(false);
+  await expect(stat(join(configDir(), 'oauth-token'))).rejects.toThrow();
+});

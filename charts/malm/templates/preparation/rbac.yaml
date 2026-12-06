@@ -1,0 +1,95 @@
+{{- if .Values.preparation.pods.enabled }}
+{{- $coordinator := include "malm.preparationCoordinatorName" . }}
+{{- $controller := include "malm.controllerName" . }}
+{{- $namespace := .Values.preparation.namespace }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $coordinator }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preparation-coordinator
+# D2 mounts a projected token explicitly: a projected serviceAccountToken can
+# only name the pod's own ServiceAccount.
+automountServiceAccountToken: false
+---
+# Every rule below serves a preparation call site. No list, watch, secrets,
+# RBAC, exec, wildcards or cluster scope.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $coordinator }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  # create: the run pod for an owned docker run (git clone, package metadata,
+  # probes). get: that pod's state. delete: the UID-checked stop path. The
+  # coordinator tracks the pods it created by name, so it needs neither list
+  # nor watch.
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [create, delete, get]
+  # get: stdout and stderr of the owned run pod.
+  - apiGroups: ['']
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $coordinator }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $coordinator }}
+    namespace: {{ $namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $coordinator }}
+---
+# D2 places and stops the coordinator pod in this namespace. This Role is
+# separate from the trial namespace Role, which stays as it is. It has no
+# NetworkPolicy verbs: every preparation policy is static in this chart and
+# selected by pod labels, and a controller that could write NetworkPolicy could
+# open egress for any pod in the namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $controller }}-preparation
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  # create: the preparation coordinator pod. get/list/watch: placement,
+  # confirmation and the pod watch. delete: the UID-checked stop path.
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [create, delete, get, list, watch]
+  # create: the controller's kubectl exec into the coordinator pod it created
+  # (apps/api/src/evals/executions/controller/runtime/child.ts); the pod UID is
+  # checked before every exec. The coordinator ServiceAccount is unchanged.
+  - apiGroups: ['']
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $controller }}-preparation
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controller }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $controller }}-preparation
+{{- end }}

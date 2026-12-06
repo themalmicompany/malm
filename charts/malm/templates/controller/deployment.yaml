@@ -1,0 +1,421 @@
+{{- if .Values.controller.enabled }}
+{{- $fullname := include "malm.fullname" . }}
+{{- $controller := include "malm.controllerName" . }}
+{{- $controllerImage := include "malm.controllerImage" . }}
+{{- $credentials := include "malm.credentialsSecretName" . }}
+{{- $databaseSecret := include "malm.controllerDatabaseSecretName" . }}
+{{- $childServiceAccount := include "malm.childServiceAccountName" . }}
+{{- $serviceVersion := include "malm.telemetryServiceVersion" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $controller }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+spec:
+  # The controller holds an exclusive flock on its state volume, so a rollout
+  # must never run two replicas at once.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "malm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: controller
+  template:
+    metadata:
+      labels:
+        {{- include "malm.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: controller
+      {{- with .Values.controller.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ $controller }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Keep the controller identity container-scoped. A pod fsGroup would
+      # make the 0400 controller token group-readable, which the controller
+      # refuses, and would rewrite the child token mode.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-database
+          image: {{ include "malm.image" .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              i=0
+              until psql "$CONTROLLER_DATABASE_URL" -tAc "SELECT 1" >/dev/null 2>&1; do
+                i=$((i + 1))
+                if [ "$i" -ge 150 ]; then
+                  echo "controller database did not accept connections after 5 minutes" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+          env:
+            - name: CONTROLLER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $databaseSecret }}
+                  key: {{ .Values.controller.database.key }}
+            - name: HOME
+              value: /tmp
+          resources:
+            {{- include "malm.initResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.controller.database.ca.existingSecret }}
+            - name: database-ca
+              mountPath: /var/lib/malm-controller
+              readOnly: true
+            {{- end }}
+        # The state root must be uid 0, gid malm-runtime (2000) and mode 0750;
+        # a fresh PVC is root:root. CAP_CHOWN is scoped to this one step.
+        - name: prepare-state
+          image: {{ $controllerImage }}
+          imagePullPolicy: {{ .Values.controller.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            {{- if .Values.controller.localInstall }}
+            - |
+              chown 0:2000 /var/lib/malm
+              chmod 0750 /var/lib/malm
+              install -d -o 0 -g 0 -m 0700 /var/lib/malm/work
+              umask 077
+              owner=$(mktemp /var/lib/malm/.owner.XXXXXX)
+              trap 'rm -f -- "$owner"' EXIT
+              printf '{"protocol":"malm_controller_state_v1","controller_id":"%s"}\n' "$CONTROLLER_ID" > "$owner"
+              # Link the complete fact without overwriting an existing owner.
+              ln -T -- "$owner" /var/lib/malm/owner.json ||
+                [ -e /var/lib/malm/owner.json ] || [ -L /var/lib/malm/owner.json ]
+          env:
+            - name: CONTROLLER_ID
+              value: {{ .Values.controller.id | quote }}
+            {{- else }}
+            - chown 0:2000 /var/lib/malm && chmod 0750 /var/lib/malm && install -d -o 0 -g 0 -m 0700 /var/lib/malm/work
+            {{- end }}
+          resources:
+            {{- include "malm.initResources" . | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/malm
+        {{- if .Values.connections.existingSecret }}
+        # The controller pod has no fsGroup and its main container is uid 0, so
+        # the copy runs as uid 0 as well and the 0400 file is owned by its reader.
+        {{- include "malm.connectionKeysInit" (dict "root" . "image" $controllerImage "pullPolicy" .Values.controller.image.pullPolicy "user" 0) | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: controller
+          image: {{ $controllerImage }}
+          imagePullPolicy: {{ .Values.controller.image.pullPolicy }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.controller.metricsPort }}
+              protocol: TCP
+          env:
+            - name: CONTROLLER_ID
+              value: {{ required "controller.id is required when controller.enabled is true." .Values.controller.id | quote }}
+            - name: CONTROLLER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $databaseSecret }}
+                  key: {{ .Values.controller.database.key }}
+            - name: CONTROLLER_DATABASE_CA_PATH
+              value: /var/lib/malm-controller/postgres-ca.crt
+            - name: CONTROLLER_STATE_DIRECTORY
+              value: /var/lib/malm
+            - name: CONTROLLER_CHILD_HOME
+              value: /var/lib/malm/runtime-user
+            # Online child pods may reach only these API server endpoints (FOUND-270).
+            {{- $egress := list }}
+            {{- range .Values.controller.networkPolicy.apiServerEndpoints }}
+            {{- $egress = append $egress (ternary (printf "[%s]:%v" .cidr .port) (printf "%s:%v" .cidr .port) (contains ":" .cidr)) }}
+            {{- end }}
+            - name: CONTROLLER_KUBE_API_EGRESS
+              value: {{ $egress | toJson | quote }}
+            - name: CONTROLLER_CHILD_TOKEN_FILE
+              value: /var/run/secrets/malm-child/token
+            - name: CONTROLLER_NAMESPACE
+              value: {{ .Values.trials.namespace | quote }}
+            - name: LOCAL_PLAN_SECRETS
+              value: {{ ternary "1" "0" .Values.api.localPlanSecrets | quote }}
+            {{- if .Values.preparation.pods.enabled }}
+            - name: CONTROLLER_PREPARATION_NAMESPACE
+              value: {{ .Values.preparation.namespace | quote }}
+            - name: CONTROLLER_PREPARATION_COORDINATOR
+              value: {{ include "malm.preparationCoordinatorName" . | quote }}
+            - name: CONTROLLER_PREPARATION_BUILDER_NAMESPACE
+              value: {{ .Values.preparation.builder.namespace | quote }}
+            - name: CONTROLLER_PREPARATION_BUILDER
+              value: {{ include "malm.preparationBuilderName" . | quote }}
+            # The kubelet pulls the registry-qualified mirror, not the
+            # repository form the chart default carries.
+            - name: CONTROLLER_PREPARATION_BUILDER_IMAGE
+              value: {{ include "malm.preparationBuilderImage" . | quote }}
+            {{- end }}
+            - name: CONTROLLER_TRIAL_APPARMOR
+              value: {{ .Values.controller.trialApparmor | quote }}
+            - name: CONTROLLER_REHEARSAL
+              value: {{ ternary "1" "0" .Values.controller.rehearsal.enabled | quote }}
+            - name: CONTROLLER_LOCAL_INSTALL
+              value: {{ ternary "1" "0" .Values.controller.localInstall | quote }}
+            - name: CONTROLLER_ADMISSION_ENABLED
+              value: {{ ternary "1" "0" .Values.controller.admissionEnabled | quote }}
+            - name: CONTROLLER_RUNTIME_SHA256
+              value: {{ required "controller.runtimeSha256 is required when controller.enabled is true." .Values.controller.runtimeSha256 | quote }}
+            - name: CONTROLLER_COMPUTE_IMAGE
+              value: {{ required "controller.computeImage is required when controller.enabled is true." .Values.controller.computeImage | quote }}
+            - name: CONTROLLER_METRICS_PORT
+              value: {{ .Values.controller.metricsPort | quote }}
+            - name: CONTROLLER_PROTECTED_ADDRESSES
+              value: {{ toJson .Values.controller.protectedAddresses | quote }}
+            {{- if .Values.controller.rehearsal.inputs }}
+            - name: CONTROLLER_REHEARSAL_INPUTS
+              value: {{ .Values.controller.rehearsal.inputs | quote }}
+            {{- end }}
+            {{- if .Values.controller.rehearsal.modelUrl }}
+            - name: CONTROLLER_REHEARSAL_MODEL_URL
+              value: {{ .Values.controller.rehearsal.modelUrl | quote }}
+            {{- end }}
+            {{- if .Values.controller.rehearsal.modelKeySecret.name }}
+            - name: CONTROLLER_REHEARSAL_MODEL_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.controller.rehearsal.modelKeySecret.name }}
+                  key: {{ .Values.controller.rehearsal.modelKeySecret.key }}
+            {{- end }}
+            {{- if .Values.controller.model.baseUrl }}
+            - name: CONTROLLER_MODEL_BASE_URL
+              value: {{ .Values.controller.model.baseUrl | quote }}
+            - name: CONTROLLER_MODEL_CA_FILE
+              value: /var/lib/malm-controller-model/model-ca.crt
+            {{- if .Values.modelGateway.enabled }}
+            # A chart-managed gateway is a Service. Its ClusterIP cannot be named
+            # in a per-trial egress rule after DNAT, so select its namespace.
+            - name: CONTROLLER_MODEL_GATEWAY_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.controller.registry.endpoint }}
+            - name: CONTROLLER_REGISTRY_ENDPOINT
+              value: {{ .Values.controller.registry.endpoint | quote }}
+            - name: CONTROLLER_REGISTRY_CA_FILE
+              value: /var/lib/malm-controller-registry/registry-ca.crt
+            - name: CONTROLLER_REGISTRY_CERT_FILE
+              value: /var/lib/malm-controller-registry-client/registry.crt
+            - name: CONTROLLER_REGISTRY_KEY_FILE
+              value: /var/lib/malm-controller-registry-client/registry.key
+            {{- end }}
+            {{- if .Values.connections.existingSecret }}
+            - name: CONNECTION_KEYS_FILE
+              value: /run/malm/connection-keys.json
+            {{- end }}
+            - name: S3_ENDPOINT
+              value: {{ include "malm.objectStoreEndpoint" . | quote }}
+            - name: S3_REGION
+              value: {{ .Values.objectStore.region | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.objectStore.evidenceBucket | quote }}
+            - name: S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: object-store-access-key-id
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: object-store-secret-access-key
+            {{- if .Values.telemetry.endpoint }}
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ .Values.telemetry.endpoint | quote }}
+            - name: OTEL_SERVICE_VERSION
+              value: {{ $serviceVersion | quote }}
+            {{- if .Values.telemetry.environment }}
+            - name: OTEL_DEPLOYMENT_ENVIRONMENT
+              value: {{ .Values.telemetry.environment | quote }}
+            {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.controller.resources | nindent 12 }}
+          # The controller chowns staged files and the generated child
+          # kubeconfig to gid 2000; CHOWN is the only capability it adds.
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 2000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/malm
+            - name: tmp
+              mountPath: /tmp
+            - name: controller-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            - name: child-token
+              mountPath: /var/run/secrets/malm-child
+              readOnly: true
+            {{- if .Values.connections.existingSecret }}
+            - name: connection-keys
+              mountPath: /run/malm
+              readOnly: true
+            {{- end }}
+            {{- if .Values.controller.database.ca.existingSecret }}
+            - name: database-ca
+              mountPath: /var/lib/malm-controller
+              readOnly: true
+            {{- end }}
+            {{- if .Values.controller.model.baseUrl }}
+            - name: model-ca
+              mountPath: /var/lib/malm-controller-model
+              readOnly: true
+            {{- end }}
+            {{- if .Values.controller.registry.endpoint }}
+            - name: registry-ca
+              mountPath: /var/lib/malm-controller-registry
+              readOnly: true
+            - name: registry-client
+              mountPath: /var/lib/malm-controller-registry-client
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- if .Values.connections.existingSecret }}
+        {{- include "malm.connectionKeysVolumes" . | nindent 8 }}
+        {{- end }}
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ $controller }}-state
+        - name: tmp
+          emptyDir: {}
+        # The pod token is projected from the pod's own ServiceAccount, so it
+        # can never be the narrower child token. 0400 keeps it root-only.
+        - name: controller-token
+          projected:
+            # 0400 octal
+            defaultMode: 256
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+        # A projected token can only come from the pod's own ServiceAccount.
+        # The child token therefore comes from a kubernetes.io/service-account-token
+        # Secret for {{ $childServiceAccount }}; see the chart README for rotation.
+        - name: child-token
+          secret:
+            secretName: {{ $controller }}-child-token
+            # 0444 octal
+            defaultMode: 292
+        {{- if .Values.controller.database.ca.existingSecret }}
+        - name: database-ca
+          secret:
+            secretName: {{ .Values.controller.database.ca.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.controller.database.ca.key }}
+                path: postgres-ca.crt
+        {{- end }}
+        {{- if .Values.controller.model.baseUrl }}
+        - name: model-ca
+          secret:
+            secretName: {{ required "controller.model.ca.existingSecret is required when controller.model.baseUrl is set." .Values.controller.model.ca.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.controller.model.ca.key }}
+                path: model-ca.crt
+        {{- end }}
+        {{- if .Values.controller.registry.endpoint }}
+        # 0400 octal keeps the push certificate root-only, following the
+        # controller token. No process in this pod reads these files yet: the
+        # controller passes the paths to preparation, which still runs outside
+        # the pod (README "Controller scope on current main"). A non-root
+        # preparation pod will need its own mount.
+        - name: registry-ca
+          secret:
+            secretName: {{ .Values.controller.registry.caSecret.name }}
+            # 0400 octal
+            defaultMode: 256
+            items:
+              - key: {{ .Values.controller.registry.caSecret.key }}
+                path: registry-ca.crt
+        - name: registry-client
+          secret:
+            secretName: {{ .Values.controller.registry.clientSecret.name }}
+            # 0400 octal
+            defaultMode: 256
+            items:
+              - key: tls.crt
+                path: registry.crt
+              - key: tls.key
+                path: registry.key
+        {{- end }}
+      {{- with .Values.controller.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $controller }}-state
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+  annotations:
+    # Retain the controller journal and recovery facts across uninstall.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.controller.state.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.controller.state.size }}
+{{- end }}

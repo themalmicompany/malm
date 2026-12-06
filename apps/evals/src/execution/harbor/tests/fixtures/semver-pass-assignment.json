@@ -1,0 +1,16 @@
+{
+  "workspace_directory": "/malm/workspace",
+  "trials": [
+    {
+      "trial_id": "scenario-0-coding-agent-0-repeat-1",
+      "attempt": 1,
+      "scenario_id": "call-semver",
+      "coding_agent_index": 0,
+      "repetition": 1,
+      "model_credential": {
+        "credential_env": "TRIAL_MODEL_KEY",
+        "base_url": "https://gateway.example/v1"
+      }
+    }
+  ]
+}

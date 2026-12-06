@@ -1,0 +1,40 @@
+{
+  "data": {
+    "issue": {
+      "id": "08b9022e-c2a9-4777-9673-02fd3179ca57",
+      "identifier": "MTEST-1",
+      "title": "Synthetic MTEST-1",
+      "description": "Synthetic guarded MTEST verification issue.",
+      "priority": 2,
+      "archivedAt": null,
+      "createdAt": "2026-11-01T00:00:00.000Z",
+      "updatedAt": "2026-11-01T00:00:00.000Z",
+      "state": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "In Progress",
+        "type": "started"
+      },
+      "assignee": null,
+      "team": {
+        "id": "8066a00e-557a-4129-a436-f8ad34403d71",
+        "key": "MTEST"
+      },
+      "project": {
+        "id": "41a87a92-1d03-4d04-ba96-1972e9a877e7",
+        "name": "[TEST ONLY] Malm Evaluation Sandbox"
+      },
+      "labels": {
+        "nodes": [
+          {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "name": "guarded"
+          },
+          {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "name": "fixture"
+          }
+        ]
+      }
+    }
+  }
+}

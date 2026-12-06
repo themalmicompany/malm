@@ -1,0 +1,61 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreBinaries": ["codex", "helm", "systemd-run", "where.exe", "xattr"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "tests/**/*.test.ts",
+        "infra/**/*.test.ts",
+        ".github/**/*.test.ts",
+        ".github/scripts/*.ts",
+        "tests/kubernetes/scheduling/materialize-process.ts"
+      ],
+      "project": ["eslint/**/*.ts", "tests/**/*.ts", "infra/**/*.ts", ".github/**/*.ts"]
+    },
+    "apps/api": {
+      "entry": [
+        "src/auth/lifecycle/main.ts",
+        "src/evals/publication/runtime/main.ts",
+        "src/operations/readiness.ts",
+        "src/evals/model-gateway/sync-prices.ts",
+        "src/evals/model-gateway/generate-price-snapshot.ts",
+        "src/evals/executions/controller/main.ts",
+        "src/evals/model-gateway/main.ts"
+      ],
+      "project": ["**/*.ts"]
+    },
+    "apps/cli": {
+      "entry": ["src/index.ts", "src/postinstall.ts", "tooling/**/*.ts"],
+      "project": ["**/*.ts"],
+      "ignoreDependencies": ["@puppeteer/browsers", "puppeteer-core"]
+    },
+    "apps/evals": {
+      "entry": [
+        "build*.ts",
+        "src/execution/kubernetes/{main,capture,preparation,report,grading,analysis,linear-inspector}.ts",
+        "src/preparation/main.ts",
+        "src/preparation/docker/build/preparation-builder.ts",
+        "src/preparation/projects/snapshot-public-git.ts",
+        "src/runtime/disk/kernel-main.ts",
+        "src/results/html/report.ts",
+        "src/results/html/report-app/report-views.ts",
+        "src/agents/codex/mcp-readiness.ts",
+        "src/evidence/cli-recorder/cli-recorder.ts",
+        "src/execution/proxies/{http-mcp-forwarder,mcp-forwarder}.ts",
+        "src/preparation/interfaces/mcp-readiness/inspect-{http,stdio}.ts",
+        "src/execution/connections/files.ts",
+        "src/**/*.browser.ts"
+      ],
+      "project": ["**/*.ts"],
+      "ignoreDependencies": ["@modelcontextprotocol/sdk"]
+    },
+    "packages/*": {
+      "project": ["**/*.ts"],
+      "ignoreDependencies": ["npm", "@aws-sdk/lib-storage"]
+    }
+  },
+  "rules": {
+    "duplicates": "off"
+  }
+}

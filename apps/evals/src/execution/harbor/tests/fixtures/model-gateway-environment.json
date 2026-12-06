@@ -1,0 +1,13 @@
+{
+  "kubeconfig": "/var/run/malm/kubeconfig",
+  "namespace": "malm-trials",
+  "image": "registry.example/malm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "controller_managed": true,
+  "model_gateway": {
+    "address": "10.43.0.10",
+    "port": 3110,
+    "namespace": "malm",
+    "component": "model-gateway"
+  },
+  "model_ca": "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ2VydGlmaWNhdGVGaXh0dXJlMIIB\n-----END CERTIFICATE-----"
+}

@@ -1,0 +1,35 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "src/agents/codex/mcp-readiness.ts",
+    "src/evidence/cli-recorder/cli-recorder.ts",
+    "src/execution/proxies/http-mcp-forwarder.ts",
+    "src/execution/proxies/mcp-forwarder.ts",
+    "src/preparation/interfaces/mcp-readiness/inspect-http.ts",
+    "src/preparation/interfaces/mcp-readiness/inspect-stdio.ts",
+    "src/results/html/report.ts",
+    "src/results/html/report-app/report-views.ts",
+    "src/results/html/report-app/reader.browser.ts"
+  ],
+  "references": [
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/os-compat"
+    },
+    {
+      "path": "../../packages/eval-contracts"
+    },
+    {
+      "path": "../../packages/http-client"
+    }
+  ]
+}

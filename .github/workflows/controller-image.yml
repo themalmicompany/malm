@@ -1,0 +1,112 @@
+name: Controller image
+
+on:
+  pull_request:
+    paths:
+      - apps/api/controller.Dockerfile.dockerignore
+      - .github/workflows/controller-image.yml
+      - apps/api/controller.Dockerfile
+      - apps/api/scripts/**
+      - apps/api/src/**
+      - apps/api/build.ts
+      - apps/api/deployment/**
+      - apps/api/esbuild.ts
+      - apps/api/package.json
+      - apps/api/tsconfig.json
+      - apps/evals/**
+      - infra/kubernetes/preparation/Dockerfile*
+      - infra/kubernetes/preparation/smoke-test-builder.sh
+      - packages/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+  push:
+    branches: [main]
+    paths:
+      - apps/api/controller.Dockerfile.dockerignore
+      - .github/workflows/controller-image.yml
+      - apps/api/controller.Dockerfile
+      - apps/api/scripts/**
+      - apps/api/src/**
+      - apps/api/build.ts
+      - apps/api/deployment/**
+      - apps/api/esbuild.ts
+      - apps/api/package.json
+      - apps/api/tsconfig.json
+      - apps/evals/**
+      - infra/kubernetes/preparation/Dockerfile*
+      - infra/kubernetes/preparation/smoke-test-builder.sh
+      - packages/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+
+permissions:
+  contents: read
+
+concurrency:
+  # Superseded pull-request runs are cancelled; main runs stay isolated.
+  group: controller-image-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # No repository secrets, cloud credentials, private network access or
+    # registry access are needed.
+    # GitHub-hosted only: npm pack fails in a self-hosted BuildKit.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Free runner disk for the image smoke tests
+        run: |
+          df -h / "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
+          df -h / "$RUNNER_TEMP"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.21.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+          cache: pnpm
+
+      - name: Build the controller image
+        run: |
+          mkdir "$RUNNER_TEMP/controller-artifacts"
+          apps/api/scripts/build-controller-image.sh --no-runtime-images --artifact-dir "$RUNNER_TEMP/controller-artifacts"
+
+      - name: Smoke-test the controller image
+        run: apps/api/scripts/smoke-test-controller-image.sh malm/controller:dev
+
+      - name: Build the preparation builder image
+        run: >-
+          docker build --file infra/kubernetes/preparation/Dockerfile
+          --tag malm/preparation-builder:ci "$RUNNER_TEMP/controller-artifacts/.local/eval-artifact"
+
+      - name: Smoke-test the preparation builder image
+        run: |
+          docker run --rm --entrypoint /bin/sh malm/preparation-builder:ci -ec '
+            test "$(id -u):$(id -g)" = 1000:1000
+            test "$(node --version)" = v22.23.5
+            python3 --version
+            buildctl --version
+            rootlesskit --version
+            git --version
+            printf "%s  build-manifest.json\n" "$(cat build-manifest.sha256)" | sha256sum -c -
+            test ! -w dist
+            test -z "$(find /opt/malm/eval -writable -print -quit)"
+            # fusermount3 (fuse-overlayfs) is the only setuid binary; newuidmap/newgidmap are setcap cap_setuid/cap_setgid.
+            test "$(find / -xdev -perm -4000 -type f 2>/dev/null | sort)" = "/usr/bin/fusermount3"
+            node --check dist/controller-prepare.js
+          '
+
+      - name: Exercise the preparation builder
+        run: bash infra/kubernetes/preparation/smoke-test-builder.sh malm/preparation-builder:ci

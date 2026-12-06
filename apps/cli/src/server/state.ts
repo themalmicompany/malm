@@ -1,0 +1,95 @@
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { CliError } from '../errors.ts';
+import { writeFileAtomic } from '../files.ts';
+import { errorCode } from '@malm/os-compat';
+import { serverStateSchema, type ServerState } from './server.schema.ts';
+
+/** Same CLI state root as the credential profile index; no second store. */
+const malmHome = (): string => resolve(process.env['MALM_HOME'] ?? join(homedir(), '.malm'));
+
+/**
+ * Hold a process-scoped write lock from the first state read through the last
+ * write. The lock file lives beside the server directory so down can remove
+ * the server files without allowing another process to bypass a live lock.
+ */
+export const withServerMutationLock = async <T>(action: () => Promise<T>): Promise<T> => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const root = malmHome();
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const lock = new DatabaseSync(join(root, 'server.lock'));
+  try {
+    try {
+      lock.exec('BEGIN IMMEDIATE');
+    } catch (error) {
+      // SQLite returns primary result code 5 for a competing write transaction.
+      if (
+        errorCode(error) === 'ERR_SQLITE_ERROR' &&
+        typeof error === 'object' &&
+        error !== null &&
+        'errcode' in error &&
+        error.errcode === 5
+      ) {
+        throw new CliError({
+          code: 'SERVER_MUTATION_BUSY',
+          message: 'Another local server command is already running.',
+          hint: 'Wait for it to finish, then retry.',
+        });
+      }
+      throw error;
+    }
+    return await action();
+  } finally {
+    lock.close();
+  }
+};
+
+export const serverDirectory = (): string => join(malmHome(), 'server');
+export const serverStatePath = (): string => join(serverDirectory(), 'state.json');
+export const serverKubeconfigPath = (): string => join(serverDirectory(), 'kubeconfig');
+
+/** True when a file exists; used before mounting a user kubeconfig or running an installed script. */
+export const pathIsFile = async (path: string): Promise<boolean> =>
+  stat(path)
+    .then((entry) => entry.isFile())
+    .catch(() => false);
+
+export const hasServerKubeconfig = async (): Promise<boolean> => pathIsFile(serverKubeconfigPath());
+
+/** Read the CLI's own server record; a missing record means nothing to own. */
+export const readServerState = async (): Promise<ServerState | undefined> => {
+  let contents: string;
+  try {
+    contents = await readFile(serverStatePath(), 'utf8');
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') {
+      return undefined;
+    }
+    throw error;
+  }
+  try {
+    return serverStateSchema.parse(JSON.parse(contents));
+  } catch {
+    throw new CliError({
+      code: 'SERVER_STATE_INVALID',
+      message: 'The local server record is unreadable.',
+      hint: `Inspect ${serverStatePath()}. If no local server is running, remove that file together with ${serverKubeconfigPath()} and remove any leftover k3d-malm containers with Docker.`,
+    });
+  }
+};
+
+export const writeServerState = async (state: ServerState): Promise<void> =>
+  writeFileAtomic(serverStatePath(), `${JSON.stringify(state, null, 2)}\n`);
+
+/** Write the kubeconfig with an explicit private mode; never touch ~/.kube/config. */
+export const writeServerKubeconfig = async (contents: string): Promise<string> => {
+  const path = serverKubeconfigPath();
+  await writeFileAtomic(path, contents);
+  return path;
+};
+
+/** Remove only the CLI-owned server directory. */
+export const removeServerFiles = async (): Promise<void> => {
+  await rm(serverDirectory(), { recursive: true, force: true });
+};

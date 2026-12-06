@@ -1,0 +1,9 @@
+{
+  "name": "malm-mcp-readiness-check",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0"
+  }
+}

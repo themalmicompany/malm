@@ -1,0 +1,10 @@
+{
+  "name": "malm-local-eval-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "bin": {
+    "malm-local-fixture": "./index.js"
+  }
+}

@@ -1,0 +1,66 @@
+---
+title: 'Run an eval'
+description: 'Preview, run and follow an eval.'
+sidebarTitle: 'Run an eval'
+---
+
+import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+
+<AgentPrompt
+  page="/guides/run-an-eval"
+  prompt="Run my Malm eval. Preview it first and tell me the trial count, the model allowance and any blockers. Help me fix blockers. Ask me before starting the real run. Then watch it until every trial is graded, and tell me where to read the results."
+/>
+
+First [set up the eval](/guides/set-up-an-eval) and note its eval ID.
+
+<Steps>
+  <Step title="Preview">
+    ```bash
+    malm eval execute --evaluation EVAL_ID --dry-run
+    ```
+
+    Shows the trial count, the model allowance and anything blocking. Starts nothing.
+
+  </Step>
+  <Step title="Run">
+    ```bash
+    malm eval execute --evaluation EVAL_ID
+    ```
+
+    Prints the execution ID.
+
+  </Step>
+  <Step title="Follow">
+    ```bash
+    malm execution watch --evaluation EVAL_ID --execution EXECUTION_ID
+    ```
+
+    Waits until every trial is graded. Then see [Results and insights](/guides/results-and-insights).
+
+  </Step>
+</Steps>
+
+## Options
+
+| Command or option           | What it does                           |
+| --------------------------- | -------------------------------------- |
+| `--trial <id>`              | Run only this trial. Repeat for more.  |
+| `--receipt <file>`          | Save a private receipt of the request. |
+| `--resume <file>`           | Retry a request whose answer was lost. |
+| `watch ... --once`          | Check once without waiting.            |
+| `malm execution trials ...` | List trials.                           |
+| `malm execution cancel ...` | Stop the execution.                    |
+
+<Warning>
+  If `execute` fails with no clear answer, don't start again. Retry with `--resume` and the receipt,
+  so the eval doesn't run twice.
+</Warning>
+
+## Common problems
+
+| Problem                            | Fix                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Preview shows a blocker            | Fix it, run `malm eval setup` again, preview again.                                               |
+| Setup rejects a field              | Fix the field it names. See the [eval.json reference](/reference/eval-json).                      |
+| A requirement is always ungradable | Check it matches calls the interface really makes. Don't mix CLI and MCP steps in one `sequence`. |
+| A valid command fails a check      | Add that form of the command to `any_of`.                                                         |

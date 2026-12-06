@@ -1,0 +1,33 @@
+Malm product plane installed as {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+Services:
+  - API (public)     {{ include "malm.fullname" . }}-api:{{ .Values.api.service.port }}
+  - API (private)    {{ include "malm.fullname" . }}-api-private:{{ .Values.api.privatePort }}
+{{- if .Values.postgresql.enabled }}
+  - PostgreSQL       {{ include "malm.postgresHost" . }}:5432
+{{- end }}
+{{- if .Values.redis.enabled }}
+  - Redis            {{ include "malm.redisHost" . }}:6379
+{{- end }}
+{{- if .Values.objectStore.enabled }}
+  - Object store     {{ include "malm.objectStoreHost" . }}:8333
+{{- end }}
+{{- if .Values.modelGateway.enabled }}
+  - Model gateway    {{ include "malm.modelGatewayServiceName" . }}:{{ .Values.modelGateway.port }} (TLS)
+{{- end }}
+
+No ingress is installed by this chart. Reach the API with a port forward:
+
+  kubectl --context <explicit-context> -n {{ .Release.Namespace }} \
+    port-forward svc/{{ include "malm.fullname" . }}-api {{ .Values.api.service.port }}:{{ .Values.api.service.port }}
+
+Migrations run with the release on install and as a pre-upgrade hook on
+upgrade. The API waits for the schema before it starts.
+
+{{- if .Values.modelGateway.enabled }}
+The model gateway certificate was generated at install and is kept on upgrade.
+Read its CA for the controller trust file with:
+
+  kubectl --context <explicit-context> -n {{ .Release.Namespace }} \
+    get secret {{ include "malm.modelGatewayTlsSecretName" . }} -o jsonpath='{.data.ca\.crt}' | base64 -d
+{{- end }}

@@ -1,0 +1,19 @@
+{
+  "name": "@malm/http-client",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/src/client.js",
+    "./public-destination": "./dist/src/public-destination.js"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@malm/os-compat": "workspace:*",
+    "axios": "1.21.1"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "forbidden": [
+    {
+      "name": "no-circular-dependencies",
+      "severity": "error",
+      "from": {},
+      "to": {
+        "circular": true
+      }
+    },
+    {
+      "name": "contracts-is-a-dependency-leaf",
+      "severity": "error",
+      "from": {
+        "path": "^packages/contracts/"
+      },
+      "to": {
+        "path": "^(apps|packages)/(?!contracts/)"
+      }
+    },
+    {
+      "name": "evaluation-domain-does-not-import-runtime",
+      "severity": "error",
+      "from": {
+        "path": "^packages/eval-contracts/"
+      },
+      "to": {
+        "path": "^(apps/|packages/(?!contracts/|eval-contracts/))"
+      }
+    },
+    {
+      "name": "clients-and-execution-do-not-import-evals-backend",
+      "severity": "error",
+      "from": {
+        "path": "^(apps/(cli|evals)/|packages/eval-contracts/)"
+      },
+      "to": {
+        "path": "^apps/api/src/evals/",
+        "pathNot": "^apps/api/src/evals/results/http/"
+      }
+    },
+    {
+      "name": "cli-does-not-import-server-packages",
+      "comment": "The CLI talks to the server over HTTP and must not bundle server packages.",
+      "severity": "error",
+      "from": {
+        "path": "^apps/cli/"
+      },
+      "to": {
+        "path": "^(apps/api/|packages/object-storage/)"
+      }
+    },
+    {
+      "name": "shared-infrastructure-does-not-import-apps-or-features",
+      "severity": "error",
+      "from": {
+        "path": "^packages/(http-client|object-storage)/"
+      },
+      "to": {
+        "path": "^apps/"
+      }
+    }
+  ],
+  "options": {
+    "doNotFollow": {
+      "path": "node_modules"
+    },
+    "tsConfig": {
+      "fileName": "tsconfig.base.json"
+    },
+    "exclude": {
+      "path": "(^|/)(dist|node_modules)/"
+    }
+  }
+}

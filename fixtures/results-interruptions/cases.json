@@ -1,0 +1,344 @@
+{
+  "quota": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000201",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:30.000Z",
+      "exception_info": {
+        "exception_type": "ApiUsageLimitError",
+        "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: SENTINEL_QUOTA_OUTPUT\nstderr: "
+      },
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": {
+            "exception_type": "ApiUsageLimitError",
+            "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: SENTINEL_QUOTA_OUTPUT\nstderr: "
+          },
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:29.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 101,
+            "n_output_tokens": 202,
+            "n_cache_tokens": 303,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_QUOTA_THREAD\"}",
+      "{\"type\":\"turn.started\"}",
+      "{\"type\":\"turn.failed\",\"error\":{\"message\":\"You've hit your usage limit. Try again at 3:00 PM.\"}}"
+    ]
+  },
+  "revoked": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000202",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:30.000Z",
+      "exception_info": {
+        "exception_type": "NonZeroAgentExitCodeError",
+        "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: {\"type\":\"turn.failed\",\"error\":{\"message\":\"unexpected status 401 Unauthorized: SENTINEL_REVOKED_OUTPUT\"}}\nstderr: "
+      },
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": {
+            "exception_type": "NonZeroAgentExitCodeError",
+            "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: {\"type\":\"turn.failed\",\"error\":{\"message\":\"unexpected status 401 Unauthorized: SENTINEL_REVOKED_OUTPUT\"}}\nstderr: "
+          },
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:29.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 111,
+            "n_output_tokens": 222,
+            "n_cache_tokens": 333,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_REVOKED_THREAD\"}",
+      "{\"type\":\"turn.started\"}",
+      "{\"type\":\"error\",\"message\":\"Reconnecting... 2/5 (unexpected status 401 Unauthorized: SENTINEL_REVOKED_OUTPUT)\"}",
+      "{\"type\":\"error\",\"message\":\"unexpected status 401 Unauthorized: SENTINEL_REVOKED_OUTPUT\"}",
+      "{\"type\":\"turn.failed\",\"error\":{\"message\":\"unexpected status 401 Unauthorized: SENTINEL_REVOKED_OUTPUT\"}}"
+    ]
+  },
+  "cancelled": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000203",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:10.000Z",
+      "exception_info": null,
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": null,
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:09.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 121,
+            "n_output_tokens": 232,
+            "n_cache_tokens": 343,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_CANCELLED_THREAD\"}",
+      "{\"type\":\"turn.started\"}"
+    ]
+  },
+  "plan-completed": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000204",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:10.000Z",
+      "exception_info": null,
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": null,
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:09.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 141,
+            "n_output_tokens": 252,
+            "n_cache_tokens": 363,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_PLAN_THREAD\"}",
+      "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":141,\"output_tokens\":252}}"
+    ]
+  },
+  "api-key-completed": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000205",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:10.000Z",
+      "exception_info": null,
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": null,
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:09.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 151,
+            "n_output_tokens": 262,
+            "n_cache_tokens": 373,
+            "cost_usd": 1.2345
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_API_KEY_THREAD\"}",
+      "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":151,\"output_tokens\":262}}"
+    ]
+  },
+  "unrelated": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000206",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:30.000Z",
+      "exception_info": {
+        "exception_type": "NonZeroAgentExitCodeError",
+        "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: SENTINEL_UNRELATED_OUTPUT\nstderr: "
+      },
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": {
+            "exception_type": "NonZeroAgentExitCodeError",
+            "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: SENTINEL_UNRELATED_OUTPUT\nstderr: "
+          },
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:29.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 161,
+            "n_output_tokens": 272,
+            "n_cache_tokens": 383,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_UNRELATED_THREAD\"}",
+      "{\"type\":\"turn.started\"}",
+      "{\"type\":\"turn.failed\",\"error\":{\"message\":\"unexpected status 500 Internal Server Error\"}}"
+    ]
+  },
+  "prose-only": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000207",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:30.000Z",
+      "exception_info": {
+        "exception_type": "ApiRateLimitError",
+        "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: 429 Too Many Requests; the target said refresh token and usage limit\nstderr: "
+      },
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": {
+            "exception_type": "ApiRateLimitError",
+            "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: 429 Too Many Requests; the target said refresh token and usage limit\nstderr: "
+          },
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:29.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 171,
+            "n_output_tokens": 282,
+            "n_cache_tokens": 393,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_PROSE_ONLY_THREAD\"}",
+      "{\"type\":\"turn.started\"}"
+    ]
+  },
+  "retried-then-unrelated": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000208",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:30.000Z",
+      "exception_info": {
+        "exception_type": "AgentTimeoutError",
+        "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: SENTINEL_RETRIED_OUTPUT\nstderr: "
+      },
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": {
+            "exception_type": "AgentTimeoutError",
+            "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: SENTINEL_RETRIED_OUTPUT\nstderr: "
+          },
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:29.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 181,
+            "n_output_tokens": 292,
+            "n_cache_tokens": 403,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_RETRIED_THREAD\"}",
+      "{\"type\":\"turn.started\"}",
+      "{\"type\":\"error\",\"message\":\"Reconnecting... 1/5 (exceeded retry limit, last status: 429 Too Many Requests)\"}",
+      "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"SENTINEL_RETRIED_OUTPUT\"}}"
+    ]
+  },
+  "model-unavailable": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000210",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:30.000Z",
+      "exception_info": {
+        "exception_type": "NonZeroAgentExitCodeError",
+        "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: {\"type\":\"turn.failed\",\"error\":{\"message\":\"{\\\"type\\\":\\\"error\\\",\\\"status\\\":400,\\\"error\\\":{\\\"type\\\":\\\"invalid_request_error\\\",\\\"message\\\":\\\"The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.\\\",\\\"code\\\":\\\"model_not_found\\\",\\\"subreason\\\":\\\"model_not_in_accessible_catalog\\\"}}\"}}\nstderr: "
+      },
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": {
+            "exception_type": "NonZeroAgentExitCodeError",
+            "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: {\"type\":\"turn.failed\",\"error\":{\"message\":\"{\\\"type\\\":\\\"error\\\",\\\"status\\\":400,\\\"error\\\":{\\\"type\\\":\\\"invalid_request_error\\\",\\\"message\\\":\\\"The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.\\\",\\\"code\\\":\\\"model_not_found\\\",\\\"subreason\\\":\\\"model_not_in_accessible_catalog\\\"}}\"}}\nstderr: "
+          },
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:29.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 191,
+            "n_output_tokens": 302,
+            "n_cache_tokens": 413,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_MODEL_UNAVAILABLE_THREAD\"}",
+      "{\"type\":\"turn.started\"}",
+      "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"error\",\"message\":\"Model metadata for `gpt-5.5` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\"}}",
+      "{\"type\":\"turn.failed\",\"error\":{\"message\":\"{\\\"type\\\":\\\"error\\\",\\\"status\\\":400,\\\"error\\\":{\\\"type\\\":\\\"invalid_request_error\\\",\\\"message\\\":\\\"The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.\\\",\\\"code\\\":\\\"model_not_found\\\",\\\"subreason\\\":\\\"model_not_in_accessible_catalog\\\"}}\"}}"
+    ]
+  },
+  "non-model-400": {
+    "result": {
+      "id": "00000000-0000-4000-8000-000000000211",
+      "trial_name": "scenario-0-coding-agent-0-repeat-1__a1",
+      "started_at": "2026-11-25T10:00:00.000Z",
+      "finished_at": "2026-11-25T10:00:30.000Z",
+      "exception_info": {
+        "exception_type": "NonZeroAgentExitCodeError",
+        "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: {\"type\":\"turn.failed\",\"error\":{\"message\":\"{\\\"type\\\":\\\"error\\\",\\\"status\\\":400,\\\"error\\\":{\\\"type\\\":\\\"invalid_request_error\\\",\\\"message\\\":\\\"Unsupported parameter: 'verbosity'.\\\",\\\"code\\\":\\\"unsupported_parameter\\\"}}\"}}\nstderr: "
+      },
+      "step_results": [
+        {
+          "step_name": "task",
+          "exception_info": {
+            "exception_type": "NonZeroAgentExitCodeError",
+            "exception_message": "Command failed (exit 1): codex exec --json --dangerously-bypass-approvals-and-sandbox -- \"SENTINEL_PROMPT\"\nstdout: {\"type\":\"turn.failed\",\"error\":{\"message\":\"{\\\"type\\\":\\\"error\\\",\\\"status\\\":400,\\\"error\\\":{\\\"type\\\":\\\"invalid_request_error\\\",\\\"message\\\":\\\"Unsupported parameter: 'verbosity'.\\\",\\\"code\\\":\\\"unsupported_parameter\\\"}}\"}}\nstderr: "
+          },
+          "agent_execution": {
+            "started_at": "2026-11-25T10:00:01.000Z",
+            "finished_at": "2026-11-25T10:00:29.000Z"
+          },
+          "agent_result": {
+            "n_input_tokens": 201,
+            "n_output_tokens": 312,
+            "n_cache_tokens": 423,
+            "cost_usd": 0
+          }
+        }
+      ]
+    },
+    "codex": [
+      "{\"type\":\"thread.started\",\"thread_id\":\"SENTINEL_NON_MODEL_400_THREAD\"}",
+      "{\"type\":\"turn.started\"}",
+      "{\"type\":\"turn.failed\",\"error\":{\"message\":\"{\\\"type\\\":\\\"error\\\",\\\"status\\\":400,\\\"error\\\":{\\\"type\\\":\\\"invalid_request_error\\\",\\\"message\\\":\\\"Unsupported parameter: 'verbosity'.\\\",\\\"code\\\":\\\"unsupported_parameter\\\"}}\"}}"
+    ]
+  }
+}

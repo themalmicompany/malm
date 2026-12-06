@@ -1,0 +1,141 @@
+# Dependabot configuration for the Malm monorepo (security updates only).
+#
+# Key reference (GitHub Dependabot options):
+# https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+#
+# Why these settings:
+# - `open-pull-requests-limit: 0` on every ecosystem disables version-update
+#   PRs and keeps Dependabot security updates enabled. Security updates are not
+#   version updates and are not gated by this limit.
+# - `cooldown.default-days: 3` on every ecosystem. pnpm 11 defaults
+#   `minimumReleaseAge` to 1440 minutes (one day) and re-applies it to every
+#   lockfile entry during install, so Dependabot must not propose a version
+#   younger than that. Three days is also GitHub's documented default cooldown.
+#   https://pnpm.io/settings/dependency-resolution#minimumreleaseage
+# - A `groups` entry with `patterns: ['*']` keeps each ecosystem/directory to at
+#   most one PR per group. npm majors get their own group so a risky major never
+#   hides inside a routine minor/patch PR.
+# - `commit-message.prefix` keeps Dependabot's PR titles inside the repo's
+#   Conventional Commit title check (`.github/scripts/validate-release-title.ts`).
+# - Nothing here enables auto-merge or writes outside pull requests.
+
+version: 2
+updates:
+  # pnpm workspace: Dependabot's npm ecosystem reads pnpm-lock.yaml.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      npm-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      npm-major:
+        patterns:
+          - '*'
+        update-types:
+          - major
+
+  # Standalone npm lockfiles that the deployment path installs with npm.
+  - package-ecosystem: npm
+    directory: /apps/api/deployment
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      api-deployment-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      api-deployment-major:
+        patterns:
+          - '*'
+        update-types:
+          - major
+
+  - package-ecosystem: npm
+    directory: /apps/evals/deployment
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      evals-deployment-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      evals-deployment-major:
+        patterns:
+          - '*'
+        update-types:
+          - major
+
+  # Dockerfiles with a pinned FROM image. Files that only build `FROM
+  # ${BASE_IMAGE}` (apps/evals/src/preparation/sources/) carry no pinned image
+  # and are deliberately absent.
+  - package-ecosystem: docker
+    directories:
+      - /apps/api
+      - /apps/api/scripts
+      - /apps/evals/src/execution/review/runtime
+      - /apps/evals/src/preparation/interfaces/mcp-readiness
+      - /apps/evals/src/preparation/runtime
+      - /infra/kubernetes/preparation
+      - /infra/kubernetes/trials/runtime
+    # Majors (node 24, postgres 19) and Python minors (3.13+) are FOUND-243
+    # group-10 holds that need their own migration; propose only same-line bumps.
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
+      - dependency-name: python
+        update-types:
+          - version-update:semver-minor
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker:
+        patterns:
+          - '*'
+
+  # Pinned actions in .github/workflows and action.yml files.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns:
+          - '*'
+
+  # `pip` is intentionally absent: the repo has no Python manifest yet. Add a
+  # `pip` entry for the requirements/uv lock when group 4 lands it.

@@ -1,0 +1,96 @@
+---
+title: 'Network and telemetry'
+description: 'Every outbound connection Malm makes, for writing an egress policy.'
+---
+
+import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+
+<AgentPrompt
+  page="/reference/network-and-telemetry"
+  prompt="Draft an egress allowlist for my Malm install from this page. Ask me whether I run the local server or a cluster, which model providers I use and which features I enable. Then list each destination with the reason it is needed."
+/>
+
+Malm sends **no** analytics, crash reports, usage pings or license checks.
+No install, including `malm server up`, contacts a Malm-owned host.
+
+## CLI
+
+| Destination      | When                       | Notes                                                                         |
+| ---------------- | -------------------------- | ----------------------------------------------------------------------------- |
+| Your Malm server | Commands that call the API | The local server by default. Change with `--api-origin` or `MALM_API_ORIGIN`. |
+| The npm registry | `malm update`              | Only when you run it. Uses your npm proxy settings.                           |
+| The URL you pass | `malm web assess <url>`    | Follows up to 5 redirects. Only when you run it.                              |
+
+- `malm status`, `--help`, `--version` and `malm eval setup --init` make no network calls.
+- The CLI never checks for updates on its own.
+- API requests ignore `HTTP_PROXY` and don't follow redirects.
+- Sign-ins are stored per server, so one server's login is never sent to another.
+
+Installing the CLI from a checkout downloads Node from `nodejs.org`, a `node` image from Docker Hub, and pnpm and dependencies from npm.
+
+## Local server (`malm server up`)
+
+Only while building and installing, when images aren't cached yet:
+
+| Destination                                      | Why                                                                                                                               |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `ghcr.io`, `docker.io`, `registry.k8s.io`        | Pinned k3d, k3s, Helm and kubectl images, k3s system images, and k3d helper images                                                |
+| `mirror.gcr.io`, `docker.io/chrislusf/seaweedfs` | PostgreSQL, Redis, SeaweedFS, `node`, `golang` and BuildKit images                                                                |
+| `deb.debian.org` and the npm registry            | Building the API image                                                                                                            |
+| `pypi.org`, `files.pythonhosted.org`             | `pip install` of `harbor` and `kubernetes` in the controller and trial runtime images, and `harbor-rewardkit` in the review image |
+| `dl.k8s.io`                                      | Downloading `kubectl` in the controller image                                                                                     |
+| `dl-cdn.alpinelinux.org`                         | `apk add` in the k3s AppArmor image and the preparation image                                                                     |
+| `quay.io`, `cdn01.quay.io`                       | The pinned `skopeo` image                                                                                                         |
+
+Those registries also redirect to their own auth and CDN hosts, which you must allow: `auth.docker.io` and `production.cloudfront.docker.com` (Docker Hub), `pkg-containers.githubusercontent.com` (`ghcr.io`), and `cdn.registry.k8s.io` and `*.pkg.dev` (`registry.k8s.io`).
+
+Only with a model provider key:
+
+| Destination                                               | Why                                          | Turn it off                                      |
+| --------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------ |
+| `api.anthropic.com`, `api.openai.com`, `api.deepseek.com` | Model calls through the private gateway      | Start without a key.                             |
+| `api.github.com`, `raw.githubusercontent.com`             | Daily model price list (no identifiers sent) | Start without a key. `up` can't turn it off yet. |
+
+<Note>
+  This list comes from the source code. An install capture on a fresh Ubuntu 24.04 VM on 5 December
+  2026 contacted only these hosts.
+</Note>
+
+## API server
+
+Always:
+
+- Your PostgreSQL, Redis and S3-compatible storage.
+- Your Kubernetes API, to create trial pods.
+
+Only when you turn it on, or an eval asks for it:
+
+| Destination                                               | Feature                                       | Turn it off                                             |
+| --------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------- |
+| `api.github.com`, `raw.githubusercontent.com`             | Model price list, at start and every 24 hours | `MODEL_PRICE_SYNC=off` on the worker API                |
+| `api.anthropic.com`, `api.openai.com`, `api.deepseek.com` | Model calls by the gateway and reviewers      | Provider keys can reach only these.                     |
+| Your OpenTelemetry collector                              | Traces                                        | Off unless you set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` |
+| The OAuth URLs you configure                              | OAuth connections                             | Only on connect, refresh or use                         |
+| URLs in `eval.json`                                       | Downloads, remote MCP servers, Git remotes    | Only for evals that name them                           |
+| `api.linear.app`                                          | Evals that observe a Linear workspace         | Only with a Linear connection                           |
+
+Built-in sign-in runs with its library telemetry turned off.
+
+## Trials
+
+Trial pods block all traffic except:
+
+- cluster DNS,
+- the private model gateway, when used,
+- each target host the eval lists, by resolved IPv4 address,
+- the `malm-fixtures` namespace, when the eval uses fixtures.
+
+Trial pods never get database, storage, Kubernetes or cloud credentials.
+
+Preparing an eval builds images. That pulls from Docker Hub, the package registry for the source
+(`registry.npmjs.org`, `pypi.org`, `static.crates.io`, or `proxy.golang.org` and `sum.golang.org`),
+and any Git remote or download URL in the eval. Claude Code, Codex and OpenCode are installed from npm at pinned versions.
+
+## Links that make no request
+
+The report footer links to `https://malmhq.com`. It is only a link.

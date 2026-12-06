@@ -1,0 +1,44 @@
+---
+title: 'Malm'
+description: 'See how AI agents use your product, with the evidence to prove it.'
+sidebarTitle: 'Introduction'
+---
+
+import { CopyAgentPrompt } from '/snippets/copy-agent-prompt.jsx';
+
+<CopyAgentPrompt />
+
+![An eval report: scenarios down the side, one column per agent and model](/images/reports/report-overview.png)
+
+## What Malm checks
+
+| Can agents…                  | How                                                                                                              | Example                                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| **use your product?**        | An [eval](/guides/set-up-an-eval) gives agents real tasks through your agent interface and grades what they did. | Your CLI, MCP server or Claude Code, Codex or OpenCode plugin |
+| **find and read your docs?** | A [web page check](/assess-web) tests what your site publishes for agents.                                       | `llms.txt`, Markdown pages, OpenAPI and MCP files             |
+
+## How an eval works
+
+<Steps>
+  <Step title="Describe it">
+    One `eval.json`: what to install, which agents and models, and the tasks.
+  </Step>
+  <Step title="Run it">
+    Each task runs in its own sandbox. Every command and tool call is recorded.
+  </Step>
+  <Step title="Read the report">
+    Each task is graded from the evidence, never from what the agent says it did.
+  </Step>
+</Steps>
+
+<CardGroup cols={3}>
+  <Card title="Quickstart" icon="rocket" href="/getting-started">
+    Start Malm and run your first eval.
+  </Card>
+  <Card title="Set up an eval" icon="pen" href="/guides/set-up-an-eval">
+    Full `eval.json` examples for each interface.
+  </Card>
+  <Card title="FAQ" icon="circle-question" href="/faq">
+    Short answers.
+  </Card>
+</CardGroup>

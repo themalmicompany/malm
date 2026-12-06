@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions
+    url: https://github.com/themalmicompany/malm/discussions/categories/q-a
+    about: Ask a question in Discussions Q&A. For an idea, use the Ideas category.
+  - name: Report a security vulnerability
+    url: https://github.com/themalmicompany/malm/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue.

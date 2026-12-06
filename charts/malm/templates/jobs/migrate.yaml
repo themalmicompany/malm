@@ -1,0 +1,210 @@
+{{- $fullname := include "malm.fullname" . }}
+{{- $credentials := include "malm.credentialsSecretName" . }}
+{{- $controllerCredentials := include "malm.controllerDatabaseSecretName" . }}
+{{- $artifact := include "malm.image" .Values.image }}
+{{- $jobName := printf "%s-migrate" $fullname }}
+{{- if .Release.IsUpgrade }}
+{{- $jobName = printf "%s-migrate-upgrade" $fullname }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $jobName }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  {{- if .Release.IsUpgrade }}
+  # Upgrades migrate before the new API pods roll. Installs create this Job with
+  # the rest of the release so `--wait` can order on its completion.
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "-10"
+    # A failed hook Job stays for inspection; a successful one is removed. The
+    # next upgrade also replaces any leftover hook Job.
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  {{- end }}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "malm.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "malm.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "malm.podSecurityContext" 1000 | nindent 8 }}
+      initContainers:
+        - name: wait-for-database
+          image: {{ include "malm.image" .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              i=0
+              until psql "$MIGRATION_DATABASE_URL" -tAc "SELECT 1" >/dev/null 2>&1; do
+                i=$((i + 1))
+                if [ "$i" -ge 150 ]; then
+                  echo "database did not accept connections after 5 minutes" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+          env:
+            - name: MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: migrator-url
+            - name: HOME
+              value: /tmp
+          resources:
+            {{- include "malm.initResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        - name: migrate
+          image: {{ include "malm.image" .Values.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - node
+            - dist/database/migrate.js
+          env:
+            - name: MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: migrator-url
+          resources:
+            {{- include "malm.migrationResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        {{- if .Values.postgresql.enabled }}
+        # Migrations create the restricted roles as NOLOGIN; give each service
+        # role its login password after they exist. An external database already
+        # carries working role credentials, so this step must not change them.
+        - name: runtime-roles
+          image: {{ include "malm.image" .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - bash
+            - -ec
+            - |
+              psql "$MIGRATION_DATABASE_URL" --set=ON_ERROR_STOP=1 <<'SQL'
+              \getenv api_password API_DB_PASSWORD
+              \getenv operator_password OPERATOR_DB_PASSWORD
+              \getenv gateway_password GATEWAY_DB_PASSWORD
+              \getenv auth_password AUTH_DB_PASSWORD
+              {{- if and .Values.controller.enabled (not .Values.controller.database.existingSecret) }}
+              \getenv controller_password CONTROLLER_DB_PASSWORD
+              {{- end }}
+              ALTER ROLE malm_api LOGIN PASSWORD :'api_password';
+              ALTER ROLE malm_operator LOGIN PASSWORD :'operator_password';
+              ALTER ROLE malm_gateway LOGIN PASSWORD :'gateway_password';
+              ALTER ROLE malm_auth LOGIN PASSWORD :'auth_password';
+              {{- if and .Values.controller.enabled (not .Values.controller.database.existingSecret) }}
+              ALTER ROLE malm_controller LOGIN PASSWORD :'controller_password';
+              {{- end }}
+              SQL
+          env:
+            - name: MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: migrator-url
+            - name: API_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: api-database-password
+            - name: OPERATOR_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: operator-database-password
+            - name: GATEWAY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: gateway-database-password
+            - name: AUTH_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "malm.authSecretName" . }}
+                  key: auth-database-password
+            {{- if and .Values.controller.enabled (not .Values.controller.database.existingSecret) }}
+            - name: CONTROLLER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $controllerCredentials }}
+                  key: controller-database-password
+            {{- end }}
+            - name: HOME
+              value: /tmp
+          resources:
+            {{- include "malm.migrationResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        {{- end }}
+      containers:
+        # The marker is written last, after every migration and (for the bundled
+        # database) every role password. It records the image artifact that wrote
+        # it: workloads wait for a row for their own artifact instead of for a
+        # table that migration 001 creates before later grants and RLS land.
+        - name: finalize
+          image: {{ include "malm.image" .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - bash
+            - -ec
+            - |
+              psql "$MIGRATION_DATABASE_URL" --set=ON_ERROR_STOP=1 <<'SQL'
+              CREATE TABLE IF NOT EXISTS public.malm_schema_complete (
+                id boolean PRIMARY KEY DEFAULT true CHECK (id),
+                artifact text,
+                completed_at timestamptz NOT NULL
+              );
+              ALTER TABLE public.malm_schema_complete
+                ADD COLUMN IF NOT EXISTS artifact text;
+              GRANT SELECT ON public.malm_schema_complete
+                TO malm_api, malm_controller, malm_gateway, malm_operator;
+              INSERT INTO public.malm_schema_complete (id, artifact, completed_at)
+                VALUES (true, '{{ $artifact }}', now())
+                ON CONFLICT (id) DO UPDATE
+                  SET artifact = EXCLUDED.artifact,
+                      completed_at = EXCLUDED.completed_at;
+              SQL
+          env:
+            - name: MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials }}
+                  key: migrator-url
+            - name: HOME
+              value: /tmp
+          resources:
+            {{- include "malm.migrationResources" . | nindent 12 }}
+          securityContext:
+            {{- include "malm.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

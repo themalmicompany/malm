@@ -1,0 +1,39 @@
+{{- if and .Values.modelGateway.enabled (not .Values.modelGateway.tls.existingSecret) }}
+{{- $fullname := include "malm.fullname" . }}
+{{- $name := printf "%s-model-gateway-tls" $fullname }}
+{{- $service := include "malm.modelGatewayServiceName" . }}
+{{- $namespace := .Release.Namespace }}
+{{- $commonName := default $service .Values.modelGateway.tls.commonName }}
+{{- $dnsNames := concat (list $service (printf "%s.%s" $service $namespace) (printf "%s.%s.svc" $service $namespace) (printf "%s.%s.svc.cluster.local" $service $namespace)) .Values.modelGateway.tls.dnsNames | uniq }}
+{{- $ipAddresses := concat (list "127.0.0.1" "::1") .Values.modelGateway.tls.ipAddresses | uniq }}
+{{- $existing := lookup "v1" "Secret" $namespace $name }}
+{{- if $existing }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: model-gateway
+type: kubernetes.io/tls
+data:
+  ca.crt: {{ required "The existing model gateway TLS Secret must contain ca.crt" (index $existing.data "ca.crt") }}
+  tls.crt: {{ required "The existing model gateway TLS Secret must contain tls.crt" (index $existing.data "tls.crt") }}
+  tls.key: {{ required "The existing model gateway TLS Secret must contain tls.key" (index $existing.data "tls.key") }}
+{{- else }}
+{{- $ca := genCA .Values.modelGateway.tls.caCommonName (.Values.modelGateway.tls.caDays | int) }}
+{{- $cert := genSignedCert $commonName $ipAddresses $dnsNames (.Values.modelGateway.tls.certDays | int) $ca }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: model-gateway
+type: kubernetes.io/tls
+data:
+  ca.crt: {{ $ca.Cert | b64enc }}
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
+{{- end }}
+{{- end }}

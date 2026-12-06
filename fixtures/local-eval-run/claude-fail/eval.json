@@ -1,0 +1,65 @@
+{
+  "name": "Local server Claude plan fail fixture",
+  "evaluation_id": "local-server-claude-fail",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "local",
+    "path": "fixture/malm-local-fixture"
+  },
+  "interface": {
+    "kind": "cli",
+    "command": "malm-local-fixture",
+    "readiness_args": ["--version"]
+  },
+  "agents": [
+    {
+      "kind": "claude",
+      "model": "claude-sonnet-5-5",
+      "auth": {
+        "key_env": "ANTHROPIC_API_KEY",
+        "kind": "api-key"
+      }
+    }
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": {
+      "kind": "env",
+      "from_env": "ANTHROPIC_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "call-the-fixture",
+      "prompt": "Run the `malm-local-fixture` command once with no arguments from the working directory. Do not modify any files. Report its exact output.",
+      "requirements": [
+        {
+          "id": "fixture-output",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm-local-fixture"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0,
+            "output_contains": ["ok"]
+          }
+        }
+      ]
+    }
+  ]
+}

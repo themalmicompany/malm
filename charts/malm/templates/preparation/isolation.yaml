@@ -1,0 +1,33 @@
+{{- if .Values.preparation.pods.enabled }}
+{{- if .Values.preparation.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.preparation.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    # Hosted preparation runs untrusted image content; enforce restricted.
+    pod-security.kubernetes.io/enforce: restricted
+    {{- with .Values.preparation.podSecurityEnforceVersion }}
+    pod-security.kubernetes.io/enforce-version: {{ . | quote }}
+    {{- end }}
+{{- end }}
+---
+# Complete denial in the preparation namespace. The policies in
+# networkpolicy.yaml are the only allowances; a run pod that matches none of
+# them gets nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .Values.preparation.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress: []
+{{- end }}

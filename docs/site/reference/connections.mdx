@@ -1,0 +1,71 @@
+---
+title: 'Connections'
+description: 'Give trials the API tokens your product needs, without putting them in files.'
+sidebarTitle: 'Connections'
+---
+
+import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+
+<AgentPrompt
+  page="/reference/connections"
+  prompt="Find out which tokens my product needs for my Malm eval. For each one, give me the exact malm connections add command to run in my own terminal, with the right destination origin and field name. Then reference each connection by name in eval.json's env. Never handle the token values yourself."
+/>
+
+If your product needs a token, store it as a **connection**.
+`eval.json` only names the connection. Malm adds the value when a trial starts.
+
+## 1. Create a connection
+
+```bash
+printenv EXAMPLE_API_TOKEN | malm connections add example-api \
+  --destination https://api.example.com --field token --secret-stdin
+```
+
+- `--destination` lists the only HTTPS origins the token may be sent to.
+- Without `--secret-stdin`, `add` asks for the value at a hidden prompt.
+- Never pass a value as a command argument.
+
+Check it:
+
+```bash
+malm connections list
+```
+
+This shows names, fields and destinations. It never prints values.
+
+## 2. Use it in eval.json
+
+```json
+"env": {
+  "API_TOKEN": { "kind": "connection", "name": "example-api", "field": "token" }
+}
+```
+
+If your interface reads the token from a file, add `"file_path": "/workspace/.credentials/token"`. The path must be under `/home/malm` or `/workspace/.credentials`.
+
+## Manage connections
+
+| Command                                 | What it does                                                          |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `malm connections replace <name>`       | Rotate the stored value.                                              |
+| `malm connections delete <name>`        | Stop giving it to new trials. This doesn't revoke it at the provider. |
+| `malm connections authorize <name>`     | Start OAuth sign-in for an OAuth connection.                          |
+| `malm eval setup --refresh-connections` | Point the eval at the latest version of its connections.              |
+
+Only organization owners and admins can create or change connections.
+
+## Good practice
+
+- Use a test account, with only the permissions the tasks need.
+- List only the origins your interface actually calls.
+- Variables from your own shell are not passed to trials. Use a connection.
+
+## Sign in without a browser
+
+For CI, sign the CLI in with an organization API key instead of `malm login`:
+
+```bash
+malm login --api-key-env MALM_API_KEY
+```
+
+An API key signs the CLI in. It is not a connection, and `eval.json` never uses it.

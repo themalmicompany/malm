@@ -1,0 +1,242 @@
+{
+  "theme": "almond",
+  "name": "Malm",
+  "description": "See how AI agents use your product: whether they find your docs and get real tasks done through your CLI, MCP server or plugin.",
+  "logo": {
+    "light": "/logo/malm-light.svg",
+    "dark": "/logo/malm-dark.svg",
+    "href": "https://docs.malmhq.com"
+  },
+  "favicon": {
+    "light": "/logo/favicon-light.svg",
+    "dark": "/logo/favicon-dark.svg"
+  },
+  "colors": {
+    "primary": "#292929",
+    "light": "#F5F5F5",
+    "dark": "#1F1F1F"
+  },
+  "navbar": {},
+  "contextual": {
+    "options": ["copy", "view", "chatgpt", "claude"]
+  },
+  "markdown": {
+    "instructions": [
+      "Start at https://docs.malmhq.com/getting-started. Task pages open with an \"Ask your agent\" prompt: follow it.",
+      "Add .md to any page URL for Markdown. https://docs.malmhq.com/llms.txt lists every page.",
+      "If `malm server status` is missing or unknown, install the CLI as the Quickstart shows, and only after the user agrees.",
+      "Never run `malm server up` yourself: its output contains a one-time password link. Give the user the command to run.",
+      "Sign-in happens in the user's browser: show the `Open <url> and enter code <code>.` line, then wait. Never ask for or handle passwords, API keys, tokens or links.",
+      "Never put credentials in `eval.json`, prompts, files or chat. Product tokens go in connections the user adds.",
+      "Use `--json` and follow each result's `next_action`. Look up error codes at https://docs.malmhq.com/reference/error-codes.",
+      "Preview with `--dry-run`. Start a real run, reset, or delete anything only after the user says yes.",
+      "If a step is missing, say so and link the page instead of guessing."
+    ]
+  },
+  "footer": {
+    "links": [
+      {
+        "header": "Legal",
+        "items": [
+          {
+            "label": "Privacy",
+            "href": "https://malmhq.com/privacy"
+          },
+          {
+            "label": "Terms",
+            "href": "https://malmhq.com/terms"
+          },
+          {
+            "label": "Documentation licensed CC BY 4.0",
+            "href": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        ]
+      }
+    ]
+  },
+  "redirects": [
+    {
+      "source": "/evaluate-plugins",
+      "destination": "/guides/set-up-an-eval"
+    },
+    {
+      "source": "/project/contributing",
+      "destination": "/contribute"
+    },
+    {
+      "source": "/maintain-cli",
+      "destination": "/"
+    },
+    {
+      "source": "/maintain-mcp",
+      "destination": "/"
+    },
+    {
+      "source": "/evaluate-cli/run",
+      "destination": "/guides/run-an-eval"
+    },
+    {
+      "source": "/evaluate-cli/execute",
+      "destination": "/guides/run-an-eval"
+    },
+    {
+      "source": "/evaluate-cli/results",
+      "destination": "/guides/results-and-insights"
+    },
+    {
+      "source": "/evaluate-cli/bring-a-cli",
+      "destination": "/guides/run-an-eval"
+    },
+    {
+      "source": "/evaluate-cli/prepare",
+      "destination": "/guides/run-an-eval"
+    },
+    {
+      "source": "/guides/write-scenarios",
+      "destination": "/guides/run-an-eval"
+    },
+    {
+      "source": "/self-host/quickstart",
+      "destination": "/getting-started"
+    },
+    {
+      "source": "/guides/write-an-eval",
+      "destination": "/guides/run-an-eval"
+    },
+    {
+      "source": "/guides/read-results",
+      "destination": "/guides/results-and-insights"
+    },
+    {
+      "source": "/evaluate/plugins",
+      "destination": "/guides/set-up-an-eval"
+    },
+    {
+      "source": "/evaluate-mcp",
+      "destination": "/guides/set-up-an-eval"
+    },
+    {
+      "source": "/guides/secrets-and-connections",
+      "destination": "/reference/connections"
+    },
+    {
+      "source": "/guides/plan-auth",
+      "destination": "/roadmap"
+    },
+    {
+      "source": "/cloud",
+      "destination": "/"
+    },
+    {
+      "source": "/use-local-or-cloud",
+      "destination": "/"
+    },
+    {
+      "source": "/guides/agent-interfaces",
+      "destination": "/guides/set-up-an-eval"
+    },
+    {
+      "source": "/coding-agents",
+      "destination": "/getting-started"
+    },
+    {
+      "source": "/self-host",
+      "destination": "/reference/local-server"
+    },
+    {
+      "source": "/self-host/index",
+      "destination": "/reference/local-server"
+    },
+    {
+      "source": "/self-host/existing-cluster",
+      "destination": "/reference/local-server"
+    },
+    {
+      "source": "/self-host/configuration",
+      "destination": "/reference/local-server"
+    },
+    {
+      "source": "/self-host/backups",
+      "destination": "/reference/local-server"
+    },
+    {
+      "source": "/self-host/upgrades",
+      "destination": "/reference/local-server"
+    }
+  ],
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "pages": ["index", "getting-started", "concepts", "faq"]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          "guides/set-up-an-eval",
+          "guides/run-an-eval",
+          "guides/results-and-insights",
+          "self-host/users-and-passwords"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          {
+            "group": "Commands and files",
+            "expanded": true,
+            "pages": ["reference/cli", "reference/eval-json", "reference/error-codes"]
+          },
+          {
+            "group": "Connections and tools",
+            "expanded": true,
+            "pages": ["reference/connections", "assess-web"]
+          },
+          {
+            "group": "Local server",
+            "expanded": true,
+            "pages": ["reference/local-server"]
+          },
+          {
+            "group": "Security and data",
+            "expanded": true,
+            "pages": ["reference/security-and-data", "reference/network-and-telemetry"]
+          },
+          {
+            "group": "Help",
+            "expanded": true,
+            "pages": ["reference/agent-protocol", "reference/troubleshooting"]
+          }
+        ]
+      },
+      {
+        "group": "Contribute",
+        "pages": [
+          "contribute/index",
+          "contribute/development-setup",
+          "contribute/codebase-tour",
+          "contribute/architecture",
+          "contribute/testing",
+          "contribute/page-types",
+          "contribute/releasing",
+          "contribute/decisions"
+        ]
+      },
+      {
+        "group": "Project",
+        "pages": [
+          "roadmap",
+          "project/changelog",
+          "project/versioning",
+          "project/support",
+          "project/security"
+        ]
+      }
+    ]
+  },
+  "feedback": {
+    "thumbsRating": true,
+    "suggestEdit": true,
+    "raiseIssue": true
+  }
+}

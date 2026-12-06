@@ -1,0 +1,48 @@
+{
+  "name": "@malmhq/malm",
+  "version": "0.1.0",
+  "description": "Evaluate agent interfaces through the Malm platform",
+  "license": "Apache-2.0",
+  "private": false,
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/themalmicompany/malm.git",
+    "directory": "apps/cli"
+  },
+  "bugs": "https://github.com/themalmicompany/malm/issues",
+  "homepage": "https://github.com/themalmicompany/malm#readme",
+  "bin": {
+    "malm": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "scripts": {
+    "build": "node --experimental-strip-types build.ts",
+    "postinstall": "node --input-type=module -e \"import { existsSync } from 'node:fs'; if (existsSync('dist/postinstall.js')) await import('./dist/postinstall.js');\"",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22.14",
+    "npm": ">=11"
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "2.1.2",
+    "@puppeteer/browsers": "3.3.0",
+    "puppeteer-core": "25.19.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@malm/http-client": "workspace:*",
+    "@clack/prompts": "1.9.0",
+    "@malm/contracts": "workspace:*",
+    "commander": "15.1.0",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.1",
+    "@malm/eval-contracts": "workspace:*",
+    "@malm/os-compat": "workspace:*",
+    "parse5": "8.1.1"
+  }
+}

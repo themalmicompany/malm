@@ -1,0 +1,29 @@
+# Separate Kubernetes profile: IPv4-only trials, no writable host log channel.
+abi <abi/3.0>,
+#include <tunables/global>
+
+profile malm-kubernetes-trial-v1 flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  file,
+  network inet stream,
+  network inet dgram,
+  network unix,
+  signal (receive) peer=unconfined,
+  signal (receive) peer=runc,
+  signal (send,receive) peer=malm-kubernetes-trial-v1,
+  # Stacked on unconfined: same-UID signals and ptrace need the literal stacked peer.
+  # containerd/containerd#14487 (447ef198eae9bae73186140a16705625479c19dc)
+  signal (send,receive) peer=malm-kubernetes-trial-v1//&unconfined,
+  ptrace (read,trace,readby,tracedby) peer=malm-kubernetes-trial-v1,
+  ptrace (read,trace,readby,tracedby) peer=malm-kubernetes-trial-v1//&unconfined,
+  deny network inet6,
+  deny network raw,
+  deny network packet,
+  deny mount,
+  deny /sys/** wklx,
+  deny /sys/kernel/security/** rwklx,
+  deny /proc/{sys/**,sysrq-trigger,mem,kmem,kcore} rwklx,
+  deny /run/secrets/** rwklx,
+  deny /dev/termination-log rwklx,
+  deny /etc/** wklx,
+}

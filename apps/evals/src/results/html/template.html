@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="report-generated-at" content="{{GENERATED}}" />
+    <title>{{TITLE}}</title>
+    <style>
+      {{STYLE}}
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="theme-row">
+        <button id="theme" aria-label="Toggle dark mode" aria-pressed="false">{{MOON}}</button>
+      </div>
+      <header>
+        <div class="brand">
+          <h1>{{CANDIDATE}}</h1>
+          <div class="report-title">
+            <span>Evaluation</span>
+            <div class="info-tip">
+              <button
+                class="tooltip-trigger"
+                aria-label="Evaluation status"
+                aria-describedby="evaluation-status"
+              >
+                {{STATUSICON}}
+              </button>
+              <div class="popover" role="tooltip" id="evaluation-status">
+                <p>{{EXECUTIONSTATUS}}</p>
+                {{WARNINGS}}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="header-actions">
+          {{INTERFACE}}
+          <details class="export-menu">
+            <summary>{{DOWNLOAD}} Export</summary>
+            <div>
+              <button id="print-report">Print / Save PDF</button>
+              {{PDFDOWNLOAD}}
+            </div>
+          </details>
+        </div>
+      </header>
+      <section class="print-context">{{PRINTCONTEXT}}</section>
+      {{SUMMARY}} {{REPORTTABS}} {{TAKEAWAY}}
+      <section
+        id="report-results"
+        data-report-panel="results"
+        role="tabpanel"
+        aria-labelledby="report-tab-results"
+        tabindex="0"
+        aria-label="Case comparison"
+      >
+        <div class="toolbar">
+          <div class="filters">
+            <label class="search">{{SEARCHICON}}{{SEARCH}}</label>
+            <select id="filter" aria-label="Filter cases">
+              <option value="all">Filters</option>
+              <option value="failed">Failed</option>
+              <option value="execution">Issues</option>
+              <option value="passed">Passed</option></select
+            ><select id="metric" aria-label="Result metric">
+              <option value="result">Result</option>
+              <option value="calls">Interface calls</option>
+              <option value="time">Task time</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap" role="region" aria-label="Scrollable scenario results" tabindex="0">
+          <table>
+            <caption class="sr-only">
+              Scenario results by agent and model
+            </caption>
+            <thead>
+              <tr>
+                <th class="scenario-heading" scope="col">
+                  <span class="sr-only">Scenario</span>
+                </th>
+                {{COLUMNS}}
+              </tr>
+            </thead>
+            <tbody id="scenarios">
+              {{SCENARIOS}}
+            </tbody>
+          </table>
+        </div>
+        <p id="empty" hidden>No matching cases.</p>
+        {{PAGINATION}}
+      </section>
+      {{ANALYSIS}}
+      <footer>
+        <a href="https://malmhq.com/" class="credit">Evaluated with {{LOGO}}</a>
+      </footer>
+    </main>
+    <dialog id="result-detail" aria-labelledby="detail-title">
+      <div class="dialog-controls">
+        <button type="button" id="close-detail" aria-label="Close case details">{{CLOSE}}</button>
+      </div>
+      <h2 id="detail-title" class="sr-only">Case result</h2>
+      <div id="detail-text"></div>
+    </dialog>
+    {{DETAILS}} {{ANALYSISSOURCES}}
+    <!-- prettier-ignore -->
+    <script>{{SCRIPT}}</script>
+  </body>
+</html>

@@ -1,0 +1,131 @@
+---
+title: 'Quickstart'
+description: 'Let your agent set up Malm and your first eval, or do it yourself.'
+sidebarTitle: 'Quickstart'
+---
+
+import { CopyAgentPrompt } from '/snippets/copy-agent-prompt.jsx';
+
+About 30 minutes, most of it the first image build.
+
+You need:
+
+- macOS or glibc Linux
+- Node.js 22.14+ and npm 11+
+- Git
+- Docker with Buildx and 6 GiB of memory
+- An `ANTHROPIC_API_KEY`
+
+The local server runs Claude Code.
+
+<Note>
+  **Linux and remote hosts:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org) or nvm, and run `sudo apt install libatomic1 docker.io docker-buildx`. With AppArmor, load the profiles in [Linux with AppArmor](/reference/local-server#linux-with-apparmor) before the first `up`. On a remote host, run `ssh -L 3100:127.0.0.1:3100 <host>` from your machine so the set-password and login links open there.
+</Note>
+
+## Let your agent set it up
+
+<CopyAgentPrompt />
+
+The agent installs the CLI, interviews you about your product, writes `eval.json` and runs it after you approve. You run `malm server up` yourself, and the agent never sees your passwords, API keys or tokens.
+
+<Accordion title="Optional: give your agent the Malm plugin">
+  The prompt works without it. The plugin adds Malm Skills to every session.
+
+  <Tabs>
+    <Tab title="Claude Code">
+      ```bash
+      claude plugin marketplace add themalmicompany/malm
+      claude plugin install malm@malmhq
+      ```
+    </Tab>
+    <Tab title="Codex">
+      ```bash
+      codex plugin marketplace add themalmicompany/malm
+      codex plugin add malm@malmhq
+      ```
+    </Tab>
+  </Tabs>
+</Accordion>
+
+## Or do it yourself
+
+<Steps>
+  <Step title="Install the CLI">
+    ```bash
+    npm install -g @malmhq/malm
+    malm --version
+    ```
+  </Step>
+  <Step title="Start the server">
+    `up` builds the server image from the Malm source. Clone it and run `up` from there:
+
+    ```bash
+    git clone https://github.com/themalmicompany/malm.git
+    cd malm
+    malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Company"
+    ```
+
+    - It asks for your `ANTHROPIC_API_KEY` if none is set. To change it later, run `malm server down`, then `up` again.
+    - It prints a one-time **set-password link**. Keep it secret.
+
+  </Step>
+  <Step title="Set your password">
+    Open the link and choose a password.
+  </Step>
+
+  <Step title="Sign in">
+    ```bash
+    malm login
+    malm whoami
+    ```
+
+    Open the URL `login` prints and approve.
+
+  </Step>
+  <Step title="Create an eval">
+    This first eval runs as-is: Claude Code calls the `semver` CLI. From your clone:
+
+    ```bash
+    mkdir ../my-eval && cd ../my-eval
+    grep -v '"evaluation_id"' ../malm/fixtures/local-eval-run/semver-pass/eval.json > eval.json
+    ```
+
+    For your own product, run `malm eval setup --init` instead and edit `eval.json`: your interface and one task. The starter points at a placeholder MCP server. See [Set up an eval](/guides/set-up-an-eval).
+
+  </Step>
+  <Step title="Upload and preview">
+    ```bash
+    malm eval setup --config ./eval.json
+    malm eval execute --evaluation EVAL_ID --dry-run
+    ```
+
+    `setup` prints `EVAL_ID`.
+
+  </Step>
+  <Step title="Run">
+    ```bash
+    malm eval execute --evaluation EVAL_ID
+    malm execution watch --evaluation EVAL_ID --execution EXECUTION_ID
+    ```
+  </Step>
+  <Step title="Read the report">
+    ```bash
+    malm execution download --evaluation EVAL_ID --execution EXECUTION_ID --output ./report
+    ```
+
+    Open `report/report.html`. See [Results and insights](/guides/results-and-insights).
+
+  </Step>
+</Steps>
+
+## When you're done
+
+`malm server down` deletes the server and all its data.
+
+Stuck? See [Troubleshooting](/reference/troubleshooting).
+
+<Accordion title="Let your agent read these docs">
+  - `https://docs.malmhq.com/llms.txt` lists every page. `llms-full.txt` has the full text. - Add
+  `.md` to any page URL for Markdown. - `https://docs.malmhq.com/mcp` is an MCP server that searches
+  these docs.
+</Accordion>

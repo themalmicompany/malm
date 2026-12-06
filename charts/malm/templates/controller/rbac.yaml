@@ -1,0 +1,259 @@
+{{- if .Values.controller.enabled }}
+{{- $fullname := include "malm.fullname" . }}
+{{- $controller := include "malm.controllerName" . }}
+{{- $child := include "malm.childServiceAccountName" . }}
+{{- $trials := .Values.trials.namespace }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $controller }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+automountServiceAccountToken: false
+---
+# The child ServiceAccount lives in the release namespace, next to the token
+# Secret that names it: the token controller only fills a Secret from a
+# ServiceAccount in the Secret's own namespace. Its Role and RoleBinding stay in
+# the trial namespace, where trial pods are granted the permissions.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $child }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller-child
+automountServiceAccountToken: false
+---
+# A projected serviceAccountToken can only name the pod's own ServiceAccount, so
+# the narrower child token comes from this legacy token Secret instead. The
+# token controller fills token/ca.crt/namespace once the ServiceAccount exists.
+# Rotation: delete this Secret and let a Helm upgrade recreate it; the kubelet
+# updates the mounted file, and the Harbor adapter builds a client per
+# operation, so the next operation reads the new token.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $controller }}-child-token
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller-child
+  annotations:
+    kubernetes.io/service-account.name: {{ $child }}
+type: kubernetes.io/service-account-token
+---
+# Every rule below is needed by a controller call site; see the FOUND-274
+# record for the full call-site table. No wildcards; only the one plan Secret
+# read below names secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $controller }}
+  namespace: {{ $trials }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  # create: compute, child and capture pods. get/list/watch: placement,
+  # confirmation and the pod watch. delete: the UID-checked stop path.
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [create, delete, get, list, watch]
+  # kubectl exec into compute, child and reviewer pods (staging, export, run).
+  # Log and attach reads run through the child kubeconfig and child
+  # ServiceAccount, so the controller itself needs neither.
+  - apiGroups: ['']
+    resources: [pods/exec]
+    verbs: [create, get]
+  # create: compute workspaces. get/list: placement and absence proofs.
+  # delete: acknowledged release and unstarted discard.
+  - apiGroups: ['']
+    resources: [persistentvolumeclaims]
+    verbs: [create, delete, get, list]
+  # One ServiceAccount per compute runtime (owner-referenced by its PVC).
+  - apiGroups: ['']
+    resources: [serviceaccounts]
+    verbs: [create, get]
+  # FOUND-228: read exactly the CLI-owned plan Secret before mounting it. The
+  # controller never lists or watches secrets and never reads any other one.
+  # Only a local server turns plan Secrets on, so the grant is absent by default.
+  {{- if .Values.api.localPlanSecrets }}
+  - apiGroups: ['']
+    resources: [secrets]
+    verbs: [get]
+  {{- end }}
+  # Per-trial egress boundary and per-child deny-all policies.
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create, delete, get, patch]
+  # Per-trial Role and RoleBinding grants (compute-access.ts).
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [create, delete, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $controller }}
+  namespace: {{ $trials }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controller }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $controller }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $controller }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  # Node identity, readiness and scheduling observation.
+  - apiGroups: ['']
+    resources: [nodes]
+    verbs: [get, list]
+  {{- if .Values.controller.nodeProxyAccess.enabled }}
+  # kubelet configz (child pid policy) and runningpods (stop proof); rehearsal or
+  # local install only. GET only: kubelet exec, attach and portforward need create.
+  - apiGroups: ['']
+    resources: [nodes/proxy]
+    verbs: [get]
+  {{- end }}
+  # ClaimRef and reclaim-policy reads/writes for retained workspace release.
+  - apiGroups: ['']
+    resources: [persistentvolumes]
+    verbs: [get, list, patch]
+  # The Harbor adapter verifies the trial namespace enforces restricted.
+  - apiGroups: ['']
+    resources: [namespaces]
+    resourceNames: [{{ $trials }}]
+    verbs: [get]
+  # Per-trial cluster-scoped node read grants (compute-access.ts).
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    verbs: [create, delete, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $controller }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controller }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $controller }}
+---
+# compute-access.ts builds the compute pod egress policy from the kubernetes
+# Service and its EndpointSlices in the default namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $controller }}-discovery
+  namespace: default
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ['']
+    resources: [services]
+    resourceNames: [kubernetes]
+    verbs: [get]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $controller }}-discovery
+  namespace: default
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controller }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $controller }}-discovery
+---
+# The child ServiceAccount is what CONTROLLER_CHILD_TOKEN_FILE names: attached
+# trial/reviewer pods and node identity only, never pod creation or any
+# credential.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $child }}
+  namespace: {{ $trials }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ['']
+    resources: [pods, persistentvolumeclaims]
+    verbs: [get, list, watch]
+  - apiGroups: ['']
+    resources: [pods/exec]
+    verbs: [get, create]
+  - apiGroups: ['']
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $child }}
+  namespace: {{ $trials }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $child }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $child }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $child }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ['']
+    resources: [nodes]
+    verbs: [get, list]
+  - apiGroups: ['']
+    resources: [namespaces]
+    resourceNames: [{{ $trials }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $child }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $child }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $child }}
+{{- end }}
