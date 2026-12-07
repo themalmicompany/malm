@@ -1993,6 +1993,8 @@ export const installServer = async (
     (await readProviderKeys({
       ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
       ...(dependencies.providerPrompt === undefined ? {} : { prompt: dependencies.providerPrompt }),
+      claudePlan: options.claudePlan,
+      log,
     }));
   const gatewayConfig =
     hasProviderKey(providerKeys) || options.claudePlan
@@ -2067,15 +2069,18 @@ export const installServer = async (
       images = await buildAndPushControllerImages({ run, source, network, sealRuntime, step });
     }
     if (clusterExists) {
-      await refuseActiveExecutionsOnReleaseChange(run, k3dTarget(), existing, images).catch(
-        async (error: unknown) => {
-          // Activation rewrote the record; restore it so a rerun still sees the old release.
-          if (existing) {
-            await writeServerState(existing);
-          }
-          throw error;
-        },
-      );
+      await refuseActiveExecutionsOnReleaseChange(
+        run,
+        kubectlContainer(serverNamespace, { target: k3dTarget() }),
+        existing,
+        images,
+      ).catch(async (error: unknown) => {
+        // Activation rewrote the record; restore it so a rerun still sees the old release.
+        if (existing) {
+          await writeServerState(existing);
+        }
+        throw error;
+      });
     }
     // Persist only after the catalog and all images are published.
     record = { ...record, image_tag: tag, controller_images: images };

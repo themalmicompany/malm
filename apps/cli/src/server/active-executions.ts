@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { runProcess } from './process.ts';
 import { serverError } from './failures.ts';
-import { kubectlContainer, serverNamespace, serverRelease, type ToolTarget } from './lifecycle.ts';
 import type { ServerState } from './server.schema.ts';
 
 type Run = typeof runProcess;
@@ -16,7 +15,7 @@ const terminalStatuses = ['completed', 'failed', 'cancelled'];
  */
 export const refuseActiveExecutionsOnReleaseChange = async (
   run: Run,
-  target: ToolTarget,
+  kubectl: string[],
   existing: Pick<ServerState, 'trial_apparmor' | 'controller_images'> | undefined,
   next: ControllerImages,
 ): Promise<void> => {
@@ -29,9 +28,9 @@ export const refuseActiveExecutionsOnReleaseChange = async (
     return;
   }
   const result = await run([
-    ...kubectlContainer(serverNamespace, { target }),
+    ...kubectl,
     'exec',
-    `deploy/${serverRelease}-postgresql`,
+    'deploy/malm-postgresql',
     '--',
     'sh',
     '-c',

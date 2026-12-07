@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { helmImage } from './images.ts';
-import { k3dTarget, serverUp } from './lifecycle.ts';
+import { serverUp } from './lifecycle.ts';
 import { serverStatePath } from './state.ts';
 import { CliError } from '../errors.ts';
 import { refuseActiveExecutionsOnReleaseChange } from './active-executions.ts';
@@ -45,7 +45,7 @@ const check = (
   };
   const result = refuseActiveExecutionsOnReleaseChange(
     run,
-    k3dTarget(),
+    ['kubectl'],
     'existing' in options ? options.existing : keyed,
     options.next ?? newRelease,
   );

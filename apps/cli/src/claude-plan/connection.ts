@@ -84,6 +84,22 @@ const runClaude = async (args: string[], configDir: string) => {
   return { code, stdout };
 };
 
+/** Run `claude setup-token` on the user's terminal; its screen and token never pass through Malm. */
+export const runClaudeSetupToken = async () => {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !STRIPPED_ENV.includes(name)),
+  );
+  const child = spawn('claude', ['setup-token'], { env, stdio: 'inherit' });
+  const code = await waitForExit(child).catch(mapSpawnError);
+  if (code !== 0) {
+    throw new CliError({
+      code: 'CLAUDE_PLAN_SETUP_FAILED',
+      message: 'claude setup-token did not finish successfully, so no token was saved.',
+      hint: 'Run malm plan connect claude --container-token again and approve the sign-in in the browser.',
+    });
+  }
+};
+
 const pathExists = async (path: string) => (await stat(path).catch(() => undefined)) !== undefined;
 
 const claudeVersion = async (configDir: string): Promise<string | null> => {

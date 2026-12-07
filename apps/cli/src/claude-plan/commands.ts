@@ -2,7 +2,7 @@ import { confirm } from '@clack/prompts';
 import { CliError } from '../errors.ts';
 import { accountOptionsSchema } from '../api-client/account.schema.ts';
 import { printResult, shellArgument, type OutputMode } from '../presentation.ts';
-import { disconnectClaudePlan, statusClaudePlan } from './connection.ts';
+import { disconnectClaudePlan, runClaudeSetupToken, statusClaudePlan } from './connection.ts';
 import { readClaudeContainerToken, saveClaudeContainerToken } from './container-token.ts';
 
 const profileError = () =>
@@ -36,21 +36,43 @@ export const claudePlanProfile = (value: unknown): string => {
   return parsed.data;
 };
 
+const tokenSourceMissing = () =>
+  new CliError({
+    code: 'CLAUDE_PLAN_TOKEN_SOURCE_MISSING',
+    message:
+      'No Claude setup token is available: CLAUDE_CODE_OAUTH_TOKEN is unset and this is not an interactive terminal.',
+    hint: 'Set CLAUDE_CODE_OAUTH_TOKEN to a token from claude setup-token, or run malm plan connect claude --container-token in an interactive terminal.',
+  });
+
+/** The environment token wins; otherwise run claude setup-token and read the pasted token. */
+const obtainToken = async (): Promise<{ token: string; fromEnvironment: boolean }> => {
+  const fromEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+  if (fromEnv !== undefined && fromEnv !== '') {
+    return { token: fromEnv, fromEnvironment: true };
+  }
+  // setup-token prints the token; a redirected stdout or stderr would capture it.
+  if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY) {
+    throw tokenSourceMissing();
+  }
+  await runClaudeSetupToken();
+  process.stderr.write('Paste the token shown above (input is hidden): ');
+  const token = await readClaudeContainerToken(process.stdin);
+  process.stderr.write('\n');
+  return { token, fromEnvironment: false };
+};
+
 export const connectClaudeCommand = async (
   profile: string,
   mode: () => OutputMode,
 ): Promise<void> => {
-  process.stderr.write(
-    'Run `claude setup-token` in another terminal, then paste the token here (input is hidden): ',
-  );
-  const token = await readClaudeContainerToken(process.stdin);
-  process.stderr.write('\n');
+  const { token, fromEnvironment } = await obtainToken();
   const result = await saveClaudeContainerToken(profile, token);
   printResult(result, mode(), {
     title: 'Claude container token saved',
     fields: [
       ['Profile', result.profile],
       ['Token file', 'oauth-token (0600)'],
+      ['Source', fromEnvironment ? 'CLAUDE_CODE_OAUTH_TOKEN environment variable' : 'Pasted'],
     ],
     next: `Run malm eval execute --evaluation <evaluation-id> --claude-plan${result.profile === 'default' ? '' : ` ${result.profile}`} against a local server started with malm server up. The token stays on this machine and is never printed. Remove it with ${argvText(['malm', 'plan', 'disconnect', 'claude', '--profile', result.profile])}.`,
   });
