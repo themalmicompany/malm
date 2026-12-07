@@ -1,8 +1,9 @@
 import type { Command } from 'commander';
 import { CliError } from '../errors.ts';
-import { printProgress, printResult, type OutputMode } from '../presentation.ts';
+import { printProgress, printResult, shellArgument, type OutputMode } from '../presentation.ts';
 import { serverDown, serverUp, type ServerPhase } from './lifecycle.ts';
 import { serverLogs, serverReset, serverStatus } from './operations.ts';
+import type { ServerStatus } from './server.schema.ts';
 
 /** Server phases take minutes; a --json run still gets one plain line per phase on stderr. */
 const serverProgress = (mode: OutputMode, message: string): void => {
@@ -145,9 +146,28 @@ export const registerServerCommands = (
             : { next: imagesKeptNote }),
       });
     });
+  const readinessFields = (
+    readiness: NonNullable<ServerStatus['readiness']>,
+  ): Array<readonly [string, string]> => {
+    const next = (argv: string[] | null) =>
+      argv ? `, next: ${argv.map(shellArgument).join(' ')}` : '';
+    const { admin_created: admin, trials_enabled: trials, node_image: node } = readiness;
+    return [
+      ['Admin', `${admin.ready ? 'created' : 'not created'}${next(admin.next)}`],
+      [
+        'Trials',
+        `${trials.ready ? 'enabled' : `off (${trials.reason ?? 'unknown'}: set a provider key or pass --claude-plan)`}${next(trials.next)}`,
+      ],
+      ['Nodes', `image ${node.image}, AppArmor ${node.apparmor}${next(node.next)}`],
+      [
+        'Claude plan',
+        `${readiness.claude_plan.connected ? 'connected' : 'not connected'}${next(readiness.claude_plan.next)}`,
+      ],
+    ];
+  };
   server
     .command('status')
-    .description('Report the local server, release, pods and API reachability')
+    .description('Report the local server, release, pods, API reachability and trial readiness')
     .action(async () => {
       const result = await serverStatus();
       const running = result.cluster.running && result.release !== null;
@@ -183,6 +203,7 @@ export const registerServerCommands = (
             ? `${result.api.origin} ${result.api.reachable ? 'reachable' : 'unreachable'}`
             : 'no recorded origin',
         ],
+        ...(result.readiness ? readinessFields(result.readiness) : []),
       ];
       printResult(result, mode(), {
         title: running ? 'Local Malm server is running' : 'No local Malm server is running',
