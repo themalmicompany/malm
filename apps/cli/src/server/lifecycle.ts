@@ -79,6 +79,7 @@ import {
   kubernetesSecretSchema,
   serverUpOptionsSchema,
   type ServerState,
+  crictlImagesSchema,
 } from './server.schema.ts';
 import { enginePlatformImages, readServerImages, releaseSource } from './server-images.ts';
 import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
@@ -375,6 +376,63 @@ const k3d = (run: typeof runProcess, args: string[], socket: string, mounts: str
     k3dImage,
     ...args,
   ]);
+
+const importAttempts = 3;
+
+/** Node names whose containerd lacks the image; containerd stores it as `docker.io/<ref>`. */
+const nodesMissingImage = async (run: typeof runProcess, image: string) => {
+  const missing: string[] = [];
+  for (const node of nodeHosts) {
+    const listed = await run(['docker', 'exec', node, 'crictl', 'images', '-o', 'json']);
+    let present = false;
+    try {
+      const { images } = crictlImagesSchema.parse(JSON.parse(listed.stdout));
+      present = (images ?? []).some(({ repoTags }) =>
+        (repoTags ?? []).some((tag) => tag === image || tag === `docker.io/${image}`),
+      );
+    } catch {
+      // An unreadable listing counts as missing.
+    }
+    if (listed.code !== 0 || !present) {
+      missing.push(node);
+    }
+  }
+  return missing;
+};
+
+/**
+ * `k3d image import` can exit 0 without loading the image (seen with Docker's containerd
+ * snapshotter), which later stalls the install in ImagePullBackOff. Verify every node and retry.
+ */
+const importApiImage = async (
+  run: typeof runProcess,
+  image: string,
+  socket: string,
+  delayMs = 2000,
+) => {
+  let missing: string[] = [];
+  for (let attempt = 1; attempt <= importAttempts; attempt += 1) {
+    required(
+      await k3d(run, ['image', 'import', image, '--cluster', serverCluster], socket),
+      'IMAGE_IMPORT_FAILED',
+      'The API image could not be imported into the cluster.',
+      'Check that the image built and Docker is running, then run malm server up again.',
+    );
+    missing = await nodesMissingImage(run, image);
+    if (missing.length === 0) {
+      return;
+    }
+    if (attempt < importAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw serverError(
+    'IMAGE_IMPORT_INCOMPLETE',
+    `The API image is missing on ${missing.join(', ')} after ${String(importAttempts)} imports.`,
+    'Run malm server up again. On Docker with the containerd image store, the import can silently skip nodes.',
+    { nodes: missing.join(',') },
+  );
+};
 
 /** The pinned kubectl image with an explicit kubeconfig and context. */
 export const kubectlContainer = (
@@ -1897,6 +1955,8 @@ export const installServer = async (
     providerPrompt?: (message: string) => Promise<ProviderKeyAnswer>;
     /** Reset preflights its requested keys before touching an older release. */
     providerKeys?: ModelProviderKeys;
+    /** Pause between image import attempts; tests set it to 0. */
+    importRetryDelayMs?: number;
   } = {},
 ) => {
   const run = dependencies.run ?? runProcess;
@@ -2101,15 +2161,11 @@ export const installServer = async (
     await writeServerState(record);
   }
   progress('import');
-  required(
-    await k3d(
-      run,
-      ['image', 'import', `${apiImageRepository}:${tag}`, '--cluster', serverCluster],
-      socket,
-    ),
-    'IMAGE_IMPORT_FAILED',
-    'The API image could not be imported into the cluster.',
-    'Check that the image built and Docker is running, then run malm server up again.',
+  await importApiImage(
+    run,
+    `${apiImageRepository}:${tag}`,
+    socket,
+    dependencies.importRetryDelayMs,
   );
   progress('install');
   // The address is written before the enabling upgrade and cleared after

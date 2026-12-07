@@ -156,7 +156,9 @@ describe('model gateway install', () => {
     );
 
     expect(result.warnings).toStrictEqual([]);
-    expect(calls.filter((argv) => argv[0] === 'docker' && argv[1] === 'exec')).toStrictEqual(
+    expect(
+      calls.filter((argv) => argv[0] === 'docker' && argv[1] === 'exec' && argv[3] !== 'crictl'),
+    ).toStrictEqual(
       ['k3d-malm-server-0', 'k3d-malm-agent-0', 'k3d-malm-agent-1'].map((node) => [
         'docker',
         'exec',

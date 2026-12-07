@@ -243,6 +243,41 @@ describe('server recovery', () => {
     await expect(stat(serverStatePath())).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  test('an import that exits 0 but leaves the image off every node fails after three attempts', async () => {
+    const { calls, run } = runner((argv, history) =>
+      argv[0] === 'docker' && argv[1] === 'exec' && argv[3] === 'crictl'
+        ? { stdout: JSON.stringify({ images: [{ repoTags: ['docker.io/other/image:1'] }] }) }
+        : defaultRespond(argv, history),
+    );
+    await expect(
+      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), importRetryDelayMs: 0 }),
+    ).rejects.toMatchObject({
+      code: 'IMAGE_IMPORT_INCOMPLETE',
+      details: { nodes: 'k3d-malm-server-0,k3d-malm-agent-0,k3d-malm-agent-1' },
+    });
+    expect(calls.filter((argv) => argv.includes('import'))).toHaveLength(3);
+  });
+
+  test('an image missing on one node after the first import is accepted once a retry loads it', async () => {
+    let imports = 0;
+    const { calls, run } = runner((argv, history) => {
+      if (argv.includes(k3dImage) && argv.includes('import')) {
+        imports += 1;
+      }
+      if (argv[0] === 'docker' && argv[1] === 'exec' && argv[3] === 'crictl') {
+        return imports < 2 && argv[2] === 'k3d-malm-agent-0'
+          ? { stdout: JSON.stringify({ images: null }) }
+          : defaultRespond(argv, history);
+      }
+      return defaultRespond(argv, history);
+    });
+    await serverUp(
+      { source },
+      { run, portInUse: () => Promise.resolve(false), importRetryDelayMs: 0 },
+    );
+    expect(calls.filter((argv) => argv.includes('import'))).toHaveLength(2);
+  });
+
   test('up resumes an in-progress record without recreating anything', async () => {
     const interrupted = runner((argv, calls) =>
       argv.includes(k3dImage) && argv.includes('import')
