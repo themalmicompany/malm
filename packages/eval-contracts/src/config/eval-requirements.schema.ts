@@ -57,7 +57,9 @@ const equalsValueMatcherSchema = z
     path: valuePath.describe('Path to the compared value, such as ["status"].'),
     value: z.json().describe('Expected JSON value at this path.'),
   })
-  .describe('The value at this path equals the expected value.');
+  .describe(
+    'The value at this path equals the expected value. In `expect.output`, the call output must be valid JSON.',
+  );
 const sameAsValueMatcherSchema = z
   .strictObject({
     kind: z.literal('same-as'),
@@ -66,7 +68,9 @@ const sameAsValueMatcherSchema = z
     from: z.enum(['arguments', 'output']).describe('Compare against call arguments or output.'),
     from_path: valuePath.describe('Path into the referenced call argument or output.'),
   })
-  .describe('The value at this path matches a value from an earlier call.');
+  .describe(
+    'The value at this path matches a value from an earlier call. In `expect.output`, the call output must be valid JSON, and so must the earlier call output when `from` is `output`.',
+  );
 export const valueMatcherSchema = z.discriminatedUnion('kind', [
   equalsValueMatcherSchema,
   sameAsValueMatcherSchema,
@@ -92,11 +96,15 @@ const cliRequirementSchema = z
                   .array(longOption)
                   .min(1)
                   .optional()
-                  .describe('Long options that must be present without a value.'),
+                  .describe(
+                    'Long options that must be present as their own word. The value is not checked, so `--coerce v2` matches `--coerce`. Short aliases such as `-r` never match.',
+                  ),
                 options: z
                   .record(longOption, text)
                   .optional()
-                  .describe('Long options that must carry the given value.'),
+                  .describe(
+                    'Long options that must carry the given value, as `--name value` or `--name=value`. The next word is read as the value. Short aliases such as `-r` never match.',
+                  ),
               })
               .strict(),
           )
