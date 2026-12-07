@@ -355,6 +355,7 @@ const resetServer = async (
     run?: typeof runProcess;
     confirm?: () => Promise<boolean>;
     stdinIsTty?: boolean;
+    packageRoot?: string;
     progress?: (phase: ServerPhase) => void;
     log?: (message: string) => void;
   } = {},
@@ -496,6 +497,7 @@ const resetServer = async (
       run,
       imageTag,
       providerKeys,
+      ...(dependencies.packageRoot ? { packageRoot: dependencies.packageRoot } : {}),
       ...(dependencies.progress ? { progress: dependencies.progress } : {}),
       ...(dependencies.log ? { log: dependencies.log } : {}),
       ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),

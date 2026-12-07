@@ -18,7 +18,7 @@ import {
   parseConnectionKeyFile,
 } from './connection-keys.ts';
 import { trackBuild } from './build-progress.ts';
-import { buildAndPushControllerImages } from './controller-images.ts';
+import { buildAndPushControllerImages, pullControllerImages } from './controller-images.ts';
 import { redactToolOutput, required, serverError } from './failures.ts';
 import {
   apiBuildImage,
@@ -80,6 +80,7 @@ import {
   serverUpOptionsSchema,
   type ServerState,
 } from './server.schema.ts';
+import { enginePlatformImages, readServerImages } from './server-images.ts';
 import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
 import {
   hasServerKubeconfig,
@@ -540,9 +541,12 @@ const buildApiImage = async (run: typeof runProcess, source: string): Promise<vo
  * Tag the build by content, so a re-run that produced a different image passes a
  * different Helm value and the deployment rolls out the rebuilt image.
  */
-const imageContentTag = async (run: typeof runProcess): Promise<string> => {
+const imageContentTag = async (
+  run: typeof runProcess,
+  image: string = apiBuildImage,
+): Promise<string> => {
   const inspected = required(
-    await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', apiBuildImage]),
+    await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image]),
     'IMAGE_BUILD_FAILED',
     'The API image was built without an inspectable ID.',
     'Repeat malm server up to rebuild the image.',
@@ -559,13 +563,25 @@ const imageContentTag = async (run: typeof runProcess): Promise<string> => {
   }
   const tag = apiContentTag(imageId);
   required(
-    await run(['docker', 'tag', apiBuildImage, `${apiImageRepository}:${tag}`]),
+    await run(['docker', 'tag', image, `${apiImageRepository}:${tag}`]),
     'IMAGE_BUILD_FAILED',
     'The API image could not be tagged with its content.',
     'Repeat malm server up to rebuild the image.',
     { stage: 'tag' },
   );
   return tag;
+};
+
+/** Pull the release API image by digest, which Docker verifies, and tag it by content like a build. */
+const pullApiImage = async (run: typeof runProcess, reference: string): Promise<string> => {
+  required(
+    await run(['docker', 'pull', '--quiet', reference]),
+    'SERVER_IMAGE_PULL_FAILED',
+    'The API image could not be pulled from ghcr.io.',
+    'Check the network connection to ghcr.io and Docker, then run malm server up again.',
+    { image: 'malm-api', stage: 'pull' },
+  );
+  return imageContentTag(run, reference);
 };
 
 const rewriteKubeconfig = (contents: string): string => {
@@ -1866,6 +1882,8 @@ export const installServer = async (
     log?: (message: string) => void;
     /** Reuse an already imported image instead of building one (server reset). */
     imageTag?: string;
+    /** The installed CLI package root, where a release bundles `server-images.json`. */
+    packageRoot?: string;
     platform?: HostPlatform;
     /** Whether a hidden key prompt may run; the commands pass the human mode. */
     stdinIsTty?: boolean;
@@ -1902,6 +1920,11 @@ export const installServer = async (
       { available_bytes: memory, minimum_bytes: minimumDockerMemoryBytes },
     );
   }
+  // A release bundles its image digests; a source checkout builds instead.
+  const bundled = dependencies.packageRoot
+    ? await readServerImages(dependencies.packageRoot)
+    : undefined;
+  const released = bundled ? await enginePlatformImages(run, bundled) : undefined;
   const socket = dockerSocketPath(platform.platform);
   // A recorded port wins unless the user names a new one; checks use the same port.
   const port = existing && !options.portExplicit ? existing.port : options.port;
@@ -1990,6 +2013,7 @@ export const installServer = async (
   const sealRuntime = gatewayConfig !== undefined;
   if (
     sealRuntime &&
+    !released &&
     (dependencies.imageTag === undefined ||
       existing?.controller_images?.runtime_catalog_sha256 === undefined)
   ) {
@@ -2023,14 +2047,23 @@ export const installServer = async (
     (sealRuntime && record.controller_images?.runtime_catalog_sha256 === undefined)
   ) {
     progress('build');
-    // The runtime bundle script builds its tool image, the agent image and one reviewer per agent kind.
-    const step = trackBuild((tag === undefined ? 1 : 0) + (sealRuntime ? 5 : 0) + 3, log);
-    if (tag === undefined) {
-      await step('malm-api', 1, () => buildApiImage(run, source));
-      tag = await imageContentTag(run);
+    let images: Awaited<ReturnType<typeof pullControllerImages>>;
+    if (released) {
+      if (tag === undefined) {
+        log('Pull: malm-api…');
+        tag = await pullApiImage(run, released.api);
+      }
+      images = await pullControllerImages({ run, images: released, network, sealRuntime, log });
+    } else {
+      // The runtime bundle script builds its tool image, the agent image and one reviewer per agent kind.
+      const step = trackBuild((tag === undefined ? 1 : 0) + (sealRuntime ? 5 : 0) + 3, log);
+      if (tag === undefined) {
+        await step('malm-api', 1, () => buildApiImage(run, source));
+        tag = await imageContentTag(run);
+      }
+      images = await buildAndPushControllerImages({ run, source, network, sealRuntime, step });
     }
     // Persist only after the catalog and all images are published.
-    const images = await buildAndPushControllerImages({ run, source, network, sealRuntime, step });
     record = { ...record, image_tag: tag, controller_images: images };
     await writeServerState(record);
   }

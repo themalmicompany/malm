@@ -151,240 +151,242 @@ Every error carries a stable `error.code` in `--json` output and in API error bo
 
 ## CLI error codes
 
-| Code                                    | Meaning                                                                                           |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `ADMIN_CREATE_FAILED`                   | Creating the first local server admin failed.                                                     |
-| `ADMIN_ENTRY_MISSING`                   | The local server API image does not contain the built-in admin command.                           |
-| `ADMIN_RESPONSE_INVALID`                | The local server admin command did not print a set-password link.                                 |
-| `ANALYSIS_AUTHORIZATION_REQUIRED`       | Preview the analysis with --dry-run before authorizing it with --yes.                             |
-| `ANALYSIS_REJECTED`                     | The API rejected the analysis request.                                                            |
-| `ANALYSIS_SCOPE_INVALID`                | The analysis response does not match the saved account, execution or request.                     |
-| `ANALYSIS_UNCERTAIN`                    | The API may have accepted the analysis; do not create a replacement request.                      |
-| `API_RESPONSE_INVALID`                  | The API response does not match the format this CLI requires.                                     |
-| `API_RESPONSE_REJECTED`                 | The API rejected the request without a valid error response.                                      |
-| `APPARMOR_FALLBACK_REFUSED`             | The local trial AppArmor profiles or the node AppArmor parser could not be verified.              |
-| `ARTIFACT_INVALID`                      | Artifact headers or bytes differ from the frozen manifest.                                        |
-| `ARTIFACT_REQUEST_INVALID`              | The artifact request origin or path is invalid.                                                   |
-| `ATTEMPT_OPTIONS_INVALID`               | The attempt-list options are invalid.                                                             |
-| `ATTEMPT_PAGE_INVALID`                  | The attempt page does not match the requested scope or order.                                     |
-| `CANCELLATION_UNCERTAIN`                | The API may have recorded cancellation, but the process stop is unverified.                       |
-| `CLAUDE_PLAN_CLI_FAILED`                | The Claude Code CLI could not be started.                                                         |
-| `CLAUDE_PLAN_CLI_MISSING`               | The Claude Code CLI is not installed or not on PATH.                                              |
-| `CLAUDE_PLAN_CONFIRMATION_REQUIRED`     | Disconnecting a Claude plan needs explicit confirmation.                                          |
-| `CLAUDE_PLAN_DISCONNECT_CANCELLED`      | Claude plan disconnect was cancelled and the local credential was kept.                           |
-| `CLAUDE_PLAN_PERMISSIONS`               | The Claude plan token file is not owned by this user with mode 0600.                              |
-| `CLAUDE_PLAN_PROFILE_INVALID`           | The Claude plan profile name is invalid.                                                          |
-| `CLAUDE_PLAN_SECRET_FAILED`             | The Claude plan Secret for an accepted execution could not be created.                            |
-| `CLAUDE_PLAN_SERVER_UNSUPPORTED`        | Claude plan authentication requires a local Malm server.                                          |
-| `CLAUDE_PLAN_TOKEN_CANCELLED`           | No Claude container token was saved.                                                              |
-| `CLAUDE_PLAN_TOKEN_INVALID`             | The pasted Claude setup token is invalid.                                                         |
-| `CLAUDE_PLAN_TOKEN_MISSING`             | The Claude plan profile has no container token file.                                              |
-| `CLAUDE_PLAN_TOKEN_WRITE_FAILED`        | The Claude container token could not be saved.                                                    |
-| `CLUSTER_CREATE_FAILED`                 | The local server k3d cluster could not be created.                                                |
-| `CLUSTER_DELETE_FAILED`                 | The local server cluster could not be deleted.                                                    |
-| `CLUSTER_EXISTS`                        | A k3d cluster named malm exists that this CLI did not create.                                     |
-| `COMPUTE_IMAGE_BUILD_FAILED`            | Building the local server compute image failed.                                                   |
-| `COMPUTE_IMAGE_PUSH_FAILED`             | The local server compute image could not be pushed to the registry.                               |
-| `CONNECTION_DISABLED`                   | The selected connection is disabled.                                                              |
-| `CONNECTION_EXISTS`                     | A connection with this name already exists.                                                       |
-| `CONNECTION_INPUT_INVALID`              | The connection credential input is invalid.                                                       |
-| `CONNECTION_INPUT_REQUIRED`             | The declared connection credential fields were not supplied.                                      |
-| `CONNECTION_INPUT_TOO_LARGE`            | The connection credential input exceeds 64 KiB.                                                   |
-| `CONNECTION_KEYS_INVALID`               | The connection keys Secret does not hold a key file the local server API can read.                |
-| `CONNECTION_KEYS_QUERY_FAILED`          | kubectl could not check the local server connection keys Secret.                                  |
-| `CONNECTION_KEYS_WRITE_FAILED`          | The local server connection keys Secret could not be created.                                     |
-| `CONNECTION_NOT_FOUND`                  | The named connection was not found in this organization.                                          |
-| `CONNECTION_OAUTH_NOT_REQUIRED`         | This connection uses supplied credentials rather than OAuth.                                      |
-| `CONNECTION_RECEIPT_CONFLICT`           | The saved connection receipt does not match the current connection.                               |
-| `CONNECTION_RECEIPT_SCOPE`              | The connection receipt belongs to another API, profile or organization.                           |
-| `CONNECTION_SAVE_UNCERTAIN`             | The connection save was not confirmed.                                                            |
-| `CONNECTION_SCOPE_MISMATCH`             | The connection does not authorize the selected field or destination.                              |
-| `CONNECTION_STDIN_REQUIRED`             | Connection credentials must come from an approved stdin pipe or hidden prompt.                    |
-| `CONTROLLER_IMAGE_BUILD_FAILED`         | Building the local server controller image failed.                                                |
-| `CONTROLLER_IMAGE_PUSH_FAILED`          | The local server controller image could not be pushed to the registry.                            |
-| `CONTROLLER_NOT_ENABLED`                | The local server did not enable the trial controller.                                             |
-| `CONTROLLER_QUERY_FAILED`               | kubectl could not read the local server controller deployment.                                    |
-| `CONTROLLER_QUERY_INVALID`              | kubectl returned local server controller data the CLI cannot read.                                |
-| `CONTROLLER_RETRY_REQUIRES_MODEL_KEY`   | A re-run without a provider key would remove the local trial controller and its trials namespace. |
-| `CREDENTIAL_BUSY`                       | Another malm process is already updating this sign-in.                                            |
-| `CREDENTIAL_CHANGED`                    | The saved sign-in changed while this command ran.                                                 |
-| `CREDENTIAL_INVALID`                    | The selected secure credential is invalid.                                                        |
-| `CREDENTIAL_STORE_UNAVAILABLE`          | The secure credential store is unavailable.                                                       |
-| `CREDENTIAL_UNAVAILABLE`                | The selected secure credential is unavailable.                                                    |
-| `DEVICE_CODE_EXPIRED`                   | The login code expired before it was approved.                                                    |
-| `DEVICE_LOGIN_DENIED`                   | The login was denied in the browser.                                                              |
-| `DEVICE_LOGIN_REJECTED`                 | The API refused this device login.                                                                |
-| `DEVICE_LOGIN_UNAVAILABLE`              | The API could not complete the device login.                                                      |
-| `DOCKER_UNAVAILABLE`                    | Docker is not available for the local server.                                                     |
-| `DOWNLOAD_INCOMPLETE`                   | The evidence download did not complete.                                                           |
-| `DOWNLOAD_OPTIONS_INVALID`              | The evidence-download options are invalid.                                                        |
-| `DOWNLOAD_PATH_INVALID`                 | The download destination is not a safe new directory.                                             |
-| `DRAFT_EXISTS`                          | The selected configuration already exists and was not overwritten.                                |
-| `DRAFT_RECEIPT_EXISTS`                  | A setup receipt already exists for this configuration path.                                       |
-| `EVALUATIONS_REJECTED`                  | The API rejected the evaluation list request.                                                     |
-| `EVALUATIONS_UNAVAILABLE`               | Could not read a valid evaluation page.                                                           |
-| `EVALUATION_SCOPE_INVALID`              | The evaluation response does not match this account.                                              |
-| `EVAL_CONFIG_MISSING`                   | The evaluation configuration file does not exist.                                                 |
-| `EXECUTION_OPTIONS_INVALID`             | The execution options are invalid.                                                                |
-| `EXECUTION_REJECTED`                    | The API rejected the execution submission.                                                        |
-| `EXECUTION_SCOPE_INVALID`               | The execution response does not match the selected organization, evaluation or submission.        |
-| `EXECUTION_UNAVAILABLE`                 | Could not read or validate the selected execution securely.                                       |
-| `GRADE_OPTIONS_INVALID`                 | The grading options are invalid.                                                                  |
-| `GRADE_PAGE_INVALID`                    | The grading page does not match the requested scope or order.                                     |
-| `GRADING_BASELINE_UNAVAILABLE`          | Grading requires a finalized execution and its verified saved native evidence.                    |
-| `GRADING_REJECTED`                      | The API rejected the grading request.                                                             |
-| `GRADING_SCOPE_INVALID`                 | The grading response does not match the saved account, execution or request.                      |
-| `GRADING_SELECTION_INVALID`             | The selected grading trials are not valid for the verified checkpoint.                            |
-| `GRADING_UNAVAILABLE`                   | Could not validate the saved grading selection or receipt.                                        |
-| `GRADING_UNCERTAIN`                     | The API may have accepted grading; do not create a replacement request.                           |
-| `HELM_STATUS_FAILED`                    | Helm could not report the local server release.                                                   |
-| `HELM_STATUS_INVALID`                   | Helm returned local server release data the CLI cannot read.                                      |
-| `IDENTITY_UNAVAILABLE`                  | Could not verify the API account securely.                                                        |
-| `IMAGE_BUILD_FAILED`                    | Building the local server source failed.                                                          |
-| `IMAGE_DELETE_FAILED`                   | The local server Docker images could not be listed for removal.                                   |
-| `IMAGE_IMPORT_FAILED`                   | The local server API image could not be imported into the cluster.                                |
-| `INPUTS_STALE`                          | The sealed inputs are stale; run eval setup again.                                                |
-| `INPUT_CHANGED`                         | An input changed while it was being hashed.                                                       |
-| `INPUT_FORBIDDEN`                       | Credential and login files cannot be uploaded as inputs.                                          |
-| `INPUT_INVALID`                         | A declared input could not be read safely.                                                        |
-| `INPUT_PATH_INVALID`                    | An input path is not a regular file inside the configuration directory.                           |
-| `INSTALL_FAILED`                        | Installing the Malm chart on the local server failed.                                             |
-| `INTERACTIVE_REQUIRED`                  | Saving an API key requires a valid profile and an interactive terminal.                           |
-| `INTERNAL_ERROR`                        | The command could not be completed.                                                               |
-| `INVALID_ARGUMENTS`                     | The command arguments are invalid.                                                                |
-| `JUDGING_BASELINE_UNAVAILABLE`          | Judging requires a finalized execution and its verified saved native evidence.                    |
-| `JUDGING_REJECTED`                      | The API rejected the judging request.                                                             |
-| `JUDGING_SCOPE_INVALID`                 | The judging response does not match the saved account, execution or request.                      |
-| `JUDGING_SELECTION_INVALID`             | The selected judging trials are not valid for the verified checkpoint.                            |
-| `JUDGING_UNAVAILABLE`                   | Could not validate the saved judging selection or receipt.                                        |
-| `JUDGING_UNCERTAIN`                     | The API may have accepted judging; do not create a replacement request.                           |
-| `KEY_INVALID`                           | The organization API key is missing or invalid.                                                   |
-| `KEY_LOCAL_SERVER`                      | The environment API key was not sent to the recorded local server.                                |
-| `KUBECONFIG_GET_FAILED`                 | k3d did not return the local server kubeconfig.                                                   |
-| `KUBECONFIG_INVALID`                    | A kubeconfig has no server address or no current context.                                         |
-| `LIST_OPTIONS_INVALID`                  | The evaluation-list options are invalid.                                                          |
-| `LOCAL_FILE_CHANGED`                    | The local file changed while it was read.                                                         |
-| `LOCAL_FILE_INVALID`                    | The local file could not be read as valid JSON.                                                   |
-| `LOCAL_FILE_MISSING`                    | The selected local JSON file does not exist.                                                      |
-| `LOCAL_FILE_NOT_REGULAR`                | The selected local file is not a bounded regular file.                                            |
-| `LOCAL_FILE_UNREADABLE`                 | The local JSON file could not be opened safely.                                                   |
-| `LOCAL_JSON_INVALID`                    | The local file is not valid JSON.                                                                 |
-| `LOCAL_SCHEMA_INVALID`                  | The local JSON file does not match its required schema.                                           |
-| `LOCAL_TRIAL_ADDRESS_INVALID`           | A local trial network address is not a valid IPv4 address.                                        |
-| `LOGIN_CANCELLED`                       | The login was cancelled.                                                                          |
-| `LOGIN_REFRESH_REJECTED`                | The saved sign-in can no longer be refreshed.                                                     |
-| `LOGIN_REFRESH_UNAVAILABLE`             | Could not refresh the saved sign-in.                                                              |
-| `LOGS_UNAVAILABLE`                      | Streaming local server logs stopped with an error.                                                |
-| `LOW_MEMORY`                            | Docker has too little memory for the local server.                                                |
-| `MODEL_CONFIG_INVALID`                  | This CLI built a model gateway configuration the gateway would reject.                            |
-| `MODEL_CONFIG_QUERY_FAILED`             | kubectl could not check the local server model gateway Secret.                                    |
-| `MODEL_CONFIG_SECRET_EXISTS`            | A model gateway Secret already exists on the local server but this CLI did not create it.         |
-| `MODEL_CONFIG_WRITE_FAILED`             | The local server model gateway Secret could not be created.                                       |
-| `MODEL_FILTER_INVALID`                  | The model-list filter or cursor is invalid.                                                       |
-| `MODEL_GATEWAY_ADDRESS_INVALID`         | The local server model gateway Service address is not a private IPv4 address.                     |
-| `MODEL_GATEWAY_QUERY_FAILED`            | kubectl could not read the local server model gateway address.                                    |
-| `MODEL_GATEWAY_TLS_DELETE_FAILED`       | The local server model gateway TLS Secret could not be reissued.                                  |
-| `MODEL_GATEWAY_TLS_NOT_OWNED`           | The model gateway TLS Secret does not carry this release's model gateway labels.                  |
-| `MODEL_GATEWAY_TLS_QUERY_FAILED`        | kubectl could not check the local server model gateway TLS Secret.                                |
-| `MODEL_ID_INVALID`                      | The model ID is not in provider/model form.                                                       |
-| `MODEL_KEY_CANCELLED`                   | The model key prompt was cancelled, so nothing was installed.                                     |
-| `MODEL_PRICE_UNAVAILABLE`               | No stored price exists for this exact model.                                                      |
-| `NAMESPACE_CREATE_FAILED`               | The local server malm namespace could not be created.                                             |
-| `NAMESPACE_QUERY_FAILED`                | kubectl could not check the local server malm namespace.                                          |
-| `NETWORK_DELETE_FAILED`                 | The local server k3d Docker network could not be deleted.                                         |
-| `OAUTH_IDENTITY_INVALID`                | The API did not verify a signed-in user.                                                          |
-| `OPTIONS_INVALID`                       | The account options are invalid.                                                                  |
-| `ORGANIZATION_MISMATCH`                 | The selected credential belongs to a different organization.                                      |
-| `ORGANIZATION_UNAVAILABLE`              | The organization is not active.                                                                   |
-| `ORIGIN_INVALID`                        | The API origin is not a valid HTTPS origin.                                                       |
-| `ORIGIN_MISMATCH`                       | The saved credential belongs to a different API origin.                                           |
-| `ORIGIN_REQUIRED`                       | No API origin was chosen and no local server is recorded.                                         |
-| `PODS_STATUS_FAILED`                    | kubectl could not list the local server pods.                                                     |
-| `PODS_STATUS_INVALID`                   | kubectl returned local server pod data the CLI cannot read.                                       |
-| `PORT_IN_USE`                           | A port the local server needs is already in use.                                                  |
-| `PORT_MISMATCH`                         | The running local server publishes a different port than requested.                               |
-| `PREPARATION_BUILDER_BUILD_FAILED`      | Building the local server preparation builder image failed.                                       |
-| `PREPARATION_BUILDER_IMAGE_PUSH_FAILED` | The local server preparation builder image could not be pushed to the registry.                   |
-| `REGISTRY_CREATE_FAILED`                | The local server image registry could not be created.                                             |
-| `REGISTRY_DELETE_FAILED`                | The local server image registry could not be deleted.                                             |
-| `REGISTRY_EXISTS`                       | A k3d registry named malm-registry exists that this CLI did not create.                           |
-| `REGISTRY_PKI_FAILED`                   | The local registry CA, its certificates or their two Secrets could not be written.                |
-| `REGISTRY_PKI_MISSING`                  | The recorded local registry CA is missing, incomplete or no longer valid.                         |
-| `RENDERING_BASELINE_UNAVAILABLE`        | Rendering requires a finalized execution and its verified saved native evidence.                  |
-| `RENDERING_REJECTED`                    | The API rejected the rendering request.                                                           |
-| `RENDERING_SCOPE_INVALID`               | The rendering response does not match the saved account, execution or request.                    |
-| `RENDERING_SELECTION_INVALID`           | The selected rendering trials are not valid for the verified checkpoint.                          |
-| `RENDERING_UNAVAILABLE`                 | Could not validate the saved rendering selection or receipt.                                      |
-| `RENDERING_UNCERTAIN`                   | The API may have accepted rendering; do not create a replacement request.                         |
-| `REQUEST_INVALID`                       | The API request path or body is invalid.                                                          |
-| `RERUN_BASELINE_UNAVAILABLE`            | A rerun requires a finalized execution and its verified saved native evidence.                    |
-| `RERUN_REJECTED`                        | The API rejected the rerun request.                                                               |
-| `RERUN_SCOPE_INVALID`                   | The rerun response does not match the saved account, execution or request.                        |
-| `RERUN_SELECTION_INVALID`               | The selected rerun trials are not valid for the verified checkpoint.                              |
-| `RERUN_UNAVAILABLE`                     | Could not validate the saved rerun selection or receipt.                                          |
-| `RERUN_UNCERTAIN`                       | The API may have accepted the rerun; do not create a replacement request.                         |
-| `RESET_ADMIN_REQUIRED`                  | Reset needs the first admin identity, and the local server record has none.                       |
-| `RESET_CANCELLED`                       | Local server reset was cancelled and nothing was changed.                                         |
-| `RESET_CONFIRMATION_REQUIRED`           | Resetting the local server deletes its data and needs confirmation.                               |
-| `RESET_DELETE_FAILED`                   | Deleting the local server data during reset failed.                                               |
-| `RESET_IMAGE_MISSING`                   | The installed local server API image tag could not be reused for reset.                           |
-| `RESET_NOT_OWNED`                       | There is no local server this CLI created and can reset.                                          |
-| `RESET_RELEASE_PENDING`                 | The local server release is mid-operation, so reset is unsafe.                                    |
-| `RESET_UNINSTALL_FAILED`                | Helm could not uninstall the local server release.                                                |
-| `RESULTS_UNAVAILABLE`                   | Could not read the verified result evidence securely.                                             |
-| `RESULT_CHANGED`                        | The action or evidence checkpoint changed while it was read.                                      |
-| `RESULT_INCOMPLETE`                     | Required result metadata or evidence is missing or oversized.                                     |
-| `RESULT_OPTIONS_INVALID`                | The result-read options are invalid.                                                              |
-| `RESULT_SCOPE_INVALID`                  | The result evidence does not match the selected execution or attempt.                             |
-| `RUNTIME_UNSUPPORTED`                   | The requested local server runtime is not supported; malm server up runs only on Docker with k3d. |
-| `SAVED_OPTIONS_INVALID`                 | The saved-action options are invalid.                                                             |
-| `SAVED_SELECTION_INVALID`               | The selected trials are not valid for the frozen checkpoint.                                      |
-| `SECRET_CONFLICT`                       | The secret changed or its local receipt conflicts; read the current state before retrying.        |
-| `SECRET_DELETE_CANCELLED`               | The secret delete was cancelled and the secret was kept.                                          |
-| `SECRET_DELETE_CONFIRMATION_REQUIRED`   | Deleting a secret retires its value and needs confirmation. You can reuse the name.               |
-| `SECRET_EXISTS`                         | A secret with this name already exists; rotate it instead.                                        |
-| `SECRET_INPUT_INVALID`                  | The secret value is invalid or empty.                                                             |
-| `SECRET_NAME_RESERVED`                  | The secret name is reserved for platform infrastructure or model grants.                          |
-| `SECRET_NOT_FOUND`                      | The secret does not exist in the selected organization.                                           |
-| `SECRET_RECEIPT_CONFLICT`               | The local secret receipt conflicts with the requested operation.                                  |
-| `SECRET_SAVE_UNCERTAIN`                 | The secret write was not confirmed; repeat the same command with the retained receipt.            |
-| `SECRET_STDIN_REQUIRED`                 | Pipe the secret value on stdin or use a hidden terminal prompt.                                   |
-| `SERVER_CLUSTER_OUTDATED`               | The local cluster is missing a required node pool.                                                |
-| `SERVER_MUTATION_BUSY`                  | Another local server command is already running.                                                  |
-| `SERVER_NOT_READY`                      | The local server record is not ready.                                                             |
-| `SERVER_STATE_INVALID`                  | The local server record is unreadable.                                                            |
-| `SETUP_CANCELLED`                       | Credential setup was cancelled.                                                                   |
-| `SETUP_CONFLICT`                        | The cloud definition changed while setup was storing its receipt.                                 |
-| `SETUP_CREATE_UNCERTAIN`                | The previous definition creation may have succeeded.                                              |
-| `SETUP_DIRECTORY_UNAVAILABLE`           | The configuration directory does not exist or cannot be read.                                     |
-| `SETUP_INCOMPLETE`                      | Setup did not finish and its outcome is not yet known.                                            |
-| `SETUP_INPUT_INVALID`                   | The eval.json or an explicit input file could not be read.                                        |
-| `SETUP_LOCKED`                          | Another setup holds the evaluation lock and did not finish in time.                               |
-| `SETUP_OPTIONS_INVALID`                 | The setup options are invalid.                                                                    |
-| `SETUP_ORIGIN_AMBIGUOUS`                | The eval.json is retained for more than one API origin and none was selected.                     |
-| `SETUP_RECEIPT_MISSING`                 | There is no unfinished setup receipt to resume.                                                   |
-| `SETUP_REJECTED`                        | The API rejected the setup request.                                                               |
-| `SETUP_RESUME_REQUIRED`                 | An unfinished setup request must be resumed.                                                      |
-| `SETUP_SCOPE_INVALID`                   | The setup receipt or resume inputs do not match the original account or configuration.            |
-| `SETUP_TOO_LARGE`                       | The evaluation definition exceeds 1 MiB.                                                          |
-| `SKILL_CONFLICT`                        | A same-named Skill is not managed by this CLI.                                                    |
-| `SKILL_INSTALLATION_BUSY`               | Another Skill installation is in progress.                                                        |
-| `SKILL_INSTALLATION_FAILED`             | Skills were not installed in every selected location.                                             |
-| `SKILL_PATH_INVALID`                    | A project metadata or Skill path is not a real directory without links.                           |
-| `SKILL_PATH_UNSAFE`                     | A Skill destination is unsafe or outside its allowed location.                                    |
-| `SKILL_PROJECT_REQUIRED`                | Run setup in a project directory rather than the home directory.                                  |
-| `SOURCE_NOT_FOUND`                      | No Malm source checkout was found for the local server build.                                     |
-| `SUBMISSION_SCOPE_INVALID`              | The submission receipt does not match this account, origin, evaluation or request.                |
-| `SUBMISSION_UNCERTAIN`                  | The API may have accepted the execution; do not create a replacement request.                     |
-| `TRACE_CONTEXT_INVALID`                 | MALM_TRACEPARENT is not a valid W3C trace context.                                                |
-| `TRIAL_ID_INVALID`                      | The trial id is not a runtime id, runtime-&lt;id&gt; or child-&lt;id&gt;.                         |
-| `TRIAL_INSPECT_FAILED`                  | The local server trial pod could not be inspected.                                                |
-| `TRIAL_OPTIONS_INVALID`                 | The trial-list options are invalid.                                                               |
-| `TRIAL_PAGE_INVALID`                    | The trial page does not match the requested scope or order.                                       |
-| `TRIAL_POD_NOT_FOUND`                   | No local server trial pod with that id is running.                                                |
-| `TRIAL_QUERY_FAILED`                    | kubectl could not look up the local server trial pod.                                             |
-| `UPDATE_FAILED`                         | The Malm CLI could not be updated.                                                                |
-| `UPLOAD_CONFLICT`                       | The saved upload plan is missing, changed or belongs to another revision.                         |
-| `UPLOAD_INVALID`                        | The upload acknowledgement differs from its file.                                                 |
-| `USAGE_CURSOR_PERIOD_REQUIRED`          | Following a usage cursor requires the original since and until timestamps.                        |
-| `USAGE_RANGE_INVALID`                   | The usage range or page options are invalid.                                                      |
+| Code                                    | Meaning                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `ADMIN_CREATE_FAILED`                   | Creating the first local server admin failed.                                                          |
+| `ADMIN_ENTRY_MISSING`                   | The local server API image does not contain the built-in admin command.                                |
+| `ADMIN_RESPONSE_INVALID`                | The local server admin command did not print a set-password link.                                      |
+| `ANALYSIS_AUTHORIZATION_REQUIRED`       | Preview the analysis with --dry-run before authorizing it with --yes.                                  |
+| `ANALYSIS_REJECTED`                     | The API rejected the analysis request.                                                                 |
+| `ANALYSIS_SCOPE_INVALID`                | The analysis response does not match the saved account, execution or request.                          |
+| `ANALYSIS_UNCERTAIN`                    | The API may have accepted the analysis; do not create a replacement request.                           |
+| `API_RESPONSE_INVALID`                  | The API response does not match the format this CLI requires.                                          |
+| `API_RESPONSE_REJECTED`                 | The API rejected the request without a valid error response.                                           |
+| `APPARMOR_FALLBACK_REFUSED`             | The local trial AppArmor profiles or the node AppArmor parser could not be verified.                   |
+| `ARTIFACT_INVALID`                      | Artifact headers or bytes differ from the frozen manifest.                                             |
+| `ARTIFACT_REQUEST_INVALID`              | The artifact request origin or path is invalid.                                                        |
+| `ATTEMPT_OPTIONS_INVALID`               | The attempt-list options are invalid.                                                                  |
+| `ATTEMPT_PAGE_INVALID`                  | The attempt page does not match the requested scope or order.                                          |
+| `CANCELLATION_UNCERTAIN`                | The API may have recorded cancellation, but the process stop is unverified.                            |
+| `CLAUDE_PLAN_CLI_FAILED`                | The Claude Code CLI could not be started.                                                              |
+| `CLAUDE_PLAN_CLI_MISSING`               | The Claude Code CLI is not installed or not on PATH.                                                   |
+| `CLAUDE_PLAN_CONFIRMATION_REQUIRED`     | Disconnecting a Claude plan needs explicit confirmation.                                               |
+| `CLAUDE_PLAN_DISCONNECT_CANCELLED`      | Claude plan disconnect was cancelled and the local credential was kept.                                |
+| `CLAUDE_PLAN_PERMISSIONS`               | The Claude plan token file is not owned by this user with mode 0600.                                   |
+| `CLAUDE_PLAN_PROFILE_INVALID`           | The Claude plan profile name is invalid.                                                               |
+| `CLAUDE_PLAN_SECRET_FAILED`             | The Claude plan Secret for an accepted execution could not be created.                                 |
+| `CLAUDE_PLAN_SERVER_UNSUPPORTED`        | Claude plan authentication requires a local Malm server.                                               |
+| `CLAUDE_PLAN_TOKEN_CANCELLED`           | No Claude container token was saved.                                                                   |
+| `CLAUDE_PLAN_TOKEN_INVALID`             | The pasted Claude setup token is invalid.                                                              |
+| `CLAUDE_PLAN_TOKEN_MISSING`             | The Claude plan profile has no container token file.                                                   |
+| `CLAUDE_PLAN_TOKEN_WRITE_FAILED`        | The Claude container token could not be saved.                                                         |
+| `CLUSTER_CREATE_FAILED`                 | The local server k3d cluster could not be created.                                                     |
+| `CLUSTER_DELETE_FAILED`                 | The local server cluster could not be deleted.                                                         |
+| `CLUSTER_EXISTS`                        | A k3d cluster named malm exists that this CLI did not create.                                          |
+| `COMPUTE_IMAGE_BUILD_FAILED`            | Building the local server compute image failed.                                                        |
+| `COMPUTE_IMAGE_PUSH_FAILED`             | The local server compute image could not be pushed to the registry.                                    |
+| `CONNECTION_DISABLED`                   | The selected connection is disabled.                                                                   |
+| `CONNECTION_EXISTS`                     | A connection with this name already exists.                                                            |
+| `CONNECTION_INPUT_INVALID`              | The connection credential input is invalid.                                                            |
+| `CONNECTION_INPUT_REQUIRED`             | The declared connection credential fields were not supplied.                                           |
+| `CONNECTION_INPUT_TOO_LARGE`            | The connection credential input exceeds 64 KiB.                                                        |
+| `CONNECTION_KEYS_INVALID`               | The connection keys Secret does not hold a key file the local server API can read.                     |
+| `CONNECTION_KEYS_QUERY_FAILED`          | kubectl could not check the local server connection keys Secret.                                       |
+| `CONNECTION_KEYS_WRITE_FAILED`          | The local server connection keys Secret could not be created.                                          |
+| `CONNECTION_NOT_FOUND`                  | The named connection was not found in this organization.                                               |
+| `CONNECTION_OAUTH_NOT_REQUIRED`         | This connection uses supplied credentials rather than OAuth.                                           |
+| `CONNECTION_RECEIPT_CONFLICT`           | The saved connection receipt does not match the current connection.                                    |
+| `CONNECTION_RECEIPT_SCOPE`              | The connection receipt belongs to another API, profile or organization.                                |
+| `CONNECTION_SAVE_UNCERTAIN`             | The connection save was not confirmed.                                                                 |
+| `CONNECTION_SCOPE_MISMATCH`             | The connection does not authorize the selected field or destination.                                   |
+| `CONNECTION_STDIN_REQUIRED`             | Connection credentials must come from an approved stdin pipe or hidden prompt.                         |
+| `CONTROLLER_IMAGE_BUILD_FAILED`         | Building the local server controller image failed.                                                     |
+| `CONTROLLER_IMAGE_PUSH_FAILED`          | The local server controller image could not be pushed to the registry.                                 |
+| `CONTROLLER_NOT_ENABLED`                | The local server did not enable the trial controller.                                                  |
+| `CONTROLLER_QUERY_FAILED`               | kubectl could not read the local server controller deployment.                                         |
+| `CONTROLLER_QUERY_INVALID`              | kubectl returned local server controller data the CLI cannot read.                                     |
+| `CONTROLLER_RETRY_REQUIRES_MODEL_KEY`   | A re-run without a provider key would remove the local trial controller and its trials namespace.      |
+| `CREDENTIAL_BUSY`                       | Another malm process is already updating this sign-in.                                                 |
+| `CREDENTIAL_CHANGED`                    | The saved sign-in changed while this command ran.                                                      |
+| `CREDENTIAL_INVALID`                    | The selected secure credential is invalid.                                                             |
+| `CREDENTIAL_STORE_UNAVAILABLE`          | The secure credential store is unavailable.                                                            |
+| `CREDENTIAL_UNAVAILABLE`                | The selected secure credential is unavailable.                                                         |
+| `DEVICE_CODE_EXPIRED`                   | The login code expired before it was approved.                                                         |
+| `DEVICE_LOGIN_DENIED`                   | The login was denied in the browser.                                                                   |
+| `DEVICE_LOGIN_REJECTED`                 | The API refused this device login.                                                                     |
+| `DEVICE_LOGIN_UNAVAILABLE`              | The API could not complete the device login.                                                           |
+| `DOCKER_UNAVAILABLE`                    | Docker is not available for the local server.                                                          |
+| `DOWNLOAD_INCOMPLETE`                   | The evidence download did not complete.                                                                |
+| `DOWNLOAD_OPTIONS_INVALID`              | The evidence-download options are invalid.                                                             |
+| `DOWNLOAD_PATH_INVALID`                 | The download destination is not a safe new directory.                                                  |
+| `DRAFT_EXISTS`                          | The selected configuration already exists and was not overwritten.                                     |
+| `DRAFT_RECEIPT_EXISTS`                  | A setup receipt already exists for this configuration path.                                            |
+| `EVALUATIONS_REJECTED`                  | The API rejected the evaluation list request.                                                          |
+| `EVALUATIONS_UNAVAILABLE`               | Could not read a valid evaluation page.                                                                |
+| `EVALUATION_SCOPE_INVALID`              | The evaluation response does not match this account.                                                   |
+| `EVAL_CONFIG_MISSING`                   | The evaluation configuration file does not exist.                                                      |
+| `EXECUTION_OPTIONS_INVALID`             | The execution options are invalid.                                                                     |
+| `EXECUTION_REJECTED`                    | The API rejected the execution submission.                                                             |
+| `EXECUTION_SCOPE_INVALID`               | The execution response does not match the selected organization, evaluation or submission.             |
+| `EXECUTION_UNAVAILABLE`                 | Could not read or validate the selected execution securely.                                            |
+| `GRADE_OPTIONS_INVALID`                 | The grading options are invalid.                                                                       |
+| `GRADE_PAGE_INVALID`                    | The grading page does not match the requested scope or order.                                          |
+| `GRADING_BASELINE_UNAVAILABLE`          | Grading requires a finalized execution and its verified saved native evidence.                         |
+| `GRADING_REJECTED`                      | The API rejected the grading request.                                                                  |
+| `GRADING_SCOPE_INVALID`                 | The grading response does not match the saved account, execution or request.                           |
+| `GRADING_SELECTION_INVALID`             | The selected grading trials are not valid for the verified checkpoint.                                 |
+| `GRADING_UNAVAILABLE`                   | Could not validate the saved grading selection or receipt.                                             |
+| `GRADING_UNCERTAIN`                     | The API may have accepted grading; do not create a replacement request.                                |
+| `HELM_STATUS_FAILED`                    | Helm could not report the local server release.                                                        |
+| `HELM_STATUS_INVALID`                   | Helm returned local server release data the CLI cannot read.                                           |
+| `IDENTITY_UNAVAILABLE`                  | Could not verify the API account securely.                                                             |
+| `IMAGE_BUILD_FAILED`                    | Building the local server source failed.                                                               |
+| `IMAGE_DELETE_FAILED`                   | The local server Docker images could not be listed for removal.                                        |
+| `IMAGE_IMPORT_FAILED`                   | The local server API image could not be imported into the cluster.                                     |
+| `INPUTS_STALE`                          | The sealed inputs are stale; run eval setup again.                                                     |
+| `INPUT_CHANGED`                         | An input changed while it was being hashed.                                                            |
+| `INPUT_FORBIDDEN`                       | Credential and login files cannot be uploaded as inputs.                                               |
+| `INPUT_INVALID`                         | A declared input could not be read safely.                                                             |
+| `INPUT_PATH_INVALID`                    | An input path is not a regular file inside the configuration directory.                                |
+| `INSTALL_FAILED`                        | Installing the Malm chart on the local server failed.                                                  |
+| `INTERACTIVE_REQUIRED`                  | Saving an API key requires a valid profile and an interactive terminal.                                |
+| `INTERNAL_ERROR`                        | The command could not be completed.                                                                    |
+| `INVALID_ARGUMENTS`                     | The command arguments are invalid.                                                                     |
+| `JUDGING_BASELINE_UNAVAILABLE`          | Judging requires a finalized execution and its verified saved native evidence.                         |
+| `JUDGING_REJECTED`                      | The API rejected the judging request.                                                                  |
+| `JUDGING_SCOPE_INVALID`                 | The judging response does not match the saved account, execution or request.                           |
+| `JUDGING_SELECTION_INVALID`             | The selected judging trials are not valid for the verified checkpoint.                                 |
+| `JUDGING_UNAVAILABLE`                   | Could not validate the saved judging selection or receipt.                                             |
+| `JUDGING_UNCERTAIN`                     | The API may have accepted judging; do not create a replacement request.                                |
+| `KEY_INVALID`                           | The organization API key is missing or invalid.                                                        |
+| `KEY_LOCAL_SERVER`                      | The environment API key was not sent to the recorded local server.                                     |
+| `KUBECONFIG_GET_FAILED`                 | k3d did not return the local server kubeconfig.                                                        |
+| `KUBECONFIG_INVALID`                    | A kubeconfig has no server address or no current context.                                              |
+| `LIST_OPTIONS_INVALID`                  | The evaluation-list options are invalid.                                                               |
+| `LOCAL_FILE_CHANGED`                    | The local file changed while it was read.                                                              |
+| `LOCAL_FILE_INVALID`                    | The local file could not be read as valid JSON.                                                        |
+| `LOCAL_FILE_MISSING`                    | The selected local JSON file does not exist.                                                           |
+| `LOCAL_FILE_NOT_REGULAR`                | The selected local file is not a bounded regular file.                                                 |
+| `LOCAL_FILE_UNREADABLE`                 | The local JSON file could not be opened safely.                                                        |
+| `LOCAL_JSON_INVALID`                    | The local file is not valid JSON.                                                                      |
+| `LOCAL_SCHEMA_INVALID`                  | The local JSON file does not match its required schema.                                                |
+| `LOCAL_TRIAL_ADDRESS_INVALID`           | A local trial network address is not a valid IPv4 address.                                             |
+| `LOGIN_CANCELLED`                       | The login was cancelled.                                                                               |
+| `LOGIN_REFRESH_REJECTED`                | The saved sign-in can no longer be refreshed.                                                          |
+| `LOGIN_REFRESH_UNAVAILABLE`             | Could not refresh the saved sign-in.                                                                   |
+| `LOGS_UNAVAILABLE`                      | Streaming local server logs stopped with an error.                                                     |
+| `LOW_MEMORY`                            | Docker has too little memory for the local server.                                                     |
+| `MODEL_CONFIG_INVALID`                  | This CLI built a model gateway configuration the gateway would reject.                                 |
+| `MODEL_CONFIG_QUERY_FAILED`             | kubectl could not check the local server model gateway Secret.                                         |
+| `MODEL_CONFIG_SECRET_EXISTS`            | A model gateway Secret already exists on the local server but this CLI did not create it.              |
+| `MODEL_CONFIG_WRITE_FAILED`             | The local server model gateway Secret could not be created.                                            |
+| `MODEL_FILTER_INVALID`                  | The model-list filter or cursor is invalid.                                                            |
+| `MODEL_GATEWAY_ADDRESS_INVALID`         | The local server model gateway Service address is not a private IPv4 address.                          |
+| `MODEL_GATEWAY_QUERY_FAILED`            | kubectl could not read the local server model gateway address.                                         |
+| `MODEL_GATEWAY_TLS_DELETE_FAILED`       | The local server model gateway TLS Secret could not be reissued.                                       |
+| `MODEL_GATEWAY_TLS_NOT_OWNED`           | The model gateway TLS Secret does not carry this release's model gateway labels.                       |
+| `MODEL_GATEWAY_TLS_QUERY_FAILED`        | kubectl could not check the local server model gateway TLS Secret.                                     |
+| `MODEL_ID_INVALID`                      | The model ID is not in provider/model form.                                                            |
+| `MODEL_KEY_CANCELLED`                   | The model key prompt was cancelled, so nothing was installed.                                          |
+| `MODEL_PRICE_UNAVAILABLE`               | No stored price exists for this exact model.                                                           |
+| `NAMESPACE_CREATE_FAILED`               | The local server malm namespace could not be created.                                                  |
+| `NAMESPACE_QUERY_FAILED`                | kubectl could not check the local server malm namespace.                                               |
+| `NETWORK_DELETE_FAILED`                 | The local server k3d Docker network could not be deleted.                                              |
+| `OAUTH_IDENTITY_INVALID`                | The API did not verify a signed-in user.                                                               |
+| `OPTIONS_INVALID`                       | The account options are invalid.                                                                       |
+| `ORGANIZATION_MISMATCH`                 | The selected credential belongs to a different organization.                                           |
+| `ORGANIZATION_UNAVAILABLE`              | The organization is not active.                                                                        |
+| `ORIGIN_INVALID`                        | The API origin is not a valid HTTPS origin.                                                            |
+| `ORIGIN_MISMATCH`                       | The saved credential belongs to a different API origin.                                                |
+| `ORIGIN_REQUIRED`                       | No API origin was chosen and no local server is recorded.                                              |
+| `PODS_STATUS_FAILED`                    | kubectl could not list the local server pods.                                                          |
+| `PODS_STATUS_INVALID`                   | kubectl returned local server pod data the CLI cannot read.                                            |
+| `PORT_IN_USE`                           | A port the local server needs is already in use.                                                       |
+| `PORT_MISMATCH`                         | The running local server publishes a different port than requested.                                    |
+| `PREPARATION_BUILDER_BUILD_FAILED`      | Building the local server preparation builder image failed.                                            |
+| `PREPARATION_BUILDER_IMAGE_PUSH_FAILED` | The local server preparation builder image could not be pushed to the registry.                        |
+| `REGISTRY_CREATE_FAILED`                | The local server image registry could not be created.                                                  |
+| `REGISTRY_DELETE_FAILED`                | The local server image registry could not be deleted.                                                  |
+| `REGISTRY_EXISTS`                       | A k3d registry named malm-registry exists that this CLI did not create.                                |
+| `REGISTRY_PKI_FAILED`                   | The local registry CA, its certificates or their two Secrets could not be written.                     |
+| `REGISTRY_PKI_MISSING`                  | The recorded local registry CA is missing, incomplete or no longer valid.                              |
+| `RENDERING_BASELINE_UNAVAILABLE`        | Rendering requires a finalized execution and its verified saved native evidence.                       |
+| `RENDERING_REJECTED`                    | The API rejected the rendering request.                                                                |
+| `RENDERING_SCOPE_INVALID`               | The rendering response does not match the saved account, execution or request.                         |
+| `RENDERING_SELECTION_INVALID`           | The selected rendering trials are not valid for the verified checkpoint.                               |
+| `RENDERING_UNAVAILABLE`                 | Could not validate the saved rendering selection or receipt.                                           |
+| `RENDERING_UNCERTAIN`                   | The API may have accepted rendering; do not create a replacement request.                              |
+| `REQUEST_INVALID`                       | The API request path or body is invalid.                                                               |
+| `RERUN_BASELINE_UNAVAILABLE`            | A rerun requires a finalized execution and its verified saved native evidence.                         |
+| `RERUN_REJECTED`                        | The API rejected the rerun request.                                                                    |
+| `RERUN_SCOPE_INVALID`                   | The rerun response does not match the saved account, execution or request.                             |
+| `RERUN_SELECTION_INVALID`               | The selected rerun trials are not valid for the verified checkpoint.                                   |
+| `RERUN_UNAVAILABLE`                     | Could not validate the saved rerun selection or receipt.                                               |
+| `RERUN_UNCERTAIN`                       | The API may have accepted the rerun; do not create a replacement request.                              |
+| `RESET_ADMIN_REQUIRED`                  | Reset needs the first admin identity, and the local server record has none.                            |
+| `RESET_CANCELLED`                       | Local server reset was cancelled and nothing was changed.                                              |
+| `RESET_CONFIRMATION_REQUIRED`           | Resetting the local server deletes its data and needs confirmation.                                    |
+| `RESET_DELETE_FAILED`                   | Deleting the local server data during reset failed.                                                    |
+| `RESET_IMAGE_MISSING`                   | The installed local server API image tag could not be reused for reset.                                |
+| `RESET_NOT_OWNED`                       | There is no local server this CLI created and can reset.                                               |
+| `RESET_RELEASE_PENDING`                 | The local server release is mid-operation, so reset is unsafe.                                         |
+| `RESET_UNINSTALL_FAILED`                | Helm could not uninstall the local server release.                                                     |
+| `RESULTS_UNAVAILABLE`                   | Could not read the verified result evidence securely.                                                  |
+| `RESULT_CHANGED`                        | The action or evidence checkpoint changed while it was read.                                           |
+| `RESULT_INCOMPLETE`                     | Required result metadata or evidence is missing or oversized.                                          |
+| `RESULT_OPTIONS_INVALID`                | The result-read options are invalid.                                                                   |
+| `RESULT_SCOPE_INVALID`                  | The result evidence does not match the selected execution or attempt.                                  |
+| `RUNTIME_UNSUPPORTED`                   | The requested local server runtime is not supported; malm server up runs only on Docker with k3d.      |
+| `SAVED_OPTIONS_INVALID`                 | The saved-action options are invalid.                                                                  |
+| `SAVED_SELECTION_INVALID`               | The selected trials are not valid for the frozen checkpoint.                                           |
+| `SECRET_CONFLICT`                       | The secret changed or its local receipt conflicts; read the current state before retrying.             |
+| `SECRET_DELETE_CANCELLED`               | The secret delete was cancelled and the secret was kept.                                               |
+| `SECRET_DELETE_CONFIRMATION_REQUIRED`   | Deleting a secret retires its value and needs confirmation. You can reuse the name.                    |
+| `SECRET_EXISTS`                         | A secret with this name already exists; rotate it instead.                                             |
+| `SECRET_INPUT_INVALID`                  | The secret value is invalid or empty.                                                                  |
+| `SECRET_NAME_RESERVED`                  | The secret name is reserved for platform infrastructure or model grants.                               |
+| `SECRET_NOT_FOUND`                      | The secret does not exist in the selected organization.                                                |
+| `SECRET_RECEIPT_CONFLICT`               | The local secret receipt conflicts with the requested operation.                                       |
+| `SECRET_SAVE_UNCERTAIN`                 | The secret write was not confirmed; repeat the same command with the retained receipt.                 |
+| `SECRET_STDIN_REQUIRED`                 | Pipe the secret value on stdin or use a hidden terminal prompt.                                        |
+| `SERVER_CLUSTER_OUTDATED`               | The local cluster is missing a required node pool.                                                     |
+| `SERVER_IMAGE_PULL_FAILED`              | A release image for the local server could not be pulled from ghcr.io or copied to the local registry. |
+| `SERVER_IMAGES_INVALID`                 | The release image manifest bundled with the CLI is unreadable.                                         |
+| `SERVER_MUTATION_BUSY`                  | Another local server command is already running.                                                       |
+| `SERVER_NOT_READY`                      | The local server record is not ready.                                                                  |
+| `SERVER_STATE_INVALID`                  | The local server record is unreadable.                                                                 |
+| `SETUP_CANCELLED`                       | Credential setup was cancelled.                                                                        |
+| `SETUP_CONFLICT`                        | The cloud definition changed while setup was storing its receipt.                                      |
+| `SETUP_CREATE_UNCERTAIN`                | The previous definition creation may have succeeded.                                                   |
+| `SETUP_DIRECTORY_UNAVAILABLE`           | The configuration directory does not exist or cannot be read.                                          |
+| `SETUP_INCOMPLETE`                      | Setup did not finish and its outcome is not yet known.                                                 |
+| `SETUP_INPUT_INVALID`                   | The eval.json or an explicit input file could not be read.                                             |
+| `SETUP_LOCKED`                          | Another setup holds the evaluation lock and did not finish in time.                                    |
+| `SETUP_OPTIONS_INVALID`                 | The setup options are invalid.                                                                         |
+| `SETUP_ORIGIN_AMBIGUOUS`                | The eval.json is retained for more than one API origin and none was selected.                          |
+| `SETUP_RECEIPT_MISSING`                 | There is no unfinished setup receipt to resume.                                                        |
+| `SETUP_REJECTED`                        | The API rejected the setup request.                                                                    |
+| `SETUP_RESUME_REQUIRED`                 | An unfinished setup request must be resumed.                                                           |
+| `SETUP_SCOPE_INVALID`                   | The setup receipt or resume inputs do not match the original account or configuration.                 |
+| `SETUP_TOO_LARGE`                       | The evaluation definition exceeds 1 MiB.                                                               |
+| `SKILL_CONFLICT`                        | A same-named Skill is not managed by this CLI.                                                         |
+| `SKILL_INSTALLATION_BUSY`               | Another Skill installation is in progress.                                                             |
+| `SKILL_INSTALLATION_FAILED`             | Skills were not installed in every selected location.                                                  |
+| `SKILL_PATH_INVALID`                    | A project metadata or Skill path is not a real directory without links.                                |
+| `SKILL_PATH_UNSAFE`                     | A Skill destination is unsafe or outside its allowed location.                                         |
+| `SKILL_PROJECT_REQUIRED`                | Run setup in a project directory rather than the home directory.                                       |
+| `SOURCE_NOT_FOUND`                      | No Malm source checkout was found for the local server build.                                          |
+| `SUBMISSION_SCOPE_INVALID`              | The submission receipt does not match this account, origin, evaluation or request.                     |
+| `SUBMISSION_UNCERTAIN`                  | The API may have accepted the execution; do not create a replacement request.                          |
+| `TRACE_CONTEXT_INVALID`                 | MALM_TRACEPARENT is not a valid W3C trace context.                                                     |
+| `TRIAL_ID_INVALID`                      | The trial id is not a runtime id, runtime-&lt;id&gt; or child-&lt;id&gt;.                              |
+| `TRIAL_INSPECT_FAILED`                  | The local server trial pod could not be inspected.                                                     |
+| `TRIAL_OPTIONS_INVALID`                 | The trial-list options are invalid.                                                                    |
+| `TRIAL_PAGE_INVALID`                    | The trial page does not match the requested scope or order.                                            |
+| `TRIAL_POD_NOT_FOUND`                   | No local server trial pod with that id is running.                                                     |
+| `TRIAL_QUERY_FAILED`                    | kubectl could not look up the local server trial pod.                                                  |
+| `UPDATE_FAILED`                         | The Malm CLI could not be updated.                                                                     |
+| `UPLOAD_CONFLICT`                       | The saved upload plan is missing, changed or belongs to another revision.                              |
+| `UPLOAD_INVALID`                        | The upload acknowledgement differs from its file.                                                      |
+| `USAGE_CURSOR_PERIOD_REQUIRED`          | Following a usage cursor requires the original since and until timestamps.                             |
+| `USAGE_RANGE_INVALID`                   | The usage range or page options are invalid.                                                           |
