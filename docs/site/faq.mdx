@@ -33,12 +33,12 @@ sidebarTitle: 'FAQ'
     OpenCode a DeepSeek key. List several agents in one eval to compare them.
   </Accordion>
   <Accordion title="Can I use my Claude subscription instead of an API key?">
-    A Claude plan works on a local server. Start it with `malm server up --claude-plan`, run `claude
-    setup-token` and pipe the token into `malm plan connect claude --container-token`, then run
-    `malm eval execute --evaluation EVAL_ID --claude-plan`. The plan applies to every Claude Code
-    agent in the eval; Codex and OpenCode agents in the same eval keep using their API keys.
-    AI-reviewed expectations and analysis run on any review model the server serves (an Anthropic,
-    OpenAI or DeepSeek key), never on the plan. See [Run an eval](/guides/run-an-eval).
+    A Claude plan works on a local server. Start it with `malm server up --claude-plan`, run `malm
+    plan connect claude --container-token` (it runs `claude setup-token` and asks you to paste the
+    token), then run `malm eval execute --evaluation EVAL_ID --claude-plan`. The plan applies to
+    every Claude Code agent in the eval; Codex and OpenCode agents in the same eval keep using their
+    API keys. AI-reviewed expectations and analysis run on any review model the server serves (an
+    Anthropic, OpenAI or DeepSeek key), never on the plan. See [Run an eval](/guides/run-an-eval).
   </Accordion>
   <Accordion title="How long does an eval take?">
     The first `malm server up` takes the longest because it builds images. After that, a small eval
