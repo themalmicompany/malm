@@ -68,15 +68,23 @@ export const setupFailure = (
     conflict && context.pending
       ? `Delete the retained setup receipt at ${context.pending} before repeating setup.`
       : null;
-  const hint = conflict
-    ? conflictHint
-      ? `${conflict.hint} ${conflictHint}`
-      : conflict.hint
-    : locked
-      ? locked.hint
-      : context.pending
-        ? pendingHint
-        : (cause?.hint ?? 'Correct the local prerequisite or account access, then repeat setup.');
+  // A resume that cannot match the receipt repeats SETUP_SCOPE_INVALID; the way
+  // out is deleting the local receipt, which discards the unfinished request.
+  const mismatched =
+    cause?.code === 'SETUP_SCOPE_INVALID' && context.pending !== undefined
+      ? { hint: cause.hint, receipt: context.pending }
+      : null;
+  const hint = mismatched
+    ? `${mismatched.hint}. To discard the unfinished request instead, delete the retained setup receipt at ${mismatched.receipt}, then repeat setup without --resume. If creation lost its response, locate the existing definition with malm eval list and add --evaluation <id>.`
+    : conflict
+      ? conflictHint
+        ? `${conflict.hint} ${conflictHint}`
+        : conflict.hint
+      : locked
+        ? locked.hint
+        : context.pending
+          ? pendingHint
+          : (cause?.hint ?? 'Correct the local prerequisite or account access, then repeat setup.');
   const definition = {
     message: cause?.message ?? 'Setup did not finish; the cause is not yet known.',
     hint,
@@ -94,7 +102,7 @@ export const setupFailure = (
         context.stage === 'authenticate' && cause?.details?.['next_action']
           ? cause.details['next_action']
           : (conflict?.details?.['next_action'] ?? {
-              argv: conflict ? context.argv : next,
+              argv: conflict || mismatched ? context.argv : next,
               cwd: process.cwd(),
             }),
       ...(api ? { cause_code: error.code, status: error.status } : {}),
