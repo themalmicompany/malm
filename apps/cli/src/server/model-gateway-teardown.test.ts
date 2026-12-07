@@ -286,10 +286,10 @@ describe('model gateway teardown', () => {
     ]);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
     expect(helmCalls).toStrictEqual([
-      helmCommand(source, [...baseValues, ...gatewayValues, ...storedRevisionValues], {
+      helmCommand([...baseValues, ...gatewayValues, ...storedRevisionValues], {
         network: 'k3d-malm',
       }),
-      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
+      helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
         controller: controllerValues((await readServerState())?.controller_id),
@@ -337,7 +337,7 @@ describe('model gateway teardown', () => {
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
-    expect(helmCalls).toStrictEqual([helmCommand(source, baseValues, { network: 'k3d-malm' })]);
+    expect(helmCalls).toStrictEqual([helmCommand(baseValues, { network: 'k3d-malm' })]);
     expect(helmCalls.some((argv) => argv.includes('controller.enabled=true'))).toBe(false);
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toStrictEqual({
       schema_version: 2,
@@ -450,7 +450,7 @@ describe('model gateway teardown', () => {
     expect(
       retry.calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade')),
     ).toStrictEqual([
-      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
+      helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
         controller: controllerValues(controllerId),
@@ -639,14 +639,14 @@ describe('model gateway teardown', () => {
         expect(
           calls.filter((argv) => argv.includes(helmImage) && argv.includes('/chart')),
         ).toStrictEqual([
-          helmCommand(source, [...baseValues, ...gatewayValues, ...storedRevisionValues], {
+          helmCommand([...baseValues, ...gatewayValues, ...storedRevisionValues], {
             network: 'k3d-malm',
           }),
-          helmCommand(source, [...baseValues, ...gatewayValues, ...storedRevisionValues], {
+          helmCommand([...baseValues, ...gatewayValues, ...storedRevisionValues], {
             ...(needsReplacement ? { phase: 'replace' } : {}),
             network: 'k3d-malm',
           }),
-          helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
+          helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
             phase: 'upgrade',
             network: 'k3d-malm',
             controller: controllerValues(controllerId),

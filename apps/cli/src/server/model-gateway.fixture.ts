@@ -179,7 +179,6 @@ export const kubectlBase = (
 ];
 
 export const helmCommand = (
-  source: string,
   values: string[],
   options: { phase?: 'replace' | 'upgrade'; network?: string; controller?: string[] } = {},
 ) => [

@@ -314,10 +314,10 @@ describe('model gateway secret', () => {
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
     const recorded = await readServerState();
     expect(helmCalls).toStrictEqual([
-      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
+      helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
         network: 'k3d-malm',
       }),
-      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
+      helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
         controller: controllerValues(recorded?.controller_id),
@@ -340,7 +340,7 @@ describe('model gateway secret', () => {
     );
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
     expect(helmCalls).toStrictEqual([
-      helmCommand(source, [...baseValues, ...gatewayValues], { network: 'k3d-malm' }),
+      helmCommand([...baseValues, ...gatewayValues], { network: 'k3d-malm' }),
     ]);
   });
 
