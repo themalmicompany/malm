@@ -493,7 +493,8 @@ const resetServer = async (
   await clearControllerRecord();
   const installed = await installServer(
     {
-      source,
+      // Unresolved, so a release install resolves its bundled files again.
+      ...(options.source === undefined ? {} : { source: options.source }),
       claudePlan: options.claudePlan,
       adminEmail: admin.email,
       adminName: admin.name,
