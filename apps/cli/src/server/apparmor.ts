@@ -9,9 +9,10 @@ const profilesPath = '/sys/kernel/security/apparmor/profiles';
 const profile = 'malm-kubernetes-trial-v1';
 const defaultProfile = 'cri-containerd.apparmor.d';
 const profileDirectory = 'infra/kubernetes/trials';
+const apparmorNodeImage = 'malm-local/k3s:apparmor';
 
 export const buildApparmorNodeImage = async (run: typeof runProcess, source: string) => {
-  const image = 'malm-local/k3s:apparmor';
+  const image = apparmorNodeImage;
   const dockerfile = 'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile';
   const input = await readFile(join(source, dockerfile), 'utf8').catch(() => undefined);
   if (!input) {
@@ -66,7 +67,11 @@ const inspectNode = async (run: typeof runProcess, node: string) => {
   return 'unverified';
 };
 
-/** Load both profiles into the host kernel through the privileged node. `--replace` is idempotent. */
+/**
+ * Load both profiles into the host kernel. Docker mounts securityfs read-only even in the privileged
+ * node, so the parser runs in a short-lived privileged container with securityfs bind-mounted
+ * writable, from the node image already on the host. `--replace` is idempotent.
+ */
 const loadProfiles = async (run: typeof runProcess, node: string, source: string) => {
   for (const name of [profile, defaultProfile]) {
     const path = join(source, profileDirectory, name);
@@ -80,13 +85,24 @@ const loadProfiles = async (run: typeof runProcess, node: string, source: string
     }
     required(
       await run(
-        ['docker', 'exec', '-i', node, '/sbin/apparmor_parser', '--skip-cache', '--replace'],
-        {
-          input,
-        },
+        [
+          'docker',
+          'run',
+          '--rm',
+          '-i',
+          '--privileged',
+          '--volume',
+          '/sys/kernel/security:/sys/kernel/security',
+          '--entrypoint',
+          '/sbin/apparmor_parser',
+          apparmorNodeImage,
+          '--skip-cache',
+          '--replace',
+        ],
+        { input },
       ),
       'APPARMOR_LOAD_FAILED',
-      `Could not load the ${name} AppArmor profile through ${node}.`,
+      `Could not load the ${name} AppArmor profile for ${node}.`,
       'Check that the Docker host kernel allows AppArmor profile loading. A cluster created by an older Malm lacks the parser include files, and k3d cannot change a node image in place: malm server down deletes its database and stored files, so back them up first, then run malm server down and malm server up again.',
     );
   }
