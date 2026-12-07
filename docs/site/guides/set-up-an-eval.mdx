@@ -357,7 +357,7 @@ Each needs an `id`, a `prompt`, and at least one requirement or expectation.
 - **`prompt`**: write it like a real user. Describe the goal, not the commands.
 - **`requirements`**: automatic checks against what the agent actually did.
 - **`expectations`**: statements a separate AI reviewer grades after the trial, for things evidence can't show. Prefer requirements when you can.
-- **`preparation`**: `script` runs a setup script before the task. Setup uploads only `source.path` by itself: pass the script and every file it needs with `--input` or `--input-manifest`.
+- **`preparation`**: `script` runs a setup script before the task, and `directory` copies a folder into the working directory. Setup uploads only `source.path` by itself: pass the script and each file in the directory with `--input` or `--input-manifest`. A directory path is rejected.
 
 Requirements:
 
@@ -370,6 +370,8 @@ Requirements:
 | `sequence`   | The listed requirements passed, in that order                                  |
 
 - List every valid form of a command in `any_of`. Malm doesn't guess aliases.
+- In `match`, `flags` only checks that the long option is present, so `--coerce v2` matches `--coerce`. `options` reads the next word as the value. A short alias such as `-r` never matches a long option key.
+- `equals` and `same-as` checks on `expect.output` need the command's output to be valid JSON. Text output fails them. If a `same-as` check points at an earlier call whose output isn't valid JSON, the result is ungradable.
 - Retries are allowed, and they count toward `max_calls`.
 
 ## How a trial is graded
