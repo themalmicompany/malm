@@ -30,6 +30,7 @@ import {
 } from './lifecycle.ts';
 import { hasProviderKey, readProviderKeys } from './model-gateway.ts';
 import { runProcess, streamProcess } from './process.ts';
+import { releaseSource } from './server-images.ts';
 import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
 import {
   podListSchema,
@@ -355,6 +356,7 @@ const resetServer = async (
     run?: typeof runProcess;
     confirm?: () => Promise<boolean>;
     stdinIsTty?: boolean;
+    packageRoot?: string;
     progress?: (phase: ServerPhase) => void;
     log?: (message: string) => void;
   } = {},
@@ -405,14 +407,20 @@ const resetServer = async (
       { release_status: release.status, revision: release.revision },
     );
   }
-  const source = await requireServerSource(options.source);
+  const source =
+    (await releaseSource(options.source, dependencies.packageRoot)) ??
+    (await requireServerSource(options.source));
   await confirmReset(dependencies, options.yes);
   const providerKeys = await readProviderKeys({
     ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
   });
   if (hasProviderKey(providerKeys) || options.claudePlan) {
     await requirePreparationPool(run);
-    if (state.controller_images?.runtime_catalog_sha256 === undefined) {
+    // A release pulls the runtime catalog instead of building it from source.
+    if (
+      state.controller_images?.runtime_catalog_sha256 === undefined &&
+      source !== dependencies.packageRoot
+    ) {
       await requireLocalRuntimeSource(source);
     }
     await verifyLocalTrialApparmor(run, source);
@@ -485,7 +493,8 @@ const resetServer = async (
   await clearControllerRecord();
   const installed = await installServer(
     {
-      source,
+      // Unresolved, so a release install resolves its bundled files again.
+      ...(options.source === undefined ? {} : { source: options.source }),
       claudePlan: options.claudePlan,
       adminEmail: admin.email,
       adminName: admin.name,
@@ -496,6 +505,7 @@ const resetServer = async (
       run,
       imageTag,
       providerKeys,
+      ...(dependencies.packageRoot ? { packageRoot: dependencies.packageRoot } : {}),
       ...(dependencies.progress ? { progress: dependencies.progress } : {}),
       ...(dependencies.log ? { log: dependencies.log } : {}),
       ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
