@@ -173,6 +173,7 @@ export const cliErrorCodes = {
     'kubectl could not check the local server model gateway TLS Secret.',
   MODEL_ID_INVALID: 'The model ID is not in provider/model form.',
   MODEL_KEY_CANCELLED: 'The model key prompt was cancelled, so nothing was installed.',
+  MODEL_KEY_MISSING: 'No provider key, so the model gateway and trial controller stay off.',
   MODEL_PRICE_UNAVAILABLE: 'No stored price exists for this exact model.',
   NAMESPACE_CREATE_FAILED: 'The local server malm namespace could not be created.',
   NAMESPACE_QUERY_FAILED: 'kubectl could not check the local server malm namespace.',
