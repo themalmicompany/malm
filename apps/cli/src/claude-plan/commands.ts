@@ -52,7 +52,7 @@ export const connectClaudeCommand = async (
       ['Profile', result.profile],
       ['Token file', 'oauth-token (0600)'],
     ],
-    next: `Run malm eval execute --evaluation <evaluation-id> --claude-plan ${result.profile} against a local server started with malm server up. The token stays on this machine and is never printed. Remove it with ${argvText(['malm', 'plan', 'disconnect', 'claude', '--profile', result.profile])}.`,
+    next: `Run malm eval execute --evaluation <evaluation-id> --claude-plan${result.profile === 'default' ? '' : ` ${result.profile}`} against a local server started with malm server up. The token stays on this machine and is never printed. Remove it with ${argvText(['malm', 'plan', 'disconnect', 'claude', '--profile', result.profile])}.`,
   });
 };
 

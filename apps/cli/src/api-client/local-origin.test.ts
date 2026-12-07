@@ -95,8 +95,8 @@ const inspected = (origin: string, evaluationId: string, loopback: boolean) => {
   const path = join(cwd, 'eval.json');
   const scope = ['malm', '--api-origin', origin, '--profile', 'default', '--org', id];
   const flag = loopback ? ['--allow-loopback-http'] : [];
-  const shown = scope.map((part) => `'${part}'`).join(' ');
-  const shownFlag = flag.map((part) => `'${part}'`).join(' ');
+  const shown = scope.join(' ');
+  const shownFlag = flag.join(' ');
   const command = [shown, shownFlag].filter(Boolean).join(' ');
   return {
     configuration: {
@@ -124,8 +124,8 @@ const inspected = (origin: string, evaluationId: string, loopback: boolean) => {
     setup_action: null,
     account_setup: {
       instructions: [
-        `Interactive access where browser login is enabled: ${command} 'login'. Approve the sign-in in your browser and select your organization.`,
-        `For API-key access, an organization admin can create an organization key with malm api-keys create after signing in; members ask an admin or their server administrator for one; set it in a secret environment variable, then verify and save it: ${command} 'login' '--api-key-env' 'MALM_API_KEY'.`,
+        `Interactive access where browser login is enabled: ${command} login. Approve the sign-in in your browser and select your organization.`,
+        `For API-key access, an organization admin can create an organization key with malm api-keys create after signing in; members ask an admin or their server administrator for one; set it in a secret environment variable, then verify and save it: ${command} login --api-key-env MALM_API_KEY.`,
         'Agents: supply MALM_API_KEY through an approved secret environment. Keep its value in the secret store.',
       ].join('\n'),
       credential_action: {
@@ -169,8 +169,8 @@ test('an explicit origin equal to the local one accepts the environment key', as
     code: 'KEY_INVALID',
     message: 'The organization API key is missing or invalid.',
     hint: [
-      `Interactive access where browser login is enabled: 'malm' '--api-origin' '${localOrigin}' '--profile' 'default' '--allow-loopback-http' 'login'. Approve the sign-in in your browser and select your organization.`,
-      `For API-key access, an organization admin can create an organization key with malm api-keys create after signing in; members ask an admin or their server administrator for one; set it in a secret environment variable, then verify and save it: 'malm' '--api-origin' '${localOrigin}' '--profile' 'default' '--allow-loopback-http' 'login' '--api-key-env' 'MALM_API_KEY'.`,
+      `Interactive access where browser login is enabled: malm --api-origin ${localOrigin} --profile default --allow-loopback-http login. Approve the sign-in in your browser and select your organization.`,
+      `For API-key access, an organization admin can create an organization key with malm api-keys create after signing in; members ask an admin or their server administrator for one; set it in a secret environment variable, then verify and save it: malm --api-origin ${localOrigin} --profile default --allow-loopback-http login --api-key-env MALM_API_KEY.`,
       'Agents: supply MALM_API_KEY through an approved secret environment. Keep its value in the secret store.',
     ].join('\n'),
   });
