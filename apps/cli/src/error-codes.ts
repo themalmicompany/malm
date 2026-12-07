@@ -31,11 +31,14 @@ export const cliErrorCodes = {
     'Claude plan disconnect was cancelled and the local credential was kept.',
   CLAUDE_PLAN_PERMISSIONS: 'The Claude plan token file is not owned by this user with mode 0600.',
   CLAUDE_PLAN_PROFILE_INVALID: 'The Claude plan profile name is invalid.',
+  CLAUDE_PLAN_SETUP_FAILED: 'claude setup-token did not finish successfully.',
   CLAUDE_PLAN_SECRET_FAILED:
     'The Claude plan Secret for an accepted execution could not be created.',
   CLAUDE_PLAN_SERVER_UNSUPPORTED: 'Claude plan authentication requires a local Malm server.',
   CLAUDE_PLAN_TOKEN_CANCELLED: 'No Claude container token was saved.',
   CLAUDE_PLAN_TOKEN_INVALID: 'The pasted Claude setup token is invalid.',
+  CLAUDE_PLAN_TOKEN_SOURCE_MISSING:
+    'No Claude setup token source: CLAUDE_CODE_OAUTH_TOKEN is unset and the terminal is not interactive.',
   CLAUDE_PLAN_TOKEN_MISSING: 'The Claude plan profile has no container token file.',
   CLAUDE_PLAN_TOKEN_WRITE_FAILED: 'The Claude container token could not be saved.',
   CLUSTER_CREATE_FAILED: 'The local server k3d cluster could not be created.',

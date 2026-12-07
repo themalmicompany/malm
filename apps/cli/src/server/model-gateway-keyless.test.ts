@@ -2,7 +2,7 @@ import { CliError } from '../errors.ts';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { modelKeyMissingWarning, serverUp } from './lifecycle.ts';
-import { modelConfigSecretName } from './model-gateway.ts';
+import { modelConfigSecretName, readProviderKeys } from './model-gateway.ts';
 import { helmImage, kubectlImage } from './images.ts';
 import { serverStatePath } from './state.ts';
 import {
@@ -227,5 +227,46 @@ describe('model gateway key prompt', () => {
     expect(failure).toMatchObject({ code: 'MODEL_KEY_CANCELLED', exitCode: 1 });
     expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
     expect(calls.some((argv) => argv.includes('-f'))).toBe(false);
+  });
+
+  test('--claude-plan skips only the Anthropic prompt and says why', async () => {
+    const asked: string[] = [];
+    const log = vi.fn();
+
+    const keys = await readProviderKeys({
+      env: {},
+      stdinIsTty: true,
+      claudePlan: true,
+      log,
+      prompt: (message) => {
+        asked.push(message);
+        return Promise.resolve({ value: 'typed' });
+      },
+    });
+
+    expect(asked).toStrictEqual([
+      'OpenAI API key (hidden; leave empty to skip)',
+      'DeepSeek API key (hidden; leave empty to skip)',
+    ]);
+    expect(keys).toStrictEqual({ openai: 'typed', deepseek: 'typed' });
+    expect(log.mock.calls).toStrictEqual([
+      ['Skipping the Anthropic key prompt: the Claude plan covers Claude Code trials.'],
+    ]);
+  });
+
+  test('without --claude-plan the Anthropic prompt is still asked', async () => {
+    const asked: string[] = [];
+
+    await readProviderKeys({
+      env: {},
+      stdinIsTty: true,
+      prompt: (message) => {
+        asked.push(message);
+        return Promise.resolve({ value: '' });
+      },
+    });
+
+    expect(asked[0]).toBe('Anthropic API key (hidden; leave empty to skip)');
+    expect(asked).toHaveLength(3);
   });
 });

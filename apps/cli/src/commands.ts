@@ -36,7 +36,7 @@ const registerPlanCommands = (program: Command, mode: () => OutputMode): void =>
     .description('Save a Claude container token for evaluations against a local Malm server')
     .requiredOption(
       '--container-token',
-      'Save a pasted claude setup-token for evaluations against a local Malm server',
+      'Run claude setup-token and save its pasted token, or save CLAUDE_CODE_OAUTH_TOKEN, for evaluations against a local Malm server',
     )
     .action(async (rawAgent: string) => {
       planAgent(rawAgent);
