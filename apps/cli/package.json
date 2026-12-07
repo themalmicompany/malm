@@ -19,6 +19,7 @@
     ".claude-plugin",
     ".codex-plugin",
     "dist",
+    "server-images.json",
     "skills"
   ],
   "scripts": {

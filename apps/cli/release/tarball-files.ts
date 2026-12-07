@@ -3,7 +3,12 @@
 // like a secret or a test fixture, fails the release before publication.
 // `package/` directory entries are ignored because they carry no content of
 // their own.
-const allowedFiles = new Set(['package/package.json', 'package/README.md', 'package/CHANGELOG.md']);
+const allowedFiles = new Set([
+  'package/package.json',
+  'package/README.md',
+  'package/CHANGELOG.md',
+  'package/server-images.json',
+]);
 
 const allowedPrefixes = [
   'package/.claude-plugin/',

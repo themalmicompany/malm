@@ -26,6 +26,10 @@ on:
         description: Push every image to ghcr.io/themalmicompany and attest it.
         type: boolean
         default: false
+      ref:
+        description: Full commit SHA to build. Defaults to the caller's commit.
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       push:
@@ -59,6 +63,7 @@ jobs:
           df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Build the images
         run: >-
@@ -97,6 +102,7 @@ jobs:
           df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Log in to ghcr.io
         env:
@@ -127,6 +133,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -141,10 +148,12 @@ jobs:
           pattern: server-images-*
           path: ${{ runner.temp }}/builds
       - name: Merge the architectures into server-images.json
+        env:
+          COMMIT: ${{ inputs.ref || github.sha }}
         run: >-
           node --experimental-strip-types apps/cli/tooling/merge-server-images.ts
           --version "$(node -p "require('./apps/cli/package.json').version")"
-          --commit "$GITHUB_SHA"
+          --commit "$COMMIT"
           --output "$RUNNER_TEMP/server-images.json"
           "$RUNNER_TEMP"/builds/server-images-amd64/amd64.json
           "$RUNNER_TEMP"/builds/server-images-arm64/arm64.json
