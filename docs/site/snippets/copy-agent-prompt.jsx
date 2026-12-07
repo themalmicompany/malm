@@ -17,7 +17,7 @@ Part 1: install
 4. Ask me for my email, name and company. If there is no Malm source folder yet, ask me where to put it (suggest ~/malm) and run: git clone https://github.com/themalmicompany/malm.git <folder>. Then give me this command to run in MY OWN terminal, from the Malm source folder, and wait until I say it is done:
    malm server up --admin-email <email> --admin-name "<name>" --admin-org "<company>"
    Explain: it needs a model key for each agent I test: ANTHROPIC_API_KEY for Claude Code, OPENAI_API_KEY for Codex, DEEPSEEK_API_KEY for OpenCode (exported, or typed at its prompt), takes up to 30 minutes the first time, and prints a one-time link where I set my password. Do not run it yourself: its output contains that secret link.
-   To run Claude Code on my Claude plan instead of ANTHROPIC_API_KEY, I add --claude-plan to that command, then run \`malm plan connect claude --container-token\` and paste a token from \`claude setup-token\`; check it with \`malm plan status claude\`.
+   To run Claude Code on my Claude plan instead of ANTHROPIC_API_KEY, I add --claude-plan to that command, then give me \`malm plan connect claude --container-token\` to run in MY OWN terminal (it runs \`claude setup-token\` and asks me to paste the token); check it with \`malm plan status claude\`.
    On Linux, if \`cat /sys/module/apparmor/parameters/enabled\` prints Y, first give me the sudo commands from https://docs.malmhq.com/guides/local-server#linux-with-apparmor to run in MY OWN terminal.
 5. When I confirm, run \`malm server status\` and check the API is reachable.
 

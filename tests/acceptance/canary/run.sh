@@ -200,7 +200,7 @@ if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   M server down >/dev/null 2>&1; check "server down" 0 $?
   server_up plan "${NOKEYS[@]}" -- --claude-plan && {
     bootstrap_auth plan.out || row "admin password and API key (plan)" ok failed bad
-    printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | M plan connect claude >/dev/null 2>&1; check "plan connect" 0 $?
+    M plan connect claude --container-token >/dev/null 2>&1; check "plan connect" 0 $?
     run_eval claude-cli-npm pass --claude-plan
   }
 else
