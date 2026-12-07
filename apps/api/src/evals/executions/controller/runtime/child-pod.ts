@@ -477,6 +477,7 @@ export const preparationBuilderPodManifest = (
     name: string;
     namespace: string;
     serviceAccountName: string;
+    apparmor: ExecutionControllerConfig['CONTROLLER_TRIAL_APPARMOR'];
   },
 ) => {
   const resources = preparationPodResources(input);
@@ -511,7 +512,12 @@ export const preparationBuilderPodManifest = (
         runAsGroup: 1000,
         fsGroup: 1000,
         seccompProfile: { type: 'Unconfined' },
-        appArmorProfile: { type: 'Unconfined' },
+        // Unconfined plus userns: Ubuntu denies unconfined processes user namespaces,
+        // which rootlesskit needs. `malm server up` loads it with the trial profiles.
+        appArmorProfile:
+          input.apparmor === 'required'
+            ? { type: 'Localhost', localhostProfile: 'malm-buildkit-userns-v1' }
+            : { type: 'Unconfined' },
       },
       containers: [
         {
@@ -1160,6 +1166,7 @@ const preparePreparationBuilder = async (
       name,
       namespace,
       serviceAccountName,
+      apparmor: config.CONTROLLER_TRIAL_APPARMOR,
       cpuMillis: input.cpuMillis,
       memoryMiB: input.memoryMiB,
       diskMiB: input.diskMiB,

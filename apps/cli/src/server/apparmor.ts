@@ -8,6 +8,8 @@ const enabledPath = '/sys/module/apparmor/parameters/enabled';
 const profilesPath = '/sys/kernel/security/apparmor/profiles';
 const profile = 'malm-kubernetes-trial-v1';
 const defaultProfile = 'cri-containerd.apparmor.d';
+// Unconfined plus userns only, so it lists as (unconfined), not (enforce).
+const builderProfile = 'malm-buildkit-userns-v1';
 const profileDirectory = 'infra/kubernetes/trials';
 const apparmorNodeImage = 'malm-local/k3s:apparmor';
 
@@ -55,7 +57,8 @@ const inspectNode = async (run: typeof runProcess, node: string) => {
     if (
       loaded.code === 0 &&
       profiles.includes(`${profile} (enforce)`) &&
-      profiles.includes(`${defaultProfile} (enforce)`)
+      profiles.includes(`${defaultProfile} (enforce)`) &&
+      profiles.includes(`${builderProfile} (unconfined)`)
     ) {
       const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
       if (parser.code === 0) {
@@ -68,12 +71,15 @@ const inspectNode = async (run: typeof runProcess, node: string) => {
 };
 
 /**
- * Load both profiles into the host kernel. Docker mounts securityfs read-only even in the privileged
+ * Load the profiles into the host kernel. Docker mounts securityfs read-only even in the privileged
  * node, so the parser runs in a short-lived privileged container with securityfs bind-mounted
- * writable, from the node image already on the host. `--replace` is idempotent.
+ * writable. `--replace` is idempotent.
  */
 const loadProfiles = async (run: typeof runProcess, node: string, source: string) => {
-  for (const name of [profile, defaultProfile]) {
+  // Rebuild (cached) because a cluster created by an older Malm keeps the tag's old parser,
+  // which cannot parse the builder profile's AppArmor 4 userns rule.
+  const image = await buildApparmorNodeImage(run, source);
+  for (const name of [profile, defaultProfile, builderProfile]) {
     const path = join(source, profileDirectory, name);
     const input = await readFile(path, 'utf8').catch(() => undefined);
     if (!input) {
@@ -95,7 +101,7 @@ const loadProfiles = async (run: typeof runProcess, node: string, source: string
           '/sys/kernel/security:/sys/kernel/security',
           '--entrypoint',
           '/sbin/apparmor_parser',
-          apparmorNodeImage,
+          image,
           '--skip-cache',
           '--replace',
         ],
@@ -103,7 +109,7 @@ const loadProfiles = async (run: typeof runProcess, node: string, source: string
       ),
       'APPARMOR_LOAD_FAILED',
       `Could not load the ${name} AppArmor profile for ${node}.`,
-      'Check that the Docker host kernel allows AppArmor profile loading. A cluster created by an older Malm lacks the parser include files, and k3d cannot change a node image in place: malm server down deletes its database and stored files, so back them up first, then run malm server down and malm server up again.',
+      'Check that the Docker host kernel allows AppArmor profile loading, then retry malm server up.',
     );
   }
 };
@@ -141,7 +147,7 @@ export const detectTrialApparmor = async (
   const unverified = nodes.filter((_, index) => results[index] !== 'loaded');
   throw serverError(
     'APPARMOR_FALLBACK_REFUSED',
-    `Could not verify enforcing ${profile} and ${defaultProfile} AppArmor profiles and a working parser on: ${unverified.join(', ')}.`,
+    `Could not verify enforcing ${profile} and ${defaultProfile}, loaded ${builderProfile} AppArmor profiles and a working parser on: ${unverified.join(', ')}.`,
     'Nodes cannot change their image or kernel mounts after creation, so a cluster created with the stock k3s image (no AppArmor parser or host kernel mount) cannot load the profiles in place. If that is the cause, malm server down then malm server up recreates it, and deletes its database and stored files: back them up first. Otherwise check the node AppArmor status named above.',
   );
 };

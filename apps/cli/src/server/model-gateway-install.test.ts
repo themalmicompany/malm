@@ -54,7 +54,8 @@ describe('model gateway install', () => {
         }
         if (argv.at(-1) === '/sys/kernel/security/apparmor/profiles') {
           return {
-            stdout: 'cri-containerd.apparmor.d (enforce)\nmalm-kubernetes-trial-v1 (enforce)\n',
+            stdout:
+              'cri-containerd.apparmor.d (enforce)\nmalm-kubernetes-trial-v1 (enforce)\nmalm-buildkit-userns-v1 (unconfined)\n',
           };
         }
         return respond(argv, seen);
