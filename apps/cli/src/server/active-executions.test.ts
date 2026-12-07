@@ -36,12 +36,13 @@ const check = (
     existing?: Parameters<typeof refuseActiveExecutionsOnReleaseChange>[2];
     next?: typeof newRelease;
     code?: number;
+    stderr?: string;
   } = {},
 ) => {
   const calls: string[][] = [];
   const run = (argv: string[]) => {
     calls.push(argv);
-    return Promise.resolve({ code: options.code ?? 0, stdout, stderr: '' });
+    return Promise.resolve({ code: options.code ?? 0, stdout, stderr: options.stderr ?? '' });
   };
   const result = refuseActiveExecutionsOnReleaseChange(
     run,
@@ -78,6 +79,12 @@ describe('refuseActiveExecutionsOnReleaseChange', () => {
     const { calls, result } = check('ev-1 ex-1\n', { existing: undefined });
     await expect(result).resolves.toBeUndefined();
     expect(calls).toStrictEqual([]);
+  });
+
+  test('proceeds when the executions table does not exist yet', async () => {
+    await expect(
+      check('', { code: 1, stderr: 'ERROR:  relation "malm.executions" does not exist' }).result,
+    ).resolves.toBeUndefined();
   });
 
   test('refuses when the active executions cannot be listed', async () => {

@@ -36,6 +36,10 @@ export const refuseActiveExecutionsOnReleaseChange = async (
     '-c',
     `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F ' ' -v ON_ERROR_STOP=1 -c "SELECT evaluation_id, id FROM malm.executions WHERE status NOT IN (${terminalStatuses.map((status) => `'${status}'`).join(',')}) ORDER BY created_at"`,
   ]);
+  // An interrupted first install never ran the migrations, so nothing was pinned yet.
+  if (result.code !== 0 && /relation "malm\.executions" does not exist/u.test(result.stderr)) {
+    return;
+  }
   if (result.code !== 0) {
     throw serverError(
       'ACTIVE_EXECUTIONS_QUERY_FAILED',
