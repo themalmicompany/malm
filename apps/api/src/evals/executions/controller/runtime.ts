@@ -22,7 +22,7 @@ import {
   evalAgentCredentialEnv,
   kubernetesStopProofSchema,
 } from '@malm/eval-contracts';
-import type { ControllerScope } from '@malm/eval-contracts';
+import type { ControllerScope, EvalAgent } from '@malm/eval-contracts';
 import { holdTrialFinalization, markTrialUncertain, renewTrialLease } from './ownership.ts';
 import { controllerTrialLeaseMs } from './lease.ts';
 import { readControllerWork } from './work.ts';
@@ -148,6 +148,7 @@ export const runControllerTrials = async (
         scope: ControllerScope;
         root: string;
         work: typeof work;
+        agent: typeof agent;
         targets: typeof targets;
         model: typeof model;
         modelName: string;
@@ -164,6 +165,7 @@ export const runControllerTrials = async (
         scope: owned,
         root,
         work,
+        agent,
         targets,
         model,
         modelName: evalAgentCredentialEnv(agent),
@@ -240,10 +242,7 @@ export const runControllerTrials = async (
     ? { ...unplanned, plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id } }
     : unplanned;
   // The plan Secret is mounted only on Claude Code pods; Harbor expects every other pod without it.
-  const placedKubernetes = (member: typeof work) =>
-    member.config.agents[member.attempt.coding_agent_index]?.kind === 'claude'
-      ? kubernetes
-      : unplanned;
+  const placedKubernetes = (agent: EvalAgent) => (agent.kind === 'claude' ? kubernetes : unplanned);
   const environment = { ...targets.environment };
   const reserved = new Set([...members.values()].map((member) => member.credential));
   for (const member of members.values()) {
@@ -446,7 +445,7 @@ export const runControllerTrials = async (
           scope,
           root,
           contextId: request.harbor_trial_id,
-          environment: { ...placedKubernetes(member.work), resources: profile.main },
+          environment: { ...placedKubernetes(member.agent), resources: profile.main },
           signal,
           assertLease,
           waitForPlacement,

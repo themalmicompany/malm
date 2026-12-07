@@ -292,7 +292,7 @@ const workFor = (scope: ControllerScope) => ({
   attempt: {
     trial_id: scope.trial_id,
     scenario_id: 'update',
-    coding_agent_index: 0,
+    coding_agent_index: Number(/agent-(\d+)/u.exec(scope.trial_id)?.[1] ?? 0),
     repetition: Number(scope.trial_id.slice(-1)),
     attempt: 1,
     execution_id: executionId,
@@ -858,18 +858,11 @@ test('a plan execution places the plan Secret only on Claude Code trials', async
     ],
   });
   const members = [0, 1].map((index) => ({
-    ...(scopes[index] ?? failed),
-    trial_id: `scenario-0-coding-agent-${String(index)}-repeat-1`,
+    ...failed,
+    trial_id: failed.trial_id.replace('agent-0', `agent-${String(index)}`),
   }));
   host.readControllerWork.mockImplementation((_pool, scope) => {
-    const index = scope.trial_id.includes('coding-agent-0') ? 0 : 1;
-    const base = workFor(scope);
-    return Promise.resolve({
-      ...base,
-      config: mixed,
-      plan_auth: true,
-      attempt: { ...base.attempt, coding_agent_index: index, repetition: 1 },
-    });
+    return Promise.resolve({ ...workFor(scope), config: mixed, plan_auth: true });
   });
   host.controllerTargetCredentials.mockImplementation((_config, _pool, scope) =>
     Promise.resolve({
@@ -937,7 +930,7 @@ test('a plan execution places the plan Secret only on Claude Code trials', async
       'plan_auth' in input.environment,
     ]),
   ).toStrictEqual([
-    ['scenario-0-coding-agent-0-repeat-1', true],
-    ['scenario-0-coding-agent-1-repeat-1', false],
+    [members[0]?.trial_id, true],
+    [members[1]?.trial_id, false],
   ]);
 });
