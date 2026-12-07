@@ -1,12 +1,11 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
-  "bootstrap-sha": "82e00948375b46e7bfe2f8312e798a27aca8412d",
+  "bootstrap-sha": "6a484cfdfd3dfe987ca5e6d1e5eb37a3b9bfdb9e",
   "include-component-in-tag": false,
   "packages": {
     ".": {
       "package-name": "@malmhq/malm",
       "release-type": "node",
-      "release-as": "0.1.0",
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true,
       "changelog-path": "apps/cli/CHANGELOG.md",
