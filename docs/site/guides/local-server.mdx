@@ -85,23 +85,11 @@ An admin creates keys after `malm login` with `malm api-keys create`, and manage
 
 ## Linux with AppArmor
 
-Run this only if `cat /sys/module/apparmor/parameters/enabled` prints `Y`. Trials then need two profiles loaded in enforce mode. From your Malm checkout:
+If your Docker host has AppArmor (`docker info --format '{{.SecurityOptions}}'` lists `name=apparmor`), including Colima, trials need two profiles in enforce mode. `up` loads them itself: you run nothing with `sudo`.
 
-```bash
-sudo apparmor_parser --skip-cache --replace infra/kubernetes/trials/malm-kubernetes-trial-v1
-sudo grep -q '^cri-containerd[.]apparmor[.]d ' /sys/kernel/security/apparmor/profiles ||
-  sudo apparmor_parser --skip-cache --add infra/kubernetes/trials/cri-containerd.apparmor.d
-```
-
-Check both say `(enforce)`:
-
-```bash
-sudo grep -E '^(malm-kubernetes-trial-v1|cri-containerd[.]apparmor[.]d) ' /sys/kernel/security/apparmor/profiles
-```
-
-- If `cri-containerd.apparmor.d` already exists in complain mode, use `--replace` instead of `--add`. This overwrites the host's copy.
-- Without them, `up` with a model key or `--claude-plan` creates the cluster, then stops with `APPARMOR_FALLBACK_REFUSED` before it builds the Malm images. Load the profiles, then run `up` again: no `down` is needed.
-- Load them again after each reboot and after updating the checkout.
+- If `up` stops with `APPARMOR_LOAD_FAILED`, the Docker host kernel refused the profiles. Check that it allows AppArmor profile loading, then run `up` again.
+- If it stops with `APPARMOR_FALLBACK_REFUSED`, a cluster node can't load or verify them, usually a cluster created by an older Malm. Back up anything you need, then run `malm server down` and `malm server up`. `down` deletes the database and object storage.
+- A keyless `up` followed by a model key or `--claude-plan` works without `down`.
 
 ## Remove the server
 
