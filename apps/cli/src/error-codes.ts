@@ -238,9 +238,10 @@ export const cliErrorCodes = {
     'The secret write was not confirmed; repeat the same command with the retained receipt.',
   SECRET_STDIN_REQUIRED: 'Pipe the secret value on stdin or use a hidden terminal prompt.',
   SERVER_CLUSTER_OUTDATED: 'The local cluster is missing a required node pool.',
+  SERVER_IMAGES_INVALID:
+    'The release image manifest bundled with the CLI is unreadable or is for another release.',
   SERVER_IMAGE_PULL_FAILED:
     'A release image for the local server could not be pulled from ghcr.io or copied to the local registry.',
-  SERVER_IMAGES_INVALID: 'The release image manifest bundled with the CLI is unreadable.',
   SERVER_MUTATION_BUSY: 'Another local server command is already running.',
   SERVER_NOT_READY: 'The local server record is not ready.',
   SERVER_STATE_INVALID: 'The local server record is unreadable.',
