@@ -2024,9 +2024,10 @@ export const installServer = async (
   ) {
     await requireLocalRuntimeSource(source);
   }
-  // Keyless startup keeps the stock image and needs no host profile setup.
+  // Nodes are fixed at creation, so an AppArmor host always gets the parser-capable image:
+  // a keyless cluster can then take keys or a Claude plan later without being recreated.
   const nodeImage =
-    sealRuntime && !clusterExists && platform.platform === 'linux' && (await dockerHasApparmor(run))
+    !clusterExists && (await dockerHasApparmor(run))
       ? await buildApparmorNodeImage(run, source)
       : k3sImage;
   progress('cluster');

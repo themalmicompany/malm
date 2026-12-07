@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathExists } from '../../apps/cli/src/files.ts';
 import { describe, expect, test, vi } from 'vitest';
@@ -200,6 +200,7 @@ describe('server up', () => {
       ['docker', 'info', '--format', '{{.MemTotal}}'],
       inspectContainer('k3d-malm-server-0'),
       inspectContainer('k3d-malm-registry'),
+      ['docker', 'info', '--format', '{{range .SecurityOptions}}{{println .}}{{end}}'],
       registryCreate(),
       inspectContainer('k3d-malm-registry', registrySnapshotFormat),
       clusterCreate(),
@@ -415,14 +416,25 @@ describe('server up', () => {
     ]);
   });
 
-  test('keeps keyed-only AppArmor setup out of keyless Linux startup', async () => {
-    const { calls, run } = runner(defaultRespond);
+  test('keyless startup on an AppArmor host builds the AppArmor-ready node image but loads no profiles', async () => {
+    await mkdir(join(source, 'infra/kubernetes/trials'), { recursive: true });
+    await writeFile(
+      join(source, 'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile'),
+      'ARG K3S_IMAGE\nFROM ${K3S_IMAGE}\n',
+    );
+    const { calls, run } = runner((argv, seen) =>
+      argv.join(' ') === 'docker info --format {{range .SecurityOptions}}{{println .}}{{end}}'
+        ? { stdout: 'name=apparmor\nname=seccomp,profile=builtin\n' }
+        : defaultRespond(argv, seen),
+    );
     await serverUp(
       { source },
-      { run, platform: { platform: 'linux' }, portInUse: () => Promise.resolve(false) },
+      { run, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
     );
-    expect(calls).toContainEqual(clusterCreate());
-    expect(calls.some((argv) => argv.some((arg) => arg.includes('.SecurityOptions')))).toBe(false);
+    // Nodes are fixed at creation, so the image is right from the first keyless `up` (FOUND-446).
+    expect(calls.some((argv) => argv.includes('malm-local/k3s:apparmor'))).toBe(true);
+    // Profiles are only needed once the trial controller exists, which needs a key.
+    expect(calls.some((argv) => argv.some((arg) => arg.includes('apparmor_parser')))).toBe(false);
   });
 
   test('mounts a rootless DOCKER_HOST socket at the standard container path', async () => {

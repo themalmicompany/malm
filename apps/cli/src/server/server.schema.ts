@@ -134,6 +134,25 @@ export const adminErrorSchema = z.looseObject({
   message: z.string(),
 });
 
+const nextArgvSchema = z.array(z.string().min(1)).min(1);
+const readinessStateSchema = z.enum(['ready', 'not-ready', 'n-a']);
+
+/** What a trial needs from the local server; `next` is the argv that fixes a not-ready item; `<...>` entries are values to fill in. */
+const serverReadinessSchema = z.strictObject({
+  admin_created: z.strictObject({ ready: z.boolean(), next: nextArgvSchema.nullable() }),
+  trials_enabled: z.strictObject({
+    ready: z.boolean(),
+    reason: z.literal('MODEL_KEY_MISSING').nullable(),
+    next: nextArgvSchema.nullable(),
+  }),
+  node_image: z.strictObject({
+    image: readinessStateSchema.exclude(['n-a']),
+    apparmor: readinessStateSchema,
+    next: nextArgvSchema.nullable(),
+  }),
+  claude_plan: z.strictObject({ connected: z.boolean(), next: nextArgvSchema.nullable() }),
+});
+
 /** The stable JSON result of `malm server status`. */
 export const serverStatusSchema = z.strictObject({
   runtime: z.union([serverRuntimeSchema, z.null()]),
@@ -174,6 +193,8 @@ export const serverStatusSchema = z.strictObject({
     // `API_UNREACHABLE` keeps the snapshot and makes the command exit non-zero.
     error: z.string().optional(),
   }),
+  // Null unless the install finished and the cluster is running, since the record alone cannot vouch for a stopped server.
+  readiness: serverReadinessSchema.nullable(),
 });
 
 export type ServerStatus = z.infer<typeof serverStatusSchema>;
