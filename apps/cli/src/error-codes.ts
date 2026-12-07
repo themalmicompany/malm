@@ -4,6 +4,8 @@
  * that boundary and are not declared here.
  */
 export const cliErrorCodes = {
+  ACTIVE_EXECUTIONS_QUERY_FAILED:
+    'The local server could not list its running executions before changing the controller release.',
   ADMIN_CREATE_FAILED: 'Creating the first local server admin failed.',
   ADMIN_ENTRY_MISSING: 'The local server API image does not contain the built-in admin command.',
   ADMIN_RESPONSE_INVALID: 'The local server admin command did not print a set-password link.',
@@ -89,6 +91,8 @@ export const cliErrorCodes = {
   EVALUATIONS_UNAVAILABLE: 'Could not read a valid evaluation page.',
   EVALUATION_SCOPE_INVALID: 'The evaluation response does not match this account.',
   EVAL_CONFIG_MISSING: 'The evaluation configuration file does not exist.',
+  EXECUTIONS_ACTIVE:
+    'The upgrade changes the controller release while executions are still active; finish or cancel them first.',
   EXECUTION_OPTIONS_INVALID: 'The execution options are invalid.',
   EXECUTION_REJECTED: 'The API rejected the execution submission.',
   EXECUTION_SCOPE_INVALID:
