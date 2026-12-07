@@ -2,7 +2,7 @@ import { CliError } from '../errors.ts';
 import { listCredentialProfiles, removeCredentialProfile } from '../credentials/credentials.ts';
 import { withCredentialProfileLock } from '../credentials/lock.ts';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseJson } from '@malm/contracts';
@@ -87,6 +87,7 @@ import {
   hasServerKubeconfig,
   readServerState,
   removeServerFiles,
+  serverDirectory,
   serverKubeconfigPath,
   withServerMutationLock,
   writeServerKubeconfig,
@@ -1827,6 +1828,10 @@ const installChart = async (
   },
 ): Promise<void> => {
   const values = [...chartValues(options), ...(options.controllerValues ?? [])];
+  // The VM behind Docker shares only $HOME, so a package or --source chart is staged under the state directory.
+  const chart = join(serverDirectory(), 'chart');
+  await rm(chart, { recursive: true, force: true });
+  await cp(join(options.source, 'charts/malm'), chart, { recursive: true });
   const command =
     options.phase === 'replace'
       ? ['install', '--replace']
@@ -1843,7 +1848,7 @@ const installChart = async (
       '--volume',
       `${serverKubeconfigPath()}:${kubeconfigMount}:ro`,
       '--volume',
-      `${join(options.source, 'charts/malm')}:/chart:ro`,
+      `${chart}:/chart:ro`,
       helmImage,
       ...command,
       serverRelease,

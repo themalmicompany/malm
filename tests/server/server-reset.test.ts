@@ -283,7 +283,7 @@ describe('server reset', () => {
         'json',
       ],
       [...kubectlStdinBase(), 'create', '-f', '-'],
-      helmCommand(source),
+      helmCommand(),
       adminCommand({ email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' }),
     ]);
     expect(calls.filter((argv) => argv.includes('delete'))).toHaveLength(2);

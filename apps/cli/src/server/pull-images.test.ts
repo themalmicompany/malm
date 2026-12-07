@@ -8,7 +8,7 @@ import { registryCreateBinds } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';
 import type { ServerImages } from './server-images.schema.ts';
 import { readServerImages } from './server-images.ts';
-import { readServerState } from './state.ts';
+import { readServerState, serverDirectory } from './state.ts';
 
 vi.mock('../credentials/credentials.ts', () => ({
   readCredentialProfile: vi.fn(),
@@ -178,11 +178,12 @@ describe('server up with a bundled release manifest', () => {
 
   test('uses the bundled chart and AppArmor files when no source is given', async () => {
     await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    await mkdir(join(packageRoot, 'charts/malm'), { recursive: true });
     const { calls, run } = runner();
     await up({ run, packageRoot }, {});
 
     const chart = calls.find((argv) => argv.includes('upgrade'));
-    expect(chart).toContain(`${join(packageRoot, 'charts/malm')}:/chart:ro`);
+    expect(chart).toContain(`${join(serverDirectory(), 'chart')}:/chart:ro`);
   });
 
   test('a manifest for another release is refused', async () => {
