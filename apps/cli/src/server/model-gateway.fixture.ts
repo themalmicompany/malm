@@ -21,7 +21,7 @@ import {
   pushToolImage,
 } from './images.ts';
 import { localRegistryAddress } from './pki.ts';
-import { serverKubeconfigPath, serverStatePath } from './state.ts';
+import { serverDirectory, serverKubeconfigPath, serverStatePath } from './state.ts';
 import { registryCreateBinds } from './registry.fixture.ts';
 import { removeCredentialProfile } from '../credentials/credentials.ts';
 
@@ -179,7 +179,6 @@ export const kubectlBase = (
 ];
 
 export const helmCommand = (
-  source: string,
   values: string[],
   options: { phase?: 'replace' | 'upgrade'; network?: string; controller?: string[] } = {},
 ) => [
@@ -190,7 +189,7 @@ export const helmCommand = (
   '--volume',
   `${serverKubeconfigPath()}:/kubeconfig:ro`,
   '--volume',
-  `${join(source, 'charts/malm')}:/chart:ro`,
+  `${join(serverDirectory(), 'chart')}:/chart:ro`,
   helmImage,
   ...(options.phase === 'replace' ? ['install', '--replace'] : ['upgrade']),
   ...(options.phase === undefined ? ['--install'] : []),

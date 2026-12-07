@@ -432,7 +432,7 @@ export const pushCommand = (archive: string, reference: string) => {
   ];
 };
 
-export const helmCommand = (sourceDirectory: string) => [
+export const helmCommand = () => [
   'docker',
   'run',
   '--rm',
@@ -441,7 +441,7 @@ export const helmCommand = (sourceDirectory: string) => [
   '--volume',
   `${serverKubeconfigPath()}:/kubeconfig:ro`,
   '--volume',
-  `${join(sourceDirectory, 'charts/malm')}:/chart:ro`,
+  `${join(serverDirectory(), 'chart')}:/chart:ro`,
   helmImage,
   'upgrade',
   '--install',

@@ -48,7 +48,7 @@ describe('model gateway without a key', () => {
     expect(result.warnings[0]).toContain('OPENAI_API_KEY');
     expect(result.warnings[0]).toContain('malm server up');
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
-    expect(helmCalls).toStrictEqual([helmCommand(source, baseValues, { network: 'k3d-malm' })]);
+    expect(helmCalls).toStrictEqual([helmCommand(baseValues, { network: 'k3d-malm' })]);
     expect(calls.some((argv) => argv.includes('modelGateway.enabled=true'))).toBe(false);
     // No key means no gateway Secret; the connection keys Secret is still written.
     expect(inputs.some((input) => input?.includes('gateway.json'))).toBe(false);
@@ -109,7 +109,7 @@ describe('model gateway without a key', () => {
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
     expect(calls.filter((argv) => argv.includes(helmImage))).toStrictEqual([
-      helmCommand(source, baseValues, { network: 'k3d-malm' }),
+      helmCommand(baseValues, { network: 'k3d-malm' }),
     ]);
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).not.toMatchObject({
       model_gateway_address: clusterIp,
@@ -157,7 +157,7 @@ describe('model gateway without a key', () => {
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
     expect(calls.filter((argv) => argv.includes(helmImage))).toStrictEqual([
-      helmCommand(source, baseValues, { network: 'k3d-malm' }),
+      helmCommand(baseValues, { network: 'k3d-malm' }),
     ]);
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({
       controller_id: controllerId,

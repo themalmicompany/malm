@@ -194,7 +194,7 @@ describe('server up', () => {
     const controllerArtifacts =
       calls.find((argv) => argv[1]?.endsWith('/build-controller-image.sh'))?.at(-1) ?? '';
     expect(apiArtifacts).toMatch(/malm-api-[^/]+\/artifacts$/u);
-    expect(controllerArtifacts).toMatch(/malm-controller-[^/]+$/u);
+    expect(controllerArtifacts).toMatch(/\/server\/build-[^/]+$/u);
 
     expect(calls).toStrictEqual([
       ['docker', 'info', '--format', '{{.MemTotal}}'],
@@ -256,7 +256,7 @@ describe('server up', () => {
         'json',
       ],
       [...kubectlStdinBase(), 'create', '-f', '-'],
-      helmCommand(source),
+      helmCommand(),
       kubectlCommand(),
     ]);
 
@@ -526,7 +526,7 @@ describe('server up', () => {
     expect(result.port).toBe(3100);
     expect(calls.some((argv) => argv.includes('create'))).toBe(false);
     expect(calls.some((argv) => argv.includes('image') && argv.includes('import'))).toBe(true);
-    expect(calls.at(-1)).toStrictEqual(helmCommand(source));
+    expect(calls.at(-1)).toStrictEqual(helmCommand());
   });
 
   test.each([true, false])(

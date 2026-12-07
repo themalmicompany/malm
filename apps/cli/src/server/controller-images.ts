@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseJson } from '@malm/contracts';
 import { runtimeImagesSchema } from '@malm/eval-contracts';
@@ -431,7 +430,7 @@ export const buildAndPushControllerImages = async (options: {
 }): Promise<ControllerImages> => {
   const directory = imageArchivesDirectory();
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const artifacts = await mkdtemp(join(tmpdir(), 'malm-controller-'));
+  const artifacts = await mkdtemp(join(serverDirectory(), 'build-'));
   try {
     const { step } = options;
     const catalog = options.sealRuntime
