@@ -140,7 +140,7 @@ while IFS=$'\t' read -r kind image_id; do
   runtime_images=$(jq -c --arg kind "$kind" --arg digest "$digest" --arg owner "$owner" \
     '. + [{kind: $kind, reference: "\($owner)/malm-runtime@\($digest)", digest: $digest}]' \
     <<< "$runtime_images")
-done < <(jq -r '.images[] | [.kind, .image_id] | @tsv' "$catalog")
+done < <(jq -r '.images[] | [(if .kind == "agent" then "agent" else "reviewer" end), .image_id] | @tsv' "$catalog")
 
 # --- Controller (catalog sealed), compute and preparation builder.
 artifacts=$work/artifacts

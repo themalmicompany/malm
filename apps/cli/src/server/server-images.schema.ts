@@ -8,7 +8,7 @@ const reference = z
 
 const runtimeImageSchema = z
   .strictObject({
-    kind: z.enum(['agent', 'judge']),
+    kind: z.enum(['agent', 'reviewer']),
     reference,
     digest,
   })
