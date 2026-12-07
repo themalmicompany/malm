@@ -300,7 +300,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
             : status === 429
               ? 'Wait for identity verification capacity.'
               : 'Read the current operation state before retrying a write. Preserve its request ID and report this correlation ID if the failure persists.';
-        const resume = `Resume the same request with 'malm' '--api-origin' '${origin}' '--profile' 'default' '--org' '${org}' '--allow-loopback-http' 'eval' 'execute' '--evaluation' '${id(9)}' '--resume' '${receiptPath}'.`;
+        const resume = `Resume the same request with malm --api-origin ${origin} --profile default --org ${org} --allow-loopback-http eval execute --evaluation ${id(9)} --resume ${receiptPath}.`;
         const output = jsonObjectSchema.parse(parseJson(result.stdout));
         const detail = jsonObjectSchema.parse(jsonObjectSchema.parse(output['error'])['details']);
         const apiDetail = jsonObjectSchema.parse(detail['api_error']);

@@ -21,6 +21,7 @@
     "charts",
     "dist",
     "infra",
+    "server-images.json",
     "skills"
   ],
   "scripts": {

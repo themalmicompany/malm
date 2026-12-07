@@ -239,8 +239,6 @@ test.each(['execute', 'grade'])(
         ? ['eval', 'execute', '--evaluation', id]
         : ['execution', action, '--evaluation', id, '--execution', id]),
     ]);
-    expect(call?.[2].next).toBe(
-      `${next.map((value) => `'${value}'`).join(' ')}. Keep receipt: '${receipt}'`,
-    );
+    expect(call?.[2].next).toBe(`${next.join(' ')}. Keep receipt: '${receipt}'`);
   },
 );

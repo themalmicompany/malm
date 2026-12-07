@@ -267,7 +267,10 @@ test('the disconnect hint uses the profile that saved the container token', asyn
       ['plan', 'connect', 'claude', '--container-token', '--profile', 'work'],
       'human',
     );
-    expect(stdout).toContain("'malm' 'plan' 'disconnect' 'claude' '--profile' 'work'");
+    expect(stdout).toContain('malm plan disconnect claude --profile work');
+    expect(stdout).toContain('--claude-plan work against');
+    const bare = await runCli(['plan', 'connect', 'claude', '--container-token'], 'human');
+    expect(bare.stdout).toContain('--claude-plan against');
     expect(stdout).not.toContain(containerToken);
   } finally {
     outputMode.mockRestore();

@@ -10,6 +10,7 @@ on:
       - packages/**
       - pnpm-lock.yaml
       - .github/release-contract.json
+      - fixtures/server-images/**
       - .github/workflows/release-dry-run.yml
   workflow_dispatch:
 
@@ -39,7 +40,10 @@ jobs:
       - name: Check the tarball file list and smoke-install it
         run: |
           VERSION="$(node -p "require('./apps/cli/package.json').version")"
+          jq --arg v "$VERSION" '.version = $v' fixtures/server-images/placeholder.json \
+            > "$RUNNER_TEMP/server-images.json"
           node --experimental-strip-types apps/cli/release/prepare-release.ts \
             --contract .github/release-contract.json \
             --tag "v$VERSION" \
+            --server-images "$RUNNER_TEMP/server-images.json" \
             --output-dir "$RUNNER_TEMP/malm-release-dry-run"

@@ -75,8 +75,11 @@ awk -v prefix="## [$version]" '
   fail "the final SHA has no CLI changelog section for $version"
 
 pnpm install --frozen-lockfile --ignore-scripts
+# The rebuild never pushes images, so it packs the placeholder manifest.
+jq --arg v "$version" '.version = $v' fixtures/server-images/placeholder.json > "$scratch/server-images.json"
 node --experimental-strip-types apps/cli/release/prepare-release.ts \
-  --contract .github/release-contract.json --tag "$tag" --output-dir "$stage/npm"
+  --contract .github/release-contract.json --tag "$tag" --output-dir "$stage/npm" \
+  --server-images "$scratch/server-images.json"
 tar -tzf "$stage/npm/"*.tgz > "$stage/npm/files.txt"
 
 helm lint charts/malm

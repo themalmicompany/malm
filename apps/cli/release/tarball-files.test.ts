@@ -8,6 +8,7 @@ const allowed = [
   'package/LICENSE',
   'package/LICENSE.md',
   'package/CHANGELOG.md',
+  'package/server-images.json',
   'package/dist/',
   'package/dist/index.js',
   'package/dist/chunks/cli-abc123.js',
