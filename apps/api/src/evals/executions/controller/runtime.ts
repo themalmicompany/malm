@@ -223,7 +223,7 @@ export const runControllerTrials = async (
     effective_concurrency: members.size,
   };
   const planAuth = work.plan_auth === true;
-  const kubernetes = {
+  const unplanned = {
     kubeconfig: controllerChildKubeconfig(config),
     namespace: computeNamespace(config),
     image: work.candidate.runtime.image,
@@ -232,11 +232,18 @@ export const runControllerTrials = async (
     allow_fixture: rehearsalModelFixture(config),
     ...(work.config.settings.network ? { network: work.config.settings.network } : {}),
     apparmor: config.CONTROLLER_TRIAL_APPARMOR,
-    ...(planAuth ? { plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id } } : {}),
     ...model.network,
     ...(targets.candidate_env.length ? { candidate_env: targets.candidate_env } : {}),
     ...(targets.egress.length ? { egress: targets.egress } : {}),
   };
+  const kubernetes = planAuth
+    ? { ...unplanned, plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id } }
+    : unplanned;
+  // The plan Secret is mounted only on Claude Code pods; Harbor expects every other pod without it.
+  const placedKubernetes = (member: typeof work) =>
+    member.config.agents[member.attempt.coding_agent_index]?.kind === 'claude'
+      ? kubernetes
+      : unplanned;
   const environment = { ...targets.environment };
   const reserved = new Set([...members.values()].map((member) => member.credential));
   for (const member of members.values()) {
@@ -439,7 +446,7 @@ export const runControllerTrials = async (
           scope,
           root,
           contextId: request.harbor_trial_id,
-          environment: { ...kubernetes, resources: profile.main },
+          environment: { ...placedKubernetes(member.work), resources: profile.main },
           signal,
           assertLease,
           waitForPlacement,

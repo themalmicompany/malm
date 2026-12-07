@@ -844,3 +844,100 @@ test('a runtime that closes without requesting a launch names the skipped cause'
   });
   expect(host.markTrialUncertain.mock.calls).toStrictEqual([[pool, ordinary]]);
 });
+
+test('a plan execution places the plan Secret only on Claude Code trials', async () => {
+  const mixed = evalConfigSchema.parse({
+    ...frozen,
+    agents: [
+      {
+        kind: 'claude',
+        model: 'claude-opus-4-7',
+        auth: { kind: 'api-key', key_env: 'EXAMPLE_API_KEY' },
+      },
+      frozen.agents[0],
+    ],
+  });
+  const members = [0, 1].map((index) => ({
+    ...(scopes[index] ?? failed),
+    trial_id: `scenario-0-coding-agent-${String(index)}-repeat-1`,
+  }));
+  host.readControllerWork.mockImplementation((_pool, scope) => {
+    const index = scope.trial_id.includes('coding-agent-0') ? 0 : 1;
+    const base = workFor(scope);
+    return Promise.resolve({
+      ...base,
+      config: mixed,
+      plan_auth: true,
+      attempt: { ...base.attempt, coding_agent_index: index, repetition: 1 },
+    });
+  });
+  host.controllerTargetCredentials.mockImplementation((_config, _pool, scope) =>
+    Promise.resolve({
+      scope,
+      config_sha256: canonicalJson(toJsonValue(mixed)).hash,
+      environment: {},
+      candidate_env: [],
+      secrets: [],
+      policy: [],
+      egress: [],
+    }),
+  );
+  host.runBoundedChild.mockImplementation(async (_config, input) => {
+    for (const scope of members) {
+      await input.dispatch(
+        JSON.stringify({
+          protocol: 'controller_kubernetes_v1',
+          request_id: randomUUID(),
+          event: 'trial_start',
+          trial_id: scope.trial_id,
+          attempt: scope.attempt,
+          harbor_trial_id: randomUUID(),
+          harbor_directory: join(
+            input.invocation.assignment.directory,
+            'trials',
+            scope.trial_id,
+            'attempts',
+            String(scope.attempt),
+            'evidence',
+            'harbor',
+            `${scope.trial_id}__a${String(scope.attempt)}`,
+          ),
+        }),
+      );
+    }
+    return {
+      ...completeGroup(),
+      stdout: JSON.stringify(
+        controllerRuntimeGroupResultSchema.parse({
+          execution_id: executionId,
+          status: 'completed',
+          resources,
+          attempts: members.map((scope) => ({
+            trial_id: scope.trial_id,
+            attempt: scope.attempt,
+            status: 'completed',
+          })),
+        }),
+      ),
+    };
+  });
+  await runControllerTrials(
+    { ...config, LOCAL_PLAN_SECRETS: '1' },
+    pool,
+    store,
+    members.map((scope) => ({ scope, claimedAt: 0 })),
+    new AbortController().signal,
+    () => Promise.resolve(),
+    true,
+  );
+
+  expect(
+    host.place.mock.calls.map(([input]) => [
+      input.scope.trial_id,
+      'plan_auth' in input.environment,
+    ]),
+  ).toStrictEqual([
+    ['scenario-0-coding-agent-0-repeat-1', true],
+    ['scenario-0-coding-agent-1-repeat-1', false],
+  ]);
+});
