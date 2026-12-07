@@ -8,7 +8,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 <AgentPrompt
   page="/guides/set-up-an-eval"
-  prompt="Set up a Malm eval for my product. Interview me a few questions at a time and do not invent answers: my product, its agent interface (CLI, MCP server or plugin), where it comes from (package and exact version, or URL), which agents and models to compare, 1 to 3 tasks a real user would ask, how to tell each task succeeded, and how the product authenticates (nothing, an API key or OAuth: for the last two I create a connection myself, as /reference/connections shows). Before writing checks, look up the interface's real commands, flags or tools from its help, README or tool list. Write eval.json, show it to me, then upload it with malm eval setup and tell me the eval ID."
+  prompt="Set up a Malm eval for my product. Interview me a few questions at a time and do not invent answers: my product, its agent interface (CLI, MCP server or plugin), where it comes from (package and exact version, or URL), which agents and models to compare, 1 to 3 tasks a real user would ask, how to tell each task succeeded, and how the product authenticates (nothing or an API key: for an API key I create a connection myself, as /reference/connections shows; OAuth sign-in is not supported yet). Before writing checks, look up the interface's real commands, flags or tools from its help, README or tool list. Write eval.json, show it to me, then upload it with malm eval setup and tell me the eval ID."
 />
 
 An eval is a folder with one `eval.json` and any files the agent needs.

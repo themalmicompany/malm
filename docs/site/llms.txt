@@ -40,7 +40,7 @@
 
 ### Help
 
-- [Connections](https://docs.malmhq.com/reference/connections.md): Give an MCP server the API tokens or OAuth sign-in it needs, without putting them in files.
+- [Connections](https://docs.malmhq.com/reference/connections.md): Give an MCP server the API tokens it needs, without putting them in files.
 - [Troubleshooting](https://docs.malmhq.com/reference/troubleshooting.md): Fixes for the most common problems.
 
 ## Contribute

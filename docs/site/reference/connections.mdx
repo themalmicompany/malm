@@ -1,6 +1,6 @@
 ---
 title: 'Connections'
-description: 'Give an MCP server the API tokens or OAuth sign-in it needs, without putting them in files.'
+description: 'Give an MCP server the API tokens it needs, without putting them in files.'
 sidebarTitle: 'Connections'
 ---
 
@@ -62,44 +62,6 @@ With an `mcp-http` interface, `auth` sends it as a header. Set `--destination` t
 <Warning>
   The agent's process can read the token during a trial, with stdio and HTTP servers alike. Malm
   redacts it from logs, transcripts and evidence. Use a test account.
-</Warning>
-
-## OAuth for a remote MCP server
-
-If your remote MCP server signs users in with OAuth, store the sign-in as a connection. You approve it in your own browser; agents never run the sign-in.
-
-1. Write `oauth.json`. It holds no secret:
-
-   ```json
-   { "type": "oauth2", "flow": "authorization_code", "resource": "https://mcp.example.com/mcp" }
-   ```
-
-2. Create the connection and sign in:
-
-   ```bash
-   malm connections add example-mcp --destination https://mcp.example.com --oauth-config oauth.json
-   malm connections authorize example-mcp
-   ```
-
-   Open the link `authorize` prints and approve. The server stores the tokens encrypted and refreshes the access token when a trial starts. If that fails, the trial stops with `CONNECTION_RECONNECT_REQUIRED`: run `malm connections replace example-mcp`, then `malm connections authorize example-mcp`, then `malm eval setup --refresh-connections`.
-
-3. Pass the access token to the server in `eval.json`:
-
-   ```json
-   "interface": {
-     "kind": "mcp-http",
-     "server_name": "example",
-     "url": "https://mcp.example.com/mcp",
-     "auth": { "header": "Authorization", "key_env": "EXAMPLE_TOKEN", "prefix": "Bearer " }
-   },
-   "env": {
-     "EXAMPLE_TOKEN": { "kind": "connection", "name": "example-mcp", "field": "access_token" }
-   }
-   ```
-
-<Warning>
-  The agent's process can read the short-lived access token during a trial. Malm redacts it from
-  logs, transcripts and evidence. Sign in with a test account.
 </Warning>
 
 ## Manage connections
