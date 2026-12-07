@@ -46,9 +46,19 @@ export const authorizeConnection = async (
     ...result,
     connection: name,
     revision: selected.revision,
-    next_action: {
-      argv: ['malm', ...accountArguments(account), 'connections', 'authorize', name, '--poll'],
-    },
+    next_action:
+      result.status === 'authorized'
+        ? null
+        : {
+            argv: [
+              'malm',
+              ...accountArguments(account),
+              'connections',
+              'authorize',
+              name,
+              '--poll',
+            ],
+          },
   };
 };
 export const registerConnectionCommands = (

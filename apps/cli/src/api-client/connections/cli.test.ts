@@ -193,3 +193,29 @@ test('a missing value environment variable fails before any write', async () => 
   });
   expect(boundary.request).toHaveBeenCalledTimes(1);
 });
+
+test.each(['pending', 'authorized'] as const)(
+  'authorize --poll with status %s sets next_action',
+  async (status) => {
+    const oauth = {
+      ...connection('oauth-api', 1),
+      auth: {
+        type: 'oauth2' as const,
+        flow: 'authorization_code' as const,
+        resource: 'https://api.example.com/mcp',
+      },
+    };
+    boundary.request.mockResolvedValueOnce({ items: [oauth], next_cursor: null });
+    boundary.request.mockResolvedValueOnce({ status });
+    const written: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    await run('authorize', 'oauth-api', '--poll');
+    // Once authorized there is nothing left to poll.
+    expect(written.join('')).toMatch(
+      status === 'authorized' ? /"next_action":\s*null/u : /"next_action":\s*\{/u,
+    );
+  },
+);
