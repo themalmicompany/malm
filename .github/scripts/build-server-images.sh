@@ -12,6 +12,8 @@
 # leaves the runner. With --push each image goes to ghcr.io/themalmicompany
 # (the caller has already logged in to ghcr.io).
 set -euo pipefail
+# A failed copy inside $(...) must stop the script, not yield an empty digest.
+shopt -s inherit_errexit
 
 owner=ghcr.io/themalmicompany
 registry_image=registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373

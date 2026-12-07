@@ -12,6 +12,8 @@ on:
       - apps/api/Dockerfile
       - apps/api/controller.Dockerfile
       - apps/api/scripts/**
+      - apps/api/src/**
+      - apps/cli/src/server/images.ts
       - apps/cli/src/server/server-images.schema.ts
       - apps/cli/tooling/merge-server-images.ts
       - apps/evals/**
@@ -72,8 +74,9 @@ jobs:
           retention-days: 7
 
   publish:
-    # The only job that can write packages. Never runs for a pull request.
-    if: ${{ inputs.push == true && github.event_name != 'pull_request' }}
+    # The only job that can write packages. Never runs for a pull request, and
+    # only from main or a release tag.
+    if: ${{ inputs.push == true && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     strategy:
       fail-fast: true
       matrix:
