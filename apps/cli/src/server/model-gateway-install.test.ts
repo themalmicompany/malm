@@ -93,6 +93,30 @@ describe('model gateway install', () => {
     },
   );
 
+  test('a keyless up on an AppArmor host creates parser-equipped nodes, so keys or a plan can follow without recreating them', async () => {
+    const respond = gatewayRespond();
+    const { calls, run } = runner((argv, seen) =>
+      argv[0] === 'docker' && argv[1] === 'info' && argv[3]?.includes('.SecurityOptions')
+        ? { stdout: 'name=apparmor\nname=seccomp,profile=builtin\n' }
+        : respond(argv, seen),
+    );
+    await serverUp(
+      { source },
+      {
+        run,
+        platform: { platform: 'darwin' },
+        portInUse: () => Promise.resolve(false),
+        stdinIsTty: false,
+      },
+    );
+    const cluster = calls.find((argv) => argv.includes('cluster') && argv.includes('create'));
+    expect(cluster).toContain('malm-local/k3s:apparmor');
+    expect(cluster).toContain(
+      '/sys/kernel/security:/sys/kernel/security:ro@server:0;agent:0;agent:1',
+    );
+    expect(cluster).not.toContain(k3sImage);
+  });
+
   test('refuses to seal a catalog whose runtime image failed registry verification', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const respond = gatewayRespond();

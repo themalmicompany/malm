@@ -949,6 +949,16 @@ class KubernetesEnvironment(BaseEnvironment):
                     )
                     temporary.replace(receipt)
                     return
+                if (
+                    observed.status.phase == "Failed"
+                    and observed.status.reason == "AppArmor"
+                ):
+                    # The kernel drops loaded profiles when the Docker VM restarts; kubelet then rejects the pod.
+                    raise ReadinessFailure(
+                        "TRIAL_APPARMOR_PROFILE_NOT_LOADED: the node kernel does not enforce "
+                        "malm-kubernetes-trial-v1, so the trial never started. "
+                        "Run malm server up to load the profiles again."
+                    )
                 if observed.status.phase in ("Failed", "Succeeded"):
                     raise RuntimeError(
                         "Trial pod exited before execution; retained for inspection."

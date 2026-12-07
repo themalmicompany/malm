@@ -18,6 +18,8 @@ export const cliErrorCodes = {
   API_RESPONSE_REJECTED: 'The API rejected the request without a valid error response.',
   APPARMOR_FALLBACK_REFUSED:
     'The local trial AppArmor profiles or the node AppArmor parser could not be verified.',
+  APPARMOR_LOAD_FAILED:
+    'The trial AppArmor profiles could not be loaded into the Docker host kernel.',
   ARTIFACT_INVALID: 'Artifact headers or bytes differ from the frozen manifest.',
   ARTIFACT_REQUEST_INVALID: 'The artifact request origin or path is invalid.',
   ATTEMPT_OPTIONS_INVALID: 'The attempt-list options are invalid.',
