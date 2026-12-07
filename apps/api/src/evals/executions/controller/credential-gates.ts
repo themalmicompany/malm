@@ -110,8 +110,9 @@ export const controllerCredentialsLive = async (
         AND NOT EXISTS(
           SELECT 1 FROM malm.connections c
           WHERE c.org_id=e.org_id AND c.id=(b.value->>'id')::uuid AND c.revision::text=b.value->>'revision'
-            AND c.name=b.value->>'name' AND c.status='active' AND c.kind='static'
-            AND (c.auth->'fields') ? (b.value->>'field')
+            AND c.name=b.value->>'name' AND c.status='active'
+            AND ((c.kind='static' AND (c.auth->'fields') ? (b.value->>'field'))
+              OR (c.kind='oauth2' AND c.check_status='authorized' AND b.value->>'field'='access_token'))
             AND NOT (${observerIds} ? c.id::text)
         )
       )
