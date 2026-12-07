@@ -77,7 +77,7 @@ with tarfile.open(base, "r:") as archive:
 with compressed.open("rb") as stream:
     sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
 print(json.dumps({
-    "source": {"kind": "npm-package", "package": "semver", "version": "7.8.6"},
+    "source": {"kind": "npm", "package": "semver", "version": "7.8.6"},
     "interface": {"kind": "cli", "command": "semver", "readiness_args": ["1.2.3"]},
     "record_cli": True,
     "runtime_base": {
