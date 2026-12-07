@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
-import { recipeFor, CANDIDATE_BASE_PATH, PYTHON_CANDIDATE_PATH } from './recipe.ts';
-import { npmCommandProof, pythonCommandProof } from './package-command.ts';
+import {
+  recipeFor,
+  npmPluginRecipe,
+  CANDIDATE_BASE_PATH,
+  PYTHON_CANDIDATE_PATH,
+} from './recipe.ts';
+import { npmCommandProof, pluginTreeProof, pythonCommandProof } from './package-command.ts';
 
 const npmSource = { kind: 'npm', package: 'semver', version: '7.8.6' } as const;
 const recorderSha256 = 'a'.repeat(64);
@@ -125,4 +130,59 @@ test('the local recipe refuses when no verified executable was staged', async ()
     name: 'PreparationPodError',
     code: 'PREPARATION_LOCAL_SOURCE_INVALID',
   });
+});
+
+test('a stdio MCP recipe proves the command at its own path with no recorder', async () => {
+  const npm = await recipeFor(npmSource, 'semver', '/tmp/context', undefined);
+  expect(npm.proof?.args.slice(4, 5)).toStrictEqual(['/c/usr/local/bin/semver']);
+  expect(npm.proof?.args.slice(7, 8)).toStrictEqual(['/c/usr/local/bin/semver']);
+  expect(npm.proof?.args.slice(9, 10)).toStrictEqual(['']);
+  const pypi = await recipeFor(
+    { kind: 'pypi', package: 'requests', version: '2.32.3' },
+    'requests',
+    '/tmp/context',
+    undefined,
+  );
+  expect(pypi.proof?.args.slice(7, 8)).toStrictEqual(['']);
+});
+
+test('the npm plugin recipe installs the pinned package at the plugin root and proves it as data', () => {
+  const recipe = npmPluginRecipe(npmSource);
+
+  expect(recipe.sourceRecipe).toContain('"npm","pack","--ignore-scripts"');
+  expect(recipe.sourceRecipe).toContain('semver@7.8.6');
+  expect(recipe.sourceRecipe).toContain('tar -xzf /pack/candidate.tgz -C /opt/malm/plugin');
+  expect(recipe.proof).toStrictEqual({
+    script: pluginTreeProof,
+    args: ['/c', '/c/opt/malm/plugin', 'semver', '7.8.6', '/malm-probes/file-0'],
+  });
+  expect(recipe.files).toStrictEqual([{ path: '/opt/malm/npm-sha256', kind: 'cat' }]);
+  expect(recipe.facts).toStrictEqual(['COPY --from=pack /pack/npm-sha256 /opt/malm/npm-sha256']);
+});
+
+test('the npm plugin recipe registers a Codex marketplace from the package manifest', () => {
+  const { sourceRecipe } = npmPluginRecipe(npmSource);
+  const encoded = /Buffer\.from\(\\"([A-Za-z0-9+/=]+)\\"/u.exec(sourceRecipe)?.[1] ?? '';
+  const script = Buffer.from(encoded, 'base64').toString();
+  expect(script).toContain('["plugin.json",".codex-plugin/plugin.json"]');
+  expect(script).toContain('/opt/malm/.agents/plugins/marketplace.json');
+  expect(script).toContain("name: 'malm-evaluation'");
+  expect(npmPluginRecipe(npmSource, 'claude').sourceRecipe).not.toContain('marketplace.json');
+  expect(npmPluginRecipe(npmSource, 'opencode').sourceRecipe).not.toContain('marketplace');
+  const codexFirst = npmPluginRecipe(npmSource, 'codex').sourceRecipe;
+  const codexEncoded = /Buffer\.from\(\\"([A-Za-z0-9+/=]+)\\"/u.exec(codexFirst)?.[1] ?? '';
+  expect(Buffer.from(codexEncoded, 'base64').toString()).toContain(
+    '[".codex-plugin/plugin.json","plugin.json"]',
+  );
+});
+
+test('the download recipe installs the staged bytes exactly like a local executable', async () => {
+  const sha256 = 'a'.repeat(64);
+  const download = { kind: 'download', url: 'https://example.test/mytool', sha256 } as const;
+  const args = ['mytool', '/tmp/context', recorderSha256, 'local-source', '/lib/ld.so'] as const;
+  const [fromDownload, fromLocal] = await Promise.all([
+    recipeFor(download, ...args),
+    recipeFor(localSource, ...args),
+  ]);
+  expect(fromDownload).toStrictEqual(fromLocal);
 });

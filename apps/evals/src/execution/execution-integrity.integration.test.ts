@@ -41,7 +41,7 @@ test('an outcome without a start event is rejected without changing saved execut
     }),
   ).rejects.toMatchObject({
     message:
-      'Harbor reported a trial outcome before its start event. Preserve the evidence; this trial cannot be associated with a scheduled trial reliably.',
+      'The runtime reported a trial outcome before its start event. Preserve the evidence; this trial cannot be associated with a scheduled trial reliably.',
   });
   expect(await readRunRecord(run.directory)).toStrictEqual(run.record);
   expect(await readTrialRecords(run.directory)).toStrictEqual(run.trials);

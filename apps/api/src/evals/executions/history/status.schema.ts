@@ -1,4 +1,9 @@
-import { controllerSavedReviewerSchema, executionSchema } from '@malm/eval-contracts';
+import {
+  controllerFailureCauseSchema,
+  controllerSavedReviewerSchema,
+  executionCapacityWaitSchema,
+  executionSchema,
+} from '@malm/eval-contracts';
 import { z } from 'zod';
 
 export const kubernetesStatusExecutionSchema = z.object(executionSchema.shape).pick({
@@ -77,6 +82,8 @@ export const unmaterializedDispositionSchema = z.enum(['failed', 'cancelled']).n
 export const executionStatusMetadataRowSchema = z.object({
   result_head: z.unknown(),
   checkpoint: z.unknown(),
+  preparation_failure: controllerFailureCauseSchema.nullable(),
+  capacity_wait: executionCapacityWaitSchema.nullable(),
 });
 
 export type ExecutionAttemptStatusRow = z.infer<typeof executionAttemptStatusRowSchema>;

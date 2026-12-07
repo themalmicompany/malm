@@ -3,8 +3,10 @@ import { lstat, open } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseJson, sha256 } from '@malm/contracts';
+import { errorCode } from '@malm/os-compat';
 import { evaluationReleaseManifestSchema, inputPathSchema } from '@malm/eval-contracts';
 import { controllerRequestedFactSchema, type ExecutionControllerConfig } from './config.schema.ts';
+import { ControllerOperationError } from './diagnostics.ts';
 import { optionalControllerFact } from './state.ts';
 
 /** The configured release, or the installed release retained for this pinned artifact. */
@@ -61,7 +63,16 @@ export const pinnedControllerRuntime = async (
 
 /** Execute only an installed root-owned, read-only inventory matching the frozen release. */
 export const verifyControllerRuntime = async (directory: string, expected: string) => {
-  const root = await lstat(directory);
+  const root = await lstat(directory).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') {
+      throw new ControllerOperationError(
+        'CONTROLLER_RELEASE_MISSING',
+        'The sealed controller release this work was pinned to is no longer installed.',
+        { cause: error },
+      );
+    }
+    throw error;
+  });
   if (!root.isDirectory() || root.isSymbolicLink() || root.uid !== 0 || root.mode & 0o022) {
     throw new Error('Controller runtime directory is not privately installed.');
   }

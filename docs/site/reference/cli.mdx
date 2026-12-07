@@ -470,7 +470,7 @@ Options:
 
 Revoke the selected sign-in and remove it from this machine
 
-A built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked.
+A built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked. A saved API key is only removed from this machine; revoke it on the server with malm api-keys delete.
 
 No arguments or options.
 
@@ -566,7 +566,11 @@ Subcommands: `malm server down`, `malm server logs`, `malm server reset`, `malm 
 
 Delete the local Malm server resources this CLI created
 
-No arguments or options.
+Options:
+
+| Option            | Required | Description                                            | Default |
+| ----------------- | -------- | ------------------------------------------------------ | ------- |
+| `--remove-images` | No       | Also delete the Docker images the server build created |         |
 
 ### `malm server logs`
 
@@ -596,6 +600,7 @@ Options:
 | ---------------------------- | -------- | ------------------------------------------------------------------------------------ | ------- |
 | `--source <directory>`       | No       | Malm source checkout with the chart (default: nearest parent containing charts/malm) |         |
 | `--yes`                      | No       | Skip the confirmation prompt                                                         |         |
+| `--claude-plan`              | No       | Reinstall the trial controller for Claude plan runs without a provider key           |         |
 | `--admin-email <email>`      | No       | Recreate the first admin with this email                                             |         |
 | `--admin-name <name>`        | No       | Recreated admin display name                                                         |         |
 | `--admin-org <organization>` | No       | Recreated admin organization name                                                    |         |
@@ -618,6 +623,7 @@ Options:
 | `--source <directory>`       | No       | Malm source checkout to build (default: nearest parent containing charts/malm) |          |
 | `--port <port>`              | No       | Loopback port for the API                                                      | `"3100"` |
 | `--runtime <runtime>`        | No       | Local runtime (k3d)                                                            |          |
+| `--claude-plan`              | No       | Install the trial controller for Claude plan runs without a provider key       |          |
 | `--admin-email <email>`      | No       | Create the first admin with this email                                         |          |
 | `--admin-name <name>`        | No       | First admin display name                                                       |          |
 | `--admin-org <organization>` | No       | First admin organization name                                                  |          |
@@ -657,22 +663,6 @@ Options:
 | `--execution <id>`    | No       | Filter one execution                                          |         |
 | `--limit <number>`    | No       | Call page size, 1–100                                         | `"25"`  |
 | `--cursor <id>`       | No       | Next call page; preserve the same period and execution filter |         |
-
-## `malm web`
-
-Assess a Web page through local HTTP observations
-
-Subcommands: `malm web assess`.
-
-### `malm web assess`
-
-Assess agent resource discoverability and usability
-
-Arguments:
-
-| Argument | Required | Description           |
-| -------- | -------- | --------------------- |
-| `<url>`  | Yes      | HTTP(S) URL to assess |
 
 ## `malm whoami`
 

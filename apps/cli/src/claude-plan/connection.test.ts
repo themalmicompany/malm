@@ -192,16 +192,43 @@ test('disconnect in JSON mode requires --yes', async () => {
   });
 });
 
-test('a missing claude binary gives a stable code with install guidance', async () => {
+test('status works without the claude binary', async () => {
   vi.stubEnv('PATH', join(workspace, 'empty'));
   const result = await runCli(['plan', 'status', 'claude']);
-  expect(parseJson(result.stdout)).toMatchObject({
-    ok: false,
-    error: {
-      code: 'CLAUDE_PLAN_CLI_MISSING',
-      details: { install: 'npm install --global @anthropic-ai/claude-code' },
+  expect(parseJson(result.stdout)).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    data: {
+      profile: 'default',
+      state: 'not_connected',
+      auth_method: null,
+      subscription_type: null,
+      claude_version: null,
+      container_token_present: false,
+      next_action: connectAction(),
     },
   });
+});
+
+test('a saved container token reports connected, even without the claude binary', async () => {
+  await mkdir(configDir(), { recursive: true });
+  await writeFile(join(configDir(), 'oauth-token'), 'sk-ant-oat01-status-sentinel');
+  vi.stubEnv('PATH', join(workspace, 'empty'));
+  const result = await runCli(['plan', 'status', 'claude']);
+  expect(parseJson(result.stdout)).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    data: {
+      profile: 'default',
+      state: 'connected',
+      auth_method: null,
+      subscription_type: null,
+      claude_version: null,
+      container_token_present: true,
+      next_action: null,
+    },
+  });
+  expect(result.stdout.includes('status-sentinel')).toStrictEqual(false);
 });
 
 const containerToken = `sk-ant-oat01-${'a'.repeat(80)}-cli-token-sentinel`;

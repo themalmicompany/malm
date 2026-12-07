@@ -49,6 +49,9 @@ const noCaptured = () =>
 const tooLarge = () =>
   new ApiError(409, 'ANALYSIS_SELECTION_TOO_LARGE', analysisInventoryErrorMessage.tooLarge);
 
+export const analysisRuntimeUnavailableMessage =
+  'Analysis could not start: the sealed runtime this analysis was pinned to is missing or failed verification on the controller. No model was launched. Start a new analysis after the server is updated.';
+
 const knownPreparationFailureCodes = new Set([
   'ANALYSIS_SOURCE_STALE',
   'ANALYSIS_SELECTION_INVALID',

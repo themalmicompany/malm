@@ -1,0 +1,58 @@
+{
+  "name": "codex-plugin-agent-plugins",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "npm",
+    "package": "@klingai/plugin-global",
+    "version": "1.1.0"
+  },
+  "interface": {
+    "kind": "plugin",
+    "format": "agent-plugins"
+  },
+  "agents": [
+    {
+      "kind": "codex",
+      "model": "gpt-5.5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "OPENAI_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "OPENAI_API_KEY": {
+      "kind": "env",
+      "from_env": "OPENAI_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "list-plugin",
+      "prompt": "Use the Kling skill to find out which models it supports, and write them one per line to plugin.txt. Do not call any Kling API.",
+      "requirements": [
+        {
+          "id": "out",
+          "kind": "file",
+          "path": "plugin.txt",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ]
+    }
+  ]
+}

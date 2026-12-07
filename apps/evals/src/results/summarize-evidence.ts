@@ -13,12 +13,12 @@ const summarizeFailure = (failure: HarborResult['exception_info']) => {
   const message = creditFailure
     ? 'The model provider rejected this trial because the available credit balance was too low.'
     : failure.exception_type === 'NonZeroAgentExitCodeError'
-      ? 'The agent exited with an error. Inspect the linked Harbor result and agent logs for the provider, model or runtime error before retrying.'
+      ? 'The agent exited with an error. Inspect the linked runtime result and agent logs for the provider, model or runtime error before retrying.'
       : failure.exception_message?.split('\n')[0]?.slice(0, 300);
   return {
     exception_type: failure.exception_type,
     exception_message:
-      message ?? 'No explanation was recorded. Inspect the linked Harbor result for details.',
+      message ?? 'No explanation was recorded. Inspect the linked runtime result for details.',
   };
 };
 

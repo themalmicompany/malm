@@ -1,15 +1,10 @@
 import { z } from 'zod';
 import { sha256Schema } from '../platform/inputs.schema.ts';
-import {
-  connectionFieldSchema,
-  connectionFilePathSchema,
-  connectionNameSchema,
-  resourceIdSchema,
-} from '@malm/contracts';
+import { connectionFieldSchema, connectionNameSchema, resourceIdSchema } from '@malm/contracts';
 import { executableName, text } from './eval-source.schema.ts';
 import { sequenceRequirementSchema, validateCallSequence } from './eval-sequence.schema.ts';
 import { pluginInterfaceSchema } from './eval-plugin.schema.ts';
-export { pluginFormatSchema, type PluginFormat } from './eval-plugin.schema.ts';
+export { agentPluginFormats, pluginFormatSchema, type PluginFormat } from './eval-plugin.schema.ts';
 
 import { envName } from './eval-agent.schema.ts';
 export {
@@ -28,11 +23,6 @@ export const evalConnectionReferenceSchema = z
       'Name of an organization connection that supplies this credential.',
     ),
     field: connectionFieldSchema.describe('Credential field on the connection to deliver.'),
-    file_path: connectionFilePathSchema
-      .optional()
-      .describe(
-        'Sandbox path where the credential value is written instead of an environment variable.',
-      ),
     id: resourceIdSchema
       .optional()
       .describe('Connection ID pinned by setup. Set together with revision.'),

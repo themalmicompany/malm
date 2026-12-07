@@ -91,6 +91,18 @@ test('missing setup returns an initialization action without installing files or
   });
 });
 
+test('invalid JSON setup changes nothing on disk', async () => {
+  await writeFile(join(directory, 'eval.json'), '{ "name": ');
+  const operation = vi.fn();
+  await expect(
+    setupAfterSkillRepair(packageRoot, join(directory, 'eval.json'), operation),
+  ).rejects.toMatchObject({ code: 'LOCAL_JSON_INVALID' });
+  expect({ calls: operation.mock.calls, files: await readdir(directory) }).toStrictEqual({
+    calls: [],
+    files: ['eval.json'],
+  });
+});
+
 test('with no origin and no local server, status and initialization still work and name no origin', async () => {
   vi.stubEnv('MALM_API_ORIGIN', undefined);
   vi.stubEnv('MALM_HOME', join(directory, '.malm-home'));
@@ -106,7 +118,10 @@ test('with no origin and no local server, status and initialization still work a
     join(directory, 'eval.json'),
   ]);
   const draft = await initializeEvaluation(packageRoot);
-  expect(draft.next_action.argv).toStrictEqual(['malm', '--profile', 'default', 'whoami']);
+  expect(draft.next_action).toBeNull();
+  expect(draft.account_setup.instructions).toMatch(
+    /^No Malm server is selected\. Start the local server with malm server up/u,
+  );
 });
 
 test('offline initialization creates a validated starter and Skills without overwriting a draft', async () => {

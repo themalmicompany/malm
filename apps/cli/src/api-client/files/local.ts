@@ -10,6 +10,63 @@ import type { JsonValue } from '@malm/contracts';
 import { apiClientError } from '../client.ts';
 import { errorCode } from '@malm/os-compat';
 
+class JsonSyntaxError extends Error {
+  constructor(readonly location: { line: number; column: number }) {
+    super('invalid JSON');
+  }
+}
+
+const failsEarly = (text: string) => {
+  try {
+    JSON.parse(text);
+  } catch (error) {
+    // A cut-off prefix of valid JSON only fails by running out of input, at or past its end.
+    const message = String(error);
+    const position = /position (\d+)/u.exec(message);
+    return position ? Number(position[1]) < text.length : !/end of JSON input/u.test(message);
+  }
+  return false;
+};
+
+// Node 22 may omit the error position, so older wording is read first and the offending character is otherwise found by bisecting prefixes.
+const jsonErrorOffset = (text: string, message: string) => {
+  const position = /position (\d+)/u.exec(message);
+  if (position) {
+    return Number(position[1]);
+  }
+  if (!failsEarly(text)) {
+    return text.length;
+  }
+  let low = 1;
+  let high = text.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (failsEarly(text.slice(0, middle))) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return low - 1;
+};
+
+const parseJson = (text: string) => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) {
+      throw error;
+    }
+    const lineColumn = /line (\d+) column (\d+)/u.exec(error.message);
+    if (lineColumn) {
+      throw new JsonSyntaxError({ line: Number(lineColumn[1]), column: Number(lineColumn[2]) });
+    }
+    const lines = text.slice(0, jsonErrorOffset(text, error.message)).split('\n');
+    throw new JsonSyntaxError({ line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 });
+  }
+};
+
 export const readLocalJson = async <T extends z.ZodType>(
   path: string,
   schema: T,
@@ -43,7 +100,8 @@ export const readLocalJson = async <T extends z.ZodType>(
     ) {
       throw apiClientError('LOCAL_FILE_CHANGED', 'The local file changed while it was read.');
     }
-    return schema.parse(JSON.parse(bytes.subarray(0, length).toString('utf8')));
+    const text = bytes.subarray(0, length).toString('utf8');
+    return schema.parse(parseJson(text));
   } catch (error) {
     if (error instanceof ZodError) {
       throw new CliError({
@@ -56,12 +114,12 @@ export const readLocalJson = async <T extends z.ZodType>(
         },
       });
     }
-    if (error instanceof SyntaxError) {
+    if (error instanceof JsonSyntaxError) {
       throw new CliError({
         code: 'LOCAL_JSON_INVALID',
-        message: 'The local file is not valid JSON.',
+        message: `The local file is not valid JSON (line ${String(error.location.line)}, column ${String(error.location.column)}).`,
         hint: 'Fix the JSON syntax, then repeat the same command.',
-        details: { path },
+        details: { path, ...error.location },
       });
     }
     if (errorCode(error) === 'ENOENT') {

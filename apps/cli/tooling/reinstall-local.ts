@@ -33,12 +33,8 @@ for (const target of candidates) {
     ),
   ).trim();
   const [nodeMajor = 0, nodeMinor = 0] = nodeVersion.slice(1).split('.').map(Number);
-  if (
-    nodeMajor < 22 ||
-    (nodeMajor === 22 && nodeMinor < 14) ||
-    Number(npmVersion.split('.')[0]) < 11
-  ) {
-    console.log(`Skipping Node ${nodeVersion}, npm ${npmVersion}; need Node >=22.14 and npm >=11`);
+  if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 14)) {
+    console.log(`Skipping Node ${nodeVersion}; need Node >=22.14`);
     continue;
   }
   console.log(`Target: Node ${nodeVersion}, npm ${npmVersion}`);

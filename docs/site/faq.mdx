@@ -9,16 +9,14 @@ sidebarTitle: 'FAQ'
 <AccordionGroup>
   <Accordion title="What is Malm?">
     Malm shows how AI agents use your product. Evals give agents real tasks through your CLI, MCP
-    server or plugin and grade what they did. The web page check tests whether agents can find and
-    read your docs.
+    server or plugin and grade what they did.
   </Accordion>
   <Accordion title="Who is it for?">
     Teams whose users increasingly work through agents like Claude Code and Codex, and want those
     agents to succeed with their product.
   </Accordion>
   <Accordion title="Is it free and open source?">
-    Yes. The code is Apache-2.0 and the docs are CC BY 4.0. You run it on your own machine or
-    cluster.
+    Yes. The code is Apache-2.0 and the docs are CC BY 4.0. You run it on your own machine.
   </Accordion>
 </AccordionGroup>
 
@@ -26,14 +24,21 @@ sidebarTitle: 'FAQ'
 
 <AccordionGroup>
   <Accordion title="What do I need to run Malm?">
-    macOS or glibc Linux, Node.js 22.14+ and npm 11+, Git, Docker with Buildx and 6 GiB of memory,
-    and an `ANTHROPIC_API_KEY`. See the [Quickstart](/getting-started).
+    macOS or glibc Linux, Node.js 22.14+, Git, Docker with Buildx and 6 GiB of memory, and a model
+    key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`). See the
+    [Quickstart](/getting-started).
   </Accordion>
-  <Accordion title="Which agents and models can I test with?">
-    The local server runs Claude Code. List several Claude models in one eval to compare them.
+  <Accordion title="Which agents can I test with?">
+    Claude Code, Codex and OpenCode. Claude Code uses an Anthropic key, Codex an OpenAI key, and
+    OpenCode a DeepSeek key. List several agents in one eval to compare them.
   </Accordion>
-  <Accordion title="Can I use my ChatGPT or Claude subscription instead of an API key?">
-    Not yet. Plan sign-in is coming soon; see the [Roadmap](/roadmap). Use an API key for now.
+  <Accordion title="Can I use my Claude subscription instead of an API key?">
+    A Claude plan works on a local server. Start it with `malm server up --claude-plan`, run `claude
+    setup-token` and pipe the token into `malm plan connect claude --container-token`, then run
+    `malm eval execute --evaluation EVAL_ID --claude-plan`. The plan applies to every Claude Code
+    agent in the eval; Codex and OpenCode agents in the same eval keep using their API keys.
+    AI-reviewed expectations and analysis run on any review model the server serves (an Anthropic,
+    OpenAI or DeepSeek key), never on the plan. See [Run an eval](/guides/run-an-eval).
   </Accordion>
   <Accordion title="How long does an eval take?">
     The first `malm server up` takes the longest because it builds images. After that, a small eval
@@ -57,14 +62,9 @@ sidebarTitle: 'FAQ'
 ## Data and security
 
 <AccordionGroup>
-  <Accordion title="Does Malm send data to you?">
-    No. Malm sends no analytics, crash reports or usage pings. [Network and
-    telemetry](/reference/network-and-telemetry) lists every outbound connection.
-  </Accordion>
-  <Accordion title="Where do my API keys and tokens go?">
-    Model keys stay in the server's private gateway. Product tokens go in
-    [connections](/reference/connections). Neither goes in `eval.json`, in prompts or into the
-    agent's chat.
+  <Accordion title="Where do my API keys go?">
+    Model keys stay in the server's private model gateway. They never go in `eval.json`, in prompts
+    or into the agent's chat.
   </Accordion>
   <Accordion title="Can the agent change my real systems?">
     Each trial runs in its own isolated sandbox, but it can call your product with the credentials

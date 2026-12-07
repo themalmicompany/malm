@@ -21,6 +21,11 @@ const host = vi.hoisted(() => ({
   grantControllerSavedGrade: vi.fn(),
   stageControllerObservation: vi.fn(),
   runBoundedChild: vi.fn(),
+  closeControllerSavedGrade: vi.fn(),
+  finishControllerSavedAction: vi.fn(),
+  controllerModelCredential: vi.fn(),
+  planControllerReviewer: vi.fn(),
+  reportControllerError: vi.fn(),
 }));
 
 vi.mock('node:fs/promises', async () => {
@@ -28,6 +33,18 @@ vi.mock('node:fs/promises', async () => {
   return runtimeHostFileSystem();
 });
 vi.mock('../release.ts', () => ({ pinnedControllerRuntime: host.pinnedControllerRuntime }));
+vi.mock('../diagnostics.ts', async (original) => ({
+  ...(await original<typeof DiagnosticsModule>()),
+  reportControllerError: host.reportControllerError,
+}));
+vi.mock('../model.ts', () => ({ controllerModelCredential: host.controllerModelCredential }));
+vi.mock('../reviewers/runtime.ts', () => ({
+  planControllerReviewer: host.planControllerReviewer,
+  releaseSavedReviewer: vi.fn(),
+  recoverUnstartedReviewer: vi.fn(),
+  stopSavedReviewer: vi.fn(),
+  recoverSavedReviewer: vi.fn(),
+}));
 vi.mock('../runtime/child-pod.ts', () => ({ childHostProof: host.childHostProof }));
 vi.mock('../runtime/child.ts', () => ({
   runBoundedChild: host.runBoundedChild,
@@ -56,8 +73,8 @@ vi.mock('../actions/saved.ts', () => ({
   grantControllerSavedGrade: host.grantControllerSavedGrade,
   commitControllerSavedGrade: vi.fn(),
   recoverControllerSavedGrade: vi.fn(),
-  closeControllerSavedGrade: vi.fn(),
-  finishControllerSavedAction: vi.fn(),
+  closeControllerSavedGrade: host.closeControllerSavedGrade,
+  finishControllerSavedAction: host.finishControllerSavedAction,
   resumeControllerSavedAction: vi.fn(),
 }));
 vi.mock('../actions/ownership.ts', () => ({
@@ -67,6 +84,8 @@ vi.mock('../actions/ownership.ts', () => ({
 
 import { runControllerSaved } from './main.ts';
 import { runtimeHost } from '../runtime-host.fixture.ts';
+import { ControllerOperationError } from '../diagnostics.ts';
+import type * as DiagnosticsModule from '../diagnostics.ts';
 
 const config = executionControllerConfigSchema.parse({
   CONTROLLER_STATE_DIRECTORY: '/controller',
@@ -195,6 +214,7 @@ const savedWork = (overrides: Record<string, unknown> = {}) => ({
     agents: [{ kind: 'claude' }],
     settings: { repetitions: 1 },
   },
+  review_agents: [{ kind: 'claude' }],
   controller_action: { state: 'running' },
   trials: [queuedTrial],
   cancelled: false,
@@ -332,4 +352,121 @@ test('the post-grade site refuses a child that is still live', async () => {
   expect(host.childHostProof).toHaveBeenNthCalledWith(1, config, unit);
   expect(host.childHostProof).toHaveBeenNthCalledWith(2, config, unit);
   expect(host.runBoundedChild).toHaveBeenCalledTimes(1);
+});
+
+const missingImage = () =>
+  new ControllerOperationError(
+    'CONTROLLER_REVIEWER_IMAGE_MISSING',
+    'The sealed release must provide one registry reviewer image for claude.',
+  );
+const reviewWork = (overrides: Record<string, unknown> = {}) =>
+  savedWork({ judging: true, ...overrides });
+
+const stopProof = {
+  kind: 'pod',
+  protocol: 'controller_child_pod_v1',
+  unit,
+  pods: [],
+  node_runtime_absent: true,
+  workspace_absent: true,
+  observed_at: new Date().toISOString(),
+};
+const reviewRelease = () =>
+  host.pinnedControllerRuntime.mockResolvedValue({
+    runtime: config,
+    manifest: { files: { 'dist/controller-grade.js': {}, 'dist/controller-judge.js': {} } },
+  });
+
+test('a missing reviewer image ends the trial as failed without a retry', async () => {
+  reviewRelease();
+  host.readControllerSavedWork.mockResolvedValue(reviewWork());
+  host.childHostProof.mockResolvedValue(stopProof);
+  host.controllerModelCredential.mockResolvedValue({
+    network: {},
+    nonce: 'n'.repeat(43),
+    base_url: 'http://gateway',
+  });
+  host.planControllerReviewer.mockRejectedValue(missingImage());
+
+  await expect(
+    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+  ).resolves.toBeUndefined();
+
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
+  expect(host.reportControllerError).toHaveBeenCalledTimes(1);
+  expect(host.markControllerActionUncertain).not.toHaveBeenCalled();
+  expect(host.grantControllerSavedGrade).not.toHaveBeenCalled();
+});
+
+test('cancelling during a missing reviewer image settles the trial as cancelled', async () => {
+  reviewRelease();
+  host.readControllerSavedWork
+    .mockResolvedValueOnce(reviewWork())
+    .mockResolvedValueOnce(reviewWork())
+    .mockResolvedValue(reviewWork({ cancelled: true }));
+  host.childHostProof.mockResolvedValue(stopProof);
+  host.controllerModelCredential.mockResolvedValue({
+    network: {},
+    nonce: 'n'.repeat(43),
+    base_url: 'http://gateway',
+  });
+  host.planControllerReviewer.mockRejectedValue(missingImage());
+
+  await runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1);
+
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
+    pool,
+    scope,
+    queuedTrialId,
+    'cancelled',
+  );
+  expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
+});
+
+test('a missing pinned release ends the action as failed without a retry', async () => {
+  host.pinnedControllerRuntime.mockRejectedValue(
+    new ControllerOperationError('CONTROLLER_RELEASE_MISSING', 'No longer installed.'),
+  );
+  host.readControllerSavedWork.mockResolvedValue(savedWork());
+  host.childHostProof.mockResolvedValue(stopProof);
+
+  await expect(
+    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+  ).rejects.toMatchObject({ code: 'CONTROLLER_RELEASE_MISSING' });
+
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
+  expect(host.runBoundedChild).not.toHaveBeenCalled();
+});
+
+test('cancelling during a missing pinned release settles the action as cancelled', async () => {
+  host.pinnedControllerRuntime.mockRejectedValue(
+    new ControllerOperationError('CONTROLLER_RELEASE_MISSING', 'No longer installed.'),
+  );
+  host.readControllerSavedWork.mockResolvedValue(savedWork({ cancelled: true }));
+  host.childHostProof.mockResolvedValue(stopProof);
+
+  await expect(
+    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+  ).rejects.toMatchObject({ code: 'CONTROLLER_RELEASE_MISSING' });
+
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
+    pool,
+    scope,
+    queuedTrialId,
+    'cancelled',
+  );
+  expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
+});
+
+test('a transient release failure still retries without settling', async () => {
+  host.pinnedControllerRuntime.mockRejectedValue(new Error('EIO'));
+
+  await expect(
+    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+  ).rejects.toThrow('EIO');
+
+  expect(host.closeControllerSavedGrade).not.toHaveBeenCalled();
+  expect(host.finishControllerSavedAction).not.toHaveBeenCalled();
 });

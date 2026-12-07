@@ -1,4 +1,5 @@
 import type { AsyncEntry } from '@napi-rs/keyring';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { z } from 'zod';
@@ -83,6 +84,18 @@ export const writeCredentialProfile = async (profile: string, value: string): Pr
       }
       throw error;
     }
+  } catch {
+    throw cliErrors.credentialStoreUnavailable();
+  }
+};
+
+/** Prove the native store works with a harmless entry, so login fails before the browser step. */
+export const assertCredentialStoreUsable = async (): Promise<void> => {
+  try {
+    // A unique name never touches a real profile and cannot race another login.
+    const entry = await profileEntry(`login-probe-${randomUUID()}`);
+    await boundedStore((signal) => entry.setPassword('probe', signal));
+    await boundedStore((signal) => entry.deletePassword(signal));
   } catch {
     throw cliErrors.credentialStoreUnavailable();
   }

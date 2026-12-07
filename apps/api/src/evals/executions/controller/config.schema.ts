@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiConfigSchema } from '../../../config.schema.ts';
+import { apiConfigShape } from '../../../config.schema.ts';
 import { jsonEnv } from '../../../env.schema.ts';
 import {
   sha256Schema,
@@ -193,7 +193,7 @@ export const executionControllerConfigSchema = z
     LOCAL_PLAN_SECRETS: z.enum(['0', '1']).default('0'),
   })
   .extend(
-    apiConfigSchema.pick({
+    apiConfigShape.pick({
       S3_ENDPOINT: true,
       S3_REGION: true,
       S3_ACCESS_KEY_ID: true,

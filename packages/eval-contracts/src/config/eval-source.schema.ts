@@ -130,7 +130,9 @@ export const cargoSourceSchema = z
 export const localSourceSchema = z
   .object({
     kind: z.literal('local'),
-    path: text.describe('Executable file to upload, as a path relative to eval.json.'),
+    path: text.describe(
+      'A raw 64-bit Linux ELF executable for the server platform, as a path relative to eval.json. Scripts, archives and macOS binaries are rejected.',
+    ),
   })
   .strict();
 export const downloadSourceSchema = z

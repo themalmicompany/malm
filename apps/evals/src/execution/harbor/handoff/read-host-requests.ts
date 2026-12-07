@@ -50,7 +50,7 @@ export const readHostRequests = async (
     const envelope = hostEnvelopeSchema.parse(parseJson(line));
     const { request_id: requestId, ...body } = envelope;
     if (received.has(requestId)) {
-      throw new Error('Duplicate Harbor request identity.');
+      throw new Error('Duplicate runtime request identity.');
     }
     received.add(requestId);
     const message = hostBodySchema.parse(body);
@@ -77,8 +77,8 @@ export const readHostRequests = async (
   try {
     for await (const line of lines) {
       const request = dispatch(line).catch((error) => {
-        failure ??= error instanceof Error ? error : new Error('Invalid Harbor request.');
-        onFailure(new Error('The Harbor lifecycle channel failed.', { cause: error }));
+        failure ??= error instanceof Error ? error : new Error('Invalid runtime request.');
+        onFailure(new Error('The runtime lifecycle channel failed.', { cause: error }));
         channel.destroy();
       });
       pending.add(request);
@@ -86,11 +86,11 @@ export const readHostRequests = async (
     }
   } catch (error) {
     failure ??=
-      error instanceof Error ? error : new Error('The Harbor channel closed unexpectedly.');
+      error instanceof Error ? error : new Error('The runtime channel closed unexpectedly.');
     onFailure(failure);
   } finally {
     if (pending.size) {
-      onFailure(new Error('Harbor closed with unanswered lifecycle requests.'));
+      onFailure(new Error('The runtime closed with unanswered lifecycle requests.'));
     }
     await Promise.all(pending);
     lines.close();

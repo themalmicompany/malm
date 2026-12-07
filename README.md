@@ -6,30 +6,28 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.malmhq.com/">Docs</a> /
-  <a href="https://docs.malmhq.com/roadmap">Roadmap</a>
+  <a href="https://docs.malmhq.com/">Docs</a>
 </p>
 
 ---
 
 Malm shows how AI agents use your product.
 
-- **Evals** give agents like Claude Code and Codex real tasks through your CLI, MCP server or plugin, record every call, and grade what they did.
-- **The web page check** tests whether agents can find and read your docs.
+- **Evals** give agents like Claude Code, Codex and OpenCode real tasks through your CLI, MCP server or plugin, record every call, and grade what they did.
 
-Open source under Apache 2.0. Runs on your own machine or cluster.
+Open source under Apache 2.0. Runs on your own machine.
 
 ## Get started
 
 You need:
 
 - macOS or glibc Linux
-- Node.js 22.14+ and npm 11+
+- Node.js 22.14+
 - Git
 - Docker with Buildx and 6 GiB of memory
-- An `ANTHROPIC_API_KEY`
+- A model key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`
 
-The local server runs Claude Code. Install the CLI, start a local server and sign in:
+The local server runs Claude Code, Codex and OpenCode. Claude Code needs `ANTHROPIC_API_KEY`, Codex `OPENAI_API_KEY`, and OpenCode `DEEPSEEK_API_KEY`. Claude Code can also run on a Claude plan (`malm server up --claude-plan`). Install the CLI, start a local server and sign in:
 
 ```sh
 npm install -g @malmhq/malm
@@ -41,22 +39,18 @@ malm login
 
 Open the set-password link that `server up` prints, then run `malm login`.
 
-**Linux and remote hosts:** Ubuntu's apt Node is too old: use
-[nodejs.org](https://nodejs.org) or nvm, and run
-`sudo apt install libatomic1 docker.io docker-buildx`. With AppArmor (stock
-Ubuntu), `server up` stops with `APPARMOR_FALLBACK_REFUSED` until you
-[load two profiles](https://docs.malmhq.com/reference/local-server#linux-with-apparmor).
-On a remote host, run `ssh -L 3100:127.0.0.1:3100 <host>` from your machine so
-the set-password and login links open there.
+**Linux:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org)
+or nvm, and run `sudo apt install libatomic1 docker.io docker-buildx`. Then run
+`sudo usermod -aG docker $USER` and log in again. With AppArmor enabled, `server up`
+with a model key or `--claude-plan` stops with `APPARMOR_FALLBACK_REFUSED` until you
+[load two profiles](https://docs.malmhq.com/guides/local-server#linux-with-apparmor).
 
 The [Quickstart](https://docs.malmhq.com/getting-started) walks through your
-first eval. To install Malm in an existing Kubernetes cluster, use the
-[Helm chart](charts/malm).
+first eval.
 
 ## Learn more
 
 - [Documentation](https://docs.malmhq.com/)
-- [Roadmap](https://docs.malmhq.com/roadmap)
 
 ## Contributing
 

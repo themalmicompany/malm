@@ -1,5 +1,6 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { defaultKeyHasher } from '@better-auth/api-key';
 import { type BetterAuthOptions, type BetterAuthPlugin, betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getIP } from 'better-auth/api';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
@@ -45,6 +46,9 @@ import {
 import { signInEmailBodySchema } from './lockout.schema.ts';
 
 export { ORG_NOT_SELECTED };
+
+/** `last_request` is rewritten at most this often per key, so a busy key never contends on its row. */
+const API_KEY_LAST_USED_INTERVAL_MS = 60_000;
 
 /**
  * The normalized client IP the public listener resolved from its proxy
@@ -441,9 +445,6 @@ export const createBuiltInAuth = async (options: BuiltInAuthOptions) => {
    * instead of 401s.
    */
   const api: typeof auth.api & {
-    verifyApiKey?: (input: {
-      body: { key: string };
-    }) => Promise<{ valid: boolean; key: { id: string; referenceId: string } | null }>;
     createApiKey?: (input: {
       body: { name?: string; organizationId?: string; userId?: string };
     }) => Promise<{
@@ -458,21 +459,58 @@ export const createBuiltInAuth = async (options: BuiltInAuthOptions) => {
   } = auth.api;
 
   /**
-   * Verifies an organization API key (`malm_`) with the api-key plugin. The key
-   * row's `referenceId` is the Better Auth organization id, which is also the
-   * product row's `id`, so the principal feeds `inOrganization` with no change.
-   * A key whose organization was deleted has no tenant to reach and is refused
-   * like an unknown key; a suspended organization is refused later by
-   * `inOrganization`. The secret is never logged.
+   * Usage is shown in the key list, so record it, but off the request path, at
+   * most once a minute per key and with one write in flight per key (a blocked
+   * write must not drain the connection pool). A failed write never fails a request.
+   */
+  const recordingKeys = new Set<string>();
+  const recordApiKeyUse = (keyId: string) => {
+    if (recordingKeys.has(keyId)) {
+      return;
+    }
+    recordingKeys.add(keyId);
+    void database
+      .update(apikey)
+      .set({ last_request: new Date() })
+      .where(
+        and(
+          eq(apikey.id, keyId),
+          or(
+            isNull(apikey.last_request),
+            lt(apikey.last_request, new Date(Date.now() - API_KEY_LAST_USED_INTERVAL_MS)),
+          ),
+        ),
+      )
+      .catch((error: unknown) => {
+        console.warn('Could not record API key usage.', { key_id: keyId, error });
+      })
+      .finally(() => recordingKeys.delete(keyId));
+  };
+
+  /**
+   * Verifies an organization API key (`malm_`) with one read-only lookup of the
+   * SHA-256 key hash the api-key plugin stores. The plugin's own `verifyApiKey`
+   * writes the key row on every request, so concurrent requests with one key
+   * queued on that row lock and a timed-out write became a spurious 401. A
+   * missing (revoked), disabled or expired key is refused. The row's
+   * `reference_id` is the Better Auth organization id, which is also the product
+   * row's `id`, so the principal feeds `inOrganization` with no change. A key
+   * whose organization was deleted has no tenant to reach and is refused like an
+   * unknown key; a suspended organization is refused later by `inOrganization`.
+   * The secret is never logged.
    */
   const verifyApiKey = async (secret: string): Promise<ActorPrincipal> => {
-    const verify = api.verifyApiKey;
-    if (!verify) {
-      throw new Error('The organization API key plugin is not mounted.');
-    }
-    const result = await verify({ body: { key: secret } });
-    const key = result.key;
-    if (!result.valid || key === null) {
+    const [key] = await database
+      .select({
+        id: apikey.id,
+        referenceId: apikey.reference_id,
+        enabled: apikey.enabled,
+        expiresAt: apikey.expires_at,
+      })
+      .from(apikey)
+      .where(eq(apikey.key, await defaultKeyHasher(secret)))
+      .limit(1);
+    if (!key || !key.enabled || (key.expiresAt !== null && key.expiresAt.getTime() <= Date.now())) {
       throw new ApiError(401, 'ORG_API_KEY_INVALID', 'Invalid organization API key.');
     }
     const [linked] = await database
@@ -485,6 +523,7 @@ export const createBuiltInAuth = async (options: BuiltInAuthOptions) => {
     }
     // The same idempotent repair `resolvePrincipal` runs for a lost product row.
     await ensureProductOrganization({ id: key.referenceId });
+    recordApiKeyUse(key.id);
     return {
       actor: { kind: 'api-key', id: key.id },
       org_id: key.referenceId,

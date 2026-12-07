@@ -52,6 +52,8 @@ export const kubernetesEnvironmentSchema = z
       .max(32)
       .optional(),
     allow_fixture: z.boolean().optional(),
+    /** Absent means public; sealed keeps only the gateway, DNS and MCP host. */
+    network: z.enum(['public', 'sealed']).optional(),
     /** AppArmor enforcement for pod builders; absent means the enforced profile. */
     apparmor: z.enum(['required', 'local-unavailable']).default('required'),
     candidate_env: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/u)).optional(),

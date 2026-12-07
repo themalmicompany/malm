@@ -88,6 +88,7 @@ const reportHtml = async (): Promise<string> => {
   const execution: ReportExecution = {
     directory: '/nonexistent-malm-browser-test',
     execution_id: 'eval-browser',
+    name: 'Browser test evaluation',
     company: {
       id: 'browser-test',
       name: 'Browser Test, Inc.',

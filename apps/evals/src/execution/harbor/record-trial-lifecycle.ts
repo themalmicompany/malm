@@ -19,20 +19,20 @@ export const createTrialLifecycleRecorder = async (
     const parsed = harborLifecycleEventSchema.safeParse(value);
     if (!parsed.success) {
       throw new Error(
-        'Harbor sent an invalid lifecycle event. Trial status could not be recorded reliably. Preserve the run evidence and check the launcher/event schema versions before retrying.',
+        'The runtime sent an invalid lifecycle event. Trial status could not be recorded reliably. Preserve the run evidence and check the launcher/event schema versions before retrying.',
       );
     }
     const event = parsed.data;
     if (ended.has(event.harbor_trial_id)) {
       throw new Error(
-        'Harbor sent another event after a trial finished. Preserve the run evidence; the lifecycle stream is inconsistent.',
+        'The runtime sent another event after a trial finished. Preserve the run evidence; the lifecycle stream is inconsistent.',
       );
     }
     let trial = assigned.get(event.harbor_trial_id);
     if (event.event === 'trial_started') {
       if (trial) {
         throw new Error(
-          'Harbor reported an already started trial. Preserve this run for diagnosis; trial assignments are inconsistent.',
+          'The runtime reported an already started trial. Preserve this run for diagnosis; trial assignments are inconsistent.',
         );
       }
       trial = trials.find(
@@ -49,7 +49,7 @@ export const createTrialLifecycleRecorder = async (
       );
       if (!trial) {
         throw new Error(
-          'Harbor started a trial that has no matching queued scenario/agent. Check the saved run configuration and launcher; do not interpret this run as complete.',
+          'The runtime started a trial that has no matching queued scenario/agent. Check the saved run configuration and launcher; do not interpret this run as complete.',
         );
       }
       trial.status = 'running';
@@ -60,12 +60,12 @@ export const createTrialLifecycleRecorder = async (
     } else {
       if (!trial) {
         throw new Error(
-          'Harbor reported a trial outcome before its start event. Preserve the evidence; this trial cannot be associated with a scheduled trial reliably.',
+          'The runtime reported a trial outcome before its start event. Preserve the evidence; this trial cannot be associated with a scheduled trial reliably.',
         );
       }
       if (trial.status !== 'running' && trial.status !== 'cancelled') {
         throw new Error(
-          'Harbor reported another outcome for a finished trial. Preserve the evidence; the lifecycle stream is inconsistent.',
+          'The runtime reported another outcome for a finished trial. Preserve the evidence; the lifecycle stream is inconsistent.',
         );
       }
       trial.finished_at = event.timestamp;
@@ -80,7 +80,7 @@ export const createTrialLifecycleRecorder = async (
           trial.status = event.execution_failed ? 'failed' : 'completed';
           if (event.execution_failed) {
             trial.reason =
-              'Harbor recorded an execution exception. Inspect the retained trial result for details; this is not an interface grading verdict.';
+              'The runtime recorded an execution exception. Inspect the retained trial result for details; this is not an interface grading verdict.';
           }
         }
         if (event.observed_coding_agent_version) {

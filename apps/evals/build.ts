@@ -117,7 +117,6 @@ const runtimeFiles = [
   'preparation/docker/build/export_image.py',
   'preparation/docker/build/oci_archive.py',
   'preparation/docker/build/stage_base.py',
-  'preparation/docker/build/images/validate_archive.py',
   'preparation/docker/build/rootless-seccomp.json',
   'preparation/sources/native-executable/native-executable.Dockerfile',
   'preparation/sources/native-executable/native-cli.Dockerfile',

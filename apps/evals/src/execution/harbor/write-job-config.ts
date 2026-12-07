@@ -59,10 +59,9 @@ export const writeJobConfig = async (input: {
 }): Promise<void> => {
   const planSecret = input.kubernetes?.plan_auth !== undefined;
   if (planSecret) {
-    const agents = input.config.agents;
-    if (agents.length !== 1 || agents[0]?.kind !== 'claude') {
+    if (!input.config.agents.some((agent) => agent.kind === 'claude')) {
       throw new Error(
-        'Claude plan authentication requires an evaluation with one Claude Code agent.',
+        'Claude plan authentication requires an evaluation with at least one Claude Code agent.',
       );
     }
   }
@@ -103,7 +102,7 @@ export const writeJobConfig = async (input: {
     profile &&
     (input.concurrency ?? input.config.settings.concurrency) !== profile.effective_concurrency
   ) {
-    throw new Error('Harbor concurrency differs from its task enforcement profile.');
+    throw new Error('Runtime concurrency differs from its task enforcement profile.');
   }
   if (
     input.mcpForwardingUrl &&
@@ -161,6 +160,14 @@ export const writeJobConfig = async (input: {
       .map((name) => [name, `\${${name}:?}`]),
   );
   for (const { agent } of agents) {
+    if (input.kubernetes && !input.mcpForwardingUrl && mcpRoute) {
+      // Names only: the value reaches the agent through candidate_env.
+      agent.kwargs['mcp_http_auth'] = {
+        header: mcpRoute.header,
+        key_env: mcpRoute.key_env,
+        prefix: mcpRoute.prefix ?? '',
+      };
+    }
     if (agent.import_path === 'malm_agents:PreparedCodex') {
       agent.kwargs['mcp_env_vars'] = Object.keys(candidateEnvironment);
     }

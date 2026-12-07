@@ -98,6 +98,15 @@ export const readControllerModelCa = async (configured: string) => {
   }
 };
 
+/** The plan applies per agent: only Claude Code attempts get a plan scope; others use their provider route. */
+export const controllerModelScope = (owner: Owner, agent: EvalAgent, planAuth: boolean) =>
+  controllerModelScopeSchema.parse({
+    runtime: 'kubernetes_v1',
+    ...owner,
+    ...modelRouteForAgent(agent),
+    ...(planAuth && agent.kind === 'claude' ? { plan_auth: true as const } : {}),
+  });
+
 /** Only the public trust certificate reaches pods; the controller retains gateway and SQL authority. */
 export const controllerModelCredential = async (
   config: ExecutionControllerConfig,
@@ -118,12 +127,7 @@ export const controllerModelCredential = async (
       network: {},
     };
   }
-  const scope = controllerModelScopeSchema.parse({
-    runtime: 'kubernetes_v1',
-    ...owner,
-    ...modelRouteForAgent(agent),
-    ...(planAuth ? { plan_auth: true as const } : {}),
-  });
+  const scope = controllerModelScope(owner, agent, planAuth);
   if (existingOnly) {
     const fact = await optionalControllerFact(
       join(directory, 'model-nonce.json'),

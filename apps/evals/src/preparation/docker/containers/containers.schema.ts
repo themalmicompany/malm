@@ -1,18 +1,5 @@
 import { z } from 'zod';
-import {
-  sha256Schema,
-  containerIdentitySchema,
-  containerImageIdSchema,
-} from '@malm/eval-contracts';
-export {
-  containerIntentSchema,
-  containerIssuedSchema,
-  containerCreatedSchema,
-  containerRunningSchema,
-  containerAuthorizedSchema,
-  containerRemovedSchema,
-  containerFenceSchema,
-} from '@malm/eval-contracts';
+import { containerImageIdSchema } from '@malm/eval-contracts';
 
 export const containerExecutionSchema = z
   .object({
@@ -33,33 +20,6 @@ export const containerEngineVersionSchema = z.object({
   Version: z.literal('29.9.2'),
   GitCommit: z.literal('0367cbe'),
   ApiVersion: z.literal('1.56'),
-});
-export const containerCreateReplySchema = z.object({ Id: z.string().regex(/^[a-f0-9]{64}$/u) });
-export const containerEmptyReplySchema = z.null();
-export const containerEngineInfoSchema = z.object({
-  CgroupDriver: z.literal('systemd'),
-  CgroupVersion: z.literal('2'),
-  OSType: z.literal('linux'),
-});
-export const containerDiagnosticSchema = z
-  .object({
-    schema_version: z.literal(1),
-    container_id: z.string(),
-    log_sha256: z.string(),
-    bytes: z.number().int().nonnegative().max(65536),
-    truncated: z
-      .boolean()
-      .describe(
-        'Byte-cap truncation of a last-200-lines snapshot; false does not promise full log history.',
-      ),
-    exit_code: z.number().int(),
-  })
-  .strict();
-export const containerAttachmentStateSchema = z.object({
-  failure: z.string(),
-  exited: z.boolean(),
-  closed: z.boolean(),
-  code: z.number().int().nullable(),
 });
 const strings = z
   .array(z.string())
@@ -131,56 +91,6 @@ export const containerHostSchema = z.object({
     .transform((value) => value ?? []),
   LogConfig: z.object({ Type: z.string(), Config: z.record(z.string(), z.string()) }),
 });
-export const containerInspectionSchema = z.object({
-  Id: containerIdentitySchema,
-  Name: z.string(),
-  Image: imageInspectionSchema.shape.Id,
-  Config: containerConfigSchema,
-  HostConfig: containerHostSchema,
-  Mounts: z.array(
-    z.object({ Type: z.string(), Source: z.string(), Destination: z.string(), RW: z.boolean() }),
-  ),
-  State: z.object({
-    Running: z.boolean(),
-    Paused: z.boolean(),
-    Restarting: z.boolean(),
-    Pid: z.number().int().nonnegative(),
-    ExitCode: z.number().int(),
-    OOMKilled: z.boolean(),
-    Status: z.string(),
-    StartedAt: z.string(),
-    FinishedAt: z.string(),
-  }),
-});
-export const containerLastStateSchema = z
-  .object({
-    schema_version: z.literal(1),
-    created_sha256: sha256Schema,
-    container_id: containerIdentitySchema,
-    state: containerInspectionSchema.shape.State,
-    cgroup: z.string(),
-    diagnostic_complete: z
-      .boolean()
-      .describe(
-        'Final bounded diagnostic snapshot after settled Start and terminal exit; never full log history.',
-      ),
-  })
-  .strict();
-export const containerDeleteIssuedSchema = z
-  .object({
-    schema_version: z.literal(1),
-    created_sha256: sha256Schema,
-    last_state_sha256: sha256Schema,
-    requested_at: z.iso.datetime(),
-  })
-  .strict();
-export const containerConflictSchema = z
-  .object({
-    schema_version: z.literal(1),
-    intent_sha256: sha256Schema,
-    reason: z.literal('NAME_CONFLICT'),
-  })
-  .strict();
 export const containerFailureCodeSchema = z.enum([
   'OWNED_CONTAINER_INVALID',
   'OWNED_CONTAINER_ENGINE',

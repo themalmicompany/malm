@@ -1,0 +1,65 @@
+{
+  "name": "codex-cli-pypi",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "pypi",
+    "package": "sqlite-utils",
+    "version": "4.2.2"
+  },
+  "interface": {
+    "kind": "cli",
+    "command": "sqlite-utils",
+    "readiness_args": ["--version"]
+  },
+  "agents": [
+    {
+      "kind": "codex",
+      "model": "gpt-5.5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "OPENAI_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "OPENAI_API_KEY": {
+      "kind": "env",
+      "from_env": "OPENAI_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "avg-age",
+      "prompt": "With the sqlite-utils CLI, create data.db with a table people containing Ann aged 31 and Bob aged 25, then use `sqlite-utils query` to report their average age.",
+      "requirements": [
+        {
+          "id": "query",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["sqlite-utils", "query"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0,
+            "output_contains": ["28"]
+          }
+        }
+      ]
+    }
+  ]
+}

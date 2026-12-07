@@ -246,7 +246,7 @@ const evidenceSummary = (variant: Variant) => {
       ? {
           exception_type: 'NonZeroAgentExitCodeError',
           exception_message:
-            'The agent exited with an error. Inspect the linked Harbor result and agent logs for the provider, model or runtime error before retrying.',
+            'The agent exited with an error. Inspect the linked runtime result and agent logs for the provider, model or runtime error before retrying.',
         }
       : null;
   const usage = quotaLike

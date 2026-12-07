@@ -73,7 +73,11 @@ import { controllerAttemptDirectory, runControllerTrials } from './runtime.ts';
 import { recoverControllerAttempt } from './recovery.ts';
 import { captureControllerAttempt } from './capture/main.ts';
 import { releaseControllerCapture, resumeControllerRelease } from './capture/release.ts';
-import { controllerHasHeadroom } from './runtime/capacity.ts';
+import {
+  controllerBlockingLimit,
+  controllerHasHeadroom,
+  recordCapacityWait,
+} from './runtime/capacity.ts';
 import {
   assertControllerDatabaseCa,
   assertControllerKubernetesAccess,
@@ -220,6 +224,8 @@ const availableSavedReviewers = async (resources: ParentReservation['resources']
 let parentRecoveryAfter: string | undefined;
 let recoveryAfter: Pick<ControllerScope, 'execution_id' | 'trial_id' | 'attempt'> | undefined;
 let waitingForHeadroom = false;
+// The execution whose status currently says it waits for machine capacity.
+let capacityWaitOn: { org_id: string; execution_id: string } | undefined;
 let counts: Awaited<ReturnType<typeof readControllerCounts>> = [];
 let analysisOldestWaitingSeconds = 0;
 let observedAt = 0,
@@ -747,15 +753,19 @@ const coordinate = async (session: DatabaseSession) => {
           let progress = false;
           for (const pending of await pendingControllerAttempts(pool, config.CONTROLLER_ID)) {
             shutdown.signal.throwIfAborted();
-            if (
-              !(await controllerHasHeadroom(
-                config,
-                pool,
-                scopes.values(),
-                true,
-                parentActions.values(),
-              ))
-            ) {
+            const blockingLimit = await controllerBlockingLimit(
+              config,
+              pool,
+              scopes.values(),
+              true,
+              parentActions.values(),
+            );
+            if (blockingLimit !== null) {
+              if (capacityWaitOn && capacityWaitOn.execution_id !== pending.execution_id) {
+                await recordCapacityWait(pool, capacityWaitOn, null);
+              }
+              capacityWaitOn = pending;
+              await recordCapacityWait(pool, pending, blockingLimit);
               if (!waitingForHeadroom) {
                 console.log(
                   JSON.stringify({
@@ -770,6 +780,10 @@ const coordinate = async (session: DatabaseSession) => {
             if (waitingForHeadroom) {
               console.log(JSON.stringify({ event: 'controller_admission_resumed' }));
               waitingForHeadroom = false;
+            }
+            if (capacityWaitOn) {
+              await recordCapacityWait(pool, capacityWaitOn, null);
+              capacityWaitOn = undefined;
             }
             const claimedAt = performance.now();
             const scope = await claimTrialAttempt(pool, pending);

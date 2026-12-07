@@ -11,8 +11,8 @@ Synthetic evaluation inputs for the evaluation tests and for local server runs.
   exits 0 and prints `1.2.3`. It is the fixture for
   [`linux-clean-clone.sh`](../../.github/scripts/linux-clean-clone.sh).
 
-Change `model` in an `eval.json` to a model your credential can use; the
-[local server reference](../../docs/site/reference/local-server.mdx) lists the gateway's models.
+Change `model` in an `eval.json` to one that `malm models list` shows. The
+[local server guide](../../docs/site/guides/local-server.mdx) covers keys and the Claude plan.
 
 To run the Claude fixtures on a local k3d server, build their executables with Docker, copy both
 folders to scratch space so the relative paths still resolve, then set up and submit each one:
@@ -21,9 +21,9 @@ folders to scratch space so the relative paths still resolve, then set up and su
 bash fixtures/local-eval-run/build-claude-fixtures.sh
 fixture_dir=$(mktemp -d)
 cp -R fixtures/local-eval-run/claude-pass fixtures/local-eval-run/claude-fail "$fixture_dir/"
-malm --profile local eval setup --config "$fixture_dir/claude-pass/eval.json"
-malm --profile local eval execute <evaluation_id> --claude-plan
-malm --profile local eval watch --evaluation <evaluation_id> --execution <execution_id>
+malm eval setup --config "$fixture_dir/claude-pass/eval.json"
+malm eval execute --evaluation <evaluation_id> --claude-plan
+malm execution watch --evaluation <evaluation_id> --execution <execution_id>
 ```
 
 `claude-pass` should pass `fixture-output` and `claude-fail` should fail it. The built binaries

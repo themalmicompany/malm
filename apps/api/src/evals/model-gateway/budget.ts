@@ -330,19 +330,9 @@ export const createModelBudgetCleanup = (pool: Database, redis: Redis) => {
       .map((key) => key.slice('malm:model:allocation:'.length))
       .filter((id) => /^[a-f0-9-]{36}$/u.test(id));
     if (ids.length) {
-      const rows =
-        await pool.execute(sql`SELECT candidate.id FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) AS candidate(id)
-          WHERE EXISTS(SELECT 1 FROM malm.attempts a WHERE a.model_budget->'allocation'->>'id'=candidate.id
-            AND a.controller_id IS NOT NULL AND a.released_at<clock_timestamp()-${modelGrantLifetimeSeconds} * interval '1 second'
-            AND a.retention_state='released' AND COALESCE(a.capture->>'release_receipt_pending','false')='false'
-            AND NOT a.model_budget ? 'in_flight')
-          OR EXISTS(SELECT 1 FROM malm.trial_actions s WHERE s.model_budget->'allocation'->>'id'=candidate.id
-            AND s.state IN ('verified','failed','cancelled') AND s.reviewer->'release_proof'<>'null'::jsonb
-            AND (s.reviewer->'release_proof'->>'observed_at')::timestamptz<clock_timestamp()-${modelGrantLifetimeSeconds} * interval '1 second'
-            AND NOT s.model_budget ? 'in_flight')
-          OR EXISTS(SELECT 1 FROM malm.analyses s WHERE s.model_budget->'allocation'->>'id'=candidate.id
-            AND s.released_at<clock_timestamp()-${modelGrantLifetimeSeconds} * interval '1 second'
-            AND s.status IN ('completed','error','cancelled') AND NOT s.model_budget ? 'in_flight')`);
+      const rows = await pool.execute(
+        sql`SELECT id FROM malm.releasable_model_allocations(${JSON.stringify(ids)}::jsonb, ${modelGrantLifetimeSeconds}::integer)`,
+      );
       const removable = rows.rows
         .map((row) => row['id'])
         .filter((id): id is string => typeof id === 'string' && ids.includes(id));

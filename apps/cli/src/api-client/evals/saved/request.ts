@@ -105,10 +105,15 @@ const submitSavedAction = async (
       ('attempts' in manifest &&
         manifest.attempts.some((attempt) => ['queued', 'running'].includes(attempt.status)))
     ) {
-      throw apiClientError(
-        `${errorPrefix}_BASELINE_UNAVAILABLE`,
-        'Saved actions require a finalized execution and its verified saved native evidence.',
-      );
+      const message =
+        'Saved actions require a finalized execution and its verified saved native evidence.';
+      throw action === 'rerun'
+        ? new CliError({
+            code: 'RERUN_BASELINE_UNAVAILABLE',
+            message,
+            hint: 'This execution cannot be rerun. Start a new execution with `malm eval execute`.',
+          })
+        : apiClientError(`${errorPrefix}_BASELINE_UNAVAILABLE`, message);
     }
     if (action === 'render' && (options.trial.length || !manifest.redaction_checked)) {
       throw apiClientError(

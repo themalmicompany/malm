@@ -167,6 +167,8 @@ const ready = {
     runtime_sha256: 'c'.repeat(64),
   },
   gatewayAddress: '10.43.0.9',
+  models: ['claude-sonnet-5-5'],
+  reviewModels: ['claude-sonnet-5-5'],
   controller: {
     id: '51234567-0000-4000-8000-000000000001',
     apparmor: 'required',
@@ -193,6 +195,20 @@ test('leaves the controller off and warns when images are missing', () => {
     warning:
       'Controller images are missing, so the trial controller stays off. Run malm server up to build and push them.',
   });
+});
+
+test('tells the API which models the gateway serves once the controller is on', () => {
+  const { values } = localControllerValues({
+    ...ready,
+    models: ['claude-sonnet-5-5', 'gpt-5.5'],
+    reviewModels: ['gpt-5.5'],
+  });
+  expect(values.slice(-4)).toStrictEqual([
+    '--set-json',
+    'api.executionModels=["claude-sonnet-5-5","gpt-5.5"]',
+    '--set-json',
+    'api.reviewModels=["gpt-5.5"]',
+  ]);
 });
 
 test('pins the preparation builder image without enabling preparation pods', () => {
@@ -238,6 +254,8 @@ test('leaves the controller off and warns without a detected AppArmor mode', () 
   const pending = {
     images: ready.images,
     gatewayAddress: ready.gatewayAddress,
+    models: ready.models,
+    reviewModels: ready.reviewModels,
   };
   expect(localControllerValues(pending)).toStrictEqual({
     values: [],

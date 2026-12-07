@@ -102,6 +102,8 @@ export const buildServers = async (options: {
     resolveSecrets?: NonNullable<Parameters<typeof publicationRoutes>[5]['resolveSecrets']>;
   };
   localPlanSecrets?: boolean;
+  executionModels?: readonly string[];
+  reviewModels?: readonly string[];
   browserReport?: BrowserReportAccess;
 }) => {
   const minimumCliVersion =
@@ -657,6 +659,7 @@ export const buildServers = async (options: {
       options.storage.store,
       options.storage.bucket,
       options.browserReport,
+      options.reviewModels,
     );
     executionRoutes(
       publicApi,
@@ -664,7 +667,11 @@ export const buildServers = async (options: {
       options.storage.store,
       options.storage.bucket,
       (request) => telemetry.traceparent(spans.get(request)?.span),
-      { localPlanSecrets: options.localPlanSecrets === true },
+      {
+        localPlanSecrets: options.localPlanSecrets === true,
+        ...(options.executionModels ? { executionModels: options.executionModels } : {}),
+        ...(options.reviewModels ? { reviewModels: options.reviewModels } : {}),
+      },
     );
     savedActionRoutes(
       publicApi,

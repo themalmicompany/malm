@@ -7,6 +7,7 @@ import { requireModelRedis } from '../redis.ts';
 import type { createOperationTelemetry } from '../../../observability/operations.ts';
 import { syncPrices, type PriceSyncMode } from '../prices.ts';
 import { redisUpMetric } from './redis-readiness.ts';
+import { safeErrorCause } from './error-cause.ts';
 export const startModelRuntime = async (
   pool: Database,
   redisUrl: string,
@@ -55,8 +56,10 @@ export const startModelRuntime = async (
       const cleanup = createModelBudgetCleanup(controllerPool, redis);
       const tick = () => {
         cleaning ??= cleanup()
-          .catch(() => {
-            console.error(JSON.stringify({ event: 'model_budget_cleanup_failed' }));
+          .catch((error: unknown) => {
+            console.error(
+              JSON.stringify({ event: 'model_budget_cleanup_failed', ...safeErrorCause(error) }),
+            );
           })
           .finally(() => {
             cleaning = undefined;

@@ -210,7 +210,9 @@ export const saveConnection = async (
       ? (options.auth ??
         connectionAuthSchema.parse({
           type: 'static',
-          fields: options.valueEnv === undefined ? (options.fields ?? []) : ['value'],
+          // Without --field, a static Connection holds the single `value` field eval.json references.
+          fields:
+            options.valueEnv === undefined && options.fields?.length ? options.fields : ['value'],
         }))
       : current?.auth;
   if (!auth) {

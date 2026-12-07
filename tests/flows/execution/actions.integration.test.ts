@@ -439,10 +439,10 @@ describe.skipIf(!dbUrl)('execution actions through HTTP and PostgreSQL', () => {
       post(`/v1/orgs/${org}/executions/${execution}/cancel`, {}, key);
 
     test.each([
-      ['queued', false],
-      ['preparing', true],
-      ['running', true],
-    ] as const)('a %s execution stops', async (status, materialized) => {
+      ['queued', false, 'cancelled', 'cancelled'],
+      ['preparing', true, 'stopping', 'started'],
+      ['running', true, 'stopping', 'started'],
+    ] as const)('a %s execution ends %s', async (status, materialized, ended, work) => {
       const execution = id(status === 'queued' ? 10 : status === 'preparing' ? 11 : 12);
       const request = id(status === 'queued' ? 110 : status === 'preparing' ? 111 : 112);
       await insertExecution({
@@ -462,8 +462,8 @@ describe.skipIf(!dbUrl)('execution actions through HTTP and PostgreSQL', () => {
         work_request: result.work_request,
         cancel_requested_at: result.cancel_requested_at,
       }).toStrictEqual({
-        status: 'stopping',
-        work_request: executeWork(evaluation, request, 'started'),
+        status: ended,
+        work_request: executeWork(evaluation, request, work),
         cancel_requested_at: result.cancel_requested_at,
       });
       expect.assert(result.cancel_requested_at);
@@ -485,7 +485,7 @@ describe.skipIf(!dbUrl)('execution actions through HTTP and PostgreSQL', () => {
       expect(replay.statusCode).toBe(200);
       const result = executionSchema.parse(replay.json());
       expect(result).toStrictEqual(await stored(execution));
-      expect(result.status).toBe('stopping');
+      expect(result.status).toBe('cancelled');
       expect(result.cancel_requested_at).toBe(recorded);
       expect((await stored(execution)).cancel_requested_at).toBe(recorded);
     });

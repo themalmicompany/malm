@@ -125,7 +125,7 @@ const inspected = (origin: string, evaluationId: string, loopback: boolean) => {
     account_setup: {
       instructions: [
         `Interactive access where browser login is enabled: ${command} 'login'. Approve the sign-in in your browser and select your organization.`,
-        `For API-key access, obtain an organization key from a Malm administrator, set it in a secret environment variable, then verify and save it: ${command} 'login' '--api-key-env' 'MALM_API_KEY'.`,
+        `For API-key access, an organization admin can create an organization key with malm api-keys create after signing in; members ask an admin or their server administrator for one; set it in a secret environment variable, then verify and save it: ${command} 'login' '--api-key-env' 'MALM_API_KEY'.`,
         'Agents: supply MALM_API_KEY through an approved secret environment. Keep its value in the secret store.',
       ].join('\n'),
       credential_action: {
@@ -170,7 +170,7 @@ test('an explicit origin equal to the local one accepts the environment key', as
     message: 'The organization API key is missing or invalid.',
     hint: [
       `Interactive access where browser login is enabled: 'malm' '--api-origin' '${localOrigin}' '--profile' 'default' '--allow-loopback-http' 'login'. Approve the sign-in in your browser and select your organization.`,
-      `For API-key access, obtain an organization key from a Malm administrator, set it in a secret environment variable, then verify and save it: 'malm' '--api-origin' '${localOrigin}' '--profile' 'default' '--allow-loopback-http' 'login' '--api-key-env' 'MALM_API_KEY'.`,
+      `For API-key access, an organization admin can create an organization key with malm api-keys create after signing in; members ask an admin or their server administrator for one; set it in a secret environment variable, then verify and save it: 'malm' '--api-origin' '${localOrigin}' '--profile' 'default' '--allow-loopback-http' 'login' '--api-key-env' 'MALM_API_KEY'.`,
       'Agents: supply MALM_API_KEY through an approved secret environment. Keep its value in the secret store.',
     ].join('\n'),
   });

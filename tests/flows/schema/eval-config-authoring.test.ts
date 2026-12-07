@@ -129,7 +129,10 @@ test('the published authoring schema omits internal, vendor and placeholder surf
     expect(exported, hidden).not.toContain(hidden);
   }
   expect(required).not.toContain('logo_url');
-  for (const supported of ['npm', 'pypi', 'go', 'cargo', 'local', 'download']) {
+  for (const refused of ['go', 'cargo']) {
+    expect(exported, refused).not.toContain(`"const": "${refused}"`);
+  }
+  for (const supported of ['npm', 'pypi', 'local', 'download']) {
     expect(exported, supported).toContain(supported);
   }
 });

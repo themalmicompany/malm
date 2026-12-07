@@ -42,6 +42,12 @@ const reviewCounts = (status: KubernetesStatus): string | null => {
     .join(', ');
 };
 
+// The capacity message already counts its trials; other waits name theirs after the message.
+const waitText = (wait: NonNullable<KubernetesStatus['wait']>): string =>
+  wait.code === 'machine_capacity'
+    ? wait.message
+    : `${wait.message} (${String(wait.trials)} trials)`;
+
 const reportState = (report: KubernetesStatus['report']): string =>
   !report.ready
     ? 'Not ready'
@@ -54,11 +60,14 @@ export const kubernetesProgressLine = (status: KubernetesStatus): string => {
     `${status.stage}: ${String(settledTrials(status))}/${String(status.total)} trials done`,
     trialCounts(status),
     reviewCounts(status),
-    status.wait ? `${status.wait.message} (${String(status.wait.trials)} trials)` : null,
+    status.wait ? waitText(status.wait) : null,
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
 };
+
+export const preparationFailureText = (cause: { code: string; message: string; next: string }) =>
+  `${cause.code}: ${cause.message} Next: ${cause.next}`;
 
 export const kubernetesStatusFields = (
   status: KubernetesStatus,
@@ -72,8 +81,9 @@ export const kubernetesStatusFields = (
     ],
     ...(reviews ? [['Reviews', reviews] as const] : []),
     ['Report', reportState(status.report)],
-    ...(status.wait
-      ? [['Waiting', `${status.wait.message} (${String(status.wait.trials)} trials)`] as const]
+    ...(status.wait ? [['Waiting', waitText(status.wait)] as const] : []),
+    ...(status.preparation_failure
+      ? [['Preparation failed', preparationFailureText(status.preparation_failure)] as const]
       : []),
   ];
 };

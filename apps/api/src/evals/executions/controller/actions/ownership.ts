@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../../../database/connection.ts';
 import { ApiError, canonicalJson, sameJson, toJsonValue } from '@malm/contracts';
-import type { preparationOptionsSchema } from '@malm/eval-contracts';
+import type { ControllerFailureCause, preparationOptionsSchema } from '@malm/eval-contracts';
 import {
   controllerActionClaimSchema,
   controllerExecutionActionSchema,
@@ -36,7 +36,7 @@ export const lockControllerActionWork = async (
     sql`SELECT id FROM malm.organizations WHERE id=${scope.org_id} FOR NO KEY UPDATE`,
   );
   const result = await client.execute(
-    sql`SELECT e.org_id,e.evaluation_id,e.id AS execution_id,e.config AS config,e.inputs AS input_manifest,r.request AS work_request,e.selection->'manifest' AS selection_manifest,e.materialized_count,e.is_materialized AS materialization_complete,r.resources AS resources,s.action AS controller_action,(SELECT jsonb_build_object('trial_id',t.trial_id,'action',t.automatic_action) FROM malm.trial_actions t WHERE t.org_id=e.org_id AND t.execution_id=e.id AND t.automatic_action IS NOT NULL AND (${trial ?? null}::text IS NULL OR t.trial_id=${trial ?? null}) ORDER BY t.created_at,t.trial_id LIMIT 1) AS automatic_review_owner,s.preparation,s.prepared_image,e.status,COALESCE(s.reserved_bytes,0) AS output_reserved_bytes,COALESCE(s.reserved_operations,0) AS output_reserved_operations,e.cancel_requested_at IS NOT NULL AS cancelled,o.status='active' AS organization_live FROM malm.executions e JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id JOIN malm.organizations o ON o.id=e.org_id LEFT JOIN malm.execution_states s ON s.org_id=e.org_id AND s.execution_id=e.id WHERE e.org_id=${scope.org_id}::uuid AND e.evaluation_id=${scope.evaluation_id}::uuid AND e.id=${scope.execution_id}::uuid AND e.current_request_id=${scope.request_id}::uuid AND (r.request->>'action_revision')::int=${scope.action_revision} FOR UPDATE OF e`,
+    sql`SELECT e.org_id,e.evaluation_id,e.id AS execution_id,e.config AS config,e.review_agents,e.inputs AS input_manifest,r.request AS work_request,e.selection->'manifest' AS selection_manifest,e.materialized_count,e.is_materialized AS materialization_complete,r.resources AS resources,s.action AS controller_action,(SELECT jsonb_build_object('trial_id',t.trial_id,'action',t.automatic_action) FROM malm.trial_actions t WHERE t.org_id=e.org_id AND t.execution_id=e.id AND t.automatic_action IS NOT NULL AND (${trial ?? null}::text IS NULL OR t.trial_id=${trial ?? null}) ORDER BY t.created_at,t.trial_id LIMIT 1) AS automatic_review_owner,s.preparation,s.prepared_image,e.status,COALESCE(s.reserved_bytes,0) AS output_reserved_bytes,COALESCE(s.reserved_operations,0) AS output_reserved_operations,e.cancel_requested_at IS NOT NULL AS cancelled,o.status='active' AS organization_live FROM malm.executions e JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id JOIN malm.organizations o ON o.id=e.org_id LEFT JOIN malm.execution_states s ON s.org_id=e.org_id AND s.execution_id=e.id WHERE e.org_id=${scope.org_id}::uuid AND e.evaluation_id=${scope.evaluation_id}::uuid AND e.id=${scope.execution_id}::uuid AND e.current_request_id=${scope.request_id}::uuid AND (r.request->>'action_revision')::int=${scope.action_revision} FOR UPDATE OF e`,
   );
   if (!result.rows.length) {
     throw stale();
@@ -279,6 +279,7 @@ const closeLockedControllerPreparation = async (
   action: Action,
   stopped?: z.infer<typeof controllerPreparationClosureSchema>,
   expected?: { preparation_pod_namespace?: string },
+  cause?: ControllerFailureCause,
 ) => {
   const scope = action.scope;
   if (
@@ -339,6 +340,7 @@ const closeLockedControllerPreparation = async (
     state: 'finished' as const,
     failure:
       status === 'cancelled' ? ('preparation_cancelled' as const) : ('preparation_failed' as const),
+    ...(status === 'failed' && cause ? { failure_cause: cause } : {}),
     ...(proof ? { stop_proof: proof } : {}),
   };
   await client.execute(
@@ -360,9 +362,10 @@ export const failControllerPreparation = (
   scope: Scope,
   stopped?: z.infer<typeof controllerPreparationClosureSchema>,
   expected?: { preparation_pod_namespace?: string },
+  cause?: ControllerFailureCause,
 ) =>
   withControllerAction(pool, scope, (client, row, action) =>
-    closeLockedControllerPreparation(client, row, action, stopped, expected),
+    closeLockedControllerPreparation(client, row, action, stopped, expected, cause),
   );
 
 /** Accept only the original stopped build and fully read-back registry image. */
@@ -463,5 +466,72 @@ export const commitControllerPreparation = (
       409,
       'EXECUTION_PREPARATION_CONFLICT',
       'Portable preparation differs from its frozen action.',
+    );
+  });
+
+/**
+ * The newest accepted image of another execution of the same evaluation, built from
+ * this execution's exact config, frozen inputs, builder artifact and resources.
+ * The image's owner hashes are the content key, so a changed input never matches.
+ */
+const reusablePreparedImage = async (client: Transaction, row: WorkRow, action: Action) => {
+  const result = await client.execute(
+    sql`SELECT s.prepared_image,s.action FROM malm.execution_states s WHERE s.org_id=${row.org_id}::uuid AND s.execution_id<>${row.execution_id}::uuid AND s.prepared_image IS NOT NULL AND EXISTS (SELECT 1 FROM malm.executions e WHERE e.org_id=s.org_id AND e.id=s.execution_id AND e.evaluation_id=${row.evaluation_id}::uuid) ORDER BY s.updated_at DESC LIMIT 5`,
+  );
+  const configSha256 = canonicalJson(toJsonValue(row.config)).hash;
+  for (const candidate of result.rows) {
+    const saved = controllerPreparedImageSchema.safeParse(candidate['prepared_image']);
+    const source = controllerExecutionActionSchema.safeParse(candidate['action']);
+    if (
+      saved.success &&
+      source.success &&
+      saved.data.artifact_sha256 === action.artifact_sha256 &&
+      saved.data.preparation.image_export.owner.config_sha256 === configSha256 &&
+      saved.data.preparation.image_export.owner.input_sha256 === row.input_manifest.sha256 &&
+      sameJson(source.data.resources, action.resources)
+    ) {
+      return saved.data;
+    }
+  }
+  return null;
+};
+
+/** Read-only lookup; the controller verifies the image in the registry before committing it. */
+export const findReusableControllerPreparation = (pool: Database, scope: Scope) =>
+  withControllerAction(pool, scope, (client, row, action, eligible) =>
+    eligible && action.phase === 'preparation' && action.state === 'claimed' && !row.preparation
+      ? reusablePreparedImage(client, row, action)
+      : Promise.resolve(null),
+  );
+
+/** Adopt an already accepted image for this execution instead of building another. */
+export const reuseControllerPreparation = (
+  pool: Database,
+  scope: Scope,
+  input: z.infer<typeof controllerPreparedImageSchema>,
+) =>
+  withControllerAction(pool, scope, async (client, row, action, eligible) => {
+    const saved = controllerPreparedImageSchema.parse(input);
+    if (
+      !eligible ||
+      action.phase !== 'preparation' ||
+      action.state !== 'claimed' ||
+      row.preparation ||
+      row.prepared_image ||
+      !sameJson(saved, await reusablePreparedImage(client, row, action))
+    ) {
+      throw stale();
+    }
+    const candidate = {
+      ...saved.preparation.candidate,
+      runtime: { ...saved.preparation.candidate.runtime, image: saved.registry.image },
+    };
+    const next = { ...action, phase: 'trials' as const, state: 'finished' as const };
+    await ensureControllerExecutionState(client, scope);
+    await client.execute(
+      sql`UPDATE malm.execution_states SET preparation=${toJsonValue(candidate)}::jsonb,prepared_image=${toJsonValue(saved)}::jsonb,action=${toJsonValue(next)}::jsonb,updated_at=clock_timestamp() WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid`,
+    );
+    await client.execute(
+      sql`UPDATE malm.executions SET status=CASE WHEN status='unknown' THEN 'preparing' ELSE status END,updated_at=clock_timestamp() WHERE org_id=${scope.org_id}::uuid AND id=${scope.execution_id}::uuid`,
     );
   });

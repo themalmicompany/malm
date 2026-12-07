@@ -13,9 +13,17 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { claudeInstallation } from '../../apps/evals/src/agents/claude/installation.ts';
+import {
+  claudeInstallation,
+  claudeVersion,
+} from '../../apps/evals/src/agents/claude/installation.ts';
+import { codexInstallation, codexVersion } from '../../apps/evals/src/agents/codex/installation.ts';
+import {
+  opencodeInstallation,
+  opencodeVersion,
+} from '../../apps/evals/src/agents/opencode/installation.ts';
 import { executePreparationDocker } from '../../apps/evals/src/preparation/docker/runner.ts';
 import { buildLocalRuntimeImages } from './local-runtime-images.ts';
 import { exportImage } from './runtime-images.ts';
@@ -30,14 +38,16 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-const archive = 'synthetic exported bytes';
-const descriptor = {
-  image_id: `sha256:${digest('OCI manifest')}`,
+const archiveFor = (reference: string) => `synthetic exported bytes for ${reference}`;
+const descriptorFor = (reference: string) => ({
+  image_id: `sha256:${digest(`OCI manifest ${reference}`)}`,
   image_bytes: 4096,
   unpacked_bytes: 10240,
-  bytes: Buffer.byteLength(archive),
-  sha256: digest(archive),
-};
+  bytes: Buffer.byteLength(archiveFor(reference)),
+  sha256: digest(archiveFor(reference)),
+});
+const archive = archiveFor('x');
+const descriptor = descriptorFor('x');
 const dockerId = `sha256:${digest('Docker image ID')}`;
 const platform = process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64';
 let root: string;
@@ -61,13 +71,31 @@ beforeEach(async () => {
     writeFile(join(readiness, 'inspect-http.mjs'), 'http'),
     writeFile(join(readiness, 'inspect-stdio.mjs'), 'stdio'),
     writeFile(join(runtime, 'runtime-images.json'), 'invalid previous catalog'),
+    ...[
+      'runtime/review.Dockerfile',
+      'review-adapter.py',
+      'runtime/model-proxy.py',
+      'backends/opencode_backend.py',
+    ].map(async (file) => {
+      const path = join(assets, 'execution/review', file);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, file);
+    }),
   ]);
   vi.mocked(executePreparationDocker).mockImplementation((args) =>
-    Promise.resolve({ stdout: args[1] === 'inspect' ? dockerId : '', stderr: '' }),
+    Promise.resolve({
+      stdout:
+        args[1] === 'inspect'
+          ? dockerId
+          : args[0] === 'run'
+            ? `${claudeVersion} ${codexVersion} ${opencodeVersion}`
+            : '',
+      stderr: '',
+    }),
   );
-  vi.mocked(exportImage).mockImplementation(async (_reference, path) => {
-    await writeFile(path, archive, { mode: 0o600 });
-    return descriptor;
+  vi.mocked(exportImage).mockImplementation(async (reference, path) => {
+    await writeFile(path, archiveFor(reference), { mode: 0o600 });
+    return descriptorFor(reference);
   });
 });
 
@@ -76,7 +104,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-test('builds one pinned Claude recipe and publishes the OCI descriptor beside its archive', async () => {
+test('builds the pinned agent runtime and one reviewer image per agent kind beside their archives', async () => {
   await buildLocalRuntimeImages(destination);
   const dockerBuild = vi
     .mocked(executePreparationDocker)
@@ -89,33 +117,55 @@ test('builds one pinned Claude recipe and publishes the OCI descriptor beside it
     '--tag',
     expect.stringMatching(/^malm-eval-runtime:[a-f0-9]{64}$/u),
   ]);
-  expect(exportImage).toHaveBeenCalledExactlyOnceWith(reference, expect.any(String));
+  const exported = vi.mocked(exportImage).mock.calls.map(([name]) => name);
+  expect(exported[0]).toBe(reference);
+  expect(exported).toHaveLength(4);
+  for (const name of exported.slice(1)) {
+    expect(name).toMatch(/^malm-judge:[a-f0-9]{64}$/u);
+  }
   const catalogPath = join(destination, 'runtime-images.json');
+  const archiveEntry = (name: string | undefined) => {
+    const described = descriptorFor(name ?? '');
+    return {
+      image_id: described.image_id,
+      image_bytes: described.image_bytes,
+      unpacked_bytes: described.unpacked_bytes,
+      archive: {
+        key: `runtime-images/objects/${described.sha256}.tar.gz`,
+        bytes: described.bytes,
+        sha256: described.sha256,
+      },
+    };
+  };
   expect(JSON.parse(await readFile(catalogPath, 'utf8'))).toStrictEqual({
     schema_version: 1,
     platform,
     recipe_sha256: digest(
-      JSON.stringify({ platform, references: [reference], image_identity: 'oci-manifest-v1' }),
+      JSON.stringify({ platform, references: exported, image_identity: 'oci-manifest-v1' }),
     ),
     images: [
       {
         kind: 'agent',
-        installations: [claudeInstallation.id],
+        installations: [claudeInstallation.id, codexInstallation.id, opencodeInstallation.id],
         reference,
-        image_id: descriptor.image_id,
-        image_bytes: descriptor.image_bytes,
-        unpacked_bytes: descriptor.unpacked_bytes,
-        archive: {
-          key: `runtime-images/objects/${descriptor.sha256}.tar.gz`,
-          bytes: descriptor.bytes,
-          sha256: descriptor.sha256,
-        },
+        ...archiveEntry(reference),
       },
+      ...[claudeInstallation, codexInstallation, opencodeInstallation].map(
+        (installation, index) => ({
+          kind: 'judge',
+          installations: [installation.id],
+          reference: exported[index + 1],
+          ...archiveEntry(exported[index + 1]),
+        }),
+      ),
     ],
   });
-  const archivePath = join(destination, 'runtime-images', `${descriptor.sha256}.tar.gz`);
-  expect(await readFile(archivePath, 'utf8')).toBe(archive);
-  for (const path of [destination, catalogPath, archivePath]) {
+  for (const name of exported) {
+    const archivePath = join(destination, 'runtime-images', `${descriptorFor(name).sha256}.tar.gz`);
+    expect(await readFile(archivePath, 'utf8')).toBe(archiveFor(name));
+    expect((await stat(archivePath)).mode & 0o077).toBe(0);
+  }
+  for (const path of [destination, catalogPath]) {
     expect((await stat(path)).mode & 0o077).toBe(0);
   }
   expect((await readdir(root)).sort()).toStrictEqual(['assets', 'bundle']);
@@ -189,4 +239,18 @@ test('preserves a conflicting destination created before publication', async () 
   await expect(buildLocalRuntimeImages(destination)).rejects.toMatchObject({ code: 'EEXIST' });
   expect(await readdir(destination)).toStrictEqual([]);
   expect((await readdir(root)).sort()).toStrictEqual(['assets', 'bundle']);
+});
+
+test('rejects a reviewer archive that differs from its descriptor without publishing', async () => {
+  vi.mocked(exportImage)
+    .mockImplementationOnce(async (reference, path) => {
+      await writeFile(path, archiveFor(reference));
+      return descriptorFor(reference);
+    })
+    .mockImplementationOnce(async (reference, path) => {
+      await writeFile(path, archiveFor(reference));
+      return { ...descriptorFor(reference), sha256: digest('other bytes') };
+    });
+  await expect(buildLocalRuntimeImages(destination)).rejects.toThrow(/digest/u);
+  expect(await readdir(root)).toStrictEqual(['assets']);
 });

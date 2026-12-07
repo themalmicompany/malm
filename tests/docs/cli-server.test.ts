@@ -41,9 +41,8 @@ test('server up help shows k3d and omits retired runtimes and options', async ()
   expect(down?.options.map((option) => option.long)).not.toContain('--force-forget');
 });
 
-test('the local server docs send existing clusters to the Helm chart', async () => {
-  const page = await readFile('docs/site/reference/local-server.mdx', 'utf8');
-  expect(page).toContain('Helm chart');
+test('the local server guide names no retired runtime or command', async () => {
+  const page = await readFile('docs/site/guides/local-server.mdx', 'utf8');
   expect(page).not.toMatch(/--runtime (?:k3s|existing)/u);
   expect(page).not.toContain('malm-api-forward');
   expect(page).not.toContain('eval:local');
@@ -62,12 +61,12 @@ test.each([
 });
 
 test.each(['k3s', 'existing'])(
-  'server up rejects runtime %s with Helm guidance',
+  'server up rejects runtime %s and points to malm server up',
   async (runtime) => {
     const result = await build()
       .parseAsync(['server', 'up', '--runtime', runtime], { from: 'user' })
       .catch((error: unknown) => error);
     expect(result).toHaveProperty('code', 'RUNTIME_UNSUPPORTED');
-    expect(result).toHaveProperty('hint', expect.stringContaining('Helm chart'));
+    expect(result).toHaveProperty('hint', expect.stringContaining('malm server up'));
   },
 );

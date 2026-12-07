@@ -35,7 +35,7 @@ const trial = (result: ReportTrial['result'], repetition = 1): ReportTrial => ({
   result,
   evidence: {
     preparation: null,
-    harbor: { status: 'unavailable', reason: 'No Harbor directory was recorded.' },
+    harbor: { status: 'unavailable', reason: 'No runtime directory was recorded.' },
   },
 });
 
@@ -46,6 +46,7 @@ const execution = (trials: ReportTrial[]): ReportExecution => {
   return {
     directory: '/synthetic/eval-test',
     execution_id: 'eval-test',
+    name: 'Table test evaluation',
     company: {
       id: 'table-test',
       name: 'Table Test, Inc.',

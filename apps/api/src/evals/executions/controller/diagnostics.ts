@@ -66,6 +66,16 @@ export class ControllerOperationError extends Error {
   }
 }
 
+/** Failures a retry cannot fix; the owning action ends as an error instead of looping. */
+export const unrecoverableControllerCodes = [
+  'CONTROLLER_RELEASE_MISSING',
+  'CONTROLLER_REVIEWER_IMAGE_MISSING',
+] as const;
+
+export const isUnrecoverableControllerError = (error: unknown): error is ControllerOperationError =>
+  error instanceof ControllerOperationError &&
+  unrecoverableControllerCodes.some((code) => code === error.code);
+
 /**
  * A claimed attempt left the runtime phase without a launch grant. The recorder
  * keeps this cause instead of letting recovery release the attempt as an
@@ -84,7 +94,12 @@ export class ControllerLaunchSkippedError extends ControllerOperationError {
 /** Every configured value that must never reach a durable failure message. */
 export const controllerSecretValues = (config: ExecutionControllerConfig) =>
   Object.entries(config).flatMap(([key, value]) => {
-    if (typeof value !== 'string' || !/TOKEN|KEY|SECRET|PASSWORD|DATABASE_URL/u.test(key)) {
+    // A short value is a flag such as LOCAL_PLAN_SECRETS=1; redacting it would blank every "1".
+    if (
+      typeof value !== 'string' ||
+      value.length < 4 ||
+      !/TOKEN|KEY|SECRET|PASSWORD|DATABASE_URL/u.test(key)
+    ) {
       return [];
     }
     if (!URL.canParse(value)) {

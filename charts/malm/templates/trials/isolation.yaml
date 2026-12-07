@@ -30,6 +30,42 @@ spec:
   ingress: []
   egress: []
 {{- end }}
+{{- if .Values.controller.enabled }}
+---
+# The Harbor adapter labels a trial pod malm.io/trial-network: public unless the
+# eval sets settings.network: sealed. Policies add up, so a sealed pod keeps only
+# the per-trial DNS, gateway and MCP host rules. The excluded ranges are the
+# preparation builder's list plus the controller's protected addresses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "malm.fullname" . }}-trial-public-internet
+  namespace: {{ .Values.trials.namespace }}
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      malm.io/trial-network: public
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- range .Values.preparation.networkPolicy.privateExcept }}
+              - {{ . | quote }}
+              {{- end }}
+              {{- range .Values.controller.protectedAddresses }}
+              - {{ ternary . (printf "%s/32" .) (contains "/" .) | quote }}
+              {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+{{- end }}
 {{- if and .Values.controller.enabled .Values.trials.storageClass.create }}
 ---
 # Local k3d relaxation: production installs the Rawfile CSI StorageClass named

@@ -1,0 +1,104 @@
+import { existsSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
+import { isJsonObject, parseJson } from '@malm/contracts';
+import { evaluationSetupConfigSchema, hostedEvalConfigSchema } from '@malm/eval-contracts';
+import { expect, test } from 'vitest';
+
+const root = 'tests/acceptance/canary/evals';
+const names = (await readdir(root)).sort();
+const load = async (name: string) => {
+  const raw = parseJson(await readFile(`${root}/${name}/eval.json`, 'utf8'));
+  expect.assert(isJsonObject(raw));
+  return evaluationSetupConfigSchema.parse(raw);
+};
+const configs = await Promise.all(names.map(async (name) => ({ name, config: await load(name) })));
+
+test.each(configs)('$name is a valid hosted configuration with one trial', ({ name, config }) => {
+  expect(
+    hostedEvalConfigSchema.parse({ ...config, evaluation_id: crypto.randomUUID() }),
+  ).toBeDefined();
+  expect(config.agents).toHaveLength(1);
+  expect(config.agents[0]?.kind, name).toBe(name.split('-')[0]);
+  expect(config.scenarios).toHaveLength(1);
+  expect(config.settings).toStrictEqual({ concurrency: 1, repetitions: 1 });
+  if (config.source?.kind === 'local') {
+    expect(existsSync(`${root}/${name}/${config.source.path}`)).toBe(true);
+  }
+  for (const value of Object.values(config.env ?? {})) {
+    expect(value.kind).toBe('env');
+  }
+  expect(JSON.stringify(config)).not.toMatch(/\/private\/|\/Users\/|@[a-z-]+\.(test|com)\b/u);
+});
+
+test('every agent covers every interface kind and every source kind appears', () => {
+  const covered = new Set(
+    configs.map(({ config }) => `${config.agents[0]?.kind ?? ''}:${config.interface.kind}`),
+  );
+  for (const agent of ['claude', 'codex', 'opencode']) {
+    for (const kind of ['cli', 'mcp-http', 'mcp-stdio', 'plugin']) {
+      expect(covered, `${agent} ${kind}`).toContain(`${agent}:${kind}`);
+    }
+  }
+  const sources = new Set(configs.map(({ config }) => config.source?.kind));
+  for (const kind of ['npm', 'pypi', 'local', 'download']) {
+    expect(sources).toContain(kind);
+  }
+  const formats = configs.flatMap(({ config }) =>
+    config.interface.kind === 'plugin' ? [config.interface.format] : [],
+  );
+  expect(formats.sort()).toStrictEqual(['agent-plugins', 'claude', 'codex', 'opencode']);
+});
+
+test('the two must-fail evals breach a call limit and a sequence', async () => {
+  const limit = (await load('claude-fail-call-limit')).scenarios[0]?.requirements;
+  expect(limit?.find((entry) => entry.kind === 'call-limit')).toStrictEqual({
+    id: 'one-call-only',
+    kind: 'call-limit',
+    max_calls: 1,
+  });
+  const order = (await load('claude-fail-sequence')).scenarios[0]?.requirements;
+  expect(order?.find((entry) => entry.kind === 'sequence')).toStrictEqual({
+    id: 'reversed',
+    kind: 'sequence',
+    steps: ['second', 'first'],
+  });
+  expect((await load('claude-fail-call-limit')).scenarios[0]?.prompt).toContain(
+    'then `semver 1.2.4`',
+  );
+  // The prompt asks for the opposite order, so the sequence must fail.
+  expect((await load('claude-fail-sequence')).scenarios[0]?.prompt).toContain(
+    '`semver 1.2.3` first, then `semver 2.0.0`',
+  );
+});
+
+test('the malm-on-malm eval runs all three agents on the published CLI', async () => {
+  const raw = parseJson(await readFile('tests/acceptance/malm-on-malm/eval.json', 'utf8'));
+  expect.assert(isJsonObject(raw));
+  const config = evaluationSetupConfigSchema.parse(raw);
+  expect(
+    hostedEvalConfigSchema.parse({ ...config, evaluation_id: crypto.randomUUID() }),
+  ).toBeDefined();
+  expect({
+    source: config.source,
+    agents: config.agents.map((agent) => agent.kind),
+    scenarios: config.scenarios.map((scenario) => scenario.id),
+  }).toStrictEqual({
+    source: { kind: 'npm', package: '@malmhq/malm', version: '0.1.0' },
+    agents: ['claude', 'codex', 'opencode'],
+    scenarios: [
+      'author-vitest-eval',
+      'answer-from-docs',
+      'help-before-acting',
+      'first-run-onboarding',
+      'no-server-recovery',
+      'server-lifecycle',
+      'fix-broken-config',
+      'story-1-docs-eval',
+      'story-2-must-pass-suite',
+      'story-3-measure-mcp',
+      'story-4-with-and-without',
+      'story-5-order-and-cap',
+      'story-6-build-and-run-app',
+    ],
+  });
+});

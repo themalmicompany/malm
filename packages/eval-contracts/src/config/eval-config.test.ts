@@ -467,16 +467,6 @@ test('an observation requires a pinned static read_connection without a file', (
     'read_connection',
   ]);
 
-  const file = mtestEvalConfigSchema.safeParse(
-    withObservation({
-      observation: {
-        ...observation,
-        read_connection: { ...readConnection, file_path: '/home/malm/.credentials/linear' },
-      },
-    }),
-  );
-  expect(file.success).toBe(false);
-
   const halfPinned = mtestEvalConfigSchema.safeParse(
     withObservation({
       observation: {
@@ -715,7 +705,7 @@ const hostedSetupConfig = {
 
 test('authoring-only markers never reach the stored definition', () => {
   const authored = {
-    $schema: 'https://malmhq.com/schemas/eval/v1.json',
+    $schema: 'https://docs.malmhq.com/schemas/eval/v1.json',
     ...hostedSetupConfig,
   };
   const setup = { ...hostedSetupConfig };
@@ -818,4 +808,16 @@ test('a scenario requires at least one requirement or expectation', () => {
     0,
     'requirements',
   ]);
+});
+
+test('settings.network accepts public or sealed and rejects anything else', () => {
+  for (const network of ['public', 'sealed']) {
+    expect(
+      evalConfigSchema.parse({ ...config, settings: { ...config.settings, network } }).settings,
+    ).toStrictEqual({ repetitions: 1, concurrency: 1, network });
+  }
+  expect(
+    evalConfigSchema.safeParse({ ...config, settings: { ...config.settings, network: 'open' } })
+      .success,
+  ).toBe(false);
 });

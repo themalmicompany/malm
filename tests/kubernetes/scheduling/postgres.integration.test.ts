@@ -542,6 +542,31 @@ describe.skipIf(!dbUrl)('large selections and admission on actual PostgreSQL', (
     });
   });
 
+  const cancel = (fixture: Awaited<ReturnType<typeof seed>>) =>
+    tenant(fixture, (tx, org) =>
+      cancelExecution(
+        tx,
+        org,
+        { kind: 'api-key', id: 'fixture-key' },
+        {
+          params: {
+            orgId: fixture.org,
+            evaluationId: fixture.evaluation,
+            executionId: fixture.execution,
+          },
+        },
+      ),
+    );
+
+  test('cancelling a queued run no controller has claimed ends it cancelled, a claimed one stopping', async () => {
+    const unclaimed = await seed(2, 1);
+    expect((await cancel(unclaimed)).status).toBe('cancelled');
+    const claimed = await seed(2, 1);
+    await materializeControllerExecution(controller, claimed.org, claimed.execution);
+    expect(await claimTrialAttempt(controller, claim(claimed, 1))).not.toBeNull();
+    expect((await cancel(claimed)).status).toBe('stopping');
+  });
+
   test('cancellation closes a partial selection without creating its remaining trial rows', async () => {
     const fixture = await seed(1000, 50);
     expect(
@@ -565,7 +590,7 @@ describe.skipIf(!dbUrl)('large selections and admission on actual PostgreSQL', (
         ),
       true,
     );
-    expect(cancelled.status).toBe('stopping');
+    expect(cancelled.status).toBe('cancelled');
     expect(
       await materializeControllerExecution(controller, fixture.org, fixture.execution),
     ).toBeNull();

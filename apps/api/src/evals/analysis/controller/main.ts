@@ -32,7 +32,7 @@ import {
   analysisOutputRecoveryMessage,
 } from '../controller.ts';
 import { launchAnalysisReviewer } from '../reviewer.ts';
-import { analysisPreparationMessage } from '../selection.ts';
+import { analysisPreparationMessage, analysisRuntimeUnavailableMessage } from '../selection.ts';
 import { analysisPrefix } from '../artifacts.ts';
 import { analysisReviewerOwner } from './reviewer.ts';
 import { ControllerAnalysisDrainError } from './drain.ts';
@@ -46,7 +46,7 @@ import {
 } from './controller.schema.ts';
 import type { ExecutionControllerConfig } from '../../executions/controller/config.schema.ts';
 import { optionalControllerFact, saveControllerFact } from '../../executions/controller/state.ts';
-import { verifyControllerRuntime } from '../../executions/controller/release.ts';
+import { pinnedControllerRuntime } from '../../executions/controller/release.ts';
 import { runBoundedChild } from '../../executions/controller/runtime/child.ts';
 import { childHostProof } from '../../executions/controller/runtime/child-pod.ts';
 import { controllerModelCredential } from '../../executions/controller/model.ts';
@@ -80,6 +80,44 @@ export const analysisRestartMessage = (row: RestartRow) =>
   (row.reviewer_index === 0 ? '' : ` --reviewer ${String(row.reviewer_index)}`) +
   ' --yes (use --dry-run instead of --yes to preview first).';
 
+/**
+ * Resolve the analysis's pinned runtime exactly like executions do. Without its sealed runtime
+ * nothing can prepare or release the row, so settle it instead of retrying forever. A cancel
+ * request wins over the failure. A row with an unreleased reviewer stays held: its release needs
+ * the runtime.
+ */
+export const resolveAnalysisRuntime = async (
+  config: ExecutionControllerConfig,
+  pool: Database,
+  scope: ReturnType<typeof analysisControllerScope>,
+  artifactSha256: string,
+) => {
+  try {
+    const { runtime, manifest } = await pinnedControllerRuntime(config, artifactSha256);
+    if (
+      !manifest.files['dist/controller-analysis.js'] ||
+      !manifest.files['dist/controller-analysis-prepare.js']
+    ) {
+      throw new Error('Analysis requires its original sealed preparation/reviewer runtime.');
+    }
+    return runtime;
+  } catch (error) {
+    const observed = await withAnalysisController(pool, scope, (_client, value) =>
+      Promise.resolve(value),
+    );
+    if (!observed.reviewer?.placement_requested || observed.reviewer.release_proof) {
+      await finishAnalysis(pool, scope, {
+        status: observed.cancel_requested_at ? 'cancelled' : 'error',
+        released: true,
+        message: observed.cancel_requested_at
+          ? 'Analysis cancelled before model launch.'
+          : analysisRuntimeUnavailableMessage,
+      });
+    }
+    throw error;
+  }
+};
+
 /** Analysis owns its queue, nonce and output; source execution heads and grades are read-only. */
 export const runControllerAnalysis = async (
   config: ExecutionControllerConfig,
@@ -94,24 +132,7 @@ export const runControllerAnalysis = async (
   }
   const identity = analysisSourceIdentity(row.source);
   const scope = analysisControllerScope(row, row.controller_id);
-  const runtime = {
-    ...config,
-    CONTROLLER_RUNTIME_SHA256: row.artifact_sha256,
-    CONTROLLER_RUNTIME_DIRECTORY: join(
-      dirname(config.CONTROLLER_RUNTIME_DIRECTORY),
-      row.artifact_sha256,
-    ),
-  };
-  const release = await verifyControllerRuntime(
-    runtime.CONTROLLER_RUNTIME_DIRECTORY,
-    row.artifact_sha256,
-  );
-  if (
-    !release.files['dist/controller-analysis.js'] ||
-    !release.files['dist/controller-analysis-prepare.js']
-  ) {
-    throw new Error('Analysis requires its original sealed preparation/reviewer runtime.');
-  }
+  const runtime = await resolveAnalysisRuntime(config, pool, scope, row.artifact_sha256);
   const hash = canonicalJson(toJsonValue(scope)).hash.slice(0, 32);
   const root = join(config.CONTROLLER_STATE_DIRECTORY, 'analyses', hash);
   await mkdir(root, { recursive: true, mode: 0o750 });
@@ -286,9 +307,9 @@ export const runControllerAnalysis = async (
       observed = await current();
     }
     const anchor = observed.anchor;
-    const agent = row.source.config.agents[row.reviewer_index];
-    if (!anchor || !agent || !observed.input_sha256) {
-      throw new Error('Analysis has no frozen source anchor or analyst.');
+    const agent = row.reviewer_agent;
+    if (!anchor || !observed.input_sha256) {
+      throw new Error('Analysis has no frozen source anchor.');
     }
     if (
       'kind' in observed.source &&

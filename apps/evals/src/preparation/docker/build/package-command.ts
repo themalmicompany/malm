@@ -9,7 +9,9 @@
  * The CLI recorder renames the real command to `.malm-real-<command>` and puts
  * Malm's `cli-recorder.mjs` in its place, so each proof verifies the moved
  * binary at `.malm-real-<command>` and additionally asserts that the wrapped
- * path still hashes to the recorder script Malm ships.
+ * path still hashes to the recorder script Malm ships. A stdio MCP server is not
+ * wrapped: an empty `recorderSha256` skips that check and `executable` is the
+ * command's own path.
  */
 
 import { pathShadowHelper, readDataHelper, resolveInHelper, withinHelper } from './probe-facts.ts';
@@ -62,7 +64,7 @@ if (!location || isAbsolute(location) || location === '..' || location.startsWit
     within(executable) !== expected) {
   throw new Error('npm command does not resolve to the requested package binary');
 }
-if (createHash('sha256').update(readData(recorderPath)).digest('hex') !== recorderSha256) {
+if (recorderSha256 && createHash('sha256').update(readData(recorderPath)).digest('hex') !== recorderSha256) {
   throw new Error('npm command is not wrapped by the Malm recorder');
 }
 // The recorder wraps the first command the candidate's PATH resolves, which is
@@ -147,8 +149,8 @@ for (const line of entryPoints.split('\\n')) {
 }
 if (!declared) throw new Error('python package does not declare this command');
 const commandLocation = within(join(binDir, command));
-const realCommand = within(join(binDir, '.malm-real-' + command));
-if (createHash('sha256').update(readData(commandLocation)).digest('hex') !== recorderSha256) {
+const realCommand = recorderSha256 ? within(join(binDir, '.malm-real-' + command)) : commandLocation;
+if (recorderSha256 && createHash('sha256').update(readData(commandLocation)).digest('hex') !== recorderSha256) {
   throw new Error('python command is not wrapped by the Malm recorder');
 }
 // The recorder wraps the first command the candidate's PATH resolves, which is
@@ -172,4 +174,48 @@ for (const line of record.split('\\n')) {
 }
 if (!owned) throw new Error('python command is not owned by the requested distribution');
 writeFileSync(output, JSON.stringify({ name: metaName, version: metaVersion }), { flag: 'wx', mode: 0o600 });
+`;
+
+/**
+ * Summarize an installed npm plugin package as data: its verified `{name, version}`
+ * plus every path under the plugin root (the top-level `node_modules` excluded),
+ * with the text of small `.json` files. The builder rebuilds that tree in a scratch
+ * directory and runs the ordinary plugin inspection on it. Links are refused, as
+ * in a host-prepared plugin.
+ *
+ * `node -e pluginTreeProof -- <c> <root> <name> <version> <output>`
+ */
+export const pluginTreeProof = `
+const { lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } = require('node:fs');
+const { isAbsolute, join, relative } = require('node:path');
+const [c, root, name, version, output] = process.argv.slice(1);
+${withinHelper}
+${readDataHelper}
+${resolveInHelper}
+const base = within(root);
+const manifest = JSON.parse(readData(base + '/package.json').toString('utf8'));
+if (manifest.name !== name || manifest.version !== version) {
+  throw new Error('plugin package identity differs from the requested distribution');
+}
+const entries = [];
+const walk = (directory, prefix) => {
+  for (const item of readdirSync(directory).sort()) {
+    if (prefix === '' && item === 'node_modules') continue;
+    const path = directory + '/' + item;
+    const info = lstatSync(path);
+    const local = prefix + item;
+    if (info.isDirectory()) {
+      entries.push({ path: local, kind: 'directory' });
+      walk(path, local + '/');
+    } else if (info.isFile()) {
+      const small = info.size <= 262144 && local.endsWith('.json');
+      entries.push({ path: local, kind: 'file', ...(small ? { content: readFileSync(path, 'utf8') } : {}) });
+    } else {
+      throw new Error('Plugin archives must contain regular files and directories; links are not supported.');
+    }
+    if (entries.length > 20000) throw new Error('plugin package has too many files');
+  }
+};
+walk(base, '');
+writeFileSync(output, JSON.stringify({ name, version, entries }), { flag: 'wx', mode: 0o600 });
 `;

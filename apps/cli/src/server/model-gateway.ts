@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { isCancel, password } from '@clack/prompts';
 import {
   modelConfigSchema,
@@ -25,6 +25,9 @@ const providerModels = {
   openai: ['gpt-5.5', 'gpt-5.6-sol'],
   deepseek: ['deepseek-flash', 'deepseek-v4-pro'],
 } as const;
+
+/** A Claude plan runs Claude Code through the Anthropic models, with no provider key. */
+export const claudePlanModels: readonly string[] = providerModels.anthropic;
 
 /** The vendor origin each provider route pins; the gateway accepts no other host. */
 const providerOrigins = {
@@ -230,6 +233,19 @@ export const modelGatewayOrigin = (address: string): string => {
   }
   return `https://${value}:${String(modelGatewayPort)}`;
 };
+
+/** Identifies the provider routes and keys, whatever their order; it reveals neither. */
+export const modelConfigRevision = (config: ModelGatewayConfig): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify(
+        [...config.providers].sort((a, b) =>
+          `${a.provider}:${a.operation}` < `${b.provider}:${b.operation}` ? -1 : 1,
+        ),
+      ),
+    )
+    .digest('hex')
+    .slice(0, 16);
 
 /** Replace any configuration value that reaches captured tool output. */
 export const redactModelConfig = (text: string, config: ModelGatewayConfig): string => {

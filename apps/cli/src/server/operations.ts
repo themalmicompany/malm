@@ -356,6 +356,7 @@ const resetServer = async (
     confirm?: () => Promise<boolean>;
     stdinIsTty?: boolean;
     progress?: (phase: ServerPhase) => void;
+    log?: (message: string) => void;
   } = {},
 ) => {
   const run = dependencies.run ?? runProcess;
@@ -409,7 +410,7 @@ const resetServer = async (
   const providerKeys = await readProviderKeys({
     ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
   });
-  if (hasProviderKey(providerKeys)) {
+  if (hasProviderKey(providerKeys) || options.claudePlan) {
     await requirePreparationPool(run);
     if (state.controller_images?.runtime_catalog_sha256 === undefined) {
       await requireLocalRuntimeSource(source);
@@ -485,6 +486,7 @@ const resetServer = async (
   const installed = await installServer(
     {
       source,
+      claudePlan: options.claudePlan,
       adminEmail: admin.email,
       adminName: admin.name,
       adminOrg: admin.org,
@@ -495,6 +497,7 @@ const resetServer = async (
       imageTag,
       providerKeys,
       ...(dependencies.progress ? { progress: dependencies.progress } : {}),
+      ...(dependencies.log ? { log: dependencies.log } : {}),
       ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
     },
   );

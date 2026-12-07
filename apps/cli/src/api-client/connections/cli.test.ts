@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,6 +122,31 @@ test('add --value-env creates one value field without putting the value in argum
   } finally {
     delete process.env['MALM_TEST_VALUE'];
   }
+});
+
+test('add --secret-stdin without --field stores the single value field', async () => {
+  const created = connection('example-api', 1);
+  boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+  boundary.request.mockResolvedValueOnce(created);
+  const original = Object.getOwnPropertyDescriptor(process, 'stdin');
+  Object.defineProperty(process, 'stdin', {
+    configurable: true,
+    value: Readable.from([Buffer.from('synthetic-value\n')]),
+  });
+  try {
+    await run('add', 'example-api', '--destination', 'https://api.example.com', '--secret-stdin');
+  } finally {
+    if (original) {
+      Object.defineProperty(process, 'stdin', original);
+    }
+  }
+  expect(boundary.request.mock.calls[1]?.[4]).toMatchObject({
+    method: 'POST',
+    json: {
+      auth: { type: 'static', fields: ['value'] },
+      credentials: { value: 'synthetic-value' },
+    },
+  });
 });
 
 test('replace and delete address the connection by id with expected_revision', async () => {

@@ -27,7 +27,7 @@ import { gradeIndependentTrial } from '../grading/independent/grade-independent-
 import { writeResultArtifacts, type ResultArtifacts } from '../results/write-result-artifacts.ts';
 import { finalizeTrials } from './finalize-trials.ts';
 import { selectPlanInterruptionFailure } from './plan-interruption-failure.ts';
-import { describeExecutionError, evalErrors, EvaluationError } from './errors.ts';
+import { describeExecutionError, evalErrors, EvaluationError, RuntimeExitError } from './errors.ts';
 import type { ExecutionProgress } from './execute.schema.ts';
 import { assignedAttempts, executionConcurrency } from './assigned/work.ts';
 import { createAutomaticJudgeCoordinator } from '../review/automatic/coordinate-run.ts';
@@ -80,6 +80,7 @@ export const executeEvaluation = async (
   let stage: 'initialization' | 'task-preparation' | 'execution' = 'initialization';
   let failure: RunError | undefined;
   let harborLaunched = false;
+  let runtimeExited = false;
   const graded = new Set<string>();
   let gradeQueue = Promise.resolve();
   let secrets: string[] = [];
@@ -118,6 +119,7 @@ export const executeEvaluation = async (
       preparationEvidenceDirectory: join(execution.directory, 'evidence', 'preparation'),
       config,
       candidate,
+      directMcp: Boolean(options.kubernetes) && !options.mcpForwardingUrl,
     });
     checkCancellation();
     await writeJobConfig({
@@ -203,6 +205,7 @@ export const executeEvaluation = async (
       throw review.failure;
     }
   } catch (error) {
+    runtimeExited = error instanceof RuntimeExitError;
     status = options.signal?.aborted ? 'cancelled' : 'failed';
     const fallback = evalErrors.executionFailed(
       stage,
@@ -210,7 +213,11 @@ export const executeEvaluation = async (
       execution.directory,
     );
     failure = error instanceof Error ? describeExecutionError(error, fallback) : fallback;
-    review?.stop(new Error(failure.message));
+    // A runtime that merely exited badly keeps its reviews running; settle still
+    // fails the run if model admissions were left unreleased.
+    if (!runtimeExited) {
+      review?.stop(new Error(failure.message));
+    }
   }
   try {
     execution.record.grading_errors ??= [];
@@ -220,6 +227,23 @@ export const executeEvaluation = async (
     }
     const finalized = await finalizeTrials(execution.directory, scheduled, status, harborLaunched);
     secondaryErrors.push(...finalized.errors);
+    // The runtime exited badly only after every trial finished and was saved by
+    // Harbor itself; the outcome is known, so keep it and leave a warning.
+    if (
+      status === 'failed' &&
+      runtimeExited &&
+      !review?.failure &&
+      !options.signal?.aborted &&
+      finalized.errors.length === 0 &&
+      finalized.trials.length > 0 &&
+      finalized.trials.every((trial) => trial.status === 'completed')
+    ) {
+      process.stderr.write(
+        'runtime warning: the runtime exited unsuccessfully after every trial completed; trial outcomes were kept.\n',
+      );
+      status = 'completed';
+      failure = undefined;
+    }
     if (
       status === 'completed' &&
       (finalized.errors.length || finalized.trials.some((trial) => trial.status !== 'completed'))

@@ -112,7 +112,9 @@ test('result finalization writes matching HTML and JSON artifacts', async () => 
       ],
       truncated: false,
     });
-    expect(await readFile(artifacts.report.path, 'utf8')).toMatch(/Malm evaluation/u);
+    expect(await readFile(artifacts.report.path, 'utf8')).toMatch(
+      /<title>Inventory evaluation — eval-test<\/title>/u,
+    );
     expect((await readdir(revisionDirectory)).sort()).toStrictEqual([
       'manifest.json',
       'report-state.json',

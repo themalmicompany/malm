@@ -11,6 +11,8 @@ const allowed = [
   'package/dist/',
   'package/dist/index.js',
   'package/dist/chunks/cli-abc123.js',
+  'package/.claude-plugin/plugin.json',
+  'package/.codex-plugin/plugin.json',
   'package/skills/',
   'package/skills/malm-eval-setup/SKILL.md',
 ];

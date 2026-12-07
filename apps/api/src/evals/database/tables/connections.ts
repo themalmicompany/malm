@@ -80,12 +80,20 @@ export const connections = malm
         using: sql`${table.org_id} = current_setting('malm.org_id')::uuid`,
         withCheck: sql`${table.org_id} = current_setting('malm.org_id')::uuid`,
       }),
-      // The controller may read only the static credentials of its own tenant.
+      // The controller reads the static and OAuth credentials of its own tenant.
       pgPolicy('connections_controller', {
         as: 'permissive',
         for: 'select',
         to: executionController,
-        using: sql`${table.org_id} = current_setting('malm.org_id', true)::uuid AND kind = 'static' AND status = 'active'`,
+        using: sql`${table.org_id} = current_setting('malm.org_id', true)::uuid AND kind IN ('static', 'oauth2') AND status = 'active'`,
+      }),
+      // It may only store a refreshed OAuth token (column grant in migration 0007).
+      pgPolicy('connections_controller_refresh', {
+        as: 'permissive',
+        for: 'update',
+        to: executionController,
+        using: sql`${table.org_id} = current_setting('malm.org_id', true)::uuid AND kind = 'oauth2' AND status = 'active'`,
+        withCheck: sql`${table.org_id} = current_setting('malm.org_id', true)::uuid AND kind = 'oauth2' AND status = 'active'`,
       }),
     ],
   )

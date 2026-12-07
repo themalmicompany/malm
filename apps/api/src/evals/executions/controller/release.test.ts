@@ -145,7 +145,7 @@ test('a missing retained release stops selection without repinning the action', 
   const config = configFor('a'.repeat(64));
 
   await expect(pinnedControllerRuntime(config, 'b'.repeat(64))).rejects.toMatchObject({
-    code: 'ENOENT',
+    code: 'CONTROLLER_RELEASE_MISSING',
   });
   expect(config.CONTROLLER_RUNTIME_SHA256).toBe('a'.repeat(64));
 });

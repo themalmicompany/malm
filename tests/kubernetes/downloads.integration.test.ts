@@ -628,7 +628,7 @@ test.skipIf(!inputPath)(
                 signal: AbortSignal.timeout(15000),
               });
               expect(cancelled.status).toBe(200);
-              expect(executionSchema.parse(await cancelled.json()).status).toBe('stopping');
+              expect(executionSchema.parse(await cancelled.json()).status).toBe('cancelled');
               expect((await snapshot()).rows).toStrictEqual(before);
               expect(
                 (

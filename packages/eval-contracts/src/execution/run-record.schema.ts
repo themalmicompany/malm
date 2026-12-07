@@ -27,6 +27,7 @@ export const runErrorSchema = z
         trial_id: z.string().optional(),
         path: z.string().optional(),
         system_code: z.string().optional(),
+        detail: z.string().max(512).optional(),
         environment_variables: z.array(z.string().min(1)).optional(),
       })
       .strict()

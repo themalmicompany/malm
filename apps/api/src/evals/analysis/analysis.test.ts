@@ -4,6 +4,7 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { analysisPreviewQuerySchema, analysisRequestSchema } from '@malm/eval-contracts';
 import { analysisReadyRowSchema } from './analysis.schema.ts';
 import { readyAnalysisSelection } from './ready.ts';
+import { analysisReviewerFor } from './admission.ts';
 
 test('analysis preview accepts HTTP query strings and retains the request reviewer bounds', () => {
   expect(analysisPreviewQuerySchema.parse({ reviewer_index: '0' })).toStrictEqual({
@@ -102,4 +103,38 @@ test('the ready preview row keeps stored grade fields opaque for older rows', ()
     grading_revision: { protocol: 'controller_saved_trial_head_v1', attempt: '1' },
   };
   expect(analysisReadyRowSchema.parse(row)).toStrictEqual(row);
+});
+
+const reviewer = {
+  kind: 'claude' as const,
+  model: 'claude-sonnet-5-5',
+  auth: { kind: 'api-key' as const, key_env: 'ANTHROPIC_API_KEY' },
+};
+
+const analystFor = (plan: boolean, served: readonly string[] | undefined) =>
+  analysisReviewerFor({ agents: [reviewer] }, 0, plan, served);
+
+test('a plan analysis runs on any served review model, never the plan', () => {
+  expect(analystFor(true, ['gpt-5.5'])).toStrictEqual({
+    kind: 'codex',
+    model: 'gpt-5.5',
+    auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
+  });
+  expect(analystFor(true, ['deepseek-flash'])).toStrictEqual({
+    kind: 'opencode',
+    model: 'deepseek/deepseek-flash',
+    auth: { kind: 'api-key', key_env: 'DEEPSEEK_API_KEY' },
+  });
+  expect(analystFor(true, ['claude-sonnet-5-5'])).toStrictEqual(reviewer);
+  expect(analystFor(true, undefined)).toStrictEqual(reviewer);
+  expect(analystFor(false, ['gpt-5.5', 'claude-sonnet-5-5'])).toStrictEqual(reviewer);
+});
+
+test('analysis is refused only when the gateway serves no review model', () => {
+  expect(() => analystFor(true, [])).toThrow(
+    expect.objectContaining({ code: 'TRIAL_PLAN_REVIEW_UNSUPPORTED', status: 400 }),
+  );
+  expect(() => analystFor(true, [])).toThrow(
+    /malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set/u,
+  );
 });

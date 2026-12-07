@@ -19,7 +19,11 @@ export const executionRoutes = (
   store: ReturnType<typeof createObjectStore>,
   bucket: string,
   traceparent?: (request: FastifyRequest) => string | undefined,
-  options: { localPlanSecrets?: boolean } = {},
+  options: {
+    localPlanSecrets?: boolean;
+    executionModels?: readonly string[];
+    reviewModels?: readonly string[];
+  } = {},
 ) => {
   const root = '/v1/orgs/:orgId';
   api.post(
@@ -29,7 +33,11 @@ export const executionRoutes = (
       const body = executionSelectionSchema.parse(request.body);
       const { evaluationId } = evaluationParamsSchema.parse(request.params);
       return withTenant(request, (client, org) =>
-        previewExecution(client, org, { body, evaluationId }),
+        previewExecution(client, org, {
+          body,
+          evaluationId,
+          ...(options.executionModels ? { executionModels: options.executionModels } : {}),
+        }),
       );
     },
   );

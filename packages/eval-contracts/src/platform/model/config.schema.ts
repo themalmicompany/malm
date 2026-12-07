@@ -22,7 +22,8 @@ export const modelProviderConfigSchema = z
 export const modelConfigSchema = z
   .object({
     signingKey: z.string().min(32),
-    providers: z.array(modelProviderConfigSchema).min(1).max(8),
+    // Empty for a local plan-only gateway; the plan route never uses a provider key.
+    providers: z.array(modelProviderConfigSchema).max(8),
     // Accept older operator snapshots. These fields no longer control requests.
     timeoutMs: z.number().optional(),
     maxInFlight: z.number().optional(),

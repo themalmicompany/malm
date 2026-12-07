@@ -196,7 +196,7 @@ describe('model gateway without a key', () => {
       code: 'CONTROLLER_RETRY_REQUIRES_MODEL_KEY',
       message:
         'The running local cluster already has the trial controller enabled, and no provider key is set.',
-      hint: 'Export ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY (or enter one at the prompt), then run malm server up again.',
+      hint: 'Export ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY (or enter one at the prompt), or pass --claude-plan to run on a Claude plan, then run malm server up again.',
     });
     // The refusal precedes every Helm call, so no upgrade can prune the trials
     // Namespace, and the recorded activation survives for the next keyed run.

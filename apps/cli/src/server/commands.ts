@@ -4,6 +4,15 @@ import { printProgress, printResult, type OutputMode } from '../presentation.ts'
 import { serverDown, serverUp, type ServerPhase } from './lifecycle.ts';
 import { serverLogs, serverReset, serverStatus } from './operations.ts';
 
+/** Server phases take minutes; a --json run still gets one plain line per phase on stderr. */
+const serverProgress = (mode: OutputMode, message: string): void => {
+  if (mode === 'json') {
+    process.stderr.write(`${message}\n`);
+  } else {
+    printProgress(mode, message);
+  }
+};
+
 const phaseLines: Record<ServerPhase, string> = {
   preflight: 'Preflight: Docker, checkout and ports',
   build: 'Build: local images',
@@ -13,6 +22,9 @@ const phaseLines: Record<ServerPhase, string> = {
   admin: 'Admin: first built-in admin',
   profile: 'Profile: save the local profile',
 };
+
+const imagesKeptNote =
+  'The Docker images from malm server up stay on disk and can take several GB. Run malm server down --remove-images to delete them.';
 
 type LogTarget = 'api' | 'controller' | 'trial';
 
@@ -49,6 +61,10 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
     )
     .option('--port <port>', 'Loopback port for the API', '3100')
     .option('--runtime <runtime>', 'Local runtime (k3d)')
+    .option(
+      '--claude-plan',
+      'Install the trial controller for Claude plan runs without a provider key',
+    )
     .option('--admin-email <email>', 'Create the first admin with this email')
     .option('--admin-name <name>', 'First admin display name')
     .option('--admin-org <organization>', 'First admin organization name')
@@ -58,6 +74,7 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
         source?: string;
         port?: string;
         runtime?: string;
+        claudePlan?: boolean;
         adminEmail?: string;
         adminName?: string;
         adminOrg?: string;
@@ -72,7 +89,10 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
           {
             stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
             progress: (phase) => {
-              printProgress(selectedMode, phaseLines[phase]);
+              serverProgress(selectedMode, phaseLines[phase]);
+            },
+            log: (message) => {
+              serverProgress(selectedMode, message);
             },
           },
         );
@@ -96,17 +116,28 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
   server
     .command('down')
     .description('Delete the local Malm server resources this CLI created')
-    .action(async () => {
-      const result = await serverDown();
+    .option('--remove-images', 'Also delete the Docker images the server build created')
+    .action(async (options: { removeImages?: true }) => {
+      const result = await serverDown({ removeImages: options.removeImages === true });
       printResult(result, mode(), {
         title: result.removed ? 'Local Malm server stopped' : 'No local Malm server to stop',
         fields: [
           ['Cluster', result.cluster],
           ['Profile', result.profile_removed ? 'removed' : 'not present'],
+          ...(result.images
+            ? [
+                [
+                  'Images',
+                  `${String(result.images.removed)} removed, ${(result.images.bytes / 1e9).toFixed(1)} GB freed`,
+                ] as const,
+              ]
+            : []),
         ],
         ...(result.warnings.length
           ? { tone: 'warning' as const, next: result.warnings.join('\n') }
-          : {}),
+          : result.images
+            ? {}
+            : { next: imagesKeptNote }),
       });
     });
   server
@@ -195,6 +226,10 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
       'Malm source checkout with the chart (default: nearest parent containing charts/malm)',
     )
     .option('--yes', 'Skip the confirmation prompt')
+    .option(
+      '--claude-plan',
+      'Reinstall the trial controller for Claude plan runs without a provider key',
+    )
     .option('--admin-email <email>', 'Recreate the first admin with this email')
     .option('--admin-name <name>', 'Recreated admin display name')
     .option('--admin-org <organization>', 'Recreated admin organization name')
@@ -203,6 +238,7 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
       async (raw: {
         source?: string;
         yes?: boolean;
+        claudePlan?: boolean;
         adminEmail?: string;
         adminName?: string;
         adminOrg?: string;
@@ -212,7 +248,10 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
         const result = await serverReset(raw, {
           stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
           progress: (phase) => {
-            printProgress(selectedMode, phaseLines[phase]);
+            serverProgress(selectedMode, phaseLines[phase]);
+          },
+          log: (message) => {
+            serverProgress(selectedMode, message);
           },
         });
         const fields: Array<readonly [string, string]> = [

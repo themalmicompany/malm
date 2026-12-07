@@ -62,3 +62,28 @@ export const baseExportSchema = z.strictObject({
 export const validatedImageSchema = z.strictObject({
   config_digest: preparationImageExportSchema.shape.image_id,
 });
+
+/** The slice of a builder pod the controller reads to explain a dropped transfer. */
+export const builderPodStateSchema = z.object({
+  metadata: z.object({ uid: z.string(), deletionTimestamp: z.string().optional() }),
+  status: z.object({
+    phase: z.string().optional(),
+    reason: z.string().optional(),
+    containerStatuses: z
+      .array(
+        z.object({
+          state: z
+            .object({
+              terminated: z
+                .object({ reason: z.string().optional(), exitCode: z.number() })
+                .optional(),
+            })
+            .optional(),
+        }),
+      )
+      .optional(),
+  }),
+});
+
+/** The builder's structured stderr line on a refused request. */
+export const builderRefusalSchema = z.strictObject({ error: z.string(), message: z.string() });

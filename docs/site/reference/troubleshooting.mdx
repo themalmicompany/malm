@@ -21,16 +21,6 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     Setup names the field that failed. `eval.json` has no ID field: setup stores the eval ID in `.malm/eval.lock.json`.
 
   </Accordion>
-  <Accordion title="Setup reports a lock conflict">
-    `SETUP_CONFLICT` means your `.malm/eval.lock.json` entry no longer matches the server.
-
-    1. Read the server's newer version first, so you don't overwrite it: `malm eval show --evaluation EVAL_ID`.
-    2. Remove that entry from `.malm/eval.lock.json`.
-    3. Run `malm eval setup --evaluation EVAL_ID`.
-
-    If the eval was deleted, remove the entry and run `malm eval setup` without `--evaluation` to create a new one.
-
-  </Accordion>
   <Accordion title="The source is rejected">
     Use an exact published version, like `{ "kind": "npm", "package": "example-cli", "version": "2.3.1" }`.
     Ranges, tags and Git URLs are refused.
@@ -40,7 +30,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
   </Accordion>
   <Accordion title="The local server doesn't start">
     Run `malm server status` and `malm server logs api`. Check that Docker has at least 6 GiB of memory.
-    See [Local server](/reference/local-server) for error codes.
+    See [Run the local server](/guides/local-server) and [Error codes](/reference/error-codes).
   </Accordion>
   <Accordion title="An error code I don't recognize">
     Look it up in [Error codes](/reference/error-codes). Each one says what to do next.

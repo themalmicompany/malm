@@ -16,6 +16,7 @@ import {
   analysisStatusSchema,
   checkpointReferenceSchema,
   controllerSavedReviewerSchema,
+  evalAgentSchema,
 } from '@malm/eval-contracts';
 import {
   analysisAnchorSchema,
@@ -45,6 +46,8 @@ export const analyses = malm
       source: typedJson(analysisStoredSourceSchema, 'analyses.source').notNull(),
       reviewer: typedJson(controllerSavedReviewerSchema, 'analyses.reviewer'),
       reviewer_index: integer('reviewer_index').notNull(),
+      /** The agent that runs this analysis, resolved once at admission from the served review models. */
+      reviewer_agent: typedJson(evalAgentSchema, 'analyses.reviewer_agent').notNull(),
       model_budget: typedJson(modelBudgetSchema, 'analyses.model_budget').notNull(),
       anchor: typedJson(analysisAnchorSchema, 'analyses.anchor'),
       output: typedJson(checkpointReferenceSchema, 'analyses.output'),

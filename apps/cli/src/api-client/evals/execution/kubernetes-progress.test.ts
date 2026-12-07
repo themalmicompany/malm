@@ -31,6 +31,7 @@ const status = {
     trials: 2,
   },
   trial_failures: [],
+  preparation_failure: null,
   trials: {
     queued: 1,
     preparing: 0,
@@ -347,4 +348,29 @@ test('watch does not wait on report readiness without an explicit cleanup wait',
       cwd: process.cwd(),
     },
   });
+});
+
+test('Kubernetes status fields name a failed preparation with its code, reason and next step', () => {
+  expect(
+    kubernetesStatusFields({
+      ...status,
+      preparation_failure: {
+        code: 'PREPARATION_INTERFACE_UNSUPPORTED',
+        message: 'Plugin evals cannot run here yet.',
+        next: 'Use a CLI eval.',
+      },
+    }).at(-1),
+  ).toStrictEqual([
+    'Preparation failed',
+    'PREPARATION_INTERFACE_UNSUPPORTED: Plugin evals cannot run here yet. Next: Use a CLI eval.',
+  ]);
+});
+
+test('a capacity wait renders its server explanation once, without a duplicate trial count', () => {
+  const message =
+    'waiting for machine capacity: 1 of 5 trials running; each trial reserves ~1.8 GiB of memory; memory is the limit — free memory or lower settings.concurrency.';
+  const held = { ...status, wait: { code: 'machine_capacity' as const, message, trials: 4 } };
+  expect(kubernetesProgressLine(held)).toContain(` · ${message}`);
+  expect(kubernetesProgressLine(held).endsWith('concurrency.')).toBe(true);
+  expect(kubernetesStatusFields(held).at(-1)).toStrictEqual(['Waiting', message]);
 });

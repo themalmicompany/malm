@@ -28,6 +28,7 @@ import {
   baseValues,
   gatewayValues,
   configuredValues,
+  storedRevisionValues,
   controllerValues,
   source,
   seedState,
@@ -144,6 +145,33 @@ describe('model gateway teardown', () => {
     },
   );
 
+  test('--claude-plan reset runs the controller preflight without a key', async () => {
+    await seedKubeconfig();
+    await seedState({ admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' } });
+    const respond = gatewayRespond();
+    const { calls, run } = runner((argv, history) => {
+      if (argv[1] === 'inspect' && argv.at(-1) === 'k3d-malm-agent-1') {
+        return {
+          code: 1,
+          stderr: 'Error response from daemon: No such container: k3d-malm-agent-1',
+        };
+      }
+      if (argv.includes(helmImage) && argv.includes('list')) {
+        return helmReleaseList('deployed');
+      }
+      return argv[1] === 'inspect' ? runningServer(argv) : respond(argv, history);
+    });
+
+    await expect(
+      serverReset({ yes: true, source, claudePlan: true }, { run }),
+    ).rejects.toMatchObject({
+      code: 'SERVER_CLUSTER_OUTDATED',
+    });
+    expect(
+      calls.filter((argv) => argv.includes(helmImage) && !argv.includes('list')),
+    ).toStrictEqual([]);
+  });
+
   test('keyed reset refuses stock AppArmor nodes before uninstalling', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     await seedKubeconfig();
@@ -258,8 +286,10 @@ describe('model gateway teardown', () => {
     ]);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
     expect(helmCalls).toStrictEqual([
-      helmCommand(source, [...baseValues, ...gatewayValues], { network: 'k3d-malm' }),
-      helmCommand(source, [...baseValues, ...configuredValues], {
+      helmCommand(source, [...baseValues, ...gatewayValues, ...storedRevisionValues], {
+        network: 'k3d-malm',
+      }),
+      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
         controller: controllerValues((await readServerState())?.controller_id),
@@ -420,7 +450,7 @@ describe('model gateway teardown', () => {
     expect(
       retry.calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade')),
     ).toStrictEqual([
-      helmCommand(source, [...baseValues, ...configuredValues], {
+      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
         controller: controllerValues(controllerId),
@@ -609,12 +639,14 @@ describe('model gateway teardown', () => {
         expect(
           calls.filter((argv) => argv.includes(helmImage) && argv.includes('/chart')),
         ).toStrictEqual([
-          helmCommand(source, [...baseValues, ...gatewayValues], { network: 'k3d-malm' }),
-          helmCommand(source, [...baseValues, ...gatewayValues], {
+          helmCommand(source, [...baseValues, ...gatewayValues, ...storedRevisionValues], {
+            network: 'k3d-malm',
+          }),
+          helmCommand(source, [...baseValues, ...gatewayValues, ...storedRevisionValues], {
             ...(needsReplacement ? { phase: 'replace' } : {}),
             network: 'k3d-malm',
           }),
-          helmCommand(source, [...baseValues, ...configuredValues], {
+          helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
             phase: 'upgrade',
             network: 'k3d-malm',
             controller: controllerValues(controllerId),

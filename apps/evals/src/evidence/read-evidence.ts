@@ -30,7 +30,7 @@ export const readTrialEvidence = async (executionDirectory: string, trial: Trial
       preparation,
       harbor: {
         status: record.status === 'queued' ? 'pending' : 'unavailable',
-        reason: 'No Harbor directory was recorded for this trial.',
+        reason: 'No runtime directory was recorded for this trial.',
       },
     };
   }
@@ -45,7 +45,7 @@ export const readTrialEvidence = async (executionDirectory: string, trial: Trial
       harbor: {
         status: record.status === 'running' ? 'pending' : 'unavailable',
         reason:
-          'The recorded Harbor directory is missing, inaccessible, or outside this execution.',
+          'The recorded runtime directory is missing, inaccessible, or outside this execution.',
       },
     };
   }

@@ -44,11 +44,8 @@ export const withAnalysisModelAttempt = async <T>(
       const active = await client.execute(sql`SELECT current_user='malm_gateway'
         AND status='active' AS live
         FROM malm.organizations WHERE id=${scope.org_id}`);
-      const reviewer = row.source.config.agents[row.reviewer_index];
-      const route = reviewer ? modelRouteForAgent(reviewer) : null;
+      const route = modelRouteForAgent(row.reviewer_agent);
       if (
-        !reviewer ||
-        !route ||
         !row.anchor ||
         row.anchor.trial_id !== scope.trial_id ||
         row.anchor.attempt !== scope.attempt ||
@@ -76,7 +73,7 @@ export const withAnalysisModelAttempt = async <T>(
           org_id: row.org_id,
           action_revision: 1,
           model_budget: row.model_budget,
-          config_snapshot: { agents: [reviewer] },
+          config_snapshot: { agents: [row.reviewer_agent] },
           selected_trials: [{ ...row.anchor, coding_agent_index: 0 }],
         }),
       );

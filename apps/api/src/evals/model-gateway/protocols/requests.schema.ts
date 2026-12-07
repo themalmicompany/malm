@@ -144,13 +144,46 @@ const customTool = z
       .optional(),
   })
   .strict();
-const responseTool = z.union([fn.extend({ type: z.literal('function') }), customTool]);
+const responseTool = z.union([
+  fn.extend({ type: z.literal('function'), defer_loading: z.boolean().optional() }),
+  customTool,
+]);
+// Client-executed tool discovery: Codex runs the search itself. Server-executed
+// (provider-hosted) search stays rejected because `execution` must be 'client'.
+const toolSearchTool = z
+  .object({
+    type: z.literal('tool_search'),
+    execution: z.literal('client'),
+    description: z.string().optional(),
+    parameters: z.record(z.string(), z.json()),
+  })
+  .strict();
 const namespaceTool = z
   .object({
     type: z.literal('namespace'),
     name: z.string().min(1),
     description: z.string().optional(),
     tools: z.array(responseTool).min(1).max(128),
+  })
+  .strict();
+const toolSearchCall = z
+  .object({
+    type: z.literal('tool_search_call'),
+    call_id: z.string(),
+    execution: z.literal('client'),
+    arguments: z.record(z.string(), z.json()),
+    id: z.string().optional(),
+    status: z.string().optional(),
+  })
+  .strict();
+const toolSearchOutput = z
+  .object({
+    type: z.literal('tool_search_output'),
+    call_id: z.string(),
+    execution: z.literal('client'),
+    tools: z.array(z.union([responseTool, namespaceTool])).max(128),
+    id: z.string().optional(),
+    status: z.string().optional(),
   })
   .strict();
 const additionalTools = z
@@ -193,6 +226,8 @@ export const responsesRequestSchema = z
             customOutput,
             reasoning,
             additionalTools,
+            toolSearchCall,
+            toolSearchOutput,
           ]),
         )
         .min(1)
@@ -201,7 +236,7 @@ export const responsesRequestSchema = z
     instructions: z.string().nullable().optional(),
     max_output_tokens: z.number().int().positive().optional(),
     tools: z
-      .array(z.union([responseTool, namespaceTool]))
+      .array(z.union([responseTool, namespaceTool, toolSearchTool]))
       .max(128)
       .optional(),
     tool_choice: z

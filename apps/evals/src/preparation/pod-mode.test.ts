@@ -16,26 +16,13 @@ vi.mock('node:child_process', () => ({
   spawn: host.spawn,
 }));
 
-const {
-  finishPreparationPod,
-  podPreparationObservation,
-  preparationPodContainersUnavailable,
-  preparationPodRunner,
-} = await import('./pod-mode.ts');
+const { finishPreparationPod, podPreparationObservation, preparationPodContainersUnavailable } =
+  await import('./pod-mode.ts');
 const { executePreparationDocker } = await import('./docker/runner.ts');
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
-});
-
-test('the coordinator selects pod mode explicitly and refuses unknown values', () => {
-  expect(preparationPodRunner({})).toBe('host');
-  expect(preparationPodRunner({ MALM_PREPARATION_CONTAINER_RUNNER: 'host' })).toBe('host');
-  expect(preparationPodRunner({ MALM_PREPARATION_CONTAINER_RUNNER: 'pod' })).toBe('pod');
-  expect(() => preparationPodRunner({ MALM_PREPARATION_CONTAINER_RUNNER: 'docker' })).toThrow(
-    'PREPARATION_POD_RUNNER_INVALID',
-  );
 });
 
 test('a pod-mode Docker step refuses with its stable code and no socket', async () => {

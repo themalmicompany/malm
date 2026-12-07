@@ -3,6 +3,7 @@ import {
   sha256Schema,
   trialSelectionSchema,
   evalAgentSchema,
+  reviewAgentsSchema,
   modelProviderSchema,
   modelOperationSchema,
   hostedEvalConfigSchema,
@@ -110,6 +111,7 @@ export const modelRowSchema = z.object({
 });
 export const controllerModelRowSchema = z.object({
   config_snapshot: hostedEvalConfigSchema,
+  review_agents: reviewAgentsSchema,
   live: z.boolean(),
   owned: z.boolean(),
   action_revision: z.number().int().positive(),

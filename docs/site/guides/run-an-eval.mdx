@@ -21,6 +21,8 @@ First [set up the eval](/guides/set-up-an-eval) and note its eval ID.
 
     Shows the trial count, the model allowance and anything blocking. Starts nothing.
 
+    The preview blocks with `MODEL_ACCESS_UNAVAILABLE` if the server has no trial controller or model gateway, and with `MODEL_NOT_ALLOWED` if an agent's model isn't one the server serves. For `MODEL_NOT_ALLOWED`, pick one of the models the preview says the server serves, run `malm eval setup` and preview again. For `MODEL_ACCESS_UNAVAILABLE`, see [Run the local server](/guides/local-server): a server created without a model key or `--claude-plan` can't run trials.
+
   </Step>
   <Step title="Run">
     ```bash
@@ -40,16 +42,32 @@ First [set up the eval](/guides/set-up-an-eval) and note its eval ID.
   </Step>
 </Steps>
 
+## Run on a Claude plan
+
+On a local server you can use a Claude Pro or Max plan instead of an API key.
+
+```bash
+malm server up --claude-plan
+claude setup-token
+malm plan connect claude --container-token   # paste the token on stdin
+malm plan status claude
+malm eval execute --evaluation EVAL_ID --claude-plan
+```
+
+The token is saved on this machine and is never printed. The plan is used by the eval's Claude Code agents, and the eval needs at least one. Codex and OpenCode agents in the same eval use their provider API keys on the server. Provider rate limits show up as `PLAN_RATE_LIMITED`; Malm doesn't cap plan runs. AI-reviewed expectations and analysis never use the plan: they run on any review model the server serves, from an Anthropic, OpenAI or DeepSeek key. With none of those keys, a plan run of an eval that has expectations, and analysis of a plan run, fail with `TRIAL_PLAN_REVIEW_UNSUPPORTED`.
+
 ## Options
 
-| Command or option           | What it does                           |
-| --------------------------- | -------------------------------------- |
-| `--trial <id>`              | Run only this trial. Repeat for more.  |
-| `--receipt <file>`          | Save a private receipt of the request. |
-| `--resume <file>`           | Retry a request whose answer was lost. |
-| `watch ... --once`          | Check once without waiting.            |
-| `malm execution trials ...` | List trials.                           |
-| `malm execution cancel ...` | Stop the execution.                    |
+| Command or option           | What it does                                         |
+| --------------------------- | ---------------------------------------------------- |
+| `--trial <id>`              | Run only this trial. Repeat for more.                |
+| `--receipt <file>`          | Save a private receipt of the request.               |
+| `--resume <file>`           | Retry a request whose answer was lost.               |
+| `watch ... --once`          | Check once without waiting.                          |
+| `malm execution trials ...` | List trials.                                         |
+| `malm execution cancel ...` | Stop the execution.                                  |
+| `malm execution grade ...`  | Grade saved evidence again, without rerunning tasks. |
+| `malm execution rerun ...`  | Rerun selected trials as new attempts.               |
 
 <Warning>
   If `execute` fails with no clear answer, don't start again. Retry with `--resume` and the receipt,

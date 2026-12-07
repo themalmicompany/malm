@@ -1,0 +1,69 @@
+{
+  "name": "claude-fail-call-limit",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "npm",
+    "package": "semver",
+    "version": "7.8.6"
+  },
+  "interface": {
+    "kind": "cli",
+    "command": "semver",
+    "readiness_args": ["1.2.3"]
+  },
+  "agents": [
+    {
+      "kind": "claude",
+      "model": "claude-sonnet-5-5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "ANTHROPIC_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": {
+      "kind": "env",
+      "from_env": "ANTHROPIC_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "too-many-calls",
+      "prompt": "Run `semver 1.2.3`, then `semver 1.2.4`, then `semver 2.0.0`, each as its own command from the working directory. Report the three outputs.",
+      "requirements": [
+        {
+          "id": "semver-output",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["semver"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "one-call-only",
+          "kind": "call-limit",
+          "max_calls": 1
+        }
+      ]
+    }
+  ]
+}

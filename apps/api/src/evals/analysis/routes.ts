@@ -23,6 +23,7 @@ import {
 } from './analysis.schema.ts';
 import {
   admitAnalysis,
+  analysisReviewer,
   cancelAnalysis,
   analysisOverview,
   previewAnalysis,
@@ -52,6 +53,7 @@ export const analysisRoutes = (
   store: ObjectStore,
   bucket: string,
   browserReport?: BrowserReportAccess,
+  reviewModels?: readonly string[],
 ) => {
   const base = '/v1/orgs/:orgId/executions/:executionId/analyses';
   const analysisBase = '/v1/orgs/:orgId/analyses/:analysisId';
@@ -122,9 +124,30 @@ export const analysisRoutes = (
       const ready = await withTenant(request, (client, org) =>
         selectReadyAnalysis(client, org.id, params.evaluationId, params.executionId),
       );
-      return previewReadyAnalysis(ready.config, query.reviewer_index, ready);
+      const analyst = await withTenant(request, (client, org) =>
+        analysisReviewer(
+          client,
+          org.id,
+          params.executionId,
+          ready.config,
+          query.reviewer_index,
+          reviewModels,
+        ),
+      );
+      return previewReadyAnalysis(ready.config, query.reviewer_index, ready, analyst);
     }
+    const params = await executionParams(request);
     const selected = await source(request, reply);
+    const analyst = await withTenant(request, (client, org) =>
+      analysisReviewer(
+        client,
+        org.id,
+        params.executionId,
+        selected.config,
+        query.reviewer_index,
+        reviewModels,
+      ),
+    );
     const transfer = requestTransferSignal(request, reply);
     try {
       const selection = await selectAnalysisInventory(store, bucket, selected, transfer.signal);
@@ -132,6 +155,7 @@ export const analysisRoutes = (
         selected,
         query.reviewer_index,
         query.include_inventory ? selection.inventory : undefined,
+        analyst,
       );
     } finally {
       transfer.close();
@@ -232,8 +256,22 @@ export const analysisRoutes = (
         selected = storedReadySource(ready.config, ready.selection, ready.rows, ready.scope);
       }
     }
-    const result = await withTenant(request, (client, org) =>
-      admitAnalysis(client, org.id, selected, body, selection),
+    const result = await withTenant(request, async (client, org) =>
+      admitAnalysis(
+        client,
+        org.id,
+        selected,
+        body,
+        selection,
+        await analysisReviewer(
+          client,
+          org.id,
+          params.executionId,
+          selected.config,
+          body.reviewer_index,
+          reviewModels,
+        ),
+      ),
     );
     return reply.code(202).send(result);
   });

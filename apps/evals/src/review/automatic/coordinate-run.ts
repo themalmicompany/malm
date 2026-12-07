@@ -118,7 +118,7 @@ export const createAutomaticJudgeCoordinator = (input: {
       if (requests.size) {
         stop(
           new Error(
-            'Harbor ended with unreleased model admissions. Prior work must be stopped and credentials verified before recovery.',
+            'The runtime ended with unreleased model admissions. Prior work must be stopped and credentials verified before recovery.',
           ),
         );
       }

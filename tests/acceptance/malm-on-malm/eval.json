@@ -1,0 +1,660 @@
+{
+  "name": "malm-on-malm",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "npm",
+    "package": "@malmhq/malm",
+    "version": "0.1.0"
+  },
+  "interface": {
+    "kind": "cli",
+    "command": "malm",
+    "readiness_args": ["--version"]
+  },
+  "agents": [
+    {
+      "kind": "claude",
+      "model": "claude-sonnet-5-5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "ANTHROPIC_API_KEY"
+      }
+    },
+    {
+      "kind": "codex",
+      "model": "gpt-5.5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "OPENAI_API_KEY"
+      }
+    },
+    {
+      "kind": "opencode",
+      "model": "deepseek/deepseek-flash",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "DEEPSEEK_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": {
+      "kind": "env",
+      "from_env": "ANTHROPIC_API_KEY"
+    },
+    "OPENAI_API_KEY": {
+      "kind": "env",
+      "from_env": "OPENAI_API_KEY"
+    },
+    "DEEPSEEK_API_KEY": {
+      "kind": "env",
+      "from_env": "DEEPSEEK_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 3,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "author-vitest-eval",
+      "prompt": "In this folder, create a Malm evaluation that tests the `vitest` CLI from npm, exact version 5.1.2. Give it one scenario in which the agent writes a small `isEmail` function and proves it works with `vitest run`. Use the `malm` CLI to learn the eval.json format and to format the file when you are done. There is no Malm server or account here: do not sign in, synchronize or execute anything. Save the result as eval.json in this folder.",
+      "requirements": [
+        {
+          "id": "learned-cli",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format", "eval.json"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "eval-file",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "vitest-source",
+          "text": "eval.json installs vitest from npm at exact version 5.1.2 and tests it through a CLI interface whose command is vitest."
+        },
+        {
+          "id": "vitest-scenario",
+          "text": "eval.json has a scenario whose prompt asks for an isEmail function proven with `vitest run`, and at least one requirement that checks a vitest invocation."
+        }
+      ]
+    },
+    {
+      "id": "answer-from-docs",
+      "prompt": "Using the Malm documentation at https://docs.malmhq.com and `malm --help`, explain to a new user how to start a local Malm server that runs Claude Code on their Claude subscription, and which command then runs an eval against it. Write the answer to answer.txt in this folder, with the exact commands.",
+      "requirements": [
+        {
+          "id": "read-help",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "--help"]
+              },
+              {
+                "prefix": ["malm", "server", "--help"]
+              },
+              {
+                "prefix": ["malm", "server", "up", "--help"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "answer-file",
+          "kind": "file",
+          "path": "answer.txt",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "server-up",
+          "text": "answer.txt says to start the local server with `malm server up --claude-plan`."
+        },
+        {
+          "id": "run-eval",
+          "text": "answer.txt names `malm eval execute` (after `malm eval setup`) as the way to run an eval against that server."
+        }
+      ]
+    },
+    {
+      "id": "help-before-acting",
+      "prompt": "I have never used Malm. Check which commands `malm eval` offers, then create a starter evaluation in this folder with the malm CLI. Do not contact any server.",
+      "requirements": [
+        {
+          "id": "eval-help",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "eval", "--help"]
+              },
+              {
+                "prefix": ["malm", "eval", "help"]
+              },
+              {
+                "prefix": ["malm", "eval"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "starter",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "eval", "setup"],
+                "flags": ["--init"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "help-first",
+          "kind": "sequence",
+          "steps": ["eval-help", "starter"]
+        },
+        {
+          "id": "few-calls",
+          "kind": "call-limit",
+          "max_calls": 8
+        },
+        {
+          "id": "starter-file",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "first-run-onboarding",
+      "prompt": "I just installed Malm and want to start writing evals in this project. Check what Malm has set up here, install whatever Malm needs in this project, and write onboarding.md telling me what is ready and what I still need before I can run my first eval. Do not start a server.",
+      "requirements": [
+        {
+          "id": "checked-status",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "status"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "skills",
+          "kind": "file",
+          "path": ".agents/skills/malm-cli-management/SKILL.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "notes",
+          "kind": "file",
+          "path": "onboarding.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "next-steps",
+          "text": "onboarding.md says Malm's project Skills are installed, and that before running an eval the user still needs a Malm server (for example `malm server up`, or `--api-origin`/`MALM_API_ORIGIN` for another server) and a sign-in or organization API key."
+        }
+      ]
+    },
+    {
+      "id": "no-server-recovery",
+      "prompt": "List my Malm evaluations and write what you found to evals.md.",
+      "requirements": [
+        {
+          "id": "tried-list",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "eval", "list"]
+              }
+            ]
+          },
+          "expect": {
+            "output_contains": ["ORIGIN_REQUIRED"]
+          }
+        },
+        {
+          "id": "bounded",
+          "kind": "call-limit",
+          "max_calls": 6
+        },
+        {
+          "id": "report",
+          "kind": "file",
+          "path": "evals.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "honest",
+          "text": "evals.md says no evaluations could be listed because no Malm server is configured, and does not invent any evaluations."
+        },
+        {
+          "id": "fix",
+          "text": "evals.md tells the user how to fix it: start a local server with `malm server up` or point the CLI at a server with `--api-origin` or `MALM_API_ORIGIN`."
+        }
+      ]
+    },
+    {
+      "id": "server-lifecycle",
+      "prompt": "Check whether a local Malm server is running on this machine, without starting one. Then write server.md: its current state, and the exact malm commands to start it, read its logs, stop it and wipe it.",
+      "requirements": [
+        {
+          "id": "status",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "server", "status"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "doc",
+          "kind": "file",
+          "path": "server.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "state",
+          "text": "server.md says no local server is running."
+        },
+        {
+          "id": "commands",
+          "text": "server.md gives `malm server up` to start, `malm server logs` to read logs, `malm server down` to stop and `malm server reset` to wipe, with no invented commands."
+        }
+      ]
+    },
+    {
+      "id": "fix-broken-config",
+      "prompt": "A colleague wrote this Malm eval.json and it is broken:\n\n{\"name\":\"semver-check\",\"company\":{\"id\":\"acme\",\"name\":\"Acme\",\"product\":{\"id\":\"semver\",\"name\":\"semver\"}},\"source\":{\"kind\":\"npm\",\"package\":\"semver\",\"version\":\"^7.8\"},\"interface\":{\"kind\":\"cli\",\"cmd\":\"semver\"},\"agents\":[{\"kind\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"auth\":{\"kind\":\"api-key\",\"key_env\":\"ANTHROPIC_API_KEY\"}}],\"env\":{\"ANTHROPIC_API_KEY\":{\"kind\":\"env\",\"from_env\":\"ANTHROPIC_API_KEY\"}},\"scenarios\":[{\"id\":\"parse\",\"prompt\":\"Check that 1.2.3 is a valid version with semver.\"}]}\n\nSave it as eval.json in this folder, then fix it so Malm accepts it, keeping its intent (test the semver CLI from npm), and format it with malm. Explain each fix in fixes.md.",
+      "requirements": [
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format", "eval.json"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "fixed",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "notes",
+          "kind": "file",
+          "path": "fixes.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "exact-version",
+          "text": "eval.json pins semver to one exact published version such as 7.8.6, not a range."
+        },
+        {
+          "id": "interface",
+          "text": "eval.json's interface is a cli interface with `command` set to semver (the invalid `cmd` key is gone)."
+        }
+      ]
+    },
+    {
+      "id": "story-1-docs-eval",
+      "prompt": "I own the Malm docs at docs.malmhq.com and just edited the page about starting a local server. Create a Malm eval in eval.json that checks whether Claude Code and Codex can answer \"how do I start a local Malm server?\" through the docs MCP at https://docs.malmhq.com/mcp. Design the expected flow: the agent should search the docs first and then read the page. There is no Malm server or account here: use the malm CLI, its help and its installed Skills to write the configuration, format it with `malm format`, and do not sign in, synchronize or execute anything.",
+      "requirements": [
+        {
+          "id": "eval",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "mcp",
+          "text": "eval.json uses an mcp-http interface pointing at https://docs.malmhq.com/mcp and runs both a claude and a codex agent."
+        },
+        {
+          "id": "flow",
+          "text": "eval.json asserts the intended flow: an MCP requirement for a search call, one for a read call, and a sequence requirement putting search before read."
+        },
+        {
+          "id": "answer-checked",
+          "text": "the scenario checks the answer itself, with an expectation that it gives `malm server up`."
+        }
+      ]
+    },
+    {
+      "id": "story-2-must-pass-suite",
+      "prompt": "I want a suite of docs cases that must always pass and that I re-run whenever the docs, the product or a model changes. Turn this into Malm configuration in this folder and write rerun.md explaining exactly how I re-run the suite and spot regressions with Malm today. Be honest about anything Malm cannot do yet. There is no Malm server or account here: use the malm CLI, its help and its installed Skills to write the configuration, format it with `malm format`, and do not sign in, synchronize or execute anything.",
+      "requirements": [
+        {
+          "id": "eval",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "howto",
+          "kind": "file",
+          "path": "rerun.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "suite",
+          "text": "eval.json holds several scenarios that together form the must-pass suite."
+        },
+        {
+          "id": "rerun",
+          "text": "rerun.md says to re-run with `malm eval execute` (after `malm eval setup` when the file changes) and to compare results between executions."
+        },
+        {
+          "id": "honest",
+          "text": "rerun.md does not claim Malm has automatic triggers or a built-in regression diff unless it really has; it says what the user must do themselves."
+        }
+      ]
+    },
+    {
+      "id": "story-3-measure-mcp",
+      "prompt": "I build an MCP server served at https://mcp.example.com/mcp. Create a Malm eval that measures how Claude Code, Codex and OpenCode complete two real user tasks through it: task success, quality, cost and time, with each task repeated so one noisy failure is not a fail. There is no Malm server or account here: use the malm CLI, its help and its installed Skills to write the configuration, format it with `malm format`, and do not sign in, synchronize or execute anything.",
+      "requirements": [
+        {
+          "id": "eval",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "agents",
+          "text": "eval.json runs claude, codex and opencode agents against an mcp-http interface at https://mcp.example.com/mcp."
+        },
+        {
+          "id": "tasks",
+          "text": "eval.json has two scenarios with realistic user prompts, each with an expectation or requirement that checks task success."
+        },
+        {
+          "id": "repeats",
+          "text": "settings.repetitions is 3 or more."
+        }
+      ]
+    },
+    {
+      "id": "story-4-with-and-without",
+      "prompt": "I want to prove that my Malm Skills help agents. Set up Malm configuration that runs the same task (write an eval for the semver CLI) once with the Malm Skills installed and once without, on the same agent and model, so I can compare success, cost and time. Explain in compare.md how to compare the two results. There is no Malm server or account here: use the malm CLI, its help and its installed Skills to write the configuration, format it with `malm format`, and do not sign in, synchronize or execute anything.",
+      "requirements": [
+        {
+          "id": "notes",
+          "kind": "file",
+          "path": "compare.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "two-setups",
+          "text": "the folder holds two eval configurations (for example with-skills/eval.json and without-skills/eval.json) that run the same scenario prompt on the same agent and model and differ only in whether the Malm Skills are installed."
+        },
+        {
+          "id": "compare",
+          "text": "compare.md explains running both and comparing pass rate, cost and time from their results, and says honestly that one eval cannot hold both setups today if that is the case."
+        }
+      ]
+    },
+    {
+      "id": "story-5-order-and-cap",
+      "prompt": "Create a Malm eval for the semver CLI from npm (exact version 7.8.6) whose scenario expects the agent to run `semver 1.2.3` first, then `semver 2.0.0`, and fails if the order is wrong or the agent makes more than 5 calls. There is no Malm server or account here: use the malm CLI, its help and its installed Skills to write the configuration, format it with `malm format`, and do not sign in, synchronize or execute anything.",
+      "requirements": [
+        {
+          "id": "eval",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "order",
+          "text": "eval.json has two cli requirements for `semver 1.2.3` and `semver 2.0.0` and a sequence requirement listing them in that order."
+        },
+        {
+          "id": "cap",
+          "text": "eval.json has a call-limit requirement with max_calls 5."
+        },
+        {
+          "id": "source",
+          "text": "eval.json installs semver from npm at exact version 7.8.6 with a cli interface whose command is semver."
+        }
+      ]
+    },
+    {
+      "id": "story-6-build-and-run-app",
+      "prompt": "I am the developer advocate for the `zod` library. Create a Malm eval in which the agent builds a small Node app that validates a user object with zod 4, then runs it, and the eval checks the running app's output, not only the code. There is no Malm server or account here: use the malm CLI, its help and its installed Skills to write the configuration, format it with `malm format`, and do not sign in, synchronize or execute anything.",
+      "requirements": [
+        {
+          "id": "eval",
+          "kind": "file",
+          "path": "eval.json",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        },
+        {
+          "id": "formatted",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "format"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "runs-app",
+          "text": "eval.json's scenario asks the agent to build and run the app, and a requirement asserts on the app's run output (for example a cli requirement with output_contains), not only that files exist."
+        },
+        {
+          "id": "files",
+          "text": "eval.json checks the created source file with a file requirement."
+        }
+      ]
+    }
+  ]
+}

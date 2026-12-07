@@ -164,7 +164,7 @@ export const readCodexCallObservations = async (
     const missing = allCalls.filter((call) => !native.anchoredCallIds.has(call.tool_call_id));
     if (missing.length) {
       observations.limitations.push(
-        'Some Harbor task calls could not be anchored to native Codex history; MCP call coverage is incomplete.',
+        'Some task calls could not be anchored to native Codex history; MCP call coverage is incomplete.',
       );
     }
     observations.call_coverage =

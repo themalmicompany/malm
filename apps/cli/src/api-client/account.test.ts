@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { accountIdentitySchema } from '@malm/contracts';
 import type * as Client from './client.ts';
 import { ApiHttpError, requestApiJson } from './client.ts';
-import { CliError } from '../errors.ts';
+import { CliError, cliErrors } from '../errors.ts';
 import {
   accountGuidance,
   accountOptionArguments,
@@ -24,6 +24,7 @@ const boundary = vi.hoisted(() => ({
   identity: vi.fn<typeof Client.readIdentity>(),
   credential: vi.fn<(name: string) => Promise<unknown>>(),
   save: vi.fn<(name: string, value: string) => Promise<void>>(),
+  probe: vi.fn<() => Promise<void>>(),
   remove: vi.fn<(name: string) => Promise<boolean>>(),
   builtIn: vi.fn(),
   refresh: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('../credentials/credentials.ts', () => ({
   readCredentialProfile: boundary.credential,
   writeCredentialProfile: boundary.save,
   removeCredentialProfile: boundary.remove,
+  assertCredentialStoreUsable: boundary.probe,
 }));
 vi.mock('./device-login.ts', () => ({
   builtInDeviceLogin: boundary.builtIn,
@@ -81,7 +83,13 @@ let home: string;
 beforeEach(async () => {
   vi.clearAllMocks();
   // Implementations set by one test must not carry into the next.
-  for (const mock of [boundary.save, boundary.remove, boundary.refresh, boundary.revoke]) {
+  for (const mock of [
+    boundary.probe,
+    boundary.save,
+    boundary.remove,
+    boundary.refresh,
+    boundary.revoke,
+  ]) {
     mock.mockReset();
   }
   vi.stubEnv('MALM_API_KEY', 'fixture-only-key');
@@ -731,6 +739,36 @@ test('a failed whoami after the exchange ends the issued family', async () => {
   expect(boundary.revoke).toHaveBeenCalledExactlyOnceWith(builtInOrigin, 'mcli_rt_login');
 });
 
+test('logout removes a stored API key without a server call and a second logout reports signed out already', async () => {
+  vi.stubEnv('MALM_API_KEY', undefined);
+  const profiles = new Map<string, string>([
+    [
+      profileName(),
+      JSON.stringify({
+        schema_version: 1,
+        origin: builtInOrigin,
+        organization_id: id,
+        api_key: 'malm_fixture_key',
+      }),
+    ],
+  ]);
+  boundary.credential.mockImplementation((name: string) =>
+    Promise.resolve({ status: 'available', value: profiles.get(name) }),
+  );
+  boundary.remove.mockImplementation((name: string) => Promise.resolve(profiles.delete(name)));
+  expect(await logoutAccount(builtInOptions)).toStrictEqual({
+    profile: 'built-in',
+    signed_out: true,
+  });
+  expect(profiles.size).toBe(0);
+  expect(boundary.revoke).not.toHaveBeenCalled();
+  await expect(whoAmI(builtInOptions)).rejects.toMatchObject({ code: 'CREDENTIAL_UNAVAILABLE' });
+  expect(await logoutAccount(builtInOptions)).toStrictEqual({
+    profile: 'built-in',
+    signed_out: false,
+  });
+});
+
 test('logout revokes the built-in family before removing the profile', async () => {
   vi.stubEnv('MALM_API_KEY', undefined);
   boundary.credential.mockResolvedValue({
@@ -943,6 +981,34 @@ test('logout on the local profile revokes and removes the recorded origin entry'
   );
   expect(boundary.revoke).toHaveBeenCalledExactlyOnceWith(localOrigin, 'mcli_rt_fixture');
   expect(boundary.remove).toHaveBeenCalledExactlyOnceWith(profileEntryName(localOrigin, 'local'));
+});
+
+test('login checks the credential store before the browser step', async () => {
+  vi.stubEnv('MALM_API_KEY', undefined);
+  boundary.probe.mockRejectedValue(cliErrors.credentialStoreUnavailable());
+  await expect(loginAccount(builtInOptions, vi.fn())).rejects.toMatchObject({
+    code: 'CREDENTIAL_STORE_UNAVAILABLE',
+  });
+  expect(boundary.builtIn).not.toHaveBeenCalled();
+});
+
+test('MALM_API_ORIGIN may name a loopback http origin; --api-origin still needs the flag', async () => {
+  vi.stubEnv('MALM_API_ORIGIN', 'http://127.0.0.1:3100');
+  await expect(
+    accountOptionArguments({ profile: 'default', allowLoopbackHttp: false }),
+  ).resolves.toContain('http://127.0.0.1:3100');
+  vi.stubEnv('MALM_API_ORIGIN', undefined);
+  await expect(
+    accountOptionArguments({
+      apiOrigin: 'http://127.0.0.1:3100',
+      profile: 'default',
+      allowLoopbackHttp: false,
+    }),
+  ).rejects.toMatchObject({ code: 'ORIGIN_INVALID' });
+  vi.stubEnv('MALM_API_ORIGIN', 'http://example.com');
+  await expect(
+    accountOptionArguments({ profile: 'default', allowLoopbackHttp: false }),
+  ).rejects.toMatchObject({ code: 'ORIGIN_INVALID' });
 });
 
 test('MALM_API_ORIGIN wins over a recorded local server origin', async () => {

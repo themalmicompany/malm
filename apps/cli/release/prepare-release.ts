@@ -117,14 +117,14 @@ const runRelease = async ({
     const binary = join(verificationDirectory, 'node_modules', '.bin', 'malm');
     const { stdout: versionOutput } = await exec(binary, ['--version'], { cwd: root });
     // Without a TTY the CLI emits its JSON envelope, which carries the version
-    // as the help text; interactive terminals print the bare version.
+    // under `version`; interactive terminals print the bare version.
     const expectedVersion = packageJson.version ?? '';
     const reportedVersion = (() => {
       const text = versionOutput.trim();
       try {
         const envelope = cliVersionEnvelopeSchema.safeParse(JSON.parse(text));
-        if (envelope.success && envelope.data.data?.help !== undefined) {
-          return envelope.data.data.help.trim();
+        if (envelope.success && envelope.data.data?.version !== undefined) {
+          return envelope.data.data.version;
         }
       } catch {
         // Not JSON; fall through to the bare version.

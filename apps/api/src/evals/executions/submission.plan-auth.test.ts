@@ -1,9 +1,21 @@
 import { expect, test } from 'vitest';
 import { ApiError } from '@malm/contracts';
+import type { EvalAgent } from '@malm/eval-contracts';
 import { executions } from '../database/tables/executions.ts';
 import { assertPlanAuthSubmission } from './submission.ts';
 
-const claude = [{ kind: 'claude' }];
+const agent = {
+  kind: 'claude' as const,
+  model: 'claude-sonnet-5-5',
+  auth: { kind: 'api-key' as const, key_env: 'ANTHROPIC_API_KEY' },
+};
+const claude = [agent];
+const scenarios = [{}];
+const mixed = (agents: EvalAgent[]) => ({
+  agents,
+  scenarios,
+  settings: { repetitions: 1, concurrency: 30 },
+});
 const plan = { auth: { method: 'claude-plan' as const } };
 
 const rejection = (run: () => unknown) => {
@@ -18,15 +30,21 @@ const rejection = (run: () => unknown) => {
   throw new Error('Expected a plan auth rejection.');
 };
 
+const served = ['claude-sonnet-5-5'];
+
 test('a plan submission is refused while the local setting is off', () => {
-  expect(rejection(() => assertPlanAuthSubmission(plan, false, { agents: claude }))).toStrictEqual(
-    'TRIAL_PLAN_UNSUPPORTED',
-  );
+  expect(
+    rejection(() => assertPlanAuthSubmission(plan, false, { agents: claude, scenarios }, served)),
+  ).toStrictEqual('TRIAL_PLAN_UNSUPPORTED');
 });
 
-test('a plan submission is accepted on a local server with one Claude agent', () => {
-  expect(assertPlanAuthSubmission(plan, true, { agents: claude })).toStrictEqual(true);
-  expect(assertPlanAuthSubmission({}, true, { agents: claude })).toStrictEqual(false);
+test('a plan submission is accepted on a local server with a Claude agent', () => {
+  expect(assertPlanAuthSubmission(plan, true, { agents: claude, scenarios }, [])).toStrictEqual(
+    true,
+  );
+  expect(assertPlanAuthSubmission({}, true, { agents: claude, scenarios }, [])).toStrictEqual(
+    false,
+  );
 });
 
 test('the stored row carries only a plan flag, never a credential', () => {
@@ -37,10 +55,44 @@ test('the stored row carries only a plan flag, never a credential', () => {
   ).toStrictEqual([]);
 });
 
-test('plan auth is refused with another agent shape', () => {
-  for (const agents of [[{ kind: 'codex' }], [{ kind: 'claude' }, { kind: 'claude' }]] as const) {
-    expect(rejection(() => assertPlanAuthSubmission(plan, true, { agents: agents }))).toStrictEqual(
-      'TRIAL_PLAN_UNSUPPORTED',
-    );
+test('plan auth needs a Claude agent but allows others beside it, repeated or not', () => {
+  const codex = { ...agent, kind: 'codex' as const };
+  const opencode = { ...agent, kind: 'opencode' as const };
+  for (const agents of [
+    [agent, codex, opencode],
+    [agent, agent],
+    [codex, agent],
+  ]) {
+    // Concurrency 30 per agent: no cap may depend on a plan run.
+    expect(assertPlanAuthSubmission(plan, true, mixed(agents), served)).toStrictEqual(true);
   }
+  for (const agents of [[codex], [codex, opencode]]) {
+    expect(
+      rejection(() => assertPlanAuthSubmission(plan, true, { agents, scenarios }, served)),
+    ).toStrictEqual('TRIAL_PLAN_UNSUPPORTED');
+  }
+});
+
+test('reviewed expectations on plan auth run on any served review model', () => {
+  const reviewed = [{ expectations: [{ id: 'a', text: 'b' }] }];
+  const config = { agents: claude, scenarios: reviewed };
+  expect(rejection(() => assertPlanAuthSubmission(plan, true, config, []))).toStrictEqual(
+    'TRIAL_PLAN_REVIEW_UNSUPPORTED',
+  );
+  for (const models of [['gpt-5.5'], ['deepseek-flash'], served, undefined]) {
+    expect(assertPlanAuthSubmission(plan, true, config, models)).toStrictEqual(true);
+  }
+  expect(assertPlanAuthSubmission({}, true, config, [])).toStrictEqual(false);
+});
+
+test('the refusal names the keys that add a review model', () => {
+  const config = { agents: claude, scenarios: [{ expectations: [{ id: 'a', text: 'b' }] }] };
+  expect(() => assertPlanAuthSubmission(plan, true, config, [])).toThrow(
+    'malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set',
+  );
+});
+
+test('the stored row carries the reviewer resolved at submission', () => {
+  expect(executions.review_agents.columnType).toStrictEqual('PgCustomColumn');
+  expect(executions.review_agents.notNull).toStrictEqual(true);
 });

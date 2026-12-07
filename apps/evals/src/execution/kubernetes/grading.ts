@@ -130,6 +130,7 @@ try {
           execution_id: assigned.execution_id,
           execution_sha256: assigned.execution_sha256,
           request_id: input.scope.request_id,
+          reviewer: input.reviewer,
           trials: [
             { ...input.revision, trial_sha256: trial.sha256, source_state: attempt.judge_state },
           ],

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { executionResourcesSchema } from '../../execution.schema.ts';
 
 // Reserve host threads for concurrent Docker clients and interrupted evidence export.
-const processLimits = { cpu_millis: 500, memory_mib: 768, pids: 192 };
-const mainLimits = { cpu_millis: 500, memory_mib: 1024, pids: 64 };
+export const processLimits = { cpu_millis: 500, memory_mib: 768, pids: 192 };
+export const mainLimits = { cpu_millis: 500, memory_mib: 1024, pids: 64 };
 export const taskPidLimit = (concurrency: number) =>
   processLimits.pids + mainLimits.pids * concurrency;
 

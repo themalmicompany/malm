@@ -9,6 +9,10 @@ import { harborExceptionSchema } from './trial-failure.schema.ts';
 const maximumMessage = 448;
 const next =
   'Inspect the retained task evidence for this trial, then retry the execution if its outcome is still needed.';
+const authRejection =
+  /(?:api_error_status"?\s*[:=]\s*|Failed to authenticate\. API Error: )(401|403)\b/u;
+const authNext =
+  'Set a valid model key and run malm server down and malm server up, or reconnect the Claude plan with malm plan connect claude --container-token. Retrying will not help.';
 const commandEcho = /^Command failed \(exit \d+\): /u;
 
 /** Keep one bounded, control-free line so recorded driver text cannot forge a log line. */
@@ -49,6 +53,16 @@ export const trialExecutionFailureCause = (input: {
   const redact = (value: string) => redactSecrets(value, input.secrets ?? []);
   const exception = harborExceptionSchema.safeParse(input.exception);
   if (exception.success) {
+    // Claude reports a provider rejection only as a status inside its result stream.
+    const rejected = authRejection.exec(redact(exception.data.exception_message ?? ''))?.[1];
+    if (rejected) {
+      return {
+        code:
+          rejected === '401' ? 'MODEL_PROVIDER_AUTH_REJECTED' : 'MODEL_PROVIDER_PERMISSION_DENIED',
+        message: `The model provider rejected the trial's credentials (HTTP ${rejected}).`,
+        next: authNext,
+      };
+    }
     const type = controlStripped(redact(exception.data.exception_type));
     const detail = boundedDiagnostic(exception.data.exception_message ?? '', redact);
     const prefix = type ? `${type}: ` : '';

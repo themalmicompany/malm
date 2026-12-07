@@ -15,6 +15,7 @@ import {
 } from './runtime.schema.ts';
 import { trialLaunchIntentSchema, trialPodIdentitySchema } from './ownership.schema.ts';
 import { trialModelCredentialSchema } from './assignment.schema.ts';
+import { evalAgentSchema } from '../../config/eval-agent.schema.ts';
 
 export const controllerSavedTrialHeadSchema = controllerActionClaimSchema
   .extend({
@@ -164,6 +165,8 @@ export const controllerSavedGradeInvocationSchema = controllerSavedInvocationSch
 export const controllerSavedJudgeInvocationSchema = controllerSavedInvocationSchema
   .safeExtend({
     protocol: z.literal('controller_saved_judge_v1'),
+    /** The reviewing agent resolved at submission; may differ from the trial's agent. */
+    reviewer: evalAgentSchema,
     placement: controllerReviewerPlacementSchema,
     python: z.string().startsWith('/').max(4096),
     model_base_url: trialModelCredentialSchema.shape.base_url,

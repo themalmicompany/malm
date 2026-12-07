@@ -12,12 +12,7 @@ import { evaluationRuntimeFile } from '../../runtime-file.ts';
 import { executePreparationDocker as execute } from '../docker/runner.ts';
 import { currentPreparationDocker } from '../docker/context.ts';
 import { preparationPodRegistryHost } from '../pod-mode.ts';
-import {
-  imageExists,
-  readRuntimeImages,
-  requireRuntimeImage,
-  selectRuntimeImage,
-} from './runtime-images.ts';
+import { imageExists, readRuntimeImages, selectRuntimeImage } from './runtime-images.ts';
 import { cliRecorderMetadata } from './cli-recorder.ts';
 
 const platform = (): 'linux/amd64' | 'linux/arm64' =>
@@ -64,21 +59,17 @@ export const ensureRuntimeImage = async (
       'agent',
       config.agents.map((agent) => configureEvaluationAgent(agent).installation.id),
     );
-    if (context.runner === 'pod') {
-      // Every deploy already pushes and verifies these images by digest, and the
-      // run pod pulls its image from the cluster, so there is no local image to
-      // inspect here. Cloud and k3d differ only in the published host.
-      return {
-        kind: 'docker',
-        image: runtimeRegistryReference(preparationPodRegistryHost(), image.image_id),
-        image_id: image.image_id,
-        platform: catalog.platform,
-        working_directory: '/workspace',
-        agent_installations: image.installations,
-      };
-    }
-    await requireRuntimeImage(image);
-    return inspectRuntime(image.image_id, image.installations);
+    // Every deploy already pushes and verifies these images by digest, and the
+    // run pod pulls its image from the cluster, so there is no local image to
+    // inspect here. Cloud and k3d differ only in the published host.
+    return {
+      kind: 'docker',
+      image: runtimeRegistryReference(preparationPodRegistryHost(), image.image_id),
+      image_id: image.image_id,
+      platform: catalog.platform,
+      working_directory: '/workspace',
+      agent_installations: image.installations,
+    };
   }
   const { image, agentInstallations, recipe, readiness, recorder } =
     await runtimeImageRecipe(config);

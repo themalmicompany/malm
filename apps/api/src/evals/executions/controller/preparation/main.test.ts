@@ -3,6 +3,7 @@ import { basename } from 'node:path';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import { openDatabase } from '../../../../database/connection.ts';
 import { createObjectStore } from '@malm/object-storage';
+import { ChildPodError } from '../runtime/child-pod.ts';
 import {
   controllerExecutionActionSchema,
   controllerPreparationObservationSchema,
@@ -16,6 +17,7 @@ import {
 } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import type * as Diagnostics from '../diagnostics.ts';
+import type * as ChildPod from '../runtime/child-pod.ts';
 
 const host = vi.hoisted(() => ({
   readWork: vi.fn(),
@@ -24,6 +26,8 @@ const host = vi.hoisted(() => ({
   uncertain: vi.fn(),
   fail: vi.fn(),
   commit: vi.fn(),
+  findReusable: vi.fn(),
+  reuse: vi.fn(),
   pinnedRuntime: vi.fn(),
   runChild:
     vi.fn<
@@ -57,6 +61,8 @@ vi.mock('../actions/ownership.ts', () => ({
   markControllerActionUncertain: host.uncertain,
   failControllerPreparation: host.fail,
   commitControllerPreparation: host.commit,
+  findReusableControllerPreparation: host.findReusable,
+  reuseControllerPreparation: host.reuse,
 }));
 vi.mock('../release.ts', () => ({
   pinnedControllerRuntime: host.pinnedRuntime,
@@ -72,7 +78,10 @@ vi.mock('./builder.ts', () => ({
   readBuilderExport: () => host.optionalFact('builder-export.json'),
   validateBuilderArchive: host.validateArchive,
 }));
-vi.mock('../runtime/child-pod.ts', () => ({ recoverPreparationPod: host.recoverPod }));
+vi.mock('../runtime/child-pod.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof ChildPod>()),
+  recoverPreparationPod: host.recoverPod,
+}));
 vi.mock('../diagnostics.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof Diagnostics>()),
   reportControllerError: host.reportError,
@@ -90,10 +99,6 @@ vi.mock('./inputs.ts', () => ({
 }));
 
 import { runControllerPreparation } from './main.ts';
-import {
-  preparationPodRefusesTargetCredentials,
-  PreparationPodTargetCredentialsError,
-} from './pod-credentials.ts';
 
 const scope = {
   org_id: '10000000-0000-4000-8000-000000000001',
@@ -214,6 +219,7 @@ beforeEach(() => {
   host.readWork.mockResolvedValue(work());
   host.pinnedRuntime.mockResolvedValue({ runtime: config, manifest: { files: {} } });
   host.optionalFact.mockResolvedValue(null);
+  host.findReusable.mockResolvedValue(null);
   host.saveFact.mockResolvedValue(undefined);
   host.credentials.mockResolvedValue({ environment: { TARGET_TOKEN: 'value' }, policy: [] });
   host.validateArchive.mockResolvedValue(undefined);
@@ -325,48 +331,18 @@ test('a claimed preparation leaves a transient credential error retryable', asyn
   expect(host.runChild).not.toHaveBeenCalled();
 });
 
-test('a non-empty target environment is refused before any pod or exec', async () => {
-  expect(preparationPodRefusesTargetCredentials({})).toBe(false);
-  expect(preparationPodRefusesTargetCredentials({ environment: {} })).toBe(false);
-  expect(preparationPodRefusesTargetCredentials({ environment: { TARGET_TOKEN: 'value' } })).toBe(
-    true,
-  );
+test('a Connection-backed preparation never carries target credential values', async () => {
+  host.requestPreparation.mockResolvedValue(true);
+  host.runChild.mockResolvedValue({ code: 1, stdout: '', stderr: '' });
+  host.recoverPod.mockResolvedValue({ created: true, host: podHost });
 
-  const error = new PreparationPodTargetCredentialsError();
-  expect(error).toMatchObject({ code: 'PREPARATION_POD_TARGET_CREDENTIALS_UNSUPPORTED' });
-  expect(error.message).toContain('FOUND-279’s follow-up');
+  await runControllerPreparation(config, pool, store, action, new AbortController().signal);
 
-  await expect(
-    runControllerPreparation(config, pool, store, action, new AbortController().signal),
-  ).rejects.toMatchObject({ code: 'PREPARATION_POD_TARGET_CREDENTIALS_UNSUPPORTED' });
-
-  expect(host.kubectl).not.toHaveBeenCalled();
-  expect(host.runChild).not.toHaveBeenCalled();
-  expect(host.requestPreparation).not.toHaveBeenCalled();
-  expect(host.fail).toHaveBeenCalledTimes(1);
-  expect(host.fail.mock.calls[0]).toStrictEqual([pool, scope]);
-  expect(diagnostic()).toStrictEqual({
-    name: 'ControllerOperationError',
-    code: 'PREPARATION_POD_TARGET_CREDENTIALS_UNSUPPORTED',
-    message:
-      'Preparation refused a non-empty target environment.; cause=' +
-      `${error.name}[${error.code}]: ${error.message}`,
-    cause: undefined,
-  });
-});
-
-test('a recorded request with a target environment is refused without closing it again', async () => {
-  host.readWork.mockResolvedValue(work('e'.repeat(64)));
-
-  await expect(
-    runControllerPreparation(config, pool, store, action, new AbortController().signal),
-  ).rejects.toMatchObject({ code: 'PREPARATION_POD_TARGET_CREDENTIALS_UNSUPPORTED' });
-
-  expect(host.kubectl).not.toHaveBeenCalled();
-  expect(host.runChild).not.toHaveBeenCalled();
-  expect(host.requestPreparation).not.toHaveBeenCalled();
-  expect(host.fail).not.toHaveBeenCalled();
-  expect(host.uncertain).not.toHaveBeenCalled();
+  expect(host.runChild).toHaveBeenCalledTimes(1);
+  const intent = host.saveFact.mock.calls.find(([path]) => String(path).endsWith('intent.json'));
+  expect(JSON.stringify(intent?.[1])).not.toContain('"environment"');
+  expect(JSON.stringify(host.saveFact.mock.calls)).not.toContain('TARGET_TOKEN');
+  expect(JSON.stringify(host.requestPreparation.mock.calls)).not.toContain('TARGET_TOKEN');
 });
 
 const failedHostStopped = {
@@ -605,6 +581,35 @@ test('a rejected archive validation never writes the publish marker, publishes o
   expect(host.fail).toHaveBeenCalledTimes(1);
   expect(host.fail.mock.calls[0]?.[2]).toMatchObject({
     preparation: { refusal_code: 'PREPARATION_POD_FAILED' },
+  });
+});
+
+test('a coded builder refusal reaches the user with its code and reason, an uncoded one stays generic', async () => {
+  host.credentials.mockResolvedValue({ environment: {}, policy: [] });
+  host.requestPreparation.mockResolvedValue(true);
+  host.recoverPod.mockResolvedValue({ created: true, host: podHost });
+  host.runChild.mockRejectedValueOnce(
+    new ChildPodError('PREPARATION_INTERFACE_UNSUPPORTED', 'Plugin evals cannot run here yet.'),
+  );
+
+  await runControllerPreparation(config, pool, store, action, new AbortController().signal);
+
+  expect(host.fail.mock.calls[0]?.[4]).toStrictEqual({
+    code: 'PREPARATION_INTERFACE_UNSUPPORTED',
+    message: 'Plugin evals cannot run here yet.',
+    next: 'Switch the eval to a CLI interface (published package or uploaded Linux executable), a stdio MCP server from a published package, a plugin from an npm package, or a remote HTTP MCP server, then run eval setup again.',
+  });
+
+  host.fail.mockClear();
+  host.runChild.mockRejectedValueOnce(
+    new ChildPodError('CONTROLLER_REGISTRY_ENDPOINT', 'operator-only /var/lib/x'),
+  );
+
+  await runControllerPreparation(config, pool, store, action, new AbortController().signal);
+
+  expect(host.fail.mock.calls[0]?.[4]).toMatchObject({
+    code: 'PREPARATION_POD_FAILED',
+    message: 'Preparation failed before any trial could start.',
   });
 });
 
@@ -1373,4 +1378,37 @@ test('a restart without a recorded pod creation refuses without a commit', async
     launch: 'not_requested',
     preparation_resources_absent: true,
   });
+});
+
+test('an unchanged revision adopts its verified prepared image without building', async () => {
+  const { saved, registry } = recordedPreparation();
+  host.findReusable.mockResolvedValue(saved);
+  host.runChild.mockResolvedValueOnce({
+    code: 0,
+    stdout: JSON.stringify(registry) + '\n',
+    stderr: '',
+  });
+
+  await runControllerPreparation(config, pool, store, action, new AbortController().signal);
+
+  expect(host.runChild).toHaveBeenCalledTimes(1);
+  expect(host.runChild.mock.calls[0]?.[1]).toMatchObject({
+    invocation: { operation: 'verify', image_export: saved.preparation.image_export },
+  });
+  expect(host.reuse).toHaveBeenCalledWith(pool, scope, saved);
+  expect(host.requestPreparation).not.toHaveBeenCalled();
+  expect(host.stage).not.toHaveBeenCalled();
+});
+
+test('a reusable image missing from the registry falls back to a fresh build', async () => {
+  const { saved } = recordedPreparation();
+  host.findReusable.mockResolvedValue(saved);
+  host.credentials.mockResolvedValue({ environment: {}, policy: [] });
+  host.requestPreparation.mockResolvedValue(false);
+  host.runChild.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'missing' });
+
+  await runControllerPreparation(config, pool, store, action, new AbortController().signal);
+
+  expect(host.reuse).not.toHaveBeenCalled();
+  expect(host.stage).toHaveBeenCalledTimes(1);
 });

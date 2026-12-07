@@ -1,80 +1,72 @@
 ---
 title: 'Contribute'
-description: 'How to report a problem, propose a change and get a pull request merged.'
+description: 'What is in the Malm repository, how to set it up and how to open a pull request.'
 sidebarTitle: 'Overview'
 ---
 
-import { AgentPrompt } from '/snippets/agent-prompt.jsx';
-
-<AgentPrompt
-  page="/contribute"
-  prompt="Help me contribute to Malm. Check my change against this page: a focused change, a Conventional Commit title, updated docs, and no secrets or customer data. Draft the pull request description with the problem, the approach and how I verified it."
-/>
-
-Malm is a TypeScript monorepo on
+Malm is open source under Apache 2.0. The code is on
 [GitHub](https://github.com/themalmicompany/malm). Issues, discussions and pull
-requests are open to everyone. This page describes how to contribute.
+requests are open to everyone.
 
-## Before you start
+## Where code lives
 
-- Search existing issues and discussions before opening a new one.
-- For a significant change, open an issue or discussion first so the design and
-  scope can be agreed before you write code. Small fixes can go straight to a
-  pull request.
-- Do not include credentials, customer data, eval evidence or other
-  sensitive information in issues or pull requests.
+| Path         | Holds                                                                |
+| ------------ | -------------------------------------------------------------------- |
+| `apps/cli`   | The `malm` command, its bundled Skills and the local server commands |
+| `apps/api`   | Authentication and the product API                                   |
+| `apps/evals` | Eval execution: preparation, trials, evidence, grading and results   |
+| `packages/`  | Code shared across modules, such as `contracts` and `eval-contracts` |
+| `fixtures/`  | Synthetic inputs for evals and tests                                 |
+| `tests/`     | Tests that cross modules. Unit tests sit next to the code they cover |
 
-## What a good pull request looks like
+Keep feature code with its owner. Put shared code in `packages/`.
 
-Keep the change focused and small enough to review. Describe the problem, the
-approach and how you verified the change.
+## Set up
 
-Merging to `main` needs:
+You need Node.js 22.23.5 (`.nvmrc`), pnpm 11.21.0 (`packageManager` in
+`package.json`), Git and Docker. The default test suite also needs `python3` and
+the `docker compose` CLI.
 
-- one code-owner review (see `.github/CODEOWNERS`);
-- a squash merge;
-- passing `quality`, `api`, `infra` and `title` checks;
-- a
-  [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) title,
-  which the `title` check validates and release tooling reads.
+```sh
+nvm install 22.23.5
+nvm use 22.23.5
+npm install --global pnpm@11.21.0
+pnpm install --frozen-lockfile
+pnpm build
+```
 
-CI runs on GitHub-hosted `ubuntu-latest` runners.
+Build before you run the CLI or the tests. Workspace packages export their
+compiled `dist/` output.
 
-## Documentation
+Run the CLI from your checkout:
 
-Every pull request reviews its documentation impact. Update the affected docs in
-the same pull request, or explain in the description why the existing docs remain
-accurate. Documentation changes are required when a change alters a documented
-behavior or instruction, such as a command, a configuration field or a workflow.
+```sh
+node apps/cli/dist/index.js --help
+```
 
-Keep one authoritative guide per workflow and link to it instead of copying its
-instructions. The pull request description must link the documentation updates or
-name the docs reviewed and say why no update is needed.
+To run evals locally, start a server from your checkout with `malm server up`.
+See the [local server guide](/guides/local-server).
 
-## Where to go next
+`pnpm install` points Git at `.githooks`. The commit hook checks formatting and
+lint of staged files. Run `pnpm format` to fix formatting.
 
-| Page                                                  | Covers                                                                            |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [Development setup](/contribute/development-setup)    | Node, pnpm, Docker, cloning, installing, building and running the CLI from source |
-| [Codebase tour](/contribute/codebase-tour)            | What each application, package and top-level directory owns                       |
-| [Architecture](/contribute/architecture)              | How a submitted eval becomes a report                                             |
-| [Testing](/contribute/testing)                        | The standard checks, Vitest suites and service-backed tests                       |
-| [Page types and review rules](/contribute/page-types) | Choosing the page that owns each fact and reviewing docs changes in two gates     |
-| [Releasing](/contribute/releasing)                    | Conventional commits, release automation and the changelog                        |
-| [Decisions and policies](/contribute/decisions)       | Architecture decision records, how to propose one, and the project policies       |
+## Pull requests
 
-## Community and security
+- Search existing issues and discussions first. For a significant change, open
+  one before you write code.
+- Keep the change small. Describe the problem, the approach and how you verified it.
+- Update affected docs in the same pull request, or say why they still apply.
+- Do not include credentials, customer data or eval evidence.
 
-All participants are expected to follow the Code of Conduct. How decisions,
-triage and maintainership work is in `GOVERNANCE.md`, and `AI_POLICY.md` covers
-AI-assisted contributions. Use [Support](/project/support) for questions and
-general product issues.
+Merging to `main` needs one code-owner review, a squash merge and passing
+`quality`, `api` and `title` checks. The title must be a
+[Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/).
 
-Do not report a vulnerability in a public issue. Follow the
-[security policy](/project/security) and send a confidential report instead.
-
-## Licensing
-
-Malm's code is licensed under the Apache License 2.0 and its documentation under
-CC-BY-4.0, as described in the README. Contributions are accepted under the
-same licenses.
+The full rules are in
+[CONTRIBUTING.md](https://github.com/themalmicompany/malm/blob/main/CONTRIBUTING.md).
+Also read
+[GOVERNANCE.md](https://github.com/themalmicompany/malm/blob/main/GOVERNANCE.md)
+and, if you use AI tools,
+[AI_POLICY.md](https://github.com/themalmicompany/malm/blob/main/AI_POLICY.md).
+Report vulnerabilities through the [security policy](/project/security), not a
+public issue. See [Testing](/contribute/testing) before you open a pull request.

@@ -54,10 +54,22 @@ def direct_agent_environment(import_path, target, base_url):
     return {'OPENAI_BASE_URL': base_url.rstrip('/') + '/v1'}
 
 
+def mcp_header_value(auth, reference):
+    """The header value an agent expands from its own environment at connect time.
+
+    The config file holds only the variable's name, never its value.
+    """
+    if re.search(r'[${}]', auth['prefix']):
+        raise ValueError('An MCP header prefix cannot contain variable syntax.')
+    return auth['prefix'] + reference.replace('NAME', auth['key_env'])
+
+
 class DirectModelCredential:
-    def __init__(self, *args, direct_credential=None, plugin=None, **kwargs):
+    def __init__(self, *args, direct_credential=None, plugin=None, mcp_http_auth=None, **kwargs):
         self._direct_credential = direct_credential
         self._plugin = plugin
+        # {header, key_env, prefix}: Kubernetes has no forwarder, so the agent sends the header.
+        self._mcp_http_auth = mcp_http_auth
         super().__init__(*args, **kwargs)
 
     def _env_sources(self):
@@ -159,6 +171,19 @@ class DirectClaudeCode(DirectModelCredential, ClaudeCode):
             environment, command, user=user, env=env, cwd=cwd, timeout_sec=timeout_sec
         )
 
+    def _build_register_mcp_servers_command(self):
+        auth = self._mcp_http_auth
+        if not auth:
+            return super()._build_register_mcp_servers_command()
+        servers = {
+            server.name: {
+                'type': 'http', 'url': server.url,
+                'headers': {auth['header']: mcp_header_value(auth, '${NAME}')},
+            }
+            for server in self.mcp_servers
+        }
+        return f"echo {shlex.quote(json.dumps({'mcpServers': servers}, indent=2))} > $CLAUDE_CONFIG_DIR/.claude.json"
+
     async def setup(self, environment):
         if environment.type() != 'malm-kubernetes':
             return await super().setup(environment)
@@ -201,7 +226,22 @@ class PreparedCodex(DirectModelCredential, Codex):
             entry['required'] = True
             if server.transport == 'stdio':
                 entry['env_vars'] = self.mcp_env_vars
+            elif self._mcp_http_auth:
+                entry.update(self._http_auth_entry(self._mcp_http_auth))
         return config
+
+    @staticmethod
+    def _http_auth_entry(auth):
+        # Codex reads the whole header value from the variable, so a prefix only
+        # works for its native Bearer form.
+        if auth['header'].lower() == 'authorization' and auth['prefix'] == 'Bearer ':
+            return {'bearer_token_env_var': auth['key_env']}
+        if auth['prefix'] == '':
+            return {'env_http_headers': {auth['header']: auth['key_env']}}
+        raise ValueError(
+            'MCP_HEADER_AUTH_UNSUPPORTED: Codex can send an environment variable only as an '
+            'Authorization Bearer token or as a header value without a prefix.'
+        )
 
     async def _upload_effective_config(self, environment, config, remote_path):
         await super()._upload_effective_config(environment, config, remote_path)
@@ -290,6 +330,16 @@ def interrupted_opencode_trajectory(snapshot, session_id, model, version, source
 
 
 class PreinstalledOpenCode(DirectModelCredential, OpenCode):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        auth = self._mcp_http_auth
+        if auth:
+            headers = {auth['header']: mcp_header_value(auth, '{env:NAME}')}
+            self._opencode_config = self._deep_merge(
+                self._opencode_config,
+                {'mcp': {server.name: {'headers': headers} for server in self.mcp_servers}},
+            )
+
     async def setup(self, environment):
         if environment.type() != 'malm-kubernetes':
             return await super().setup(environment)

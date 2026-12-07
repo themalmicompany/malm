@@ -19,6 +19,7 @@ import {
   baseValues,
   gatewayValues,
   configuredValues,
+  storedRevisionValues,
   controllerValues,
   source,
   seedState,
@@ -148,7 +149,11 @@ describe('model gateway install', () => {
       helmCommand(source, [...baseValues, ...configuredValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
-        controller: controllerValues(recorded?.controller_id),
+        controller: controllerValues(recorded?.controller_id, [
+          'claude-sonnet-5-5',
+          'gpt-5.5',
+          'gpt-5.6-sol',
+        ]),
       }),
     ]);
     expect(calls.filter((argv) => argv.includes(kubectlImage))).toStrictEqual([
@@ -207,6 +212,29 @@ describe('model gateway install', () => {
     );
   });
 
+  test('--claude-plan installs the gateway and controller with no provider key', async () => {
+    const { calls, inputs, run } = runner(gatewayRespond());
+
+    const result = await serverUp(
+      { source, claudePlan: true },
+      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+    );
+
+    expect(result.warnings).toStrictEqual([]);
+    const recorded = await readServerState();
+    expect(calls.filter((argv) => argv.includes(helmImage))).toStrictEqual([
+      helmCommand(source, [...baseValues, ...gatewayValues], { network: 'k3d-malm' }),
+      helmCommand(source, [...baseValues, ...configuredValues], {
+        phase: 'upgrade',
+        network: 'k3d-malm',
+        controller: controllerValues(recorded?.controller_id, ['claude-sonnet-5-5'], []),
+      }),
+    ]);
+    const secret = inputs.find((input) => input?.includes('gateway.json'));
+    expect(secret).toBeDefined();
+    expect(secret).toContain('\\"providers\\":[]');
+  });
+
   test('persists the owner before the enabling upgrade and reuses it on retry', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const first = runner(gatewayRespond());
@@ -247,7 +275,7 @@ describe('model gateway install', () => {
     expect(
       retry.calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade')),
     ).toStrictEqual([
-      helmCommand(source, [...baseValues, ...configuredValues], {
+      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
         controller: controllerValues(ownerBeforeUpgrade),

@@ -16,6 +16,9 @@ export const buildCliArtifact = async (outputDirectory: string) => {
   if (output !== cliRoot) {
     await rm(join(output, 'skills'), { recursive: true, force: true });
     await cp(join(cliRoot, 'skills'), join(output, 'skills'), { recursive: true });
+    for (const directory of ['.claude-plugin', '.codex-plugin']) {
+      await cp(join(cliRoot, directory), join(output, directory), { recursive: true });
+    }
   }
   await mkdir(join(output, 'skills/malm-eval-setup/references'), { recursive: true });
   await writeFile(

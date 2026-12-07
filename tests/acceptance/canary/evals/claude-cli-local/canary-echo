@@ -1,0 +1,4 @@
+#!/bin/sh
+# Prints a fixed marker so a canary run can check the uploaded executable ran.
+[ "$1" = "--version" ] && { echo "canary-echo 1"; exit 0; }
+echo "canary-ok $*"

@@ -23,7 +23,8 @@ type CandidateBuild = Extract<
 >;
 
 type Probes = {
-  command: string;
+  /** Absent for a remote MCP server, which installs no command. */
+  command?: string;
   workdir: string;
   files?: readonly ProbeFile[];
   dynamicExecutable?: string;
@@ -43,7 +44,7 @@ type Probes = {
  */
 export const probeRecipe = (platform: CandidateBuild['platform'], probes: Probes) => {
   if (
-    !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u.test(probes.command) ||
+    (probes.command !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u.test(probes.command)) ||
     !/^\/[a-zA-Z0-9_./-]*$/u.test(probes.workdir)
   ) {
     throw new Error('Invalid candidate probe command or working directory.');
@@ -61,16 +62,18 @@ export const probeRecipe = (platform: CandidateBuild['platform'], probes: Probes
     'FROM malm-candidate AS malm-behaviour',
     'USER malm',
     `WORKDIR ${probes.workdir}`,
-    ...['-c', '-lc'].map(
-      (mode) =>
-        `RUN --network=none ${JSON.stringify([
-          '/bin/sh',
-          mode,
-          'command -v "$1" >/dev/null',
-          'probe-command',
-          probes.command,
-        ])}`,
-    ),
+    ...(probes.command === undefined
+      ? []
+      : ['-c', '-lc'].map(
+          (mode) =>
+            `RUN --network=none ${JSON.stringify([
+              '/bin/sh',
+              mode,
+              'command -v "$1" >/dev/null',
+              'probe-command',
+              probes.command,
+            ])}`,
+        )),
     ...(probes.dynamicExecutable
       ? [
           `RUN --network=none ${JSON.stringify([
@@ -83,7 +86,7 @@ export const probeRecipe = (platform: CandidateBuild['platform'], probes: Probes
           ])}`,
         ]
       : []),
-    ...(readinessArgs === undefined
+    ...(readinessArgs === undefined || probes.command === undefined
       ? []
       : ['-c', '-lc'].map(
           (mode) =>

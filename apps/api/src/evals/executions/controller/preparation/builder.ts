@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { canonicalJson, objectChunkSchema, parseJson, toJsonValue } from '@malm/contracts';
 import { errorCode, exitCode } from '@malm/os-compat';
 import {
+  agentPluginFormats,
   claudeVersion,
   codexVersion,
   opencodeVersion,
@@ -22,7 +23,7 @@ import {
   portablePreparationResultSchema,
   runtimeImagesSchema,
 } from '@malm/eval-contracts';
-import type { EvalConfig, PreparationOptions } from '@malm/eval-contracts';
+import type { EvalConfig, PluginFormat, PreparationOptions } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerFactSchema } from '../config.schema.ts';
@@ -37,10 +38,12 @@ import { preparationBuilderSchema } from '../runtime/child.schema.ts';
 import { runControllerRegistry } from '../runtime/child.ts';
 import { exportTimeout } from '../runtime/child-staging.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
-import { transferBuilderOutputs } from './builder-transfer.ts';
+import { builderKilledMessage, transferBuilderOutputs } from './builder-transfer.ts';
+import { BUILDER_INTERFACE_KINDS } from './interface-kinds.ts';
 import {
   archiveReceiptSchema,
   baseExportSchema,
+  builderRefusalSchema,
   builderTransferInventorySchema,
   validatedImageSchema,
 } from './preparation.schema.ts';
@@ -59,6 +62,8 @@ const builderManifestPath = '/opt/malm/eval/build-manifest.json';
 const builderEntrypoint = '/opt/malm/eval/dist/preparation-builder.js';
 // Stable exit code the sealed entry emits when the image lacks the Malm runtime.
 const builderRuntimeMissingExit = 125;
+/** 128 + SIGKILL: in practice the memory cgroup, though an eviction looks the same. */
+const builderKilledExit = 137;
 
 /**
  * The sealed runtime base receiver. `cat` is forked so the shell waits for it:
@@ -325,6 +330,42 @@ const builderProcessFailure = (error: Error & { stderr?: string | undefined }) =
   return exit === undefined ? failure : Object.assign(failure, { code: exit });
 };
 
+/** Builder refusals written for the user; any other code or unstructured stderr stays generic. */
+const publicBuilderCodes = new Set([
+  'PREPARATION_LOCAL_SOURCE_INVALID',
+  'PREPARATION_LOCAL_SOURCE_TOO_LARGE',
+  'PREPARATION_DOWNLOAD_FAILED',
+  'PREPARATION_DOWNLOAD_CHECKSUM_MISMATCH',
+  'PREPARATION_DOWNLOAD_INVALID',
+]);
+
+/**
+ * The builder's structured `{error, message}` line, when its code is a public one.
+ * kubectl may append its own trailer after it, so the last line that parses wins;
+ * the builder prefixes its message with the code, which the user sees separately.
+ */
+const publicBuilderFailure = (stderr: string | undefined) => {
+  for (const line of (stderr ?? '').trim().split('\n').reverse()) {
+    let json: unknown;
+    try {
+      json = parseJson(line);
+    } catch {
+      continue;
+    }
+    const refusal = builderRefusalSchema.safeParse(json);
+    if (refusal.success && publicBuilderCodes.has(refusal.data.error)) {
+      const prefix = `${refusal.data.error}: `;
+      return new ChildPodError(
+        refusal.data.error,
+        refusal.data.message.startsWith(prefix)
+          ? refusal.data.message.slice(prefix.length)
+          : refusal.data.message,
+      );
+    }
+  }
+  return undefined;
+};
+
 export type BuilderStreamGuard = {
   exit: number;
   code: string;
@@ -374,8 +415,10 @@ export const runBuilderCommand = (
         killSignal: 'SIGKILL',
         signal,
       },
-      (error, stdout) => {
-        if (error) {
+      (execError, stdout, stderr) => {
+        if (execError) {
+          // The callback form hands stderr over as its own argument, never on the error.
+          const error = Object.assign(execError, { stderr });
           const exit = exitCode(error);
           if (exit === builderRuntimeMissingExit) {
             reject(
@@ -384,6 +427,8 @@ export const runBuilderCommand = (
                 `The preparation builder image lacks the sealed Malm runtime manifest at ${builderManifestPath}.`,
               ),
             );
+          } else if (exit === builderKilledExit) {
+            reject(new ChildPodError('PREPARATION_OUT_OF_MEMORY', builderKilledMessage));
           } else if (truncated && exit === truncated.exit) {
             const stderr =
               typeof error.stderr === 'string'
@@ -401,7 +446,7 @@ export const runBuilderCommand = (
               ),
             );
           } else {
-            reject(builderProcessFailure(error));
+            reject(publicBuilderFailure(stderr) ?? builderProcessFailure(error));
           }
         } else if (streamFailure) {
           reject(
@@ -452,6 +497,104 @@ const resolveBase = async (
   return { base, platform: catalog.platform };
 };
 
+/** Whether the builder's candidate is exactly the runtime the controller asked for. */
+export const candidateMatchesRequest = (
+  output: Pick<z.infer<typeof preparationBuilderResultSchema>, 'candidate' | 'config_digest'>,
+  expected: {
+    target: EvalConfig['interface'];
+    source: EvalConfig['source'];
+    base: { image_id: string; installations: readonly string[] };
+    platform: string;
+    local?: { sha256: string };
+  },
+) => {
+  const { candidate } = output;
+  const { target, source, base, platform, local } = expected;
+  const sharedMatch =
+    candidate.runtime.image_id === output.config_digest &&
+    candidate.runtime.platform === platform &&
+    canonicalJson(toJsonValue(candidate.runtime.agent_installations)).hash ===
+      canonicalJson(toJsonValue(base.installations)).hash;
+  if (target.kind === 'mcp-http') {
+    return (
+      sharedMatch &&
+      candidate.kind === 'mcp-http' &&
+      candidate.runtime.cli_recorder === undefined &&
+      candidate.name === target.server_name &&
+      candidate.url === target.url &&
+      canonicalJson(toJsonValue(candidate.auth ?? null)).hash ===
+        canonicalJson(toJsonValue(target.auth ?? null)).hash
+    );
+  }
+  const sourceMatch =
+    source !== undefined &&
+    'source' in candidate &&
+    canonicalJson(toJsonValue(candidate.source)).hash === canonicalJson(toJsonValue(source)).hash &&
+    !(local !== undefined && candidate.identity.sha256 !== local.sha256) &&
+    !(source.kind === 'download' && candidate.identity.sha256 !== source.sha256) &&
+    !('version' in source && candidate.identity.version !== source.version);
+  if (target.kind === 'mcp-stdio') {
+    return (
+      sharedMatch &&
+      sourceMatch &&
+      candidate.kind === 'mcp-stdio' &&
+      candidate.runtime.cli_recorder === undefined &&
+      candidate.name === target.server_name &&
+      candidate.command === target.command &&
+      canonicalJson(toJsonValue(candidate.args)).hash ===
+        canonicalJson(toJsonValue(target.args ?? [])).hash
+    );
+  }
+  if (target.kind === 'plugin') {
+    const commands = target.commands ?? [];
+    const recorder = candidate.runtime.cli_recorder;
+    return (
+      sharedMatch &&
+      source?.kind === 'npm' &&
+      candidate.kind === 'plugin' &&
+      candidate.root === '/opt/malm/plugin' &&
+      (target.format === undefined || candidate.format === target.format) &&
+      candidate.entry === target.entry &&
+      canonicalJson(toJsonValue(candidate.source)).hash ===
+        canonicalJson(toJsonValue(source)).hash &&
+      candidate.identity.version === source.version &&
+      candidate.identity.sha256 !== undefined &&
+      (commands.length === 0
+        ? recorder === undefined
+        : recorder?.base_image_id === base.image_id &&
+          canonicalJson(toJsonValue(recorder.commands)).hash ===
+            canonicalJson(toJsonValue(commands)).hash)
+    );
+  }
+  return (
+    sharedMatch &&
+    sourceMatch &&
+    candidate.kind === 'cli' &&
+    candidate.command === target.command &&
+    candidate.inspection.command === target.command &&
+    candidate.runtime.cli_recorder?.base_image_id === base.image_id &&
+    candidate.runtime.cli_recorder.commands.length === 1 &&
+    candidate.runtime.cli_recorder.commands[0] === target.command
+  );
+};
+
+export const requirePluginRequest = (
+  source: { kind: string } | undefined,
+  agents: { kind: keyof typeof agentPluginFormats }[],
+  format: PluginFormat | undefined,
+) => {
+  if (source?.kind !== 'npm') {
+    throw new Error('The dedicated builder loads a plugin only from a pinned npm package.');
+  }
+  for (const agent of agents) {
+    if (format !== undefined && !agentPluginFormats[agent.kind].includes(format)) {
+      throw new Error(
+        `${agent.kind} cannot natively load ${format} plugins in this evaluator. Select a compatible agent or its native package format; no components were converted or omitted.`,
+      );
+    }
+  }
+};
+
 export const runBuilderPreparation = async (
   config: ExecutionControllerConfig,
   input: {
@@ -466,18 +609,32 @@ export const runBuilderPreparation = async (
 ) => {
   const { unit, directory, options, evalConfig } = input;
   const { cpu_millis, memory_mib, disk_mib, timeout_seconds } = options.resources;
-  const { source, interface: target } = evalConfig;
-  if (
-    target.kind !== 'cli' ||
-    !source ||
-    !['git-repository', 'npm', 'pypi', 'go', 'cargo', 'local'].includes(source.kind)
+  const { interface: target } = evalConfig;
+  const remote = target.kind === 'mcp-http';
+  // A remote server has nothing to build, even if its config also names a source.
+  const source = remote ? undefined : evalConfig.source;
+  const stdio = target.kind === 'mcp-stdio';
+  if (!BUILDER_INTERFACE_KINDS.includes(target.kind)) {
+    throw new ChildPodError(
+      'PREPARATION_INTERFACE_UNSUPPORTED',
+      'This server prepares remote HTTP MCP evals, stdio MCP evals from an npm or Python package, plugins from an npm package, and CLI evals.',
+    );
+  }
+  if (target.kind === 'plugin') {
+    requirePluginRequest(source, evalConfig.agents, target.format);
+  } else if (
+    !remote &&
+    (!source ||
+      !(stdio ? ['npm', 'pypi'] : ['npm', 'pypi', 'go', 'cargo', 'local', 'download']).includes(
+        source.kind,
+      ))
   ) {
     throw new Error(
-      'The dedicated builder requires a public Git, npm, Python, Go or Rust CLI source, or an uploaded local Linux executable.',
+      'The dedicated builder requires a remote HTTP MCP server, a pinned npm plugin, an npm or Python stdio MCP package, a public npm, Python, Go or Rust CLI source, an uploaded local Linux executable or a checksummed HTTPS download.',
     );
   }
   let local: Awaited<ReturnType<typeof readStagedLocalSource>> | undefined;
-  if (source.kind === 'local') {
+  if (source?.kind === 'local') {
     const inputsDirectory = join(controllerExecutionRoot(input.scope), 'inputs');
     const manifest = await optionalControllerFact(
       join(inputsDirectory, '.manifest.json'),
@@ -535,9 +692,9 @@ export const runBuilderPreparation = async (
       );
     }
     const request = preparationBuilderRequestSchema.parse({
-      source,
+      ...(source ? { source } : {}),
       interface: target,
-      record_cli: true,
+      record_cli: !remote && !stdio,
       ...(local ? { local_source: { sha256: local.sha256, bytes: local.bytes } } : {}),
       runtime_base: {
         ...baseExport,
@@ -626,23 +783,19 @@ export const runBuilderPreparation = async (
       ),
     );
     if (
-      output.candidate.runtime.image_id !== output.config_digest ||
-      output.candidate.runtime.platform !== platform ||
-      canonicalJson(toJsonValue(output.candidate.runtime.agent_installations)).hash !==
-        canonicalJson(toJsonValue(base.installations)).hash ||
-      output.candidate.kind !== 'cli' ||
-      output.candidate.command !== target.command ||
-      output.candidate.inspection.command !== target.command ||
-      output.candidate.runtime.cli_recorder?.base_image_id !== base.image_id ||
-      output.candidate.runtime.cli_recorder.commands.length !== 1 ||
-      output.candidate.runtime.cli_recorder.commands[0] !== target.command ||
-      canonicalJson(toJsonValue(output.candidate.source)).hash !==
-        canonicalJson(toJsonValue(source)).hash ||
-      (source.kind === 'git-repository' && output.candidate.identity.commit !== source.revision) ||
-      (local !== undefined && output.candidate.identity.sha256 !== local.sha256) ||
-      ('version' in source && output.candidate.identity.version !== source.version)
+      !candidateMatchesRequest(output, {
+        target,
+        source,
+        base,
+        platform,
+        ...(local ? { local } : {}),
+      })
     ) {
       throw new Error('Preparation builder candidate differs from the requested runtime.');
+    }
+    if (output.candidate.kind === 'plugin') {
+      // The format may have been detected from the package, so it is checked once it is known.
+      requirePluginRequest(source, evalConfig.agents, output.candidate.format);
     }
     const inventory = builderTransferInventorySchema.parse({
       archive: output.archive,

@@ -3,9 +3,16 @@ import { readFile, statfs } from 'node:fs/promises';
 import type { Database } from '../../../../database/connection.ts';
 import { sql } from 'drizzle-orm';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
-import type { ControllerScope, controllerExecutionActionSchema } from '@malm/eval-contracts';
+import {
+  executionCapacityWaitSchema,
+  mainLimits,
+  processLimits,
+  type ControllerScope,
+  type controllerExecutionActionSchema,
+} from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { countRowSchema } from '../../records.schema.ts';
+import { scopeControllerConnections } from '../credential-gates.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 
 export type ParentReservation = Pick<
@@ -13,8 +20,11 @@ export type ParentReservation = Pick<
   'scope' | 'resources' | 'automatic_trial_id'
 > & { phase: z.infer<typeof controllerExecutionActionSchema>['phase'] | 'analysis' };
 
-/** Reserve each tracked runtime and action plus a capture lane before admitting another task. */
-export const controllerHasHeadroom = async (
+/**
+ * Reserve each tracked runtime and action plus a capture lane before admitting another task.
+ * Names the binding limit, memory first, or null when there is headroom.
+ */
+export const controllerBlockingLimit = async (
   config: ExecutionControllerConfig,
   pool: Database,
   scopes: Iterable<{ scope: ControllerScope; runtimeUnit: string | null | undefined }>,
@@ -25,7 +35,7 @@ export const controllerHasHeadroom = async (
 ) => {
   const tracked = [...scopes];
   const preparing = [...preparations];
-  const runtimeBytes = 768n * 1024n ** 2n;
+  const runtimeBytes = BigInt(processLimits.memory_mib) * 1024n ** 2n;
   const memory = await readFile('/proc/meminfo', 'utf8');
   const available = /^MemAvailable:\s+(\d+)\s+kB$/mu.exec(memory)?.[1];
   if (!available) {
@@ -83,5 +93,34 @@ export const controllerHasHeadroom = async (
     disk_available: disk.bavail * disk.bsize,
     disk_required: diskRequired,
   });
-  return BigInt(available) * 1024n >= memoryRequired && disk.bavail * disk.bsize >= diskRequired;
+  return BigInt(available) * 1024n < memoryRequired
+    ? 'memory'
+    : disk.bavail * disk.bsize < diskRequired
+      ? 'disk'
+      : null;
 };
+
+export const controllerHasHeadroom = async (...input: Parameters<typeof controllerBlockingLimit>) =>
+  (await controllerBlockingLimit(...input)) === null;
+
+/** One trial's memory reservation: its pod's main container plus the runtime process. */
+export const trialReservationMib = processLimits.memory_mib + mainLimits.memory_mib;
+
+/** Record, or with null clear, why an execution's queued trials are held. Idempotent. */
+export const recordCapacityWait = (
+  pool: Database,
+  target: { org_id: string; execution_id: string },
+  limit: 'memory' | 'disk' | null,
+) =>
+  pool.transaction(async (client) => {
+    await scopeControllerConnections(client, target.org_id);
+    const wait =
+      limit === null
+        ? null
+        : executionCapacityWaitSchema.parse({ limit, per_trial_mib: trialReservationMib });
+    await client.execute(
+      sql`UPDATE malm.execution_states SET capacity_wait=${wait === null ? null : JSON.stringify(wait)}::jsonb
+        WHERE org_id=${target.org_id}::uuid AND execution_id=${target.execution_id}::uuid
+        AND capacity_wait IS DISTINCT FROM ${wait === null ? null : JSON.stringify(wait)}::jsonb`,
+    );
+  });

@@ -52,7 +52,7 @@ const trial = (status: TrialRecord['status']): TrialRecord =>
   trialRecordSchema.parse({
     ...identity,
     status,
-    ...(status === 'failed' ? { reason: 'Harbor recorded an execution exception.' } : {}),
+    ...(status === 'failed' ? { reason: 'The runtime recorded an execution exception.' } : {}),
     harbor_trial_id: harborTrialId,
     harbor_directory: `/var/lib/malm-controller/${harbor}`,
   });
@@ -127,7 +127,7 @@ test('a trial that failed outside the task step falls back to its recorded reaso
   );
   expect(cause).toStrictEqual({
     code: 'TRIAL_EXECUTION_FAILED',
-    message: 'Harbor recorded an execution exception.',
+    message: 'The runtime recorded an execution exception.',
     next: 'Inspect the retained task evidence for this trial, then retry the execution if its outcome is still needed.',
   });
 });
@@ -137,7 +137,7 @@ test('a missing task handoff still names the failed trial', async () => {
     readTrialExecutionFailure(() => Promise.resolve(null), trial('failed'), harbor),
   ).resolves.toStrictEqual({
     code: 'TRIAL_EXECUTION_FAILED',
-    message: 'Harbor recorded an execution exception.',
+    message: 'The runtime recorded an execution exception.',
     next: 'Inspect the retained task evidence for this trial, then retry the execution if its outcome is still needed.',
   });
 });
@@ -157,4 +157,21 @@ test('exception text is control-stripped and bounded from the tail', () => {
   expect(cause.message.startsWith('ValueError: ')).toStrictEqual(true);
   expect(cause.message.endsWith('a b c')).toStrictEqual(true);
   expect(/\p{Cc}/u.test(cause.message)).toStrictEqual(false);
+});
+
+test.each([
+  ['401', 'MODEL_PROVIDER_AUTH_REJECTED'],
+  ['403', 'MODEL_PROVIDER_PERMISSION_DENIED'],
+])('a Claude %s result becomes %s with a fix-the-credential hint', (status, code) => {
+  const cause = trialExecutionFailureCause({
+    exception: {
+      exception_type: 'UnknownApiError',
+      exception_message: `ailed":0},"is_error":true,"api_error_status":${status},"result":"Failed to authenticate. API Error: ${status} Request could not be processed.","type":"result"}`,
+    },
+  });
+  expect(cause).toStrictEqual({
+    code,
+    message: `The model provider rejected the trial's credentials (HTTP ${status}).`,
+    next: 'Set a valid model key and run malm server down and malm server up, or reconnect the Claude plan with malm plan connect claude --container-token. Retrying will not help.',
+  });
 });

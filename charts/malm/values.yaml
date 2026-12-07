@@ -160,6 +160,13 @@ api:
   # Local-only: accept Claude plan submissions whose credential is a CLI-owned
   # Kubernetes Secret. `malm server up` turns it on.
   localPlanSecrets: false
+  # Models this server's gateway serves. A list (even an empty one) makes preview
+  # and submit refuse trials the server cannot run; null skips the check.
+  # `malm server up` sets it.
+  executionModels: null
+  # Models a provider key serves. A Claude plan run on a server without one
+  # cannot use reviews or analysis; null skips that check. `malm server up` sets it.
+  reviewModels: null
   # Public API origin: Better Auth's only trusted origin (BETTER_AUTH_URL). The
   # default matches a local port-forward of the API Service.
   publicOrigin: http://localhost:3100

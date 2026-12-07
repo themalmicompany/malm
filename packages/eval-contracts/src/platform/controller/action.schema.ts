@@ -15,11 +15,13 @@ import {
   preparationPodStoppedSchema,
 } from '../preparation/resources.schema.ts';
 import { preparationTimeoutSeconds } from '../preparation/owner.schema.ts';
+import { controllerFailureCauseSchema } from './failure.schema.ts';
 
 export const controllerPreparationResources = Object.freeze({
   concurrency: 1,
   cpu_millis: 1000,
-  memory_mib: 1792,
+  // npm install of a plugin peaks near 0.6 GiB beside rootless BuildKit; 1792 MiB was OOM-killed.
+  memory_mib: 3072,
   disk_mib: 8192,
   pids: 256,
   timeout_seconds: preparationTimeoutSeconds,
@@ -159,6 +161,8 @@ export const controllerExecutionActionSchema = z
         'report_evidence_unavailable',
       ])
       .optional(),
+    /** Why a preparation failed, in words the user can act on; set only with `preparation_failed`. */
+    failure_cause: controllerFailureCauseSchema.optional(),
     saved: z.object({ active: z.boolean() }).strict().optional(),
     automatic_trial_id: z.string().min(1).max(120).optional(),
     report: controllerReportCursorSchema.optional(),

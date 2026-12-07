@@ -11,15 +11,18 @@ About 30 minutes, most of it the first image build.
 You need:
 
 - macOS or glibc Linux
-- Node.js 22.14+ and npm 11+
+- Node.js 22.14+
 - Git
 - Docker with Buildx and 6 GiB of memory
-- An `ANTHROPIC_API_KEY`
+- A model key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`
 
-The local server runs Claude Code.
+The local server runs Claude Code, Codex and OpenCode. Claude Code needs `ANTHROPIC_API_KEY`, Codex `OPENAI_API_KEY`, and OpenCode `DEEPSEEK_API_KEY`. A Claude plan (`malm server up --claude-plan`) can run Claude Code instead of a key.
 
 <Note>
-  **Linux and remote hosts:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org) or nvm, and run `sudo apt install libatomic1 docker.io docker-buildx`. With AppArmor, load the profiles in [Linux with AppArmor](/reference/local-server#linux-with-apparmor) before the first `up`. On a remote host, run `ssh -L 3100:127.0.0.1:3100 <host>` from your machine so the set-password and login links open there.
+  **Linux:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org) or nvm, and run
+  `sudo apt install libatomic1 docker.io docker-buildx`. Then run `sudo usermod -aG docker $USER`
+  and log in again. With AppArmor, load the profiles in [Linux with
+  AppArmor](/guides/local-server#linux-with-apparmor) first.
 </Note>
 
 ## Let your agent set it up
@@ -28,24 +31,7 @@ The local server runs Claude Code.
 
 The agent installs the CLI, interviews you about your product, writes `eval.json` and runs it after you approve. You run `malm server up` yourself, and the agent never sees your passwords, API keys or tokens.
 
-<Accordion title="Optional: give your agent the Malm plugin">
-  The prompt works without it. The plugin adds Malm Skills to every session.
-
-  <Tabs>
-    <Tab title="Claude Code">
-      ```bash
-      claude plugin marketplace add themalmicompany/malm
-      claude plugin install malm@malmhq
-      ```
-    </Tab>
-    <Tab title="Codex">
-      ```bash
-      codex plugin marketplace add themalmicompany/malm
-      codex plugin add malm@malmhq
-      ```
-    </Tab>
-  </Tabs>
-</Accordion>
+`malm eval setup --init` also installs the Malm Skills into your project for Claude Code, Codex and OpenCode.
 
 ## Or do it yourself
 
@@ -65,7 +51,7 @@ The agent installs the CLI, interviews you about your product, writes `eval.json
     malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Company"
     ```
 
-    - It asks for your `ANTHROPIC_API_KEY` if none is set. To change it later, run `malm server down`, then `up` again.
+    - It asks for a model key if none of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` is set. To add or replace a key later, export it and run `up` again: it keeps your data.
     - It prints a one-time **set-password link**. Keep it secret.
 
   </Step>
@@ -79,11 +65,11 @@ The agent installs the CLI, interviews you about your product, writes `eval.json
     malm whoami
     ```
 
-    Open the URL `login` prints and approve.
+    Open the URL `login` prints and approve. `malm logout` signs out and revokes the browser sign-in.
 
   </Step>
   <Step title="Create an eval">
-    This first eval runs as-is: Claude Code calls the `semver` CLI. From your clone:
+    This first eval runs as-is when the server has `ANTHROPIC_API_KEY`: Claude Code calls the `semver` CLI. From your clone:
 
     ```bash
     mkdir ../my-eval && cd ../my-eval

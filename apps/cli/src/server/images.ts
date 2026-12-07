@@ -24,17 +24,20 @@ export const k3sImage =
 
 export const apiImageRepository = 'malm/api';
 
-/** The local build tag; the content tag derived from the image ID is what Helm gets. */
-export const apiBuildImage = `${apiImageRepository}:development`;
+/**
+ * The local build tag, distinct from the `development` tag a contributor's own
+ * image builds use; the content tag derived from the image ID is what Helm gets.
+ */
+export const apiBuildImage = `${apiImageRepository}:local-server`;
 
 /** The controller and compute images the local registry serves to the cluster. */
 export const controllerImageRepository = 'malm/controller';
-export const controllerBuildImage = `${controllerImageRepository}:development`;
+export const controllerBuildImage = `${controllerImageRepository}:local-server`;
 export const computeImageRepository = 'malm/eval/compute';
-export const computeBuildImage = `${computeImageRepository}:development`;
+export const computeBuildImage = `${computeImageRepository}:local-server`;
 /** The sealed preparation builder the controller schedules in pod mode. */
 export const preparationBuilderRepository = 'malm/preparation-builder';
-export const preparationBuilderBuildImage = `${preparationBuilderRepository}:development`;
+export const preparationBuilderBuildImage = `${preparationBuilderRepository}:local-server`;
 
 /**
  * The push tool, pinned by tag and digest. Skopeo is the one small client that
@@ -50,3 +53,11 @@ export const contentImageTag = (imageId: string): string =>
 
 /** The API image's content tag; the controller and compute images use the same scheme. */
 export const apiContentTag = contentImageTag;
+
+/** Every repository `malm server up` builds; `malm server down --remove-images` deletes their tags. */
+export const localImageRepositories = [
+  apiImageRepository,
+  controllerImageRepository,
+  computeImageRepository,
+  preparationBuilderRepository,
+];

@@ -12,6 +12,7 @@ export const evaluationResults = (): EvaluationResults => {
       {
         directory: '/Users/example/.malm/evaluations/inventory/executions/eval-test',
         execution_id: 'eval-test',
+        name: 'Inventory evaluation',
         company: {
           id: 'inventory',
           name: 'Inventory, Inc.',

@@ -15,6 +15,7 @@ const results = (): EvaluationResults => {
       {
         directory: '/nonexistent-malm-report-test',
         execution_id: 'eval-test',
+        name: 'Test CLI via Claude plan',
         company: {
           id: 'report-test',
           name: 'Report Test, Inc.',
@@ -53,6 +54,14 @@ const results = (): EvaluationResults => {
 };
 
 const render = (input = results()) => renderHtmlReport(input, '2026-01-01T00:02:00Z');
+
+test('the report is titled with the evaluation name, not only the source', async () => {
+  const output = await render();
+  expect(output).toMatch(/<title>Test CLI via Claude plan — eval-test<\/title>/u);
+  expect(output).toMatch(
+    /<h1>Test CLI via Claude plan <span class="candidate-name">test-cli<\/span><\/h1>/u,
+  );
+});
 
 test('case search is available below the pagination threshold', async () => {
   const output = await render();

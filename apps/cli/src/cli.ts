@@ -46,7 +46,11 @@ export const createCli = (packageRoot: string): Command => {
       writeOut: (text) => {
         const mode = outputMode(process.argv.includes('--json'));
         if (mode === 'json') {
-          printResult({ help: text }, mode, { title: 'Help' });
+          printResult(
+            text === `${MALM_CLI_VERSION}\n` ? { version: MALM_CLI_VERSION } : { help: text },
+            mode,
+            { title: 'Help' },
+          );
         } else {
           process.stdout.write(text);
         }
@@ -137,7 +141,7 @@ export const createCli = (packageRoot: string): Command => {
   program
     .command('logout')
     .description(
-      'Revoke the selected sign-in and remove it from this machine\n\nA built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked.',
+      'Revoke the selected sign-in and remove it from this machine\n\nA built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked. A saved API key is only removed from this machine; revoke it on the server with malm api-keys delete.',
     )
     .action(async () => {
       const result = await logoutAccount(options());

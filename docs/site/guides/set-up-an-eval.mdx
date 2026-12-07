@@ -8,7 +8,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 <AgentPrompt
   page="/guides/set-up-an-eval"
-  prompt="Set up a Malm eval for my product. Interview me a few questions at a time and do not invent answers: my product, its agent interface (CLI, MCP server or plugin), where it comes from (package and exact version, or URL), which agents and models to compare, 1 to 3 tasks a real user would ask, and how to tell each task succeeded. Before writing checks, look up the interface's real commands, flags or tools from its help, README or tool list. Write eval.json, show it to me, then upload it with malm eval setup and tell me the eval ID."
+  prompt="Set up a Malm eval for my product. Interview me a few questions at a time and do not invent answers: my product, its agent interface (CLI, MCP server or plugin), where it comes from (package and exact version, or URL), which agents and models to compare, 1 to 3 tasks a real user would ask, how to tell each task succeeded, and how the product authenticates (nothing, an API key or OAuth: for the last two I create a connection myself, as /reference/connections shows). Before writing checks, look up the interface's real commands, flags or tools from its help, README or tool list. Write eval.json, show it to me, then upload it with malm eval setup and tell me the eval ID."
 />
 
 An eval is a folder with one `eval.json` and any files the agent needs.
@@ -22,7 +22,7 @@ malm eval setup --init
 
 ## Full examples
 
-Pick your agent interface. Each example is a complete `eval.json`. The local server runs Claude Code, so the examples use it.
+Pick your agent interface. Each example is a complete `eval.json`. The local server runs Claude Code, Codex and OpenCode. These examples use Claude Code; [Agents](#agents) shows the `agents` block for each of the three.
 
 <Tabs>
   <Tab title="CLI">
@@ -39,14 +39,11 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
       "agents": [
         {
           "kind": "claude",
-          "model": "claude-sonnet-5-5",
+          "model": "MODEL",
           "auth": { "kind": "api-key", "key_env": "ANTHROPIC_API_KEY" }
         }
       ],
-      "env": {
-        "ANTHROPIC_API_KEY": { "kind": "env", "from_env": "ANTHROPIC_API_KEY" },
-        "EXAMPLE_TOKEN": { "kind": "connection", "name": "example-api", "field": "token" }
-      },
+      "env": { "ANTHROPIC_API_KEY": { "kind": "env", "from_env": "ANTHROPIC_API_KEY" } },
       "settings": { "repetitions": 3, "concurrency": 2 },
       "scenarios": [
         {
@@ -56,7 +53,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
             {
               "id": "export",
               "kind": "cli",
-              "match": { "any_of": [{ "prefix": ["example", "report", "export"], "flags": ["--json"] }] },
+              "match": { "any_of": [{ "prefix": ["example", "report", "export"] }] },
               "expect": { "exit_code": 0 }
             },
             { "id": "file", "kind": "file", "path": "report.json", "expect": { "exists": true, "nonempty": true } },
@@ -88,13 +85,13 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
       "agents": [
         {
           "kind": "claude",
-          "model": "claude-sonnet-5-5",
+          "model": "MODEL",
           "auth": { "kind": "api-key", "key_env": "ANTHROPIC_API_KEY" }
         }
       ],
       "env": {
         "ANTHROPIC_API_KEY": { "kind": "env", "from_env": "ANTHROPIC_API_KEY" },
-        "EXAMPLE_TOKEN": { "kind": "connection", "name": "example-api", "field": "token" }
+        "EXAMPLE_TOKEN": { "kind": "connection", "name": "example-api", "field": "value" }
       },
       "scenarios": [
         {
@@ -114,7 +111,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
     }
     ```
 
-    A remote server needs no `source`.
+    A remote server needs no `source`. `auth` sends the [connection](/reference/connections) `example-api` as the `Authorization` header. Leave `auth` out if the server needs no sign-in.
 
   </Tab>
   <Tab title="MCP server (stdio)">
@@ -131,7 +128,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
       "agents": [
         {
           "kind": "claude",
-          "model": "claude-sonnet-5-5",
+          "model": "MODEL",
           "auth": { "kind": "api-key", "key_env": "ANTHROPIC_API_KEY" }
         }
       ],
@@ -165,7 +162,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
       "agents": [
         {
           "kind": "claude",
-          "model": "claude-sonnet-5-5",
+          "model": "MODEL",
           "auth": { "kind": "api-key", "key_env": "ANTHROPIC_API_KEY" }
         }
       ],
@@ -187,7 +184,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
     }
     ```
 
-    The plugin must be on npm. Malm loads it the way the agent does.
+    The plugin must be on npm, in a format the agents in the eval load. See [interface](#interface).
 
   </Tab>
 </Tabs>
@@ -198,14 +195,16 @@ The sections below explain the main fields. Every field is in the [eval.json ref
 
 What Malm installs. Always an exact version: ranges, tags and Git URLs are rejected.
 
-| `kind`     | For                  | Fields                          |
-| ---------- | -------------------- | ------------------------------- |
-| `npm`      | npm package          | `package`, `version`            |
-| `pypi`     | PyPI package         | `package`, `version`            |
-| `go`       | Go module            | `module`, `package`, `version`  |
-| `cargo`    | crates.io crate      | `package`, `version`            |
-| `download` | File at an HTTPS URL | `url`, `sha256`                 |
-| `local`    | File you upload      | `path`, relative to `eval.json` |
+| `kind`     | For                                      | Fields                          |
+| ---------- | ---------------------------------------- | ------------------------------- |
+| `npm`      | npm package                              | `package`, `version`            |
+| `pypi`     | PyPI package                             | `package`, `version`            |
+| `download` | File at an HTTPS URL, checked by SHA-256 | `url`, `sha256`                 |
+| `local`    | A 64-bit Linux executable you upload     | `path`, relative to `eval.json` |
+
+A `local` file must be a raw 64-bit Linux ELF executable for the server's platform. Scripts, ZIP or tar archives and macOS binaries are rejected with `PREPARATION_LOCAL_SOURCE_INVALID`.
+
+An `mcp-stdio` interface needs an `npm` or `pypi` package. Outside the trial workspace the filesystem is read-only, so a stdio server must not write into its own install directory. If it keeps a data file, use its `args` to put that file in the workspace.
 
 ## interface
 
@@ -218,43 +217,128 @@ The agent interface under test.
 | `mcp-stdio` | `server_name`, `command` | `args`                                                        |
 | `plugin`    | —                        | `format`, `commands`, `entry`                                 |
 
-Plugin formats:
+The local server loads a plugin only from a pinned `npm` package, in the format the agent loads natively. Malm never converts a plugin, and every agent in the eval must support its `format`. Leave `format` out and Malm detects it from the package files; set it when detection is ambiguous.
 
-| `format`        | Recognized by                     | Agent       |
-| --------------- | --------------------------------- | ----------- |
-| `claude`        | `.claude-plugin/plugin.json`      | Claude Code |
-| `codex`         | `.codex-plugin/plugin.json`       | Codex       |
-| `agent-plugins` | Root `plugin.json`                | Codex       |
-| `opencode`      | A JavaScript or TypeScript module | OpenCode    |
+| `format`                   | Loaded by   | Agent `kind` that supports it |
+| -------------------------- | ----------- | ----------------------------- |
+| `claude`                   | Claude Code | `claude`                      |
+| `codex` or `agent-plugins` | Codex       | `codex`                       |
+| `opencode`                 | OpenCode    | `opencode`                    |
 
-- Leave `format` out to detect it. Every agent in the eval must support it.
-- `commands` lists the plugin's own CLI tools to record. `entry` sets the OpenCode module if it isn't the main export.
+For an OpenCode plugin, set `entry` to the module path inside the package when it has no main export.
+
+- `commands` lists the plugin's own CLI tools to record.
 - Plugin skills and hooks are listed in the report, but listing doesn't prove they ran.
+
+To test a CLI with and without its Skills, set up two evals with the same scenarios: one with a `cli` interface, and one that loads the package as a plugin. The Malm CLI package works this way: `@malmhq/malm` ships both a Claude Code and a Codex plugin manifest beside its Skills, so set `format` to match the agent:
+
+```json
+"source": { "kind": "npm", "package": "@malmhq/malm", "version": "0.1.0" },
+"interface": { "kind": "plugin", "format": "claude", "commands": ["malm"] }
+```
 
 ## agents
 
-Which agents try the tasks. Each agent runs every scenario.
+Which agents try the tasks. Each agent runs every scenario. A `kind` and `model` pair may appear once.
 
-| `kind`     | Agent       | Example `model`                              |
-| ---------- | ----------- | -------------------------------------------- |
-| `claude`   | Claude Code | `claude-sonnet-5-5`                          |
-| `codex`    | Codex       | `gpt-5.5`                                    |
-| `opencode` | OpenCode    | `deepseek/deepseek-flash` (`provider/model`) |
+| `kind`     | Agent       | Key (`auth.key_env`)                  |
+| ---------- | ----------- | ------------------------------------- |
+| `claude`   | Claude Code | `ANTHROPIC_API_KEY`, or a Claude plan |
+| `codex`    | Codex       | `OPENAI_API_KEY`                      |
+| `opencode` | OpenCode    | `DEEPSEEK_API_KEY`                    |
+
+Replace `MODEL` in the examples with a model the server serves (`PROVIDER/MODEL` for OpenCode). The preview lists them, and blocks any other with `MODEL_NOT_ALLOWED`.
 
 `auth.key_env` names the model key. Declare the same name in `env`.
 The key itself stays on the server: the private model gateway supplies it.
-The local server allows the models listed in [Local server](/reference/local-server#model-keys-and-trials).
+The server must hold a key for each provider your agents use. A Claude plan covers Claude Code only. See [Local server](/guides/local-server#model-keys).
+
+Each tab is the `agents` and `env` part of an `eval.json`. The rest of the file stays as in the examples above.
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```json agents
+    {
+      "agents": [
+        {
+          "kind": "claude",
+          "model": "MODEL",
+          "auth": { "kind": "api-key", "key_env": "ANTHROPIC_API_KEY" }
+        }
+      ],
+      "env": { "ANTHROPIC_API_KEY": { "kind": "env", "from_env": "ANTHROPIC_API_KEY" } }
+    }
+    ```
+  </Tab>
+  <Tab title="Codex">
+    ```json agents
+    {
+      "agents": [
+        {
+          "kind": "codex",
+          "model": "MODEL",
+          "auth": { "kind": "api-key", "key_env": "OPENAI_API_KEY" }
+        }
+      ],
+      "env": { "OPENAI_API_KEY": { "kind": "env", "from_env": "OPENAI_API_KEY" } }
+    }
+    ```
+  </Tab>
+  <Tab title="OpenCode">
+    ```json agents
+    {
+      "agents": [
+        {
+          "kind": "opencode",
+          "model": "PROVIDER/MODEL",
+          "auth": { "kind": "api-key", "key_env": "DEEPSEEK_API_KEY" }
+        }
+      ],
+      "env": { "DEEPSEEK_API_KEY": { "kind": "env", "from_env": "DEEPSEEK_API_KEY" } }
+    }
+    ```
+
+  </Tab>
+  <Tab title="Compare all three">
+    ```json agents
+    {
+      "agents": [
+        {
+          "kind": "claude",
+          "model": "MODEL",
+          "auth": { "kind": "api-key", "key_env": "ANTHROPIC_API_KEY" }
+        },
+        {
+          "kind": "codex",
+          "model": "MODEL",
+          "auth": { "kind": "api-key", "key_env": "OPENAI_API_KEY" }
+        },
+        {
+          "kind": "opencode",
+          "model": "PROVIDER/MODEL",
+          "auth": { "kind": "api-key", "key_env": "DEEPSEEK_API_KEY" }
+        }
+      ],
+      "env": {
+        "ANTHROPIC_API_KEY": { "kind": "env", "from_env": "ANTHROPIC_API_KEY" },
+        "OPENAI_API_KEY": { "kind": "env", "from_env": "OPENAI_API_KEY" },
+        "DEEPSEEK_API_KEY": { "kind": "env", "from_env": "DEEPSEEK_API_KEY" }
+      }
+    }
+    ```
+
+    Each agent runs every scenario, so three agents and one repetition make three trials per scenario. Start the server with all three keys.
+
+  </Tab>
+</Tabs>
 
 ## env
 
 Every value a trial needs, by name. Never a raw secret.
 
-| Kind                                                      | Use it for                                                         |
-| --------------------------------------------------------- | ------------------------------------------------------------------ |
-| `{ "kind": "env", "from_env": "NAME" }`                   | A value on the Malm server, such as the model key. Not your shell. |
-| `{ "kind": "connection", "name": "...", "field": "..." }` | Your product's tokens. See [Connections](/reference/connections).  |
+`{ "kind": "env", "from_env": "NAME" }` is only for an agent's model key (`auth.key_env`). The Malm server supplies it, not your shell.
 
-Add `"file_path"` to a connection to write the value to a file under `/home/malm` or `/workspace/.credentials` instead.
+For an MCP server, `{ "kind": "connection", "name": "...", "field": "..." }` passes a stored token. See [Connections](/reference/connections).
 
 ## settings
 
@@ -273,7 +357,7 @@ Each needs an `id`, a `prompt`, and at least one requirement or expectation.
 - **`prompt`**: write it like a real user. Describe the goal, not the commands.
 - **`requirements`**: automatic checks against what the agent actually did.
 - **`expectations`**: statements a separate AI reviewer grades after the trial, for things evidence can't show. Prefer requirements when you can.
-- **`preparation`**: `directory` copies a folder into the working directory first; `script` runs a setup script.
+- **`preparation`**: `script` runs a setup script before the task. Setup uploads only `source.path` by itself: pass the script and every file it needs with `--input` or `--input-manifest`.
 
 Requirements:
 
@@ -281,13 +365,11 @@ Requirements:
 | ------------ | ------------------------------------------------------------------------------ |
 | `cli`        | A command matching `match.any_of` ran, with the expected `exit_code` or output |
 | `mcp`        | An MCP tool was called, with matching arguments and result                     |
-| `tool`       | An OpenCode custom tool was called                                             |
 | `file`       | A file exists, isn't empty, or has a given `sha256`                            |
 | `call-limit` | The agent made at most `max_calls` calls to the interface                      |
 | `sequence`   | The listed requirements passed, in that order                                  |
 
 - List every valid form of a command in `any_of`. Malm doesn't guess aliases.
-- `--opt value` and `--opt=value` both match.
 - Retries are allowed, and they count toward `max_calls`.
 
 ## How a trial is graded
@@ -307,8 +389,8 @@ malm eval setup --config ./eval.json --input fixtures/example.json
 ```
 
 - This checks the file, uploads it and prints the eval ID. It runs nothing.
-- List each file with `--input`, or use `--input-manifest inputs.json` with `{ "files": [...] }`.
-- Limits: 32 files, 8 MiB each, 64 MiB in total. Relative paths only.
+- List each file with `--input`, or use `--input-manifest inputs.json` with `{ "files": [...] }`. Relative paths only.
+- If setup stops with no clear answer, run it again with `--resume`.
 - Setup writes `.malm/eval.lock.json`. **Commit it**: the next `setup` uses it to update the same eval.
 
 Next: [Run an eval](/guides/run-an-eval).

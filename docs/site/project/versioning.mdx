@@ -1,6 +1,6 @@
 ---
 title: 'Versioning and stability'
-description: 'What can change between Malm releases, and how deprecations work.'
+description: 'What can change between Malm releases.'
 ---
 
 Malm is pre-1.0 and uses `0.x` release numbers. Releases are tagged `v<version>`
@@ -14,11 +14,7 @@ and listed in the [changelog](/project/changelog).
 | `0.N.x` (patch) | Fixes and compatible additions              | No                                    |
 
 A minor release may change a command, a response shape or an `eval.json` field.
-There is no date for 1.0. The server API has no release number of its own, so
-its compatibility window is counted in CLI minor releases.
-
-A breaking change is announced in the [changelog](/project/changelog) at least
-one minor release before it ships, and called out again when it does.
+There is no date for 1.0.
 
 ## What counts as a breaking change
 
@@ -29,8 +25,8 @@ The CLI contract is the command names, flags, exit codes, error `code` values an
 
 JSON output turns on with `--json`, or when stdout or stdin is not a terminal.
 It is an envelope with its own `schema_version`:
-`{"schema_version": "1.0.0", "ok": true, "data": ...}` on success and
-`{"schema_version": "1.0.0", "ok": false, "error": ...}` on failure.
+`{"schema_version": "2.0.0", "ok": true, "data": ...}` on success and
+`{"schema_version": "2.0.0", "ok": false, "error": ...}` on failure.
 
 Breaking: removing or renaming a command or flag, changing the values a flag
 accepts, making an optional flag required, changing the exit code for the same
@@ -42,8 +38,7 @@ field is not breaking.
 
 Product endpoints live under `/v1`, versioned by URL path. Health and metrics
 endpoints are not part of the contract. While Malm is `0.x`, `/v1` is beta: a
-minor release may change it without a new path version, after the deprecation
-window below.
+minor release may change it without a new path version.
 
 Breaking: removing or renaming an endpoint or response field, changing a field's
 type or meaning, narrowing accepted values, changing a default, and changing the
@@ -60,32 +55,15 @@ Breaking: removing or renaming a field, making an optional field required,
 narrowing accepted values and changing a default. Adding an optional field or
 accepting more values is not breaking.
 
-## Deprecation
-
-When Malm plans to remove or change a documented command, flag, endpoint,
-`eval.json` field or `--json` field, the old form keeps working for at least one
-minor release after the announcement. The release notes name the replacement and
-the release that removes the old form.
-
 ## `eval.json` schema
 
-The canonical JSON Schema is `https://malmhq.com/schemas/eval/v1.json`. Declare
+The canonical JSON Schema is `https://docs.malmhq.com/schemas/eval/v1.json`. Declare
 it with `$schema` for editor validation. Malm keeps `$schema` in your local file
 but leaves it out of the uploaded definition, so it doesn't change what is
 evaluated or its hashes. A file without `$schema` is read as the current schema.
 
 There is no schema version field. A retired key, such as `schema_version`, is
-rejected before upload, and the error names it. If a later schema changes a
-field, Malm either reads an older file as its declared schema or stops with an
-error that names the field. It never silently converts a file.
-
-## CLI and server versions
-
-The CLI sends its version in the `malm-cli-version` header. A server whose
-operator sets `MIN_CLI_VERSION` (an exact `MAJOR.MINOR.PATCH`, unset by default)
-rejects an older CLI with HTTP `426` and `CLI_VERSION_UNSUPPORTED`; the hint names
-the version to install. Requests without the header, or with a malformed one, are
-not checked.
+rejected before upload, and the error names it.
 
 ## Security updates
 

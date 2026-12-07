@@ -317,6 +317,14 @@ test('file probes read /c paths as data and no probe runs in a stage FROM the ca
   expect(recipe).not.toContain('FROM malm-candidate AS malm-probes');
 });
 
+test('a remote MCP candidate has no command to probe', () => {
+  const recipe = probeRecipe('linux/amd64', { workdir: '/workspace' });
+  expect(recipe).not.toContain('command -v');
+  expect(recipe).not.toContain('readiness');
+  expect(recipe).toContain('/tmp/malm-behaviour-ok');
+  expect(recipe).toMatch(/FROM scratch AS malm-probe-output\nCOPY --from=malm-probes/u);
+});
+
 test('rejects an invalid probe command or working directory', () => {
   const probes = { command: 'tool', workdir: '/workspace' };
   for (const command of ['tool; rm -rf /', 'tool path', '-tool', '']) {

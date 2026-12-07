@@ -43,8 +43,7 @@ export const connectionMatches = (
         (row.auth.resource !== config.interface.url ||
           config.interface.auth?.key_env === undefined ||
           config.interface.auth.header.toLowerCase() !== 'authorization' ||
-          config.interface.auth.prefix !== 'Bearer ' ||
-          ref.file_path !== undefined)))
+          config.interface.auth.prefix !== 'Bearer ')))
   );
 
 /**

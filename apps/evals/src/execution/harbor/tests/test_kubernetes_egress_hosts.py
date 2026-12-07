@@ -50,9 +50,11 @@ def initialise(**overrides):
     return environment
 
 
-def pod_environment(egress=None, reviewer=False):
+def pod_environment(egress=None, reviewer=False, network=None):
     environment = object.__new__(module.KubernetesEnvironment)
     environment.runtime = {'egress': egress} if egress is not None else {}
+    if network is not None:
+        environment.runtime['network'] = network
     environment.plan_auth = None
     environment.enforcement = REVIEWER_RESOURCES if reviewer else None
     environment.reviewer = reviewer
@@ -63,6 +65,14 @@ def pod_environment(egress=None, reviewer=False):
 
 
 class KubernetesEgressHostsTest(unittest.TestCase):
+    def test_trial_network_label_follows_the_eval_setting(self):
+        label = 'malm.io/trial-network'
+        for network, expected in [(None, 'public'), ('public', 'public'), ('sealed', None)]:
+            labels = pod_environment(network=network).pod_definition()['metadata']['labels']
+            self.assertEqual(labels.get(label), expected)
+        reviewer = pod_environment(reviewer=True).pod_definition()
+        self.assertNotIn(label, reviewer['metadata']['labels'])
+
     def test_hosts_pin_each_distinct_address(self):
         pod = pod_environment(
             [

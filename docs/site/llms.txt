@@ -9,9 +9,9 @@
 - If `malm server status` is missing or unknown, install the CLI as the Quickstart shows, and only after the user agrees.
 - Never run `malm server up` yourself: its output contains a one-time password link. Give the user the command to run.
 - Sign-in happens in the user's browser: show the `Open <url> and enter code <code>.` line, then wait. Never ask for or handle passwords, API keys, tokens or links.
-- Never put credentials in `eval.json`, prompts, files or chat. Product tokens go in connections the user adds.
+- Never put credentials in `eval.json`, prompts, files or chat.
 - Use `--json` and follow each result's `next_action`. Look up error codes at https://docs.malmhq.com/reference/error-codes.
-- Preview with `--dry-run`. Start a real run, reset, or delete anything only after the user says yes.
+- Preview with `--dry-run`. Start a real run or delete anything only after the user says yes.
 - If a step is missing, say so and link the page instead of guessing.
 
 ## Get started
@@ -23,6 +23,7 @@
 
 ## Guides
 
+- [Run the local server](https://docs.malmhq.com/guides/local-server.md): Start, check and remove the Malm server on your machine.
 - [Set up an eval](https://docs.malmhq.com/guides/set-up-an-eval.md): Write eval.json for a CLI, MCP server or plugin, and upload it.
 - [Run an eval](https://docs.malmhq.com/guides/run-an-eval.md): Preview, run and follow an eval.
 - [Results and insights](https://docs.malmhq.com/guides/results-and-insights.md): Check the outcome, open the report and ask for insights.
@@ -37,40 +38,19 @@
 - [eval.json reference](https://docs.malmhq.com/reference/eval-json.md): Every authoring field accepted in an eval.json file.
 - [Error codes](https://docs.malmhq.com/reference/error-codes.md): Every stable public API and CLI error code, with its meaning and recovery guidance.
 
-### Connections and tools
-
-- [Connections](https://docs.malmhq.com/reference/connections.md): Give trials the API tokens your product needs, without putting them in files.
-- [Check a web page](https://docs.malmhq.com/assess-web.md): See whether agents can find and use the agent resources on a public web page.
-
-### Local server
-
-- [Local server](https://docs.malmhq.com/reference/local-server.md): Everything about the server that malm server up starts on your machine.
-
-### Security and data
-
-- [Security and data](https://docs.malmhq.com/reference/security-and-data.md): Where credentials go, what Malm keeps, and what a trial can reach.
-- [Network and telemetry](https://docs.malmhq.com/reference/network-and-telemetry.md): Every outbound connection Malm makes, for writing an egress policy.
-
 ### Help
 
-- [Agent protocol](https://docs.malmhq.com/reference/agent-protocol.md): How an agent should drive the Malm CLI.
+- [Connections](https://docs.malmhq.com/reference/connections.md): Give an MCP server the API tokens or OAuth sign-in it needs, without putting them in files.
 - [Troubleshooting](https://docs.malmhq.com/reference/troubleshooting.md): Fixes for the most common problems.
 
 ## Contribute
 
-- [Contribute](https://docs.malmhq.com/contribute/index.md): How to report a problem, propose a change and get a pull request merged.
-- [Development setup](https://docs.malmhq.com/contribute/development-setup.md): Set up a Malm development environment and run the CLI from source.
-- [Codebase tour](https://docs.malmhq.com/contribute/codebase-tour.md): What each application, package and top-level directory owns.
-- [Architecture](https://docs.malmhq.com/contribute/architecture.md): How a submitted eval becomes a saved report.
-- [Testing](https://docs.malmhq.com/contribute/testing.md): Run the standard checks, the Vitest suites and the service-backed tests.
-- [Page types and review rules](https://docs.malmhq.com/contribute/page-types.md): Choose the page that owns each fact, write it for an agent first, and review docs changes in two gates.
-- [Releasing](https://docs.malmhq.com/contribute/releasing.md): How conventional commits become a version, a changelog entry and a CLI package.
-- [Decisions and policies](https://docs.malmhq.com/contribute/decisions.md): The architecture decisions that shape Malm, how to propose a new one, and the project policies that apply to contributions.
+- [Contribute](https://docs.malmhq.com/contribute/index.md): What is in the Malm repository, how to set it up and how to open a pull request.
+- [Testing](https://docs.malmhq.com/contribute/testing.md): Run pnpm check, focused Vitest tests, the canary and the malm-on-malm eval.
 
 ## Project
 
-- [Roadmap](https://docs.malmhq.com/roadmap.md): What we are working on now, next and later.
 - [Changelog](https://docs.malmhq.com/project/changelog.md): Release notes for Malm.
-- [Versioning and stability](https://docs.malmhq.com/project/versioning.md): What can change between Malm releases, and how deprecations work.
+- [Versioning and stability](https://docs.malmhq.com/project/versioning.md): What can change between Malm releases.
 - [Support](https://docs.malmhq.com/project/support.md): Where to ask questions and report problems.
 - [Security](https://docs.malmhq.com/project/security.md): How to report a vulnerability privately.

@@ -26,7 +26,7 @@ const host = vi.hoisted(
       (input: {
         scope: ControllerScope;
         contextId: string;
-        environment: { apparmor?: string };
+        environment: { apparmor?: string; network?: string };
       }) => Promise<unknown>
     >;
     runBoundedChild: Mock<
@@ -34,7 +34,11 @@ const host = vi.hoisted(
         config: unknown,
         input: {
           invocation: {
-            assignment: { directory: string; kubernetes?: { apparmor?: string } };
+            assignment: {
+              directory: string;
+              environment: Record<string, string>;
+              kubernetes?: { apparmor?: string; candidate_env?: string[] };
+            };
           };
           dispatch: (line: string) => Promise<{ status: string }>;
         },
@@ -198,7 +202,7 @@ const configFor = () =>
         auth: { kind: 'api-key', key_env: 'EXAMPLE_API_KEY' },
       },
     ],
-    settings: { repetitions: 3, concurrency: 1 },
+    settings: { repetitions: 3, concurrency: 1, network: 'sealed' },
     scenarios: [
       {
         id: 'update',
@@ -480,6 +484,43 @@ test('one member observation failure denies only that member and siblings contin
   ]);
   expect(host.runBoundedChild.mock.calls[0]?.[1].invocation.assignment.kubernetes).toStrictEqual(
     expect.objectContaining({ apparmor: 'local-unavailable' }),
+  );
+  // The eval's sealed network setting reaches every placement.
+  expect(host.place.mock.calls.map(([input]) => input.environment.network)).toStrictEqual([
+    'sealed',
+    'sealed',
+    'sealed',
+  ]);
+});
+
+test('a Connection-backed trial assignment carries the target credential variable', async () => {
+  host.controllerTargetCredentials.mockImplementation((_config, _pool, scope) =>
+    Promise.resolve({
+      scope,
+      config_sha256: configSha,
+      environment: { LINEAR_API_KEY: 'target-secret' },
+      candidate_env: ['LINEAR_API_KEY'],
+      secrets: ['target-secret'],
+      policy: [],
+      egress: [],
+    }),
+  );
+  await runControllerTrials(
+    config,
+    pool,
+    store,
+    scopes.map((scope) => ({ scope, claimedAt: 0 })),
+    new AbortController().signal,
+    () => Promise.resolve(),
+    true,
+  );
+
+  const assignment = host.runBoundedChild.mock.calls[0]?.[1].invocation.assignment;
+  expect(assignment?.environment).toStrictEqual(
+    expect.objectContaining({ LINEAR_API_KEY: 'target-secret' }),
+  );
+  expect(assignment?.kubernetes).toStrictEqual(
+    expect.objectContaining({ candidate_env: ['LINEAR_API_KEY'] }),
   );
 });
 
@@ -770,7 +811,7 @@ test('a runtime that closes without requesting a launch names the skipped cause'
   host.runBoundedChild.mockResolvedValue({
     code: 1,
     stdout: '',
-    stderr: 'unrelated\nharbor job exited 1: KeyError: attempt_no\n',
+    stderr: 'unrelated\nruntime job exited 1: KeyError: attempt_no\n',
   });
   let thrown: unknown;
   try {
@@ -798,7 +839,7 @@ test('a runtime that closes without requesting a launch names the skipped cause'
     name: 'ControllerLaunchSkippedError',
     code: 'CONTROLLER_LAUNCH_SKIPPED',
     message:
-      'The runtime finished without launching the claimed attempt: no launch was requested: harbor job exited 1: KeyError: attempt_no.',
+      'The runtime finished without launching the claimed attempt: no launch was requested: runtime job exited 1: KeyError: attempt_no.',
     scopes: [ordinary],
   });
   expect(host.markTrialUncertain.mock.calls).toStrictEqual([[pool, ordinary]]);

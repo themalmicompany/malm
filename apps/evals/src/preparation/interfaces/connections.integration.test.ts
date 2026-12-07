@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { evalConfigSchema, preparedEvalCandidateSchema } from '@malm/eval-contracts';
 import { create } from 'tar';
 import { config, candidate } from '../../execution/rerun.fixture.ts';
-import { preparationPodRunnerEnvironment } from '../pod-mode.ts';
 
 const observed = vi.hoisted(() => ({ inspect: vi.fn(), run: vi.fn(), save: vi.fn() }));
 vi.mock('../docker/runner.ts', () => ({ executePreparationDocker: observed.run }));
@@ -72,7 +71,6 @@ test.each([
 ])(
   'pod HTTP preparation saves the discovery deferral reason for %s',
   async (_label, url, environment) => {
-    vi.stubEnv(preparationPodRunnerEnvironment, 'pod');
     observed.inspect.mockImplementationOnce(
       (await vi.importActual<typeof Mcp>('./mcp.ts')).inspectHttpMcp,
     );

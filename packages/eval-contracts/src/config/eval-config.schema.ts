@@ -66,7 +66,6 @@ export const authoringConnectionReferenceSchema = z.strictObject({
   kind: evalConnectionReferenceSchema.shape.kind,
   name: evalConnectionReferenceSchema.shape.name,
   field: evalConnectionReferenceSchema.shape.field,
-  file_path: evalConnectionReferenceSchema.shape.file_path,
   id: z.never({ error: authoringConnectionPinError }).optional(),
   version: z.never({ error: authoringConnectionPinError }).optional(),
 });
@@ -119,9 +118,17 @@ export const evalSettingsSchema = z
       .describe(
         'Maximum trials that may run at the same time. The server may apply a lower limit.',
       ),
+    network: z
+      .enum(['public', 'sealed'])
+      .optional()
+      .describe(
+        'Trial pods reach public internet addresses on ports 443 and 80 by default; private ranges stay blocked. Set "sealed" to allow only the model gateway, DNS and the eval MCP host.',
+      ),
   })
   .strict()
-  .describe('Trial execution settings. Both values default to 1.');
+  .describe(
+    'Trial execution settings. repetitions and concurrency default to 1; network defaults to public internet.',
+  );
 
 const evalConfigBaseSchema = z
   .object({

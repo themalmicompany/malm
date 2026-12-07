@@ -7,25 +7,31 @@ import { redactSecrets } from '@malm/contracts';
 import type { JsonValue } from '@malm/contracts';
 import type { TrialRecord } from '@malm/eval-contracts';
 import { evaluationRuntimeFile } from '../../runtime-file.ts';
+import { RuntimeExitError } from '../errors.ts';
 import { harborPython } from '../check-readiness.ts';
 import { createTrialLifecycleRecorder } from './record-trial-lifecycle.ts';
 import { readHostRequests } from './handoff/read-host-requests.ts';
 
 const harborStderrLimit = 8 * 1024;
-const harborFailureLimit = 512;
+// The detail is embedded in a message the error layer cuts at 512 chars from the head.
+const harborFailureLimit = 300;
+const harborNoise = /LiteLLM.*model cost map/iu;
 
 /** One bounded, control-free, redacted line naming why the Harbor process exited. */
 export const harborExitDetail = (
-  code: number | null,
+  code: number | string | null,
   stderr: string,
   secrets: readonly string[] = [],
 ) => {
   const tail = redactSecrets(stderr, secrets)
+    .split('\n')
+    .filter((line) => !harborNoise.test(line))
+    .join('\n')
     .replace(/\p{Cc}+/gu, ' ')
     .replace(/\s+/gu, ' ')
     .trim()
     .slice(-harborFailureLimit);
-  return 'harbor job exited ' + String(code ?? 'unknown') + (tail ? ': ' + tail : '');
+  return 'runtime job exited ' + String(code ?? 'unknown') + (tail ? ': ' + tail : '');
 };
 
 export const launchHarbor = async (input: {
@@ -72,6 +78,8 @@ export const launchHarbor = async (input: {
       env: {
         ...input.environment,
         PYTHONUNBUFFERED: '1',
+        // The runtime has no egress; never fetch the model cost map.
+        LITELLM_LOCAL_MODEL_COST_MAP: 'True',
       },
       // FD 3 is a private duplex event/acknowledgement channel. Harbor logs cannot
       // become lifecycle messages, and no resolved credentials travel in events.
@@ -88,23 +96,24 @@ export const launchHarbor = async (input: {
   const abort = () => {
     child.kill('SIGINT');
   };
-  const closed = new Promise<number | null>((resolve, reject) => {
+  const closed = new Promise<number | string | null>((resolve, reject) => {
     child.once('error', () => {
       reject(
         new Error(
-          'Harbor could not start. Check the configured Python executable and Harbor installation, then retry.',
+          'The runtime could not start. Check the configured Python executable and the runtime installation, then retry.',
         ),
       );
     });
-    child.once('close', (code) => {
-      resolve(code);
+    // A null code means the runtime was killed; name the signal instead of "unknown".
+    child.once('close', (code, signal) => {
+      resolve(code ?? signal);
     });
   });
   const channel = child.stdio[3];
   const consume = async () => {
     if (!(channel instanceof Duplex)) {
       throw new Error(
-        'Harbor lifecycle pipe could not be opened. No reliable trial status can be recorded.',
+        'The runtime lifecycle pipe could not be opened. No reliable trial status can be recorded.',
       );
     }
     await readHostRequests(
@@ -158,10 +167,10 @@ export const launchHarbor = async (input: {
       // Keep one line the controller can read from the runtime's stderr when a
       // claimed attempt leaves the runtime phase without a launch request.
       process.stderr.write(detail + '\n');
-      throw new Error(
-        'Harbor exited unsuccessfully (' +
+      throw new RuntimeExitError(
+        'The runtime exited unsuccessfully (' +
           detail +
-          '). Inspect the saved Harbor evidence and trial records for the cause; unfinished trials will be marked explicitly.',
+          '). Inspect the saved runtime evidence and trial records for the cause; unfinished trials will be marked explicitly.',
       );
     }
     return 'completed';

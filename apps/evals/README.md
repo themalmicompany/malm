@@ -29,8 +29,8 @@ pnpm --filter @malm/eval-execution test
 
 The build produces the sealed runtime artifact that the server image consumes. To run an
 evaluation end to end, start a local server with `malm server up`; see the
-[local server reference](../../docs/site/reference/local-server.mdx), including
-[Claude plan authentication](../../docs/site/reference/local-server.mdx#claude-plan-authentication).
+[local server guide](../../docs/site/guides/local-server.mdx), including
+[Claude plan authentication](../../docs/site/guides/local-server.mdx#claude-plan).
 
 Trials never hold provider keys. A trial-local forwarder sends model calls to the private model
 gateway, which checks ownership, organization policy and budgets before calling the provider.

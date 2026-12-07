@@ -1,5 +1,5 @@
 {
-  "$id": "https://malmhq.com/schemas/eval/v1.json",
+  "$id": "https://docs.malmhq.com/schemas/eval/v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
@@ -90,52 +90,11 @@
         {
           "type": "object",
           "properties": {
-            "kind": { "type": "string", "const": "go" },
-            "module": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+(?:\\/[A-Za-z0-9_~.-]+)+$",
-              "description": "Go module that owns the command package."
-            },
-            "package": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+(?:\\/[A-Za-z0-9_~.-]+)+$",
-              "description": "Go command package to install; it must be the module or belong to it."
-            },
-            "version": {
-              "type": "string",
-              "pattern": "^v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+incompatible)?$",
-              "description": "Exact Go module version, such as v1.2.3 or a full pseudo-version."
-            }
-          },
-          "required": ["kind", "module", "package", "version"],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": { "type": "string", "const": "cargo" },
-            "package": {
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-              "description": "Package name published on crates.io."
-            },
-            "version": {
-              "type": "string",
-              "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$",
-              "description": "Exact published crate version."
-            }
-          },
-          "required": ["kind", "package", "version"],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
             "kind": { "type": "string", "const": "local" },
             "path": {
               "type": "string",
               "minLength": 1,
-              "description": "Executable file to upload, as a path relative to eval.json."
+              "description": "A raw 64-bit Linux ELF executable for the server platform, as a path relative to eval.json. Scripts, archives and macOS binaries are rejected."
             }
           },
           "required": ["kind", "path"],
@@ -267,20 +226,6 @@
         }
       ]
     },
-    "connection_check": {
-      "description": "Explicit customer-authorized connection check in the prepared sandbox before paid model calls; may call external APIs. Never include secret values.",
-      "type": "object",
-      "properties": {
-        "command": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
-        "args": {
-          "maxItems": 32,
-          "type": "array",
-          "items": { "type": "string", "maxLength": 1024 }
-        }
-      },
-      "required": ["command"],
-      "additionalProperties": false
-    },
     "env": {
       "type": "object",
       "propertyNames": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
@@ -308,11 +253,6 @@
                 "type": "string",
                 "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
                 "description": "Credential field on the connection to deliver."
-              },
-              "file_path": {
-                "description": "Sandbox path where the credential value is written instead of an environment variable.",
-                "type": "string",
-                "maxLength": 512
               }
             },
             "required": ["kind", "name", "field"],
@@ -405,10 +345,15 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
+        },
+        "network": {
+          "description": "Trial pods reach public internet addresses on ports 443 and 80 by default; private ranges stay blocked. Set \"sealed\" to allow only the model gateway, DNS and the eval MCP host.",
+          "type": "string",
+          "enum": ["public", "sealed"]
         }
       },
       "additionalProperties": false,
-      "description": "Trial execution settings. Both values default to 1."
+      "description": "Trial execution settings. repetitions and concurrency default to 1; network defaults to public internet."
     },
     "scenarios": {
       "minItems": 1,

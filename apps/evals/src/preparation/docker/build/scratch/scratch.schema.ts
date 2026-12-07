@@ -1,13 +1,6 @@
 import { z } from 'zod';
 import { scratchMountSchema } from '@malm/eval-contracts';
-export {
-  scratchIntentSchema,
-  scratchIssuedSchema,
-  scratchActiveSchema,
-  scratchClosedSchema,
-  scratchRemovedSchema,
-  scratchAbsentSchema,
-} from '@malm/eval-contracts';
+export { scratchIntentSchema } from '@malm/eval-contracts';
 export const scratchUnitSchema = z.object({
   LoadState: z.string(),
   ActiveState: z.string(),

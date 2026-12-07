@@ -15,16 +15,23 @@ import {
 } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { ApiError, type ApiErrorCode } from '@malm/contracts';
+import { BUILDER_INTERFACE_KINDS } from './controller/preparation/interface-kinds.ts';
 
 type CredentialBlocker = { code: ApiErrorCode; message: string };
 
 export const requireSupportedProfile = (config: EvalConfig) => {
+  if (!BUILDER_INTERFACE_KINDS.includes(config.interface.kind)) {
+    throw new ApiError(
+      400,
+      'EXECUTION_PROFILE_UNAVAILABLE',
+      `This server cannot run ${config.interface.kind} evals yet. Set interface.kind to "cli" with a published package or an uploaded Linux executable, "mcp-stdio" with a published package, "mcp-http" for a remote server, or "plugin" with an npm package.`,
+    );
+  }
   const references = connectionReferences(config);
   if (
     config.connection_check ||
     (references.length > 0 &&
-      (config.interface.kind !== 'mcp-stdio' ||
-        references.some((reference) => reference.file_path !== undefined) ||
+      ((config.interface.kind !== 'mcp-stdio' && config.interface.kind !== 'mcp-http') ||
         config.agents.some((agent) => {
           const binding = config.env?.[evalAgentCredentialEnv(agent)];
           return binding !== undefined && binding.kind === 'connection';
@@ -33,14 +40,55 @@ export const requireSupportedProfile = (config: EvalConfig) => {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
-      'Kubernetes Connections support static environment fields for stdio MCP.',
+      'Kubernetes Connections support static environment fields for stdio and HTTP MCP.',
     );
+  }
+  if (
+    config.interface.kind === 'mcp-http' &&
+    config.interface.auth &&
+    config.env?.[config.interface.auth.key_env]?.kind !== 'connection'
+  ) {
+    throw new ApiError(
+      400,
+      'EXECUTION_PROFILE_UNAVAILABLE',
+      `MCP header authentication needs ${config.interface.auth.key_env} to reference a Connection for the MCP server's origin. Run malm eval setup to select one.`,
+    );
+  }
+  if (config.interface.kind === 'mcp-http' && config.interface.auth) {
+    const { header, prefix = '' } = config.interface.auth;
+    // Codex sends an environment variable only as a Bearer token or a whole header value.
+    const bearer = header.toLowerCase() === 'authorization' && prefix === 'Bearer ';
+    if (!bearer && prefix !== '' && config.agents.some((agent) => agent.kind === 'codex')) {
+      throw new ApiError(
+        400,
+        'EXECUTION_PROFILE_UNAVAILABLE',
+        'Codex can send the MCP credential only as an Authorization header with the "Bearer " prefix, or as a header value with no prefix. Change auth.prefix or remove the Codex agent.',
+      );
+    }
   }
   if (config.source?.kind === 'git-repository') {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
       'Git checkout preparation is unavailable until its writable storage has an enforced disk limit. Submit a published package or native executable instead.',
+    );
+  }
+  if (config.source?.kind === 'go' || config.source?.kind === 'cargo') {
+    throw new ApiError(
+      400,
+      'EXECUTION_PROFILE_UNAVAILABLE',
+      "Go and Cargo sources aren't supported on the local server yet; use npm, PyPI or an uploaded local executable.",
+    );
+  }
+  if (
+    config.interface.kind === 'mcp-stdio' &&
+    config.source?.kind !== 'npm' &&
+    config.source?.kind !== 'pypi'
+  ) {
+    throw new ApiError(
+      400,
+      'EXECUTION_PROFILE_UNAVAILABLE',
+      'A stdio MCP server needs a published npm or PyPI package as its source on this server.',
     );
   }
   try {
@@ -117,6 +165,40 @@ const observationConnectionBlockers = async (client: Transaction, config: EvalCo
   return blockers;
 };
 
+/** `models` is undefined when the server does not declare its gateway models. */
+export const modelAccessBlockers = (
+  models: readonly string[] | undefined,
+  config: Pick<EvalConfig, 'agents'>,
+): CredentialBlocker[] => {
+  if (models === undefined) {
+    return [];
+  }
+  if (models.length === 0) {
+    return [
+      {
+        code: 'MODEL_ACCESS_UNAVAILABLE',
+        message:
+          'This server has no trial controller or model gateway, so it cannot run trials. Run malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set, and check its warnings for anything else that keeps the controller off.',
+      },
+    ];
+  }
+  let wireModels: string[];
+  try {
+    wireModels = [...new Set(config.agents.map((agent) => modelRouteForAgent(agent).model))];
+  } catch {
+    return []; // requireSupportedProfile reports an unsupported agent
+  }
+  const unserved = wireModels.filter((model) => !models.includes(model));
+  return unserved.map((model) => ({
+    code: 'MODEL_NOT_ALLOWED',
+    message: `This server's model gateway does not serve ${model}. It serves: ${models.join(', ')}. Change the agent model in eval.json and run malm eval setup again.`,
+  }));
+};
+
+/** Plan agents never review themselves: reviews and analysis use any served review model. */
+export const noReviewModelMessage = (subject: 'expectations' | 'analysis') =>
+  `Claude plan authentication cannot run AI-reviewed ${subject} on a server with no review model. ${subject === 'expectations' ? 'Remove the expectations, or run' : 'Run'} malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set.`;
+
 export const executionCredentialReadiness = async (client: Transaction, config: EvalConfig) => {
   const modelReferences = new Set(
     config.agents.map((agent) => {
@@ -152,10 +234,11 @@ export const executionCredentialReadiness = async (client: Transaction, config: 
             .for('share')
         : [];
     const matches = Boolean(row && connectionMatches(row, reference, config));
-    if (matches && row?.auth.type !== 'static') {
+    // An OAuth Connection can supply an HTTP MCP bearer token; connectionMatches pinned its origin.
+    if (matches && row?.auth.type !== 'static' && config.interface.kind !== 'mcp-http') {
       unsupported.push({
         code: 'EXECUTION_PROFILE_UNAVAILABLE',
-        message: `Connection ${reference.name} uses OAuth. Use a static Connection for Kubernetes.`,
+        message: `Connection ${reference.name} uses OAuth. Use a static Connection, or an OAuth Connection for an HTTP MCP server.`,
       });
     }
     connected.push({

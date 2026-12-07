@@ -408,7 +408,7 @@ const renderEvalJsonReference = async (filePath: string): Promise<string> => {
     '',
     'Paths use `.` for object keys, `[]` for array items, `.*` for any key of a map, and `[cli]` or `[field+equals]` for one variant of a choice, named by its type value or its required keys. A `json` type accepts any JSON value.',
     '',
-    'The schema accepts `claude`, `codex` and `opencode` agents. The local server runs only Claude Code today; other agents are tracked.',
+    'The schema accepts `claude`, `codex` and `opencode` agents. The local server runs all three. Its model keys are in [Run the local server](/guides/local-server#model-keys).',
     '',
     '## Fields',
     '',

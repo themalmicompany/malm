@@ -24,37 +24,51 @@ def publish_bundle(bundle, endpoint, expected_catalog_sha):
     if catalog_sha != expected_catalog_sha:
         raise ValueError("Local runtime catalog digest does not match the CLI catalog.")
     catalog = json.loads(raw)
-    if catalog.get("schema_version") != 1 or len(catalog.get("images", [])) != 1:
-        raise ValueError("Expected a single-image local runtime catalog.")
-    image = catalog["images"][0]
-    identity = image["image_id"]
-    archive = image["archive"]
-    archive_sha = archive["sha256"]
-    if (
-        not identity.startswith("sha256:")
-        or not SHA256.fullmatch(identity[7:])
-        or not SHA256.fullmatch(archive_sha)
-        or archive["key"] != f"runtime-images/objects/{archive_sha}.tar.gz"
-        or type(archive["bytes"]) is not int
-        or not 0 < archive["bytes"] <= 4 * 1024**3
-    ):
-        raise ValueError("Invalid local runtime image descriptor.")
-    source = bundle / "runtime-images" / f"{archive_sha}.tar.gz"
-    if (
-        source.is_symlink()
-        or not source.is_file()
-        or source.stat().st_size != archive["bytes"]
-    ):
-        raise ValueError("Local runtime archive size does not match the catalog.")
+    images = catalog.get("images", [])
+    # The agent runtime plus one reviewer image per agent kind.
+    if catalog.get("schema_version") != 1 or not 1 <= len(images) <= 7:
+        raise ValueError("Expected a local runtime catalog of one to seven images.")
+    sources = []
+    for image in images:
+        identity = image["image_id"]
+        archive = image["archive"]
+        archive_sha = archive["sha256"]
+        if (
+            image["kind"] not in ("agent", "judge")
+            or not identity.startswith("sha256:")
+            or not SHA256.fullmatch(identity[7:])
+            or not SHA256.fullmatch(archive_sha)
+            or archive["key"] != f"runtime-images/objects/{archive_sha}.tar.gz"
+            or type(archive["bytes"]) is not int
+            or not 0 < archive["bytes"] <= 4 * 1024**3
+        ):
+            raise ValueError("Invalid local runtime image descriptor.")
+        source = bundle / "runtime-images" / f"{archive_sha}.tar.gz"
+        if (
+            source.is_symlink()
+            or not source.is_file()
+            or source.stat().st_size != archive["bytes"]
+        ):
+            raise ValueError("Local runtime archive size does not match the catalog.")
+        sources.append(source)
 
     stage = CATALOG_ROOT / catalog_sha
     stage.mkdir(mode=0o700, parents=True)
     normalized_catalog = stage / "runtime-images.json"
     normalized_catalog.write_bytes(raw)
     normalized_catalog.chmod(0o400)
-    normalized_archive = stage / source.name
-    shutil.copyfile(source, normalized_archive)
-    normalized_archive.chmod(0o400)
+    for source in sources:
+        normalized_archive = stage / source.name
+        shutil.copyfile(source, normalized_archive)
+        normalized_archive.chmod(0o400)
+
+    for image in images:
+        ensure_image(catalog, catalog_sha, endpoint, image)
+
+
+def ensure_image(catalog, catalog_sha, endpoint, image):
+    identity = image["image_id"]
+    archive_sha = image["archive"]["sha256"]
 
     # The owning publisher rechecks archive hashes and reads back the manifest
     # and blobs from the registry before it emits a receipt.

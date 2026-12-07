@@ -20,7 +20,10 @@ import {
 
 import { gradeSchema } from '../results/grade.schema.ts';
 import { trialRecordSchema } from '../execution/trial-record.schema.ts';
-import { controllerTrialFailureSchema } from './controller/failure.schema.ts';
+import {
+  controllerFailureCauseSchema,
+  controllerTrialFailureSchema,
+} from './controller/failure.schema.ts';
 
 export const executionSelectionSchema = z
   .object({
@@ -95,8 +98,20 @@ export const executionWaitSchema = z
   })
   .strict();
 const kubernetesExecutionWaitSchema = executionWaitSchema.extend({
-  code: z.enum([...executionWaitCodes, 'awaiting_receipt', 'awaiting_reviewer_cleanup'] as const),
+  code: z.enum([
+    ...executionWaitCodes,
+    'awaiting_receipt',
+    'awaiting_reviewer_cleanup',
+    'machine_capacity',
+  ] as const),
 });
+/** Why the controller holds queued trials: the binding resource and one trial's reservation. */
+export const executionCapacityWaitSchema = z
+  .object({
+    limit: z.enum(['memory', 'disk']),
+    per_trial_mib: z.number().int().positive(),
+  })
+  .strict();
 const executionCount = z.number().int().nonnegative();
 const countTotal = (counts: readonly number[]) => counts.reduce((sum, value) => sum + value, 0);
 export const kubernetesExecutionStageSchema = z.enum([
@@ -119,6 +134,8 @@ export const kubernetesExecutionStatusSchema = z
     wait: kubernetesExecutionWaitSchema.nullable(),
     /** The recorded launch cause of each failed or incomplete trial, in selection order. */
     trial_failures: z.array(controllerTrialFailureSchema).max(256).default([]),
+    /** Why preparation failed before any trial could start; null when it did not. */
+    preparation_failure: controllerFailureCauseSchema.nullable().default(null),
     trials: z
       .object({
         queued: executionCount,
@@ -531,6 +548,7 @@ export const executionPreviewSchema = z
         })
         .strict(),
     ),
+    gateway_models: z.array(z.string()).nullable(),
     model_access: z.literal('not_checked'),
     provider_balance: z.literal('not_checked'),
     capacity_reserved: z.literal(false),

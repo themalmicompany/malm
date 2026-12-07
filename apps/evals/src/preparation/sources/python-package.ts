@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { EvalConfig, PreparedEvalCandidate } from '@malm/eval-contracts';
 import { installedPackageSchema } from './python-package.schema.ts';
 import { evaluationRuntimeFile } from '../../runtime-file.ts';
-import { currentPreparationDocker } from '../docker/context.ts';
 import { ensureRuntimeImage } from '../runtime/build-image.ts';
 import { inspectStdioCandidate } from '../interfaces/mcp.ts';
 
@@ -63,12 +62,7 @@ export const preparePythonPackage = async (input: {
       `Could not install ${source.package}==${source.version} and executable ${command}. This source supports public PyPI wheels compatible with the image's Python 3.11/Linux platform, not source builds or private indexes. Check the exact version, executable, Docker and network access, then retry setup.`,
     );
   }
-  const probe = [
-    'run',
-    '--rm',
-    ...(currentPreparationDocker()?.runner === 'pod' ? ['--network', 'none'] : []),
-    image,
-  ];
+  const probe = ['run', '--rm', '--network', 'none', image];
   const metadata = await execute([
     ...probe,
     'python',

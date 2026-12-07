@@ -230,6 +230,7 @@ export const runControllerTrials = async (
     disk_mib: work.resources.disk_mib,
     controller_managed: true,
     allow_fixture: rehearsalModelFixture(config),
+    ...(work.config.settings.network ? { network: work.config.settings.network } : {}),
     apparmor: config.CONTROLLER_TRIAL_APPARMOR,
     ...(planAuth ? { plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id } } : {}),
     ...model.network,
@@ -717,7 +718,7 @@ export const runControllerTrials = async (
           : stderr
               .split(/\r?\n/u)
               .map((line) => controlStrippedText(line))
-              .filter((line) => line.startsWith('harbor job exited '))
+              .filter((line) => line.startsWith('runtime job exited '))
               .at(-1);
       throw new ControllerLaunchSkippedError(
         skipped.map((member) => member.scope),

@@ -65,10 +65,7 @@ try {
       throw new Error('Analysis preparation and recovery require the offline profile.');
     }
   }
-  const reviewer = input.config.agents[input.reviewer_index];
-  if (!reviewer) {
-    throw new Error('The analyst is absent from the frozen configuration.');
-  }
+  const reviewer = input.reviewer;
   const settings = analystSettings(reviewer, reviewer.kind === 'codex' ? 'high' : null);
   const identity = analysisSourceIdentity(input.source);
   if (settings.sha256 !== input.settings_sha256 || identity.sha256 !== input.source_sha256) {

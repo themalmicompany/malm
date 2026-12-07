@@ -142,7 +142,7 @@ describe.skipIf(!dbUrl || !redisUrl)('real controller gateway, SQL, Redis and TL
       attempt: 1,
     };
     await admin.execute(
-      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,created_by_kind,created_by_id) VALUES (${execution},${tenant},${definition},${JSON.stringify(frozen)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},'api-key','fixture-key')`,
+      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,review_agents,inputs,selection,status,current_request_id,created_by_kind,created_by_id) VALUES (${execution},${tenant},${definition},${JSON.stringify(frozen)}::jsonb,${JSON.stringify(frozen.agents)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},'api-key','fixture-key')`,
     );
     await admin.execute(
       sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${id},${execution},${tenant},'submit',${JSON.stringify(work)}::jsonb,${JSON.stringify(resources)}::jsonb,${'a'.repeat(64)})`,
@@ -238,7 +238,7 @@ describe.skipIf(!dbUrl || !redisUrl)('real controller gateway, SQL, Redis and TL
       attempt: 1,
     };
     await admin.execute(
-      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,uses_plan_auth,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},true,'api-key','fixture-key')`,
+      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,review_agents,inputs,selection,status,current_request_id,uses_plan_auth,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify(frozen.agents)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},true,'api-key','fixture-key')`,
     );
     await admin.execute(
       sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${id},${execution},${org},'submit',${JSON.stringify(work)}::jsonb,${JSON.stringify(resources)}::jsonb,${'a'.repeat(64)})`,
@@ -798,6 +798,15 @@ describe.skipIf(!dbUrl || !redisUrl)('real controller gateway, SQL, Redis and TL
     );
 
     const baseline = received;
+    // A review may only use the reviewer route persisted at submission.
+    await admin.execute(
+      sql`UPDATE malm.executions SET review_agents=${JSON.stringify([{ kind: 'opencode', model: 'deepseek/deepseek-flash', auth: { kind: 'api-key', key_env: 'DEEPSEEK_API_KEY' } }])}::jsonb WHERE org_id=${org} AND id=${scope.execution_id}`,
+    );
+    expect((await call(nonce, 'wrong reviewer route')).status).not.toBe(200);
+    expect(received).toBe(baseline);
+    await admin.execute(
+      sql`UPDATE malm.executions SET review_agents=config->'agents' WHERE org_id=${org} AND id=${scope.execution_id}`,
+    );
     const key = 'malm:model:allocation:' + allocation;
     const reviewSettled = async () => {
       const [row] = (

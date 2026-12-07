@@ -449,10 +449,10 @@ describe.skipIf(!dbUrl || !redisUrl)(
     const insertReady = async (fixture: Seeded, source = fixture.readySource) => {
       const id = randomUUID();
       await admin.execute(sql`INSERT INTO malm.analyses(
-        id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,replaces_existing,model_budget,
+        id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
         settings_sha256,status,artifact_sha256)
         VALUES(${id},${fixture.org},${fixture.execution},${randomUUID()},${'b'.repeat(64)},
-          ${toJsonValue(source)}::jsonb,0,false,${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,
+          ${toJsonValue(source)}::jsonb,0,${toJsonValue(source.config.agents[0])}::jsonb,false,${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,
           ${fixture.input.settings_sha256},'queued',${'f'.repeat(64)})`);
       return fixture.tenant((client) => readAnalysis(client, fixture.org, id));
     };
@@ -470,10 +470,10 @@ describe.skipIf(!dbUrl || !redisUrl)(
       }) => {
         const id = randomUUID();
         await admin.execute(sql`INSERT INTO malm.analyses(
-          id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,replaces_existing,model_budget,
+          id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
           settings_sha256,status,artifact_sha256,controller_id,message,created_at,updated_at)
           VALUES(${id},${fixture.org},${fixture.execution},${randomUUID()},${'b'.repeat(64)},
-            ${toJsonValue(fixture.readySource)}::jsonb,0,false,
+            ${toJsonValue(fixture.readySource)}::jsonb,0,${toJsonValue(fixture.readySource.config.agents[0])}::jsonb,false,
             ${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,${fixture.input.settings_sha256},
             ${value.message ? 'recovery_required' : 'queued'},${'f'.repeat(64)},
             ${value.message ? fixture.controller : null},${value.message ?? null},
@@ -571,10 +571,10 @@ describe.skipIf(!dbUrl || !redisUrl)(
       const id = randomUUID();
       // An older release wrote a key this release does not know into a controller-only column.
       await admin.execute(sql`INSERT INTO malm.analyses(
-        id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,replaces_existing,model_budget,
+        id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
         settings_sha256,status,artifact_sha256)
         VALUES(${id},${fixture.org},${fixture.execution},${randomUUID()},${'b'.repeat(64)},
-          ${toJsonValue(fixture.readySource)}::jsonb,0,false,${toJsonValue({ calls: 16, tokens: 524288, legacy: true })}::jsonb,
+          ${toJsonValue(fixture.readySource)}::jsonb,0,${toJsonValue(fixture.readySource.config.agents[0])}::jsonb,false,${toJsonValue({ calls: 16, tokens: 524288, legacy: true })}::jsonb,
           ${fixture.input.settings_sha256},'queued',${'f'.repeat(64)})`);
       await expect(
         fixture.tenant((client) => readAnalysis(client, fixture.org, id)),
@@ -1431,6 +1431,7 @@ describe.skipIf(!dbUrl || !redisUrl)(
         source_sha256: fixture.readySelection.sha256,
         settings_sha256: fixture.input.settings_sha256,
         reviewer_index: 0,
+        reviewer: fixture.readySource.config.agents[0],
         source: {
           kind: 'ready',
           scope: fixture.readySource.scope,

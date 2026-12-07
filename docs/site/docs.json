@@ -27,9 +27,9 @@
       "If `malm server status` is missing or unknown, install the CLI as the Quickstart shows, and only after the user agrees.",
       "Never run `malm server up` yourself: its output contains a one-time password link. Give the user the command to run.",
       "Sign-in happens in the user's browser: show the `Open <url> and enter code <code>.` line, then wait. Never ask for or handle passwords, API keys, tokens or links.",
-      "Never put credentials in `eval.json`, prompts, files or chat. Product tokens go in connections the user adds.",
+      "Never put credentials in `eval.json`, prompts, files or chat.",
       "Use `--json` and follow each result's `next_action`. Look up error codes at https://docs.malmhq.com/reference/error-codes.",
-      "Preview with `--dry-run`. Start a real run, reset, or delete anything only after the user says yes.",
+      "Preview with `--dry-run`. Start a real run or delete anything only after the user says yes.",
       "If a step is missing, say so and link the page instead of guessing."
     ]
   },
@@ -55,6 +55,30 @@
     ]
   },
   "redirects": [
+    {
+      "source": "/contribute/development-setup",
+      "destination": "/contribute"
+    },
+    {
+      "source": "/contribute/codebase-tour",
+      "destination": "/contribute"
+    },
+    {
+      "source": "/contribute/architecture",
+      "destination": "/contribute"
+    },
+    {
+      "source": "/contribute/page-types",
+      "destination": "/contribute"
+    },
+    {
+      "source": "/contribute/releasing",
+      "destination": "/contribute"
+    },
+    {
+      "source": "/contribute/decisions",
+      "destination": "/contribute"
+    },
     {
       "source": "/evaluate-plugins",
       "destination": "/guides/set-up-an-eval"
@@ -121,7 +145,7 @@
     },
     {
       "source": "/guides/plan-auth",
-      "destination": "/roadmap"
+      "destination": "/guides/local-server"
     },
     {
       "source": "/cloud",
@@ -141,27 +165,51 @@
     },
     {
       "source": "/self-host",
-      "destination": "/reference/local-server"
+      "destination": "/guides/local-server"
     },
     {
       "source": "/self-host/index",
-      "destination": "/reference/local-server"
+      "destination": "/guides/local-server"
     },
     {
       "source": "/self-host/existing-cluster",
-      "destination": "/reference/local-server"
+      "destination": "/guides/local-server"
     },
     {
       "source": "/self-host/configuration",
-      "destination": "/reference/local-server"
+      "destination": "/guides/local-server"
     },
     {
       "source": "/self-host/backups",
-      "destination": "/reference/local-server"
+      "destination": "/guides/local-server"
     },
     {
       "source": "/self-host/upgrades",
-      "destination": "/reference/local-server"
+      "destination": "/guides/local-server"
+    },
+    {
+      "source": "/reference/local-server",
+      "destination": "/guides/local-server"
+    },
+    {
+      "source": "/reference/security-and-data",
+      "destination": "/guides/local-server"
+    },
+    {
+      "source": "/reference/network-and-telemetry",
+      "destination": "/guides/local-server"
+    },
+    {
+      "source": "/reference/agent-protocol",
+      "destination": "/guides/run-an-eval"
+    },
+    {
+      "source": "/roadmap",
+      "destination": "/getting-started"
+    },
+    {
+      "source": "/assess-web",
+      "destination": "/"
     }
   ],
   "navigation": {
@@ -173,6 +221,7 @@
       {
         "group": "Guides",
         "pages": [
+          "guides/local-server",
           "guides/set-up-an-eval",
           "guides/run-an-eval",
           "guides/results-and-insights",
@@ -188,49 +237,19 @@
             "pages": ["reference/cli", "reference/eval-json", "reference/error-codes"]
           },
           {
-            "group": "Connections and tools",
-            "expanded": true,
-            "pages": ["reference/connections", "assess-web"]
-          },
-          {
-            "group": "Local server",
-            "expanded": true,
-            "pages": ["reference/local-server"]
-          },
-          {
-            "group": "Security and data",
-            "expanded": true,
-            "pages": ["reference/security-and-data", "reference/network-and-telemetry"]
-          },
-          {
             "group": "Help",
             "expanded": true,
-            "pages": ["reference/agent-protocol", "reference/troubleshooting"]
+            "pages": ["reference/connections", "reference/troubleshooting"]
           }
         ]
       },
       {
         "group": "Contribute",
-        "pages": [
-          "contribute/index",
-          "contribute/development-setup",
-          "contribute/codebase-tour",
-          "contribute/architecture",
-          "contribute/testing",
-          "contribute/page-types",
-          "contribute/releasing",
-          "contribute/decisions"
-        ]
+        "pages": ["contribute/index", "contribute/testing"]
       },
       {
         "group": "Project",
-        "pages": [
-          "roadmap",
-          "project/changelog",
-          "project/versioning",
-          "project/support",
-          "project/security"
-        ]
+        "pages": ["project/changelog", "project/versioning", "project/support", "project/security"]
       }
     ]
   },

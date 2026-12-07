@@ -46,7 +46,12 @@ export const assignedExecutionSchema = z
   })
   .strict()
   .superRefine((work, context) => {
-    if (work.task_enforcement && work.candidate.kind === 'mcp-http' && work.candidate.auth) {
+    if (
+      work.mcp_forwarding_url &&
+      work.task_enforcement &&
+      work.candidate.kind === 'mcp-http' &&
+      work.candidate.auth
+    ) {
       context.addIssue({
         code: 'custom',
         path: ['task_enforcement'],

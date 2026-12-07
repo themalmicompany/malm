@@ -132,7 +132,10 @@ export const initializeEvaluation = async (
       'Initialization makes no model calls. Executing the evaluation may incur provider charges.',
     ],
     account_setup: access,
-    next_action: access.verification_action,
+    // With no server chosen, whoami would only fail ORIGIN_REQUIRED; account_setup says how to start one.
+    next_action: access.verification_action.argv.includes('--api-origin')
+      ? access.verification_action
+      : null,
     setup_action: { ...setup, argv: [...setup.argv.slice(0, -1), path] },
   };
 };

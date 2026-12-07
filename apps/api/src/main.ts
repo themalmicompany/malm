@@ -55,6 +55,12 @@ const servers = await buildServers({
   },
   ...(config.MIN_CLI_VERSION ? { minimumCliVersion: config.MIN_CLI_VERSION } : {}),
   localPlanSecrets: config.LOCAL_PLAN_SECRETS === '1',
+  ...(config.REVIEW_MODELS === undefined
+    ? {}
+    : { reviewModels: config.REVIEW_MODELS.split(',').filter(Boolean) }),
+  ...(config.EXECUTION_MODELS === undefined
+    ? {}
+    : { executionModels: config.EXECUTION_MODELS.split(',').filter(Boolean) }),
   logger: true,
   storage: { store, bucket: config.S3_BUCKET },
   publication: { bucket: config.S3_PUBLICATION_BUCKET },

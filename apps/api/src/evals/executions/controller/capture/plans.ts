@@ -277,12 +277,20 @@ export const applyTrialCapture = (pool: Database, scope: ControllerScope, hash: 
     if (!native) {
       throw conflict();
     }
+    // A cancel we requested wins over every runtime-lost cause: the stop was ours.
+    const cancelled = (
+      await client.execute(
+        sql`SELECT 1 FROM malm.executions WHERE org_id=${scope.org_id}::uuid AND id=${scope.execution_id}::uuid AND cancel_requested_at IS NOT NULL`,
+      )
+    ).rows.length;
     const status =
       !complete ||
       controllerInterruptionSchema.safeParse(row.safe_failure).success ||
       state.manifest.status === 'unknown' ||
       ['queued', 'running'].includes(native.status)
-        ? 'unknown'
+        ? cancelled
+          ? 'cancelled'
+          : 'unknown'
         : native.status === 'not_started'
           ? 'cancelled'
           : native.status;
@@ -398,7 +406,9 @@ export const releaseCapturedTrial = (
       : !counts.report_ready
         ? 'finalizing'
         : counts.unknown || counts.report_status === 'unknown'
-          ? 'unknown'
+          ? counts.cancel_requested
+            ? 'cancelled'
+            : 'unknown'
           : counts.failed || counts.report_status === 'failed'
             ? 'failed'
             : counts.cancelled || counts.report_status === 'cancelled'

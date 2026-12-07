@@ -6,8 +6,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { connectionRedactionValues } from '@malm/contracts';
-import { evalConnectionReferenceSchema } from '@malm/eval-contracts';
+import { connectionFilePathSchema, connectionRedactionValues } from '@malm/contracts';
 
 const execute = promisify(execFile);
 test('private credential paths reject escape and noncanonical paths', () => {
@@ -17,14 +16,7 @@ test('private credential paths reject escape and noncanonical paths', () => {
     '/home/malm//key',
     '/workspace/.credentials/./key',
   ]) {
-    expect(
-      evalConnectionReferenceSchema.safeParse({
-        kind: 'connection',
-        name: 'example',
-        field: 'config',
-        file_path: file,
-      }).success,
-    ).toBe(false);
+    expect(connectionFilePathSchema.safeParse(file).success).toBe(false);
   }
 });
 test.skipIf(process.env['MALM_CONNECTION_DOCKER_CHECK'] !== '1')(

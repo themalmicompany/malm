@@ -24,6 +24,7 @@ import type {
   EvalAgent,
   KubernetesEnvironment,
 } from '@malm/eval-contracts';
+import { ControllerOperationError } from '../diagnostics.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import {
   computeNamespace,
@@ -92,7 +93,8 @@ export const planControllerReviewer = async (
       }
     }
     if (!image) {
-      throw new Error(
+      throw new ControllerOperationError(
+        'CONTROLLER_REVIEWER_IMAGE_MISSING',
         `The sealed release must provide one registry reviewer image for ${codingAgent}.`,
       );
     }

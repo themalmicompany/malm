@@ -158,20 +158,20 @@ describe('runtime selection', () => {
     }
   });
 
-  test('Linux without Docker refuses with Docker and the Helm chart, never another runtime', async () => {
+  test('Linux without Docker refuses with Docker, never another runtime', async () => {
     const { calls, run } = runner(() => ({ code: 1, stderr: 'Cannot connect' }));
     const failure = await serverUp({ source }, { run, platform: { platform: 'linux' } }).catch(
       (error: unknown) => error,
     );
     expect(failure).toMatchObject({ code: 'DOCKER_UNAVAILABLE' });
     expect(JSON.stringify(failure)).toContain('Install Docker');
-    expect(JSON.stringify(failure)).toContain('Helm chart');
+    expect(JSON.stringify(failure)).not.toContain('Helm');
     expect(JSON.stringify(failure)).not.toContain('--runtime');
     expect(calls).toStrictEqual([['docker', 'info', '--format', '{{.MemTotal}}']]);
   });
 
   test.each(['k3s', 'existing', 'unknown'])(
-    '--runtime %s cannot install and points to the Helm chart',
+    '--runtime %s cannot install and points to malm server up',
     async (runtime) => {
       const { calls, run } = runner(defaultRespond);
       const failure = await serverUp(
@@ -183,7 +183,10 @@ describe('runtime selection', () => {
         },
       ).catch((error: unknown) => error);
       expect(failure).toMatchObject({ code: 'RUNTIME_UNSUPPORTED' });
-      expect(JSON.stringify(failure)).toContain('Helm chart');
+      expect(failure).toHaveProperty(
+        'hint',
+        'Run `malm server up` without --runtime; it installs the local server on Docker with k3d.',
+      );
       expect(calls).toStrictEqual([]);
     },
   );

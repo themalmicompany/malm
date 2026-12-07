@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseJson } from '@malm/contracts';
+import { modelConfigSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { profileEntryName } from '../api-client/account.ts';
 import { buildApparmorNodeImage, detectTrialApparmor } from './apparmor.ts';
@@ -15,10 +17,12 @@ import {
   createConnectionKeyFile,
   parseConnectionKeyFile,
 } from './connection-keys.ts';
+import { trackBuild } from './build-progress.ts';
 import { buildAndPushControllerImages } from './controller-images.ts';
 import { redactToolOutput, required, serverError } from './failures.ts';
 import {
   apiBuildImage,
+  localImageRepositories,
   apiContentTag,
   apiImageRepository,
   helmImage,
@@ -36,7 +40,9 @@ import { dockerSocketPath, hostPlatform, lowMemoryHint, type HostPlatform } from
 import { isLoopbackPortInUse } from './ports.ts';
 import {
   buildModelGatewayConfig,
+  modelConfigRevision,
   hasProviderKey,
+  claudePlanModels,
   modelConfigSecretName,
   modelConfigManifest,
   modelGatewayOrigin,
@@ -140,14 +146,11 @@ export const k3dTarget = (): ToolTarget => ({
 /** One origin builder for the chart, the record and the next-step text. */
 const serverOrigin = (port: number): string => `http://127.0.0.1:${String(port)}`;
 
-const helmHint =
-  'To install Malm into a Kubernetes cluster you already have, use the Malm Helm chart (charts/malm).';
-
 const dockerUnavailable = (): CliError =>
   serverError(
     'DOCKER_UNAVAILABLE',
     'Docker is not available.',
-    `Install Docker and start it, then retry. ${helmHint}`,
+    'Install Docker and start it, then retry `malm server up`.',
   );
 
 const dockerMemoryBytes = async (run: typeof runProcess): Promise<number> => {
@@ -584,6 +587,8 @@ const rewriteKubeconfig = (contents: string): string => {
 type ModelGatewayChartValues = {
   /** The gateway Service ClusterIP the controller calls. */
   address?: string;
+  /** Names the provider routes in the config Secret; a change rolls the gateway, which reads the Secret only at startup. */
+  configRevision?: string;
 };
 
 const chartValues = (options: {
@@ -605,6 +610,10 @@ const chartValues = (options: {
   `api.service.nodePort=${String(apiNodePort)}`,
   '--set',
   `api.publicOrigin=${serverOrigin(options.port)}`,
+  // RFC 8252 loopback redirect: the browser that finishes an OAuth Connection
+  // is on this machine, and the API accepts http here only on the local server.
+  '--set',
+  `api.connectionOauthRedirectUri=${serverOrigin(options.port)}/v1/connections/oauth/callback`,
   // The key Secret `prepareConnectionKeys` keeps, so writes are enabled. The
   // chart mounts its file; key material never enters Helm values.
   '--set',
@@ -630,11 +639,21 @@ const chartValues = (options: {
               '--set',
               `modelGateway.podAnnotations.malm\\.io/gateway-address=${options.modelGateway.address}`,
             ]),
+        ...(options.modelGateway.configRevision === undefined
+          ? []
+          : [
+              '--set',
+              `modelGateway.podAnnotations.malm\\.io/model-config-revision=${options.modelGateway.configRevision}`,
+            ]),
       ]
     : []),
-  // The local CLI puts a Claude plan token in a Secret; Malm Cloud never does.
+  // Every local server sets this, with or without a plan: it allows a Claude plan token
+  // in a Secret and the loopback OAuth redirect above. Malm Cloud never does.
   '--set',
   'api.localPlanSecrets=true',
+  // No models until the controller is on; `localControllerValues` names them.
+  '--set-json',
+  'api.executionModels=[]',
 ];
 
 type ServerAdminIdentity = {
@@ -1237,6 +1256,89 @@ const writeModelConfigSecret = async (
   );
 };
 
+/** The config the running gateway loaded; a Secret that is not one is refused, never overwritten. */
+const readModelConfigSecret = async (
+  run: typeof runProcess,
+  target: ToolTarget,
+): Promise<ModelGatewayConfig> => {
+  const result = required(
+    await run([
+      ...kubectlContainer(serverNamespace, { target }),
+      'get',
+      'secret',
+      modelConfigSecretName,
+      '--output',
+      'jsonpath={.data.gateway\\.json}',
+    ]),
+    'MODEL_CONFIG_QUERY_FAILED',
+    'kubectl could not read the model gateway Secret.',
+    'Check the cluster connection, then run malm server up again.',
+  );
+  const text = Buffer.from(result.stdout.trim(), 'base64').toString('utf8');
+  const parsed = modelConfigSchema.safeParse(
+    (() => {
+      try {
+        return parseJson(text);
+      } catch {
+        return null;
+      }
+    })(),
+  );
+  if (!parsed.success) {
+    throw serverError(
+      'MODEL_CONFIG_INVALID',
+      'The model gateway Secret does not hold a valid configuration, so its signing key and routes were left untouched.',
+      'Run malm server down and then malm server up to create it again.',
+    );
+  }
+  return parsed.data;
+};
+
+const routeKey = (route: ModelGatewayConfig['providers'][number]) =>
+  `${route.provider}:${route.operation}`;
+
+/** Keep the stored signing key and routes; a key passed now replaces the stored route for its provider. */
+const mergeModelConfig = (
+  stored: ModelGatewayConfig,
+  passed: ModelGatewayConfig,
+): ModelGatewayConfig => {
+  const replaced = new Set(passed.providers.map(routeKey));
+  return {
+    signingKey: stored.signingKey,
+    providers: [
+      ...stored.providers.filter((route) => !replaced.has(routeKey(route))),
+      ...passed.providers,
+    ],
+  };
+};
+
+const replaceModelConfigSecret = async (
+  run: typeof runProcess,
+  target: ToolTarget,
+  config: ModelGatewayConfig,
+) => {
+  const result = await run(
+    [...kubectlContainer(serverNamespace, { stdin: true, target }), 'replace', '-f', '-'],
+    {
+      input: modelConfigManifest({
+        name: modelConfigSecretName,
+        namespace: serverNamespace,
+        labels: { [ownershipLabel]: ownershipValue },
+        config,
+      }),
+    },
+  );
+  if (result.code !== 0) {
+    const stderr = redactModelConfig(redactToolOutput(result.stderr), config);
+    throw serverError(
+      'MODEL_CONFIG_WRITE_FAILED',
+      'The model gateway Secret could not be updated with the provider keys passed to this run.',
+      'Check that the context may update Secrets in the malm namespace, then run malm server up again.',
+      stderr ? { stderr } : {},
+    );
+  }
+};
+
 /**
  * Create the operator Secret before the gateway is installed, claiming it in the
  * record first so an interrupted run still leaves cleanup the record owns. A
@@ -1248,7 +1350,13 @@ const prepareModelGateway = async (options: {
   record: ServerState;
   config: ModelGatewayConfig;
   namespaceCreated: boolean;
-}): Promise<{ record: ServerState; namespaceCreated: boolean; secretCreated: boolean }> => {
+}): Promise<{
+  record: ServerState;
+  namespaceCreated: boolean;
+  secretCreated: boolean;
+  config: ModelGatewayConfig;
+  configRevision?: string;
+}> => {
   const { run, target, config } = options;
   const namespacePresent = await serverNamespaceExists(run, target);
   if (namespacePresent && (await modelConfigSecretExists(run, target))) {
@@ -1259,12 +1367,20 @@ const prepareModelGateway = async (options: {
         'Remove it yourself if you no longer need it, then retry. Nothing else was changed, and this command will not overwrite a Secret it does not own.',
       );
     }
-    // A re-run keeps the configuration the running gateway loaded, so its
-    // signing key and provider keys stay consistent until `down` or `reset`.
+    // A re-run keeps the signing key and every provider route the gateway
+    // already holds, and adds or replaces the routes for the keys passed now. The
+    // API advertises the models of the effective config, so it must be this one.
+    const stored = await readModelConfigSecret(run, target);
+    const effective = mergeModelConfig(stored, config);
+    if (modelConfigRevision(stored) !== modelConfigRevision(effective)) {
+      await replaceModelConfigSecret(run, target, effective);
+    }
     return {
       record: options.record,
       namespaceCreated: options.namespaceCreated,
       secretCreated: false,
+      config: effective,
+      configRevision: modelConfigRevision(effective),
     };
   }
   let record = options.record;
@@ -1309,9 +1425,9 @@ const prepareModelGateway = async (options: {
         'Remove it yourself if you no longer need it, then retry. Nothing else was changed, and this command will not overwrite a Secret it does not own.',
       );
     }
-    return { record: unclaimed, namespaceCreated, secretCreated: false };
+    return { record: unclaimed, namespaceCreated, secretCreated: false, config };
   }
-  return { record, namespaceCreated, secretCreated: true };
+  return { record, namespaceCreated, secretCreated: true, config };
 };
 
 /**
@@ -1746,6 +1862,8 @@ export const installServer = async (
     portInUse?: (port: number) => Promise<boolean>;
     cwd?: string;
     progress?: (phase: ServerPhase) => void;
+    /** Human stderr lines inside a phase, such as per-image build progress. */
+    log?: (message: string) => void;
     /** Reuse an already imported image instead of building one (server reset). */
     imageTag?: string;
     platform?: HostPlatform;
@@ -1760,13 +1878,14 @@ export const installServer = async (
   const run = dependencies.run ?? runProcess;
   const portInUse = dependencies.portInUse ?? isLoopbackPortInUse;
   const progress = dependencies.progress ?? (() => undefined);
+  const log = dependencies.log ?? (() => undefined);
   const platform = dependencies.platform ?? hostPlatform();
   const options = serverUpOptionsSchema.parse(raw);
   if (options.runtime !== undefined && options.runtime !== 'k3d') {
     throw new CliError({
       code: 'RUNTIME_UNSUPPORTED',
       message: 'malm server up supports only the k3d runtime.',
-      hint: `Use --runtime k3d for the local Docker install. ${helmHint}`,
+      hint: 'Run `malm server up` without --runtime; it installs the local server on Docker with k3d.',
       exitCode: 2,
     });
   }
@@ -1849,9 +1968,10 @@ export const installServer = async (
       ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
       ...(dependencies.providerPrompt === undefined ? {} : { prompt: dependencies.providerPrompt }),
     }));
-  const gatewayConfig = hasProviderKey(providerKeys)
-    ? buildModelGatewayConfig(providerKeys)
-    : undefined;
+  const gatewayConfig =
+    hasProviderKey(providerKeys) || options.claudePlan
+      ? buildModelGatewayConfig(providerKeys)
+      : undefined;
   if (clusterExists && gatewayConfig) {
     await requirePreparationPool(run);
   }
@@ -1903,12 +2023,14 @@ export const installServer = async (
     (sealRuntime && record.controller_images?.runtime_catalog_sha256 === undefined)
   ) {
     progress('build');
+    // The runtime bundle script builds its tool image, the agent image and one reviewer per agent kind.
+    const step = trackBuild((tag === undefined ? 1 : 0) + (sealRuntime ? 5 : 0) + 3, log);
     if (tag === undefined) {
-      await buildApiImage(run, source);
+      await step('malm-api', 1, () => buildApiImage(run, source));
       tag = await imageContentTag(run);
     }
     // Persist only after the catalog and all images are published.
-    const images = await buildAndPushControllerImages({ run, source, network, sealRuntime });
+    const images = await buildAndPushControllerImages({ run, source, network, sealRuntime, step });
     record = { ...record, image_tag: tag, controller_images: images };
     await writeServerState(record);
   }
@@ -1970,6 +2092,8 @@ export const installServer = async (
   }
   let gatewaySecretCreated = false;
   let namespaceCreated = false;
+  let servedConfig = gatewayConfig;
+  let configRevision: string | undefined;
   if (gatewayConfig) {
     const prepared = await prepareModelGateway({
       run,
@@ -1981,6 +2105,8 @@ export const installServer = async (
     record = prepared.record;
     namespaceCreated = prepared.namespaceCreated;
     gatewaySecretCreated = prepared.secretCreated;
+    servedConfig = prepared.config;
+    configRevision = prepared.configRevision;
   }
   // The chart mounts these Secrets (PR d), so they exist before the install.
   // The k3d namespace is removed with the cluster, so it is never recorded.
@@ -2000,7 +2126,12 @@ export const installServer = async (
       tag,
       ...(replaceBootstrap ? { phase: 'replace' } : {}),
       ...(gatewayConfig
-        ? { modelGateway: previousAddress ? { address: previousAddress } : {} }
+        ? {
+            modelGateway: {
+              ...(previousAddress ? { address: previousAddress } : {}),
+              ...(configRevision ? { configRevision } : {}),
+            },
+          }
         : {}),
     });
   }
@@ -2038,9 +2169,12 @@ export const installServer = async (
       await writeServerState(record);
     }
   }
+  const providerModels = servedConfig?.providers.flatMap((route) => route.allowedModels) ?? [];
   const activation = localControllerValues({
     images: record.controller_images,
     gatewayAddress,
+    models: [...new Set([...providerModels, ...(options.claudePlan ? claudePlanModels : [])])],
+    reviewModels: providerModels,
     ...(controller ? { controller } : {}),
   });
   if (gatewayAddress) {
@@ -2049,7 +2183,7 @@ export const installServer = async (
       port,
       tag,
       phase: 'upgrade',
-      modelGateway: { address: gatewayAddress },
+      modelGateway: { address: gatewayAddress, ...(configRevision ? { configRevision } : {}) },
       controllerValues: activation.values,
     });
     if (record.model_gateway_address !== gatewayAddress) {
@@ -2078,9 +2212,13 @@ export const installServer = async (
     warnings: activation.warning ? [activation.warning] : [],
     next: created
       ? ['Open the set-password link once, then sign in with malm login.']
-      : [
-          'Create the first admin with malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Organization", then sign in with malm login.',
-        ],
+      : record.admin
+        ? [
+            'The first admin is already recorded: sign in with malm login. If its creation never finished, run malm server up again with --admin-email, --admin-name and --admin-org.',
+          ]
+        : [
+            'Create the first admin with malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Organization", then sign in with malm login.',
+          ],
   };
 };
 
@@ -2150,20 +2288,99 @@ export const serverDown = (
   ...args: Parameters<typeof removeServer>
 ): ReturnType<typeof removeServer> => withServerMutationLock(() => removeServer(...args));
 
+/**
+ * The tags `server up` creates: the build tag and the content tags. A
+ * contributor's own `development` builds in the same repositories stay.
+ */
+const localImageTagPattern = /^[^:]+(?:\/[^:]+)*:(?:local-server|sha-[a-f0-9]{12})$/u;
+
+const listLocalImages = async (run: typeof runProcess): Promise<string[]> => {
+  const listed = required(
+    await run([
+      'docker',
+      'image',
+      'ls',
+      '--format',
+      '{{.Repository}}:{{.Tag}}',
+      ...localImageRepositories.flatMap((repository) => ['--filter', `reference=${repository}`]),
+    ]),
+    'IMAGE_DELETE_FAILED',
+    'The local server Docker images could not be listed for removal.',
+    'Check Docker, then run malm server down --remove-images again.',
+  );
+  return listed.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => localImageTagPattern.test(line));
+};
+
+/**
+ * Delete the images `server up` built, by tag. An image Docker still needs
+ * stays and is reported; the totals count only what is gone.
+ */
+const removeLocalImages = async (
+  run: typeof runProcess,
+  warnings: string[],
+): Promise<{ removed: number; bytes: number }> => {
+  const references = await listLocalImages(run);
+  if (references.length === 0) {
+    return { removed: 0, bytes: 0 };
+  }
+  const sizes = new Map<string, number>();
+  const inspected = await run([
+    'docker',
+    'image',
+    'inspect',
+    '--format',
+    '{{.Id}} {{.Size}}',
+    ...references,
+  ]);
+  for (const line of inspected.stdout.split('\n')) {
+    const [id, size] = line.trim().split(' ');
+    if (id && size && /^\d+$/u.test(size)) {
+      sizes.set(id, Number(size));
+    }
+  }
+  const result = await run(['docker', 'image', 'rm', ...references]);
+  const left = await listLocalImages(run);
+  if (result.code !== 0) {
+    const detail = redactToolOutput(result.stderr);
+    warnings.push(
+      `Some Malm images could not be removed${detail ? `: ${detail}` : ''}. Remove them with docker image rm once nothing uses them.`,
+    );
+  }
+  // An image that keeps another tag is untagged, not freed.
+  const kept = new Set(
+    (await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', ...sizes.keys()])).stdout
+      .split('\n')
+      .map((line) => line.trim()),
+  );
+  let bytes = 0;
+  for (const [id, size] of sizes) {
+    if (!kept.has(id)) {
+      bytes += size;
+    }
+  }
+  return { removed: references.length - left.length, bytes };
+};
+
 const removeServer = async (
   dependencies: {
     run?: typeof runProcess;
+    removeImages?: boolean;
   } = {},
 ) => {
   const run = dependencies.run ?? runProcess;
   const state = await readServerState();
   if (!state) {
     await removeServerFiles();
+    const warnings: string[] = [];
     return {
       cluster: serverCluster,
       removed: false,
       profile_removed: false,
-      warnings: [],
+      warnings,
+      ...(dependencies.removeImages ? { images: await removeLocalImages(run, warnings) } : {}),
     };
   }
   const warnings: string[] = [];
@@ -2240,5 +2457,6 @@ const removeServer = async (
     removed,
     profile_removed: signIn.removed,
     warnings,
+    ...(dependencies.removeImages ? { images: await removeLocalImages(run, warnings) } : {}),
   };
 };

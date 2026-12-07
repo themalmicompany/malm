@@ -309,6 +309,7 @@ export const readResults = async (
         ...analysisFields,
         directory,
         execution_id: execution.execution_id,
+        name: execution.config.name,
         company: execution.config.company,
         status: execution.status,
         created_at: execution.created_at,

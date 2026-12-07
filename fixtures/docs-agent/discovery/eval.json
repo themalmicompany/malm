@@ -1,5 +1,5 @@
 {
-  "$schema": "https://malmhq.com/schemas/eval/v1.json",
+  "$schema": "https://docs.malmhq.com/schemas/eval/v1.json",
   "name": "Public docs onboarding discovery",
   "company": {
     "id": "malm",

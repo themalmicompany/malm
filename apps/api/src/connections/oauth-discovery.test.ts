@@ -182,3 +182,35 @@ test('automatic clients require browser consent and explicit client IDs remain b
     expect(connectionAuthSchema.safeParse({ ...configuration(), ...change }).success).toBe(false);
   }
 });
+
+test('a loopback http redirect registers a native client instead of a metadata-document client', async () => {
+  const loopback = 'http://127.0.0.1:3100/v1/connections/oauth/callback';
+  const request: typeof publicOAuthRequest = async (url, options) => {
+    await Promise.resolve();
+    if (url === resource) {
+      return new Response(null, { status: 401 });
+    }
+    if (url.includes('oauth-protected-resource')) {
+      return Response.json({ resource, authorization_servers: [issuer] });
+    }
+    if (url.endsWith('/register')) {
+      expect(JSON.parse(String(options.body))).toMatchObject({
+        redirect_uris: [loopback],
+        application_type: 'native',
+      });
+      return Response.json(
+        { client_id: 'registered-client', token_endpoint_auth_method: 'none' },
+        { status: 201 },
+      );
+    }
+    return Response.json({
+      issuer,
+      authorization_endpoint: issuer + '/authorize',
+      token_endpoint: issuer + '/token',
+      registration_endpoint: issuer + '/register',
+      client_id_metadata_document_supported: true,
+    });
+  };
+  const result = await discoverConnectionOAuth(configuration(), request, loopback);
+  expect(result.client_id).toBe('registered-client');
+});

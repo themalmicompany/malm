@@ -13,6 +13,7 @@ import {
   controllerSavedJudgeInvocationSchema,
 } from './controller/saved.schema.ts';
 import { controllerReviewerPlacementSchema } from './controller/runtime.schema.ts';
+import { evalAgentSchema } from '../config/eval-agent.schema.ts';
 import { hostedEvalConfigSchema } from './evaluation.schema.ts';
 import { trialSelectionSchema } from './execution.schema.ts';
 
@@ -210,6 +211,8 @@ export const analysisPreparationSchema = z
     source_sha256: sha256Schema,
     settings_sha256: sha256Schema,
     reviewer_index: z.number().int().min(0).max(7),
+    /** The agent that runs the analysis, resolved at admission; it may differ from `config.agents[reviewer_index]`. */
+    reviewer: evalAgentSchema,
     source: z.union([controllerExecutionCheckpointSchema, analysisReadySourceSchema]),
     config: hostedEvalConfigSchema,
     trials: z.array(analysisCapturedTrialSchema).min(1).max(analysisInputLimits.attempts),

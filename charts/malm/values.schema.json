@@ -663,10 +663,18 @@
         "privatePort": { "type": "integer", "const": 3101 },
         "connectionOauthRedirectUri": {
           "type": "string",
-          "pattern": "^$|^https://"
+          "pattern": "^$|^https://|^http://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]+)?/"
         },
         "publicOrigin": { "type": "string", "pattern": "^https?://[^/]+$" },
         "localPlanSecrets": { "type": "boolean" },
+        "executionModels": {
+          "type": ["array", "null"],
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "reviewModels": {
+          "type": ["array", "null"],
+          "items": { "type": "string", "minLength": 1 }
+        },
         "resources": { "$ref": "#/definitions/resources" },
         "podAnnotations": {
           "type": "object",

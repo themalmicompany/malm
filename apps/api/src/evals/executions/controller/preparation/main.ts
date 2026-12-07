@@ -6,6 +6,7 @@ import { ApiError, canonicalJson, parseJson, toJsonValue } from '@malm/contracts
 import type { ObjectStore } from '@malm/object-storage';
 import type { Database } from '../../../../database/connection.ts';
 import {
+  controllerFailureCauseSchema,
   controllerPreparationInvocationSchema,
   controllerPreparationObservationSchema,
   controllerPreparationRequest,
@@ -29,6 +30,8 @@ import {
   markControllerActionUncertain,
   failControllerPreparation,
   commitControllerPreparation,
+  findReusableControllerPreparation,
+  reuseControllerPreparation,
 } from '../actions/ownership.ts';
 import type { z } from 'zod';
 import { secretUnavailable } from '../../../../secrets/policy.ts';
@@ -37,13 +40,8 @@ import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { pinnedControllerRuntime } from '../release.ts';
 import { runControllerRegistry } from '../runtime/child.ts';
 import { stageControllerInputs } from './inputs.ts';
-import {
-  preparationPodRefusesTargetCredentials,
-  PreparationPodTargetCredentialsError,
-} from './pod-credentials.ts';
-import { recoverPreparationPod } from '../runtime/child-pod.ts';
+import { ChildPodError, recoverPreparationPod } from '../runtime/child-pod.ts';
 import { controllerTargetCredentials } from '../credentials.ts';
-import { controllerTargetCredentialsSchema } from '../credentials.schema.ts';
 import { errorCode, exitCode } from '@malm/os-compat';
 import {
   readBuilderExport,
@@ -62,6 +60,33 @@ import {
   controlStrippedText,
   reportControllerError,
 } from '../diagnostics.ts';
+
+/**
+ * The only refusals whose message is written for the user. Every other failure
+ * keeps its cause in the private diagnostic and shows a generic reason.
+ */
+const userRefusals: Record<string, string> = {
+  PREPARATION_INTERFACE_UNSUPPORTED:
+    'Switch the eval to a CLI interface (published package or uploaded Linux executable), a stdio MCP server from a published package, a plugin from an npm package, or a remote HTTP MCP server, then run eval setup again.',
+  PREPARATION_LOCAL_SOURCE_INVALID:
+    'Point source.path at a single raw Linux executable (ELF) for the eval platform, then run eval setup again.',
+  PREPARATION_DOWNLOAD_FAILED:
+    'Use a public HTTPS release URL for the executable, then run eval setup again.',
+  PREPARATION_DOWNLOAD_CHECKSUM_MISMATCH:
+    'Verify the release URL and the publisher checksum, then run eval setup again.',
+  PREPARATION_DOWNLOAD_INVALID:
+    'Point source.url at a single Linux executable for the eval platform, then run eval setup again.',
+  PREPARATION_LOCAL_SOURCE_TOO_LARGE:
+    'Supply a smaller Linux executable, or raise disk_mib if the message names the disk budget, then run eval setup again.',
+  PREPARATION_OUT_OF_MEMORY:
+    'Run eval setup again; if it repeats, ask the Malm operator to raise the preparation memory.',
+  PREPARATION_BUILDER_LOST:
+    'Run eval setup again, with fewer evals preparing in parallel if several were running.',
+  PREPARATION_TRANSFER_TIMEOUT:
+    'Run eval setup again; if it repeats, ask the Malm operator about the transfer limit.',
+  PREPARATION_TRANSFER_FAILED:
+    'Run eval setup again; if it repeats, ask the server operator to read the controller diagnostics for this execution.',
+};
 
 /** One failure line is enough to name the cause; the archive or transcript is never retained. */
 const preparationCauseBytes = 2048;
@@ -153,6 +178,39 @@ export const runControllerPreparation = async (
   const directory = join(config.CONTROLLER_STATE_DIRECTORY, 'preparations', hash);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const unit = `malm-preparation-${hash}`;
+  if (!work.controller_action.request_sha256) {
+    // An unchanged revision reuses its verified prepared image; a missing or changed image
+    // builds fresh, and a registry error retries on the next tick.
+    const reusable = await findReusableControllerPreparation(pool, scope);
+    const reply = reusable
+      ? await runControllerRegistry(
+          runtime,
+          {
+            operation: 'verify',
+            image_export: reusable.preparation.image_export,
+            ...registryCredentials(config),
+          },
+          signal,
+        )
+      : null;
+    if (reusable && reply?.code === 0) {
+      const verified = preparedRegistryImageSchema.parse(parseJson(reply.stdout));
+      if (
+        canonicalJson(toJsonValue(verified)).hash ===
+        canonicalJson(toJsonValue(reusable.registry)).hash
+      ) {
+        await reuseControllerPreparation(pool, scope, reusable);
+        console.log(
+          JSON.stringify({
+            event: 'controller_preparation_reused',
+            execution_id: scope.execution_id,
+            image: verified.image,
+          }),
+        );
+        return;
+      }
+    }
+  }
   const claimedCredentials =
     work.controller_action.state === 'claimed'
       ? await controllerTargetCredentials(runtime, pool, scope, work.config, directory, signal)
@@ -188,39 +246,14 @@ export const runControllerPreparation = async (
             throw error;
           })
       : null;
-  const credentials =
-    claimedCredentials ??
-    (await optionalControllerFact(
-      join(directory, 'target-credentials.json'),
-      controllerTargetCredentialsSchema,
-    ));
   const request = controllerPreparationRequest(
     scope,
     work.config,
     work.input_manifest.sha256,
     action.resources,
   );
-  if (credentials && Object.keys(credentials.environment).length) {
-    request.environment = credentials.environment;
-  }
   if (config.CONTROLLER_PROTECTED_ADDRESSES.length) {
     request.protected_addresses = config.CONTROLLER_PROTECTED_ADDRESSES;
-  }
-  if (preparationPodRefusesTargetCredentials(request)) {
-    // No coordinator pod and no exec may run before this refusal, so a recorded
-    // request never carries target credentials.
-    const refusal = new PreparationPodTargetCredentialsError();
-    if (!work.controller_action.request_sha256) {
-      const status = await failControllerPreparation(pool, scope);
-      if (status === 'failed') {
-        await reportPreparationFailure(config, scope, {
-          code: refusal.code,
-          reason: 'Preparation refused a non-empty target environment.',
-          error: refusal,
-        });
-      }
-    }
-    throw refusal;
   }
   const invocation = controllerPreparationInvocationSchema.parse({ operation: 'prepare', request });
   const intent = preparationIntentSchema.parse({
@@ -288,11 +321,25 @@ export const runControllerPreparation = async (
     refusal_code?: string;
     stderr?: string | undefined;
     error?: unknown;
+    /** Written for the user; everything else stays in the private diagnostic. */
+    public_message?: string;
   }) => {
     const recovered = await recoverPreparationPod(config, unit);
     const expected = preparationExpectation();
+    const code = input.refusal_code ?? 'PREPARATION_POD_FAILED';
+    const userNext = userRefusals[code];
+    const cause = controllerFailureCauseSchema.parse({
+      code,
+      message:
+        (userNext && input.public_message
+          ? controlStrippedText(input.public_message).slice(0, 512)
+          : undefined) || 'Preparation failed before any trial could start.',
+      next:
+        userNext ??
+        'Retry the execution. If it fails again, ask the server operator to read the controller diagnostics for this execution.',
+    });
     const failure = {
-      code: input.refusal_code ?? 'PREPARATION_POD_FAILED',
+      code,
       reason: input.reason,
       exitCode: input.exit_code,
       stderr: input.stderr,
@@ -310,6 +357,7 @@ export const runControllerPreparation = async (
           preparation_resources_absent: true,
         }),
         expected,
+        cause,
       );
       if (status === 'failed') {
         await reportPreparationFailure(config, scope, failure);
@@ -333,6 +381,7 @@ export const runControllerPreparation = async (
         preparation,
       }),
       expected,
+      cause,
     );
     if (status === 'failed') {
       await reportPreparationFailure(config, scope, failure);
@@ -650,7 +699,11 @@ export const runControllerPreparation = async (
           reason: `Pod-mode preparation did not complete: ${
             error instanceof Error ? error.message : 'unknown error'
           }`,
-          refusal_code: 'PREPARATION_POD_FAILED',
+          refusal_code:
+            error instanceof ChildPodError && error.code in userRefusals
+              ? error.code
+              : 'PREPARATION_POD_FAILED',
+          ...(error instanceof ChildPodError ? { public_message: error.message } : {}),
           stderr: launched?.stderr,
           error,
         });

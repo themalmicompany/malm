@@ -17,6 +17,7 @@ import type {
 } from '@malm/eval-contracts';
 import { observationConnectionReference, readExecutionConnections } from '../../connections.ts';
 import { scopeControllerConnections } from './credential-gates.ts';
+import { connectionOAuth } from '../../../connections/oauth.ts';
 import { withControllerAttempt } from './ownership.ts';
 import { withControllerAction } from './actions/ownership.ts';
 import {
@@ -27,6 +28,10 @@ import {
 import type { ExecutionControllerConfig } from './config.schema.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { controllerTargetCredentialsSchema } from './credentials.schema.ts';
+
+// A token must outlive the trial (runtime adds a 15 s margin). shortcut: no trial timeout
+// exists yet, so this reuses the 20 minute preparation default; use the real limit when one does.
+const TRIAL_TOKEN_SECONDS = 20 * 60;
 
 export const controllerTargetRedactionValues = (
   credentials: z.infer<typeof controllerTargetCredentialsSchema>,
@@ -139,6 +144,38 @@ export const controllerTargetCredentials = async (
       values.set(row.id, readCredentialsPayload(cipher, row).values);
     }
   }
+  const oauthService = cipher ? connectionOAuth(cipher) : undefined;
+  const refreshedOAuth = async (
+    service: ReturnType<typeof connectionOAuth>,
+    row: (typeof rows)[number],
+  ) => {
+    const tenant: Parameters<typeof service.runtime>[0] = (work) =>
+      pool.transaction(async (tx) => {
+        await scopeControllerConnections(tx, scope.org_id);
+        return work(tx, { id: scope.org_id });
+      });
+    try {
+      return await service.runtime(tenant, row, TRIAL_TOKEN_SECONDS);
+    } catch (error) {
+      if (
+        !(error instanceof ApiError) ||
+        (error.code !== 'CONNECTION_RECONNECT_REQUIRED' && error.code !== 'CONNECTION_CHANGED')
+      ) {
+        throw error;
+      }
+      // A concurrent trial of the same Connection may have rotated the grant first: use its tokens.
+      const current = (
+        await pool.transaction(async (tx) => {
+          await scopeControllerConnections(tx, scope.org_id);
+          return readExecutionConnections(tx, scope.org_id, evaluation);
+        })
+      ).find((item) => item.id === row.id);
+      if (!current || current.encrypted_token === row.encrypted_token) {
+        throw error;
+      }
+      return service.runtime(tenant, current, TRIAL_TOKEN_SECONDS);
+    }
+  };
   for (const [name, value] of configured) {
     signal.throwIfAborted();
     if (value.kind !== 'connection') {
@@ -158,8 +195,20 @@ export const controllerTargetCredentials = async (
       );
     }
     const row = rows.find((item) => item.id === value.id && item.revision === value.revision);
-    const secret = row && values.get(row.id)?.[value.field];
-    if (!row || row.auth.type !== 'static' || value.file_path !== undefined || !secret) {
+    // An OAuth Connection supplies its access token, refreshed first when it is
+    // too close to expiry; the rotated tokens are stored by the existing refresh.
+    const oauthPayload =
+      row?.auth.type === 'oauth2' &&
+      evaluation.interface.kind === 'mcp-http' &&
+      evaluation.interface.auth?.key_env === name &&
+      oauthService
+        ? await refreshedOAuth(oauthService, row)
+        : undefined;
+    const secret = oauthPayload
+      ? oauthPayload.oauth?.access_token
+      : row && values.get(row.id)?.[value.field];
+    // Only the MCP header variable may take an OAuth token; every other reference stays static.
+    if (!row || (row.auth.type !== 'static' && !oauthPayload) || !secret) {
       throw new ApiError(
         409,
         'CONNECTION_FIELD_UNAVAILABLE',
@@ -167,7 +216,7 @@ export const controllerTargetCredentials = async (
       );
     }
     environment[name] = secret;
-    secrets.push(...connectionRedactionValues([secret]));
+    secrets.push(...connectionRedactionValues([secret, ...(oauthPayload?.history ?? [])]));
     for (const origin of row.destinations) {
       origins.add(origin);
     }

@@ -1,0 +1,4483 @@
+{
+  "id": "d9fdf891-163b-4321-907b-d4e0e9138509",
+  "prevId": "fbe7d24c-31c1-4bb3-a358-b9821cde861e",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.malm_schema_complete": {
+      "name": "malm_schema_complete",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "artifact": {
+          "name": "artifact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "malm_schema_complete_id_check": {
+          "name": "malm_schema_complete_id_check",
+          "value": "\"malm_schema_complete\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "auth.account": {
+      "name": "account",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_id": {
+          "name": "provider_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "id_token": {
+          "name": "id_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_token_expires_at": {
+          "name": "access_token_expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token_expires_at": {
+          "name": "refresh_token_expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "password": {
+          "name": "password",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "account_user_id_idx": {
+          "name": "account_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "account_user_id_user_id_fk": {
+          "name": "account_user_id_user_id_fk",
+          "tableFrom": "account",
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.account_lockout": {
+      "name": "account_lockout",
+      "schema": "auth",
+      "columns": {
+        "normalized_email": {
+          "name": "normalized_email",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "failed_attempts": {
+          "name": "failed_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_failure_at": {
+          "name": "last_failure_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "locked_until": {
+          "name": "locked_until",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.apikey": {
+      "name": "apikey",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "config_id": {
+          "name": "config_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start": {
+          "name": "start",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reference_id": {
+          "name": "reference_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prefix": {
+          "name": "prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "refill_interval": {
+          "name": "refill_interval",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refill_amount": {
+          "name": "refill_amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_refill_at": {
+          "name": "last_refill_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rate_limit_enabled": {
+          "name": "rate_limit_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rate_limit_time_window": {
+          "name": "rate_limit_time_window",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rate_limit_max": {
+          "name": "rate_limit_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_count": {
+          "name": "request_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remaining": {
+          "name": "remaining",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_request": {
+          "name": "last_request",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "permissions": {
+          "name": "permissions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "apikey_config_id_idx": {
+          "name": "apikey_config_id_idx",
+          "columns": [
+            {
+              "expression": "config_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "apikey_reference_id_idx": {
+          "name": "apikey_reference_id_idx",
+          "columns": [
+            {
+              "expression": "reference_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "apikey_key_idx": {
+          "name": "apikey_key_idx",
+          "columns": [
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "apikey_reference_id_organization_id_fk": {
+          "name": "apikey_reference_id_organization_id_fk",
+          "tableFrom": "apikey",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["reference_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.cli_token": {
+      "name": "cli_token",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "family_id": {
+          "name": "family_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_sha256": {
+          "name": "token_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cli_token_family_id_idx": {
+          "name": "cli_token_family_id_idx",
+          "columns": [
+            {
+              "expression": "family_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cli_token_user_id_idx": {
+          "name": "cli_token_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cli_token_expires_at_idx": {
+          "name": "cli_token_expires_at_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "cli_token_family_id_cli_token_family_id_fk": {
+          "name": "cli_token_family_id_cli_token_family_id_fk",
+          "tableFrom": "cli_token",
+          "tableTo": "cli_token_family",
+          "schemaTo": "auth",
+          "columnsFrom": ["family_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "cli_token_user_id_user_id_fk": {
+          "name": "cli_token_user_id_user_id_fk",
+          "tableFrom": "cli_token",
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "cli_token_organization_id_organization_id_fk": {
+          "name": "cli_token_organization_id_organization_id_fk",
+          "tableFrom": "cli_token",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "cli_token_token_sha256_unique": {
+          "name": "cli_token_token_sha256_unique",
+          "nullsNotDistinct": false,
+          "columns": ["token_sha256"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.cli_token_family": {
+      "name": "cli_token_family",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "cli_token_family_user_id_user_id_fk": {
+          "name": "cli_token_family_user_id_user_id_fk",
+          "tableFrom": "cli_token_family",
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "cli_token_family_organization_id_organization_id_fk": {
+          "name": "cli_token_family_organization_id_organization_id_fk",
+          "tableFrom": "cli_token_family",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.device_code": {
+      "name": "device_code",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "device_code": {
+          "name": "device_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_code": {
+          "name": "user_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_polled_at": {
+          "name": "last_polled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "polling_interval": {
+          "name": "polling_interval",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "device_code_user_id_idx": {
+          "name": "device_code_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_code_expires_at_idx": {
+          "name": "device_code_expires_at_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "device_code_user_id_user_id_fk": {
+          "name": "device_code_user_id_user_id_fk",
+          "tableFrom": "device_code",
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "device_code_organization_id_organization_id_fk": {
+          "name": "device_code_organization_id_organization_id_fk",
+          "tableFrom": "device_code",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "device_code_device_code_unique": {
+          "name": "device_code_device_code_unique",
+          "nullsNotDistinct": false,
+          "columns": ["device_code"]
+        },
+        "device_code_user_code_unique": {
+          "name": "device_code_user_code_unique",
+          "nullsNotDistinct": false,
+          "columns": ["user_code"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.invitation": {
+      "name": "invitation",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "inviter_id": {
+          "name": "inviter_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "invitation_organization_id_idx": {
+          "name": "invitation_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "invitation_email_idx": {
+          "name": "invitation_email_idx",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "invitation_organization_id_organization_id_fk": {
+          "name": "invitation_organization_id_organization_id_fk",
+          "tableFrom": "invitation",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "invitation_inviter_id_user_id_fk": {
+          "name": "invitation_inviter_id_user_id_fk",
+          "tableFrom": "invitation",
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsFrom": ["inviter_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.member": {
+      "name": "member",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'member'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "member_organization_id_idx": {
+          "name": "member_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "member_user_id_idx": {
+          "name": "member_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "member_organization_id_organization_id_fk": {
+          "name": "member_organization_id_organization_id_fk",
+          "tableFrom": "member",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "member_user_id_user_id_fk": {
+          "name": "member_user_id_user_id_fk",
+          "tableFrom": "member",
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.organization": {
+      "name": "organization",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "logo": {
+          "name": "logo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "organization_slug_unique": {
+          "name": "organization_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": ["slug"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.rate_limit": {
+      "name": "rate_limit",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_request": {
+          "name": "last_request",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "rate_limit_key_unique": {
+          "name": "rate_limit_key_unique",
+          "nullsNotDistinct": false,
+          "columns": ["key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.session": {
+      "name": "session",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ip_address": {
+          "name": "ip_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active_organization_id": {
+          "name": "active_organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "session_user_id_idx": {
+          "name": "session_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_user_id_user_id_fk": {
+          "name": "session_user_id_user_id_fk",
+          "tableFrom": "session",
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "session_active_organization_id_organization_id_fk": {
+          "name": "session_active_organization_id_organization_id_fk",
+          "tableFrom": "session",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["active_organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "session_token_unique": {
+          "name": "session_token_unique",
+          "nullsNotDistinct": false,
+          "columns": ["token"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.user": {
+      "name": "user",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email_verified": {
+          "name": "email_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "user_email_unique": {
+          "name": "user_email_unique",
+          "nullsNotDistinct": false,
+          "columns": ["email"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.verification": {
+      "name": "verification",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "identifier": {
+          "name": "identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "verification_identifier_idx": {
+          "name": "verification_identifier_idx",
+          "columns": [
+            {
+              "expression": "identifier",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "malm.organizations": {
+      "name": "organizations",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "organizations_id_fkey": {
+          "name": "organizations_id_fkey",
+          "tableFrom": "organizations",
+          "tableTo": "organization",
+          "schemaTo": "auth",
+          "columnsFrom": ["id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "organizations_tenant": {
+          "name": "organizations_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid"
+        },
+        "organizations_controller": {
+          "name": "organizations_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid"
+        },
+        "organizations_gateway": {
+          "name": "organizations_gateway",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid"
+        },
+        "organizations_gateway_lock": {
+          "name": "organizations_gateway_lock",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid"
+        },
+        "organizations_operator_read": {
+          "name": "organizations_operator_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_operator"],
+          "using": "true"
+        },
+        "organizations_operator": {
+          "name": "organizations_operator",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_operator"],
+          "using": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"organizations\".\"id\" = current_setting('malm.org_id')::uuid"
+        },
+        "organizations_auth_select": {
+          "name": "organizations_auth_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_auth"],
+          "using": "true"
+        },
+        "organizations_auth_insert": {
+          "name": "organizations_auth_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": ["malm_auth"],
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {
+        "organizations_status_check": {
+          "name": "organizations_status_check",
+          "value": "status IN ('active', 'suspended')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.connections": {
+      "name": "connections",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "auth": {
+          "name": "auth",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "destinations": {
+          "name": "destinations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "encrypted_token": {
+          "name": "encrypted_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_id": {
+          "name": "key_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "check_status": {
+          "name": "check_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'not-checked'"
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "connections_org_id_fkey": {
+          "name": "connections_org_id_fkey",
+          "tableFrom": "connections",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "connections_org_id_name_key": {
+          "name": "connections_org_id_name_key",
+          "nullsNotDistinct": false,
+          "columns": ["org_id", "name"]
+        }
+      },
+      "policies": {
+        "connections_tenant": {
+          "name": "connections_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"connections\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"connections\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "connections_controller": {
+          "name": "connections_controller",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"connections\".\"org_id\" = current_setting('malm.org_id', true)::uuid AND kind IN ('static', 'oauth2') AND status = 'active'"
+        },
+        "connections_controller_refresh": {
+          "name": "connections_controller_refresh",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"connections\".\"org_id\" = current_setting('malm.org_id', true)::uuid AND kind = 'oauth2' AND status = 'active'",
+          "withCheck": "\"malm\".\"connections\".\"org_id\" = current_setting('malm.org_id', true)::uuid AND kind = 'oauth2' AND status = 'active'"
+        }
+      },
+      "checkConstraints": {
+        "connections_revision_check": {
+          "name": "connections_revision_check",
+          "value": "\"malm\".\"connections\".\"revision\" > 0"
+        },
+        "connections_kind_auth_check": {
+          "name": "connections_kind_auth_check",
+          "value": "\"malm\".\"connections\".\"kind\" = \"malm\".\"connections\".\"auth\"->>'type'"
+        },
+        "connections_kind_check": {
+          "name": "connections_kind_check",
+          "value": "kind IN ('static', 'oauth2')"
+        },
+        "connections_status_check": {
+          "name": "connections_status_check",
+          "value": "status IN ('active', 'disabled', 'retired')"
+        },
+        "connections_check_status_check": {
+          "name": "connections_check_status_check",
+          "value": "check_status IN ('not-checked', 'authorized', 'reconnect-required', 'unavailable')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.evaluations": {
+      "name": "evaluations",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "config->>'name'",
+            "type": "stored"
+          }
+        },
+        "config": {
+          "name": "config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "inputs": {
+          "name": "inputs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_kind": {
+          "name": "created_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "evaluation_history": {
+          "name": "evaluation_history",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "evaluations_org_id_fkey": {
+          "name": "evaluations_org_id_fkey",
+          "tableFrom": "evaluations",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "evaluations_org_id_id_key": {
+          "name": "evaluations_org_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": ["org_id", "id"]
+        }
+      },
+      "policies": {
+        "evaluations_tenant": {
+          "name": "evaluations_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"evaluations\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"evaluations\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "evaluations_revision_check": {
+          "name": "evaluations_revision_check",
+          "value": "\"malm\".\"evaluations\".\"revision\" > 0"
+        },
+        "evaluations_created_by_kind_check": {
+          "name": "evaluations_created_by_kind_check",
+          "value": "created_by_kind IN ('api-key', 'user')"
+        },
+        "evaluations_name_check": {
+          "name": "evaluations_name_check",
+          "value": "length(\"malm\".\"evaluations\".\"name\") BETWEEN 1 AND 120"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.uploads": {
+      "name": "uploads",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evaluation_id": {
+          "name": "evaluation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "operations": {
+          "name": "operations",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "uploads_active": {
+          "name": "uploads_active",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "evaluation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"uploads\".\"completed_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "uploads_org_id_fkey": {
+          "name": "uploads_org_id_fkey",
+          "tableFrom": "uploads",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "uploads_org_id_evaluation_id_fkey": {
+          "name": "uploads_org_id_evaluation_id_fkey",
+          "tableFrom": "uploads",
+          "tableTo": "evaluations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "evaluation_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uploads_org_id_id_key": {
+          "name": "uploads_org_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": ["org_id", "id"]
+        }
+      },
+      "policies": {
+        "uploads_tenant": {
+          "name": "uploads_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"uploads\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"uploads\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "uploads_bytes_check": {
+          "name": "uploads_bytes_check",
+          "value": "\"malm\".\"uploads\".\"bytes\" >= 0"
+        },
+        "uploads_operations_check": {
+          "name": "uploads_operations_check",
+          "value": "\"malm\".\"uploads\".\"operations\" >= 0"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.publications": {
+      "name": "publications",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_kind": {
+          "name": "subject_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evaluation_subject_id": {
+          "name": "evaluation_subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "CASE WHEN subject_kind = 'evaluation' THEN subject_id END",
+            "type": "stored"
+          }
+        },
+        "execution_subject_id": {
+          "name": "execution_subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "CASE WHEN subject_kind = 'execution' THEN subject_id END",
+            "type": "stored"
+          }
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'private'"
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_by_kind": {
+          "name": "published_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_by_id": {
+          "name": "published_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "withdrawn_at": {
+          "name": "withdrawn_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "publications_subject": {
+          "name": "publications_subject",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "publications_org_id_fkey": {
+          "name": "publications_org_id_fkey",
+          "tableFrom": "publications",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "publications_org_id_evaluation_subject_id_fkey": {
+          "name": "publications_org_id_evaluation_subject_id_fkey",
+          "tableFrom": "publications",
+          "tableTo": "evaluations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "evaluation_subject_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "publications_org_id_execution_subject_id_fkey": {
+          "name": "publications_org_id_execution_subject_id_fkey",
+          "tableFrom": "publications",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_subject_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "publications_slug_key": {
+          "name": "publications_slug_key",
+          "nullsNotDistinct": false,
+          "columns": ["slug"]
+        }
+      },
+      "policies": {
+        "publications_tenant": {
+          "name": "publications_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"publications\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"publications\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "publications_operator": {
+          "name": "publications_operator",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_operator"],
+          "using": "true"
+        }
+      },
+      "checkConstraints": {
+        "publications_subject_kind_check": {
+          "name": "publications_subject_kind_check",
+          "value": "subject_kind IN ('evaluation', 'execution')"
+        },
+        "publications_visibility_check": {
+          "name": "publications_visibility_check",
+          "value": "visibility IN ('private', 'public')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.executions": {
+      "name": "executions",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evaluation_id": {
+          "name": "evaluation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config": {
+          "name": "config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inputs": {
+          "name": "inputs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "selection": {
+          "name": "selection",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uses_plan_auth": {
+          "name": "uses_plan_auth",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "review_agents": {
+          "name": "review_agents",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "current_request_id": {
+          "name": "current_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "materialized_count": {
+          "name": "materialized_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "is_materialized": {
+          "name": "is_materialized",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "last_admission_at": {
+          "name": "last_admission_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_requested_at": {
+          "name": "cancel_requested_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_requested_by_kind": {
+          "name": "cancel_requested_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_requested_by_id": {
+          "name": "cancel_requested_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_kind": {
+          "name": "created_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "execution_history": {
+          "name": "execution_history",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "evaluation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "executions_queue": {
+          "name": "executions_queue",
+          "columns": [
+            {
+              "expression": "COALESCE(\"last_admission_at\", \"created_at\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"executions\".\"is_materialized\" AND \"malm\".\"executions\".\"cancel_requested_at\" IS NULL AND \"malm\".\"executions\".\"status\" IN ('queued', 'preparing', 'running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "executions_materialization": {
+          "name": "executions_materialization",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "NOT \"malm\".\"executions\".\"is_materialized\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "executions_org_id_fkey": {
+          "name": "executions_org_id_fkey",
+          "tableFrom": "executions",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "executions_org_id_evaluation_id_fkey": {
+          "name": "executions_org_id_evaluation_id_fkey",
+          "tableFrom": "executions",
+          "tableTo": "evaluations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "evaluation_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "executions_org_id_id_key": {
+          "name": "executions_org_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": ["org_id", "id"]
+        }
+      },
+      "policies": {
+        "executions_tenant": {
+          "name": "executions_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"executions\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"executions\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "executions_operator": {
+          "name": "executions_operator",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_operator"],
+          "using": "true"
+        },
+        "executions_controller": {
+          "name": "executions_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"executions\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"executions\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        },
+        "executions_gateway": {
+          "name": "executions_gateway",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"executions\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "executions_gateway_update": {
+          "name": "executions_gateway_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"executions\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"executions\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "executions_status_check": {
+          "name": "executions_status_check",
+          "value": "status IN ('queued', 'preparing', 'running', 'finalizing', 'completed', 'failed', 'stopping', 'cancelled', 'unknown')"
+        },
+        "executions_created_by_kind_check": {
+          "name": "executions_created_by_kind_check",
+          "value": "created_by_kind IN ('api-key', 'user')"
+        },
+        "executions_cancel_requested_by_kind_check": {
+          "name": "executions_cancel_requested_by_kind_check",
+          "value": "cancel_requested_by_kind IS NULL OR cancel_requested_by_kind IN ('api-key', 'user')"
+        },
+        "executions_materialized_count_check": {
+          "name": "executions_materialized_count_check",
+          "value": "\"malm\".\"executions\".\"materialized_count\" >= 0"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.execution_requests": {
+      "name": "execution_requests",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request": {
+          "name": "request",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resources": {
+          "name": "resources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_sha256": {
+          "name": "request_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "superseded_at": {
+          "name": "superseded_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "execution_requests_execution": {
+          "name": "execution_requests_execution",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "execution_requests_org_id_fkey": {
+          "name": "execution_requests_org_id_fkey",
+          "tableFrom": "execution_requests",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "execution_requests_org_id_execution_id_fkey": {
+          "name": "execution_requests_org_id_execution_id_fkey",
+          "tableFrom": "execution_requests",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "execution_requests_pkey": {
+          "name": "execution_requests_pkey",
+          "columns": ["org_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "execution_requests_tenant": {
+          "name": "execution_requests_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"execution_requests\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"execution_requests\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "execution_requests_controller": {
+          "name": "execution_requests_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"execution_requests\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"execution_requests\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        },
+        "execution_requests_gateway": {
+          "name": "execution_requests_gateway",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"execution_requests\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "execution_requests_kind_check": {
+          "name": "execution_requests_kind_check",
+          "value": "kind IN ('submit', 'rerun', 'grade', 'review', 'render')"
+        },
+        "execution_requests_sha256_check": {
+          "name": "execution_requests_sha256_check",
+          "value": "\"malm\".\"execution_requests\".\"request_sha256\" ~ '^[a-f0-9]{64}$'"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.execution_states": {
+      "name": "execution_states",
+      "schema": "malm",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preparation": {
+          "name": "preparation",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prepared_image": {
+          "name": "prepared_image",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preparation_claimed_at": {
+          "name": "preparation_claimed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "launch_requested_at": {
+          "name": "launch_requested_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checkpoint": {
+          "name": "checkpoint",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "result_head": {
+          "name": "result_head",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "capacity_wait": {
+          "name": "capacity_wait",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_event_seq": {
+          "name": "last_event_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_event_sha256": {
+          "name": "last_event_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "uploaded_bytes": {
+          "name": "uploaded_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "upload_operations": {
+          "name": "upload_operations",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "reserved_bytes": {
+          "name": "reserved_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "reserved_operations": {
+          "name": "reserved_operations",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "execution_states_queue": {
+          "name": "execution_states_queue",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"execution_states\".\"preparation\" IS NULL AND \"malm\".\"execution_states\".\"action\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "execution_states_controller": {
+          "name": "execution_states_controller",
+          "columns": [
+            {
+              "expression": "(\"action\"->'scope'->>'controller_id')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"execution_states\".\"action\" IS NOT NULL AND \"malm\".\"execution_states\".\"action\"->>'state' <> 'finished'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "execution_states_report_queue": {
+          "name": "execution_states_report_queue",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"execution_states\".\"action\"->>'state' = 'finished'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "execution_states_org_id_fkey": {
+          "name": "execution_states_org_id_fkey",
+          "tableFrom": "execution_states",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "execution_states_org_id_execution_id_fkey": {
+          "name": "execution_states_org_id_execution_id_fkey",
+          "tableFrom": "execution_states",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "execution_states_tenant": {
+          "name": "execution_states_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"execution_states\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"execution_states\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "execution_states_controller": {
+          "name": "execution_states_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"execution_states\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"execution_states\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        },
+        "execution_states_gateway": {
+          "name": "execution_states_gateway",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"execution_states\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "execution_states_last_event_seq_check": {
+          "name": "execution_states_last_event_seq_check",
+          "value": "\"malm\".\"execution_states\".\"last_event_seq\" >= 0"
+        },
+        "execution_states_uploaded_bytes_check": {
+          "name": "execution_states_uploaded_bytes_check",
+          "value": "\"malm\".\"execution_states\".\"uploaded_bytes\" >= 0"
+        },
+        "execution_states_upload_operations_check": {
+          "name": "execution_states_upload_operations_check",
+          "value": "\"malm\".\"execution_states\".\"upload_operations\" >= 0"
+        },
+        "execution_states_reserved_bytes_check": {
+          "name": "execution_states_reserved_bytes_check",
+          "value": "\"malm\".\"execution_states\".\"reserved_bytes\" >= 0"
+        },
+        "execution_states_reserved_operations_check": {
+          "name": "execution_states_reserved_operations_check",
+          "value": "\"malm\".\"execution_states\".\"reserved_operations\" >= 0"
+        },
+        "execution_states_last_event_sha256_check": {
+          "name": "execution_states_last_event_sha256_check",
+          "value": "\"malm\".\"execution_states\".\"last_event_sha256\" IS NULL OR \"malm\".\"execution_states\".\"last_event_sha256\" ~ '^[a-f0-9]{64}$'"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.attempts": {
+      "name": "attempts",
+      "schema": "malm",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trial_id": {
+          "name": "trial_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_sha256": {
+          "name": "request_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scenario_index": {
+          "name": "scenario_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_index": {
+          "name": "agent_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repetition": {
+          "name": "repetition",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "controller_id": {
+          "name": "controller_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "controller_epoch": {
+          "name": "controller_epoch",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "launch_intent": {
+          "name": "launch_intent",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pod_identity": {
+          "name": "pod_identity",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "may_have_started": {
+          "name": "may_have_started",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "failure": {
+          "name": "failure",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "capture": {
+          "name": "capture",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checkpoint": {
+          "name": "checkpoint",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retention_state": {
+          "name": "retention_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'none'"
+        },
+        "capture_committed_at": {
+          "name": "capture_committed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checkpoint_applied_at": {
+          "name": "checkpoint_applied_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_budget": {
+          "name": "model_budget",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "one_live_attempt": {
+          "name": "one_live_attempt",
+          "columns": [
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trial_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"malm\".\"attempts\".\"released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attempts_result_selection": {
+          "name": "attempts_result_selection",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trial_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attempts_pending": {
+          "name": "attempts_pending",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trial_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"attempts\".\"status\" = 'queued' AND \"malm\".\"attempts\".\"controller_id\" IS NULL AND \"malm\".\"attempts\".\"released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attempts_active_capture": {
+          "name": "attempts_active_capture",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"attempts\".\"capture\"->'active'->>'expires_at' IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attempts_reconciliation": {
+          "name": "attempts_reconciliation",
+          "columns": [
+            {
+              "expression": "controller_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trial_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attempts_lease": {
+          "name": "attempts_lease",
+          "columns": [
+            {
+              "expression": "lease_expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attempts_model_allocation": {
+          "name": "attempts_model_allocation",
+          "columns": [
+            {
+              "expression": "(\"model_budget\"->'allocation'->>'id')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attempts_org_id_fkey": {
+          "name": "attempts_org_id_fkey",
+          "tableFrom": "attempts",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "attempts_org_id_execution_id_fkey": {
+          "name": "attempts_org_id_execution_id_fkey",
+          "tableFrom": "attempts",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "attempts_pkey": {
+          "name": "attempts_pkey",
+          "columns": ["execution_id", "trial_id", "attempt"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "attempts_tenant": {
+          "name": "attempts_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"attempts\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"attempts\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "attempts_controller": {
+          "name": "attempts_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"attempts\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"attempts\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        },
+        "attempts_gateway": {
+          "name": "attempts_gateway",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"attempts\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "attempts_gateway_update": {
+          "name": "attempts_gateway_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"attempts\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"attempts\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "attempts_attempt_check": {
+          "name": "attempts_attempt_check",
+          "value": "\"malm\".\"attempts\".\"attempt\" > 0"
+        },
+        "attempts_indices_check": {
+          "name": "attempts_indices_check",
+          "value": "\"malm\".\"attempts\".\"scenario_index\" >= 0 AND \"malm\".\"attempts\".\"agent_index\" >= 0 AND \"malm\".\"attempts\".\"repetition\" > 0"
+        },
+        "attempts_status_check": {
+          "name": "attempts_status_check",
+          "value": "status IN ('queued', 'preparing', 'running', 'finalizing', 'completed', 'failed', 'stopping', 'cancelled', 'unknown')"
+        },
+        "attempts_retention_state_check": {
+          "name": "attempts_retention_state_check",
+          "value": "retention_state IN ('none', 'reserved', 'held', 'captured', 'released', 'lost')"
+        },
+        "attempts_sha256_check": {
+          "name": "attempts_sha256_check",
+          "value": "\"malm\".\"attempts\".\"request_sha256\" ~ '^[a-f0-9]{64}$'"
+        },
+        "attempts_controller_epoch_check": {
+          "name": "attempts_controller_epoch_check",
+          "value": "\"malm\".\"attempts\".\"controller_epoch\" >= 0"
+        },
+        "attempts_controller_owner_check": {
+          "name": "attempts_controller_owner_check",
+          "value": "(\"malm\".\"attempts\".\"controller_id\" IS NULL AND \"malm\".\"attempts\".\"controller_epoch\" = 0 AND \"malm\".\"attempts\".\"lease_expires_at\" IS NULL) OR (\"malm\".\"attempts\".\"controller_id\" IS NOT NULL AND \"malm\".\"attempts\".\"controller_epoch\" > 0 AND \"malm\".\"attempts\".\"lease_expires_at\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.trial_actions": {
+      "name": "trial_actions",
+      "schema": "malm",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_sha256": {
+          "name": "request_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trial_id": {
+          "name": "trial_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "grade_id": {
+          "name": "grade_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "native_checkpoint": {
+          "name": "native_checkpoint",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "baseline_checkpoint": {
+          "name": "baseline_checkpoint",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checkpoint": {
+          "name": "checkpoint",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewer": {
+          "name": "reviewer",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_budget": {
+          "name": "model_budget",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "automatic_action": {
+          "name": "automatic_action",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "launch_granted_at": {
+          "name": "launch_granted_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "committed_at": {
+          "name": "committed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "trial_actions_latest": {
+          "name": "trial_actions_latest",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trial_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"trial_actions\".\"state\" = 'verified'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "trial_actions_model_allocation": {
+          "name": "trial_actions_model_allocation",
+          "columns": [
+            {
+              "expression": "(\"model_budget\"->'allocation'->>'id')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "trial_actions_org_id_fkey": {
+          "name": "trial_actions_org_id_fkey",
+          "tableFrom": "trial_actions",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "trial_actions_org_id_execution_id_fkey": {
+          "name": "trial_actions_org_id_execution_id_fkey",
+          "tableFrom": "trial_actions",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "trial_actions_attempt_fkey": {
+          "name": "trial_actions_attempt_fkey",
+          "tableFrom": "trial_actions",
+          "tableTo": "attempts",
+          "schemaTo": "malm",
+          "columnsFrom": ["execution_id", "trial_id", "attempt"],
+          "columnsTo": ["execution_id", "trial_id", "attempt"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "trial_actions_pkey": {
+          "name": "trial_actions_pkey",
+          "columns": ["execution_id", "request_id", "trial_id"]
+        }
+      },
+      "uniqueConstraints": {
+        "trial_actions_grade_id_key": {
+          "name": "trial_actions_grade_id_key",
+          "nullsNotDistinct": false,
+          "columns": ["execution_id", "grade_id"]
+        }
+      },
+      "policies": {
+        "trial_actions_tenant": {
+          "name": "trial_actions_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"trial_actions\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"trial_actions\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "trial_actions_controller": {
+          "name": "trial_actions_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"trial_actions\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"trial_actions\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        },
+        "trial_actions_gateway_select": {
+          "name": "trial_actions_gateway_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"trial_actions\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "trial_actions_gateway_update": {
+          "name": "trial_actions_gateway_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"trial_actions\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"trial_actions\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "trial_actions_attempt_check": {
+          "name": "trial_actions_attempt_check",
+          "value": "\"malm\".\"trial_actions\".\"attempt\" > 0"
+        },
+        "trial_actions_sha256_check": {
+          "name": "trial_actions_sha256_check",
+          "value": "\"malm\".\"trial_actions\".\"request_sha256\" IS NULL OR \"malm\".\"trial_actions\".\"request_sha256\" ~ '^[a-f0-9]{64}$'"
+        },
+        "trial_actions_kind_check": {
+          "name": "trial_actions_kind_check",
+          "value": "kind IN ('grade', 'review', 'render')"
+        },
+        "trial_actions_state_check": {
+          "name": "trial_actions_state_check",
+          "value": "state IN ('queued', 'requested', 'verified', 'failed', 'cancelled', 'unknown')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.analyses": {
+      "name": "analyses",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_sha256": {
+          "name": "request_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewer": {
+          "name": "reviewer",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewer_index": {
+          "name": "reviewer_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewer_agent": {
+          "name": "reviewer_agent",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_budget": {
+          "name": "model_budget",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "anchor": {
+          "name": "anchor",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output": {
+          "name": "output",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reused_analysis_id": {
+          "name": "reused_analysis_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replaces_existing": {
+          "name": "replaces_existing",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "operations": {
+          "name": "operations",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "reserved_bytes": {
+          "name": "reserved_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "reserved_operations": {
+          "name": "reserved_operations",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "controller_id": {
+          "name": "controller_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "artifact_sha256": {
+          "name": "artifact_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_sha256": {
+          "name": "input_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "settings_sha256": {
+          "name": "settings_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "launch_granted_at": {
+          "name": "launch_granted_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output_committed_at": {
+          "name": "output_committed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_requested_at": {
+          "name": "cancel_requested_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "analyses_pending": {
+          "name": "analyses_pending",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"malm\".\"analyses\".\"status\" IN ('queued', 'preparing', 'running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "analyses_source": {
+          "name": "analyses_source",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "analyses_model_allocation": {
+          "name": "analyses_model_allocation",
+          "columns": [
+            {
+              "expression": "(\"model_budget\"->'allocation'->>'id')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "analyses_org_id_fkey": {
+          "name": "analyses_org_id_fkey",
+          "tableFrom": "analyses",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "analyses_org_id_execution_id_fkey": {
+          "name": "analyses_org_id_execution_id_fkey",
+          "tableFrom": "analyses",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "analyses_tenant": {
+          "name": "analyses_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"analyses\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"analyses\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "analyses_controller": {
+          "name": "analyses_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"analyses\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"analyses\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        },
+        "analyses_gateway": {
+          "name": "analyses_gateway",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"analyses\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "analyses_gateway_update": {
+          "name": "analyses_gateway_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"analyses\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"analyses\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "analyses_status_check": {
+          "name": "analyses_status_check",
+          "value": "status IN ('queued', 'preparing', 'running', 'completed', 'error', 'cancelled', 'recovery_required')"
+        },
+        "analyses_reviewer_index_check": {
+          "name": "analyses_reviewer_index_check",
+          "value": "\"malm\".\"analyses\".\"reviewer_index\" BETWEEN 0 AND 7"
+        },
+        "analyses_sha256_check": {
+          "name": "analyses_sha256_check",
+          "value": "\"malm\".\"analyses\".\"request_sha256\" ~ '^[a-f0-9]{64}$'"
+        },
+        "analyses_bytes_check": {
+          "name": "analyses_bytes_check",
+          "value": "\"malm\".\"analyses\".\"bytes\" >= 0"
+        },
+        "analyses_operations_check": {
+          "name": "analyses_operations_check",
+          "value": "\"malm\".\"analyses\".\"operations\" >= 0"
+        },
+        "analyses_reserved_bytes_check": {
+          "name": "analyses_reserved_bytes_check",
+          "value": "\"malm\".\"analyses\".\"reserved_bytes\" >= 0"
+        },
+        "analyses_reserved_operations_check": {
+          "name": "analyses_reserved_operations_check",
+          "value": "\"malm\".\"analyses\".\"reserved_operations\" >= 0"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.report_timings": {
+      "name": "report_timings",
+      "schema": "malm",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "committed_at": {
+          "name": "committed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "report_timings_org_id_fkey": {
+          "name": "report_timings_org_id_fkey",
+          "tableFrom": "report_timings",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "report_timings_org_id_execution_id_fkey": {
+          "name": "report_timings_org_id_execution_id_fkey",
+          "tableFrom": "report_timings",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "report_timings_pkey": {
+          "name": "report_timings_pkey",
+          "columns": ["execution_id", "request_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "report_timings_controller": {
+          "name": "report_timings_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"report_timings\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"report_timings\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "malm.model_grants": {
+      "name": "model_grants",
+      "schema": "malm",
+      "columns": {
+        "nonce_sha256": {
+          "name": "nonce_sha256",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "model_grants_execution": {
+          "name": "model_grants_execution",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "model_grants_org_id_fkey": {
+          "name": "model_grants_org_id_fkey",
+          "tableFrom": "model_grants",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "model_grants_org_id_execution_id_fkey": {
+          "name": "model_grants_org_id_execution_id_fkey",
+          "tableFrom": "model_grants",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "model_grants_controller": {
+          "name": "model_grants_controller",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["malm_controller"],
+          "using": "\"malm\".\"model_grants\".\"org_id\" = current_setting('malm.org_id', true)::uuid",
+          "withCheck": "\"malm\".\"model_grants\".\"org_id\" = current_setting('malm.org_id', true)::uuid"
+        }
+      },
+      "checkConstraints": {
+        "model_grants_nonce_sha256_check": {
+          "name": "model_grants_nonce_sha256_check",
+          "value": "\"malm\".\"model_grants\".\"nonce_sha256\" ~ '^[a-f0-9]{64}$'"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "malm.model_price_syncs": {
+      "name": "model_price_syncs",
+      "schema": "malm",
+      "columns": {
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "succeeded_at": {
+          "name": "succeeded_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "model_price_syncs_status_check": {
+          "name": "model_price_syncs_status_check",
+          "value": "status IN ('ok', 'failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "malm.model_prices": {
+      "name": "model_prices",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rates": {
+          "name": "rates",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "time_dependent": {
+          "name": "time_dependent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_entry": {
+          "name": "source_entry",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_revision": {
+          "name": "source_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "model_prices_lookup": {
+          "name": "model_prices_lookup",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "model",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "model_prices_provider_check": {
+          "name": "model_prices_provider_check",
+          "value": "provider IN ('anthropic', 'openai', 'deepseek')"
+        },
+        "model_prices_fingerprint_check": {
+          "name": "model_prices_fingerprint_check",
+          "value": "\"malm\".\"model_prices\".\"fingerprint\" ~ '^[a-f0-9]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "malm.model_calls": {
+      "name": "model_calls",
+      "schema": "malm",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "execution_id": {
+          "name": "execution_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "usage": {
+          "name": "usage",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cost_usd": {
+          "name": "cost_usd",
+          "type": "numeric(36, 18)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "price_id": {
+          "name": "price_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "model_calls_org_period": {
+          "name": "model_calls_org_period",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "model_calls_org_execution_period": {
+          "name": "model_calls_org_execution_period",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "execution_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "model_calls_price_id_model_prices_id_fk": {
+          "name": "model_calls_price_id_model_prices_id_fk",
+          "tableFrom": "model_calls",
+          "tableTo": "model_prices",
+          "schemaTo": "malm",
+          "columnsFrom": ["price_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "model_calls_org_id_fkey": {
+          "name": "model_calls_org_id_fkey",
+          "tableFrom": "model_calls",
+          "tableTo": "organizations",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "model_calls_org_id_execution_id_fkey": {
+          "name": "model_calls_org_id_execution_id_fkey",
+          "tableFrom": "model_calls",
+          "tableTo": "executions",
+          "schemaTo": "malm",
+          "columnsFrom": ["org_id", "execution_id"],
+          "columnsTo": ["org_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "model_calls_tenant": {
+          "name": "model_calls_tenant",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_api"],
+          "using": "\"malm\".\"model_calls\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "model_calls_gateway": {
+          "name": "model_calls_gateway",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"model_calls\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "model_calls_gateway_insert": {
+          "name": "model_calls_gateway_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": ["malm_gateway"],
+          "withCheck": "\"malm\".\"model_calls\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        },
+        "model_calls_gateway_update": {
+          "name": "model_calls_gateway_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": ["malm_gateway"],
+          "using": "\"malm\".\"model_calls\".\"org_id\" = current_setting('malm.org_id')::uuid",
+          "withCheck": "\"malm\".\"model_calls\".\"org_id\" = current_setting('malm.org_id')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "model_calls_provider_check": {
+          "name": "model_calls_provider_check",
+          "value": "provider IN ('anthropic', 'openai', 'deepseek')"
+        },
+        "model_calls_purpose_check": {
+          "name": "model_calls_purpose_check",
+          "value": "purpose IN ('trial', 'review', 'analysis')"
+        },
+        "model_calls_status_check": {
+          "name": "model_calls_status_check",
+          "value": "status IN ('pending', 'complete', 'incomplete')"
+        },
+        "model_calls_cost_check": {
+          "name": "model_calls_cost_check",
+          "value": "\"malm\".\"model_calls\".\"cost_usd\" IS NULL OR \"malm\".\"model_calls\".\"cost_usd\" >= 0"
+        },
+        "model_calls_usage_check": {
+          "name": "model_calls_usage_check",
+          "value": "(\"malm\".\"model_calls\".\"status\" = 'complete') = (\"malm\".\"model_calls\".\"usage\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": true
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "auth": "auth",
+    "malm": "malm"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

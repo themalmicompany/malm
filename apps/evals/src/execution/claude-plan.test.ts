@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { evalConfigSchema, enumerateTrials, type EvalConfig } from '@malm/eval-contracts';
 import { executeAssignedEvaluation } from './assigned/execute.ts';
+import { RuntimeExitError } from './errors.ts';
 import { launchHarbor } from './harbor/launch-harbor.ts';
 import { harborEvaluationJobSchema } from './harbor/schemas/harbor-evaluation-job.schema.ts';
 import { writeJobConfig } from './harbor/write-job-config.ts';
@@ -129,9 +130,53 @@ test('a Kubernetes plan execution mounts the Secret path and never sends the tok
   }
 });
 
+test('a plan execution with Codex and OpenCode beside Claude mounts the token only for Claude', async () => {
+  const directory = join(root, 'mixed-plan');
+  const claude = await config();
+  const claudeAgent = claude.agents[0];
+  if (!claudeAgent) {
+    throw new Error('The fixture needs a Claude agent.');
+  }
+  const selected = evalConfigSchema.parse({
+    ...claude,
+    env: { ...claude.env, OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' } },
+    agents: [
+      claudeAgent,
+      { kind: 'codex', model: 'gpt-5.5', auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' } },
+      {
+        kind: 'opencode',
+        model: 'openai/gpt-5.5',
+        auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
+      },
+    ],
+    settings: { repetitions: 1, concurrency: 30 },
+  });
+  const task = join(directory, 'task');
+  await mkdir(join(directory, 'evidence'), { recursive: true });
+  await mkdir(task, { recursive: true });
+  await writeJobConfig({
+    directory,
+    workspaceDirectory: directory,
+    attempts: enumerateTrials('plan-eval', selected),
+    evidenceDirectory: join(directory, 'evidence'),
+    executionId: 'plan-eval',
+    config: selected,
+    candidate,
+    taskDirectories: [task],
+    taskEnforcement: { ...profile, effective_concurrency: 30 },
+    kubernetes: { ...kubernetes, plan_auth: planAuth },
+  });
+  const job = await readJob(directory);
+  expect(job.agents.map((agent) => agent.kwargs['mounted_oauth_token_path'])).toStrictEqual([
+    '/run/malm-plan/claude/oauth-token',
+    undefined,
+    undefined,
+  ]);
+});
+
 test.each([
   { plan: true, auth: 'claude-plan', label: 'Claude plan', cost: 'Not applicable (plan)' },
-  { plan: false, auth: 'api-key', label: 'API key', cost: 'Unavailable' },
+  { plan: false, auth: 'api-key', label: 'API key', cost: 'Not measured' },
 ])('a Kubernetes assignment produces a $auth report', async ({ plan, auth, label, cost }) => {
   const claude = await config();
   const selected = evalConfigSchema.parse({
@@ -191,3 +236,58 @@ test.each([
     );
   }
 });
+
+test.each([
+  { trialStatus: 'completed' as const, expected: 'completed' },
+  { trialStatus: 'running' as const, expected: 'failed' },
+])(
+  'a runtime that exits badly after $trialStatus trials ends $expected',
+  async ({ trialStatus, expected }) => {
+    const claude = await config();
+    const selected = evalConfigSchema.parse({
+      ...mcpConfig,
+      agents: claude.agents,
+      env: claude.env,
+      scenarios: mcpConfig.scenarios.slice(0, 1),
+      settings: { concurrency: 1, repetitions: 1 },
+    });
+    const attempts = enumerateTrials(executionId, selected);
+    const launch = vi.mocked(launchHarbor);
+    launch.mockClear();
+    launch.mockImplementation(async ({ workspaceDirectory }) => {
+      await Promise.all(
+        attempts.map((attempt) =>
+          saveTrialRecord(workspaceDirectory, { ...attempt, status: trialStatus }),
+        ),
+      );
+      throw new RuntimeExitError('The runtime exited unsuccessfully (runtime job exited SIGINT).');
+    });
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const directory = join(root, 'run');
+    const result = await executeAssignedEvaluation({
+      execution_id: executionId,
+      directory,
+      input_directory: root,
+      config: selected,
+      candidate,
+      attempts,
+      environment: { ANTHROPIC_API_KEY: 'synthetic-assignment-nonce' },
+      task_enforcement: profile,
+      kubernetes: { ...kubernetes, plan_auth: planAuth },
+    });
+
+    expect(result.status).toBe(expected);
+    expect(stderr.mock.calls).toStrictEqual(
+      expected === 'completed'
+        ? [
+            [
+              'runtime warning: the runtime exited unsuccessfully after every trial completed; trial outcomes were kept.\n',
+            ],
+          ]
+        : [],
+    );
+    expect(result.failure?.code).toBe(
+      expected === 'completed' ? undefined : 'EVAL_EXECUTION_FAILED',
+    );
+  },
+);

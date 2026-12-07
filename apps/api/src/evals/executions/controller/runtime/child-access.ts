@@ -23,13 +23,20 @@ import type { ChildAccess } from './child.schema.ts';
 export class ChildPodError extends Error {
   readonly code: string;
 
-  constructor(code: string, message: string, journal?: string, next?: string) {
+  constructor(
+    code: string,
+    message: string,
+    journal?: string,
+    next?: string,
+    options?: ErrorOptions,
+  ) {
     super(
       journal
         ? `${message} Journal: ${journal}. Operator action: ${
             next ?? 'inspect it and stop any recorded child pod or policy before retrying.'
           }`
         : message,
+      options,
     );
     this.name = 'ChildPodError';
     this.code = code;

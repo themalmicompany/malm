@@ -44,8 +44,15 @@ redacted from reports and publications.
 3. The value goes into the trial's environment and its redaction list, and the
    trial's network opens only to the connection's destinations.
 
-Only active `static` connections reach trials; the controller's database policy
-enforces this. `oauth2` tokens are refreshed by the API and used for redaction.
+Only active `static` and `oauth2` connections reach trials; the controller's
+database policy enforces this. An `oauth2` connection supplies the bearer token
+of an HTTP MCP trial whose MCP URL origin is one of its destinations. At trial
+start the controller refreshes a token that expires within the trial's timeout
+(20 minutes plus 15 seconds, as no trial timeout exists yet) and stores the rotated tokens through the same
+guarded update as the API. It may update only the token columns of active
+`oauth2` rows in its own organization. A failed refresh refuses the trial with
+`CONNECTION_RECONNECT_REQUIRED`. The token goes into the same environment
+variable and redaction list as a static value.
 
 ## Replace and disconnect
 
@@ -58,4 +65,8 @@ the provider or stop work already running.
 
 Helm: `connections.existingSecret` or `connections.key`, and
 `api.connectionOauthRedirectUri` (`https://…/v1/connections/oauth/callback`).
+The local server (`api.localPlanSecrets`) may instead use a loopback
+`http://127.0.0.1:<port>` callback (RFC 8252); `malm server up` sets it. The API
+refuses http on any other deployment, and a loopback callback registers a native
+client dynamically instead of publishing a client metadata document.
 The API, report publisher and controller each need the key file.

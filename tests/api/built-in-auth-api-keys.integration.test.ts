@@ -116,8 +116,14 @@ test.skipIf(!dbUrl)(
       },
     });
 
-    // The list shows it without a secret or hash.
-    const listed = await apiKeysRequest(pair.access_token, productId);
+    // The list shows it without a secret or hash. Usage is recorded off the request path.
+    let listed = await apiKeysRequest(pair.access_token, productId);
+    await expect
+      .poll(async () => {
+        listed = await apiKeysRequest(pair.access_token, productId);
+        return apiKeyListSchema.parse(listed.body).items[0]?.last_used_at;
+      })
+      .toBeTruthy();
     expect({ status: listed.status }).toStrictEqual({ status: 200 });
     const createdAt: unknown = expect.any(String);
     const expiresAt: unknown = expect.any(String);
@@ -508,4 +514,63 @@ test.skipIf(!dbUrl)('a legacy key with no name still lists without failing', asy
       last_used_at: null,
     },
   ]);
+});
+
+test.skipIf(!dbUrl)(
+  'concurrent requests with one organization API key all succeed even while its row is locked',
+  async () => {
+    const { db } = fixture();
+    const owner = await signUp('api-key-concurrent-owner');
+    const organization = await createOrganizationFor(
+      owner.user.id,
+      `Found406 Concurrent ${suffix}`,
+      `found406-concurrent-${suffix}`,
+    );
+    const key = await createOrganizationKey(owner.user.id, organization.id);
+
+    // A writer holding the key row (the API's 5 s statement timeout would cancel any
+    // per-request write to it) must not turn authentication into a 401.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM auth.apikey WHERE id = ${key.id} FOR UPDATE`);
+      locked();
+      await held;
+    });
+    await isLocked;
+    try {
+      const results = await Promise.all(Array.from({ length: 20 }, () => meWithKey(key.key)));
+      expect(results.map((result) => result.status)).toStrictEqual(Array(20).fill(200));
+    } finally {
+      release();
+      await holder;
+    }
+  },
+);
+
+test.skipIf(!dbUrl)('an unknown or expired organization API key is refused with 401', async () => {
+  const { db } = fixture();
+  const owner = await signUp('api-key-invalid-owner');
+  const organization = await createOrganizationFor(
+    owner.user.id,
+    `Found406 Invalid ${suffix}`,
+    `found406-invalid-${suffix}`,
+  );
+  const key = await createOrganizationKey(owner.user.id, organization.id);
+  const unknown = await meWithKey(`malm_${'x'.repeat(40)}`);
+  expect(apiErrorBodySchema.parse(unknown.body).error.code).toBe('ORG_API_KEY_INVALID');
+  await db.execute(
+    sql`UPDATE auth.apikey SET expires_at = now() - interval '1 second' WHERE id = ${key.id}`,
+  );
+  const expired = await meWithKey(key.key);
+  expect({
+    statuses: [unknown.status, expired.status],
+    code: apiErrorBodySchema.parse(expired.body).error.code,
+  }).toStrictEqual({ statuses: [401, 401], code: 'ORG_API_KEY_INVALID' });
 });

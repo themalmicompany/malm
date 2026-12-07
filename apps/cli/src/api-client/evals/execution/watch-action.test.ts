@@ -432,3 +432,47 @@ test('a watch timeout preserves the last stage and same-request continuation wit
     vi.useRealTimers();
   }
 });
+
+test('a cancelled execution with every stop and release verified reports the release and exits 3', async () => {
+  const kubernetes_status = {
+    stage: 'cancelled',
+    total: 1,
+    wait: null,
+    release: { verified: 1, pending_receipt: 0, not_started: 0, unreleased: 0, unverified: 0 },
+    review_release: { verified: 0, pending: 0, not_started: 0 },
+  };
+  boundary.execution.mockResolvedValue({
+    ...execution,
+    status: 'cancelled',
+    cancel_requested_at: '2026-12-07T08:00:00.000Z',
+    kubernetes_status,
+  });
+  const result = await watchExecution(account, { evaluation: id, execution: id });
+  expect(result.exitCode).toBe(3);
+  expect(result.data.observation.reason).toBe('terminal');
+  expect(result.data.observation.resource_release).toBe('acknowledged');
+});
+
+test.each([
+  { release: { verified: 0, pending_receipt: 1, not_started: 0, unreleased: 0, unverified: 0 } },
+  { release: { verified: 1, pending_receipt: 0, not_started: 0, unreleased: 0, unverified: 0 } },
+])(
+  'a release with pending receipt or reviewer cleanup stays unverified: %j',
+  async ({ release }) => {
+    vi.useFakeTimers();
+    const kubernetes_status = {
+      stage: 'cancelled',
+      total: 1,
+      wait: null,
+      release,
+      review_release: { verified: 0, pending: release.verified, not_started: 0 },
+    };
+    boundary.execution.mockResolvedValue({ ...execution, status: 'cancelled', kubernetes_status });
+    try {
+      const result = await watchExecution(account, { evaluation: id, execution: id, timeout: 1 });
+      expect(result.data.observation.resource_release).toBe('unverified');
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

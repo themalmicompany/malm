@@ -288,10 +288,18 @@ export const apiErrorCodes = {
     status: 400,
     meaning: 'A string contains characters that cannot be safely serialized.',
   },
+  MODEL_ACCESS_UNAVAILABLE: {
+    status: 409,
+    meaning: 'This server has no trial controller or model gateway, so it cannot run trials.',
+  },
   MODEL_GRANT_INVALID: { status: 401, meaning: 'A limited model grant is required.' },
   MODEL_GRANT_RESTORE_UNCERTAIN: {
     status: 409,
     meaning: 'The model grant binding is missing and its allocation is retained.',
+  },
+  MODEL_NOT_ALLOWED: {
+    status: 409,
+    meaning: "An agent's model is not one this server's model gateway serves.",
   },
   NOT_FOUND: { status: 404, meaning: 'The resource was not found in this organization.' },
   OBJECT_CONFLICT: {
@@ -395,6 +403,11 @@ export const apiErrorCodes = {
     status: 409,
     meaning: 'Output allowance stays held until the work is confirmed stopped and captured.',
   },
+  TRIAL_PLAN_REVIEW_UNSUPPORTED: {
+    status: 400,
+    meaning:
+      'Plan authentication cannot run AI-reviewed expectations or analysis when the server serves no review model. Add an Anthropic, OpenAI or DeepSeek provider key.',
+  },
   TRIAL_PLAN_SECRET_INVALID: {
     status: 409,
     meaning: 'The Claude plan Secret does not carry the exact CLI labels and one oauth-token key.',
@@ -410,7 +423,7 @@ export const apiErrorCodes = {
   TRIAL_PLAN_UNSUPPORTED: {
     status: 400,
     meaning:
-      'Claude plan authentication needs a local Malm server started by malm server up and one Claude Code agent.',
+      'Claude plan authentication needs a local Malm server started by malm server up and a Claude Code agent.',
   },
   TRIAL_RELEASE_CONFLICT: {
     status: 409,

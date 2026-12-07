@@ -21,7 +21,11 @@ import {
   readExecution,
 } from './execution/access.ts';
 import { watchExecution } from './execution/watch.ts';
-import { kubernetesProgressLine, kubernetesStatusFields } from './execution/status.ts';
+import {
+  kubernetesProgressLine,
+  kubernetesStatusFields,
+  preparationFailureText,
+} from './execution/status.ts';
 import { executionIdsSchema } from './execution/execution.schema.ts';
 import type { watchOptionsSchema } from './execution/execution.schema.ts';
 import { readResults, downloadEvidence } from './results/results.ts';
@@ -154,7 +158,9 @@ export const registerEvaluationCommands = (
           next: [
             ...draft.review,
             draft.account_setup.instructions,
-            `Verify access: ${draft.next_action.argv.map(shellArgument).join(' ')}.`,
+            ...(draft.next_action
+              ? [`Verify access: ${draft.next_action.argv.map(shellArgument).join(' ')}.`]
+              : []),
             `After access is verified and the draft is reviewed: ${draft.setup_action.argv.map(shellArgument).join(' ')}.`,
           ].join('\n'),
         });
@@ -246,6 +252,10 @@ export const registerEvaluationCommands = (
                     result.allowance_basis.token_basis === 'uncapped'
                       ? 'No per-trial model call or token cap; cost unknown'
                       : `${String(result.allowance_basis.model_calls_per_trial)} calls / ${String(result.allowance_basis.model_token_units_per_trial)} conservative token units per trial; cost unknown`,
+                  ] as const,
+                  [
+                    'Models served',
+                    result.gateway_models?.join(', ') ?? 'Not declared by this server',
                   ] as const,
                   [
                     'Timeouts',
@@ -481,6 +491,8 @@ export const registerEvaluationCommands = (
       const observation = 'observation' in result.data ? result.data.observation : undefined;
       const trialFailures =
         'trial_failures' in result.data ? result.data.trial_failures : undefined;
+      const preparationFailure =
+        'preparation_failure' in result.data ? result.data.preparation_failure : undefined;
       printResult(result.data, mode(), {
         title: result.data.message ?? 'Verified execution results',
         ...(result.data.next_action
@@ -489,6 +501,9 @@ export const registerEvaluationCommands = (
         fields: [
           ['Status', result.data.status],
           ['Verdict', result.data.verdict],
+          ...(preparationFailure
+            ? [['Preparation failed', preparationFailureText(preparationFailure)] as const]
+            : []),
           ...(trialFailures ?? []).map(
             (failure) =>
               [

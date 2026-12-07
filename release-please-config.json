@@ -14,6 +14,16 @@
         "apps/cli/package.json",
         {
           "type": "json",
+          "path": "apps/cli/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "apps/cli/.codex-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "plugins/malm/plugin.json",
           "jsonpath": "$.version"
         },

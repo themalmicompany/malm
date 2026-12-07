@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { modelGatewayTlsSecretName } from './lifecycle.ts';
-import { modelConfigSecretName } from './model-gateway.ts';
+import {
+  buildModelGatewayConfig,
+  modelConfigRevision,
+  modelConfigSecretName,
+  type ModelGatewayConfig,
+} from './model-gateway.ts';
 import {
   apiImageRepository,
   computeImageRepository,
@@ -21,6 +26,7 @@ import { registryCreateBinds } from './registry.fixture.ts';
 import { removeCredentialProfile } from '../credentials/credentials.ts';
 
 export const anthropicKey = 'sk-fake-anthropic-0000';
+export const storedSigningKey = 'stored-signing-key-0123456789abcdef-xyz';
 export const openaiKey = 'sk-fake-openai-1111';
 export const deepseekKey = 'sk-fake-deepseek-2222';
 export const clusterIp = '10.43.0.9';
@@ -201,6 +207,8 @@ export const helmCommand = (
   // Every local `malm server up` install enables CLI-owned plan Secrets.
   '--set',
   'api.localPlanSecrets=true',
+  '--set-json',
+  'api.executionModels=[]',
   ...(options.controller ?? []),
   '--wait',
   '--wait-for-jobs',
@@ -224,7 +232,15 @@ export const baseValues = [
   '--set',
   'api.publicOrigin=http://127.0.0.1:3100',
   '--set',
+  'api.connectionOauthRedirectUri=http://127.0.0.1:3100/v1/connections/oauth/callback',
+  '--set',
   'connections.existingSecret=malm-connections',
+];
+
+/** What a re-run adds: the revision of the default stored config, which the gateway pod template carries. */
+export const storedRevisionValues = [
+  '--set',
+  `modelGateway.podAnnotations.malm\\.io/model-config-revision=${modelConfigRevision({ signingKey: storedSigningKey, providers: buildModelGatewayConfig({ anthropic: anthropicKey }).providers })}`,
 ];
 
 export const gatewayValues = [
@@ -246,7 +262,11 @@ export const configuredValues = [
   `modelGateway.podAnnotations.malm\\.io/gateway-address=${clusterIp}`,
 ];
 
-export const controllerValues = (id: string | undefined) =>
+export const controllerValues = (
+  id: string | undefined,
+  models: string[] = ['claude-sonnet-5-5'],
+  reviewModels: string[] = models,
+) =>
   [
     'controller.enabled=true',
     'controller.localInstall=true',
@@ -278,7 +298,14 @@ export const controllerValues = (id: string | undefined) =>
     `controller.protectedAddresses[5]=${clusterIp}`,
     'controller.nodeProxyAccess.enabled=true',
     'trials.storageClass.create=true',
-  ].flatMap((value) => ['--set', value]);
+  ]
+    .flatMap((value) => ['--set', value])
+    .concat([
+      '--set-json',
+      `api.executionModels=${JSON.stringify(models)}`,
+      '--set-json',
+      `api.reviewModels=${JSON.stringify(reviewModels)}`,
+    ]);
 
 let home: string;
 export let source: string;
@@ -377,6 +404,8 @@ export const gatewayRespond =
     options: {
       namespaceExists?: boolean;
       secretExists?: boolean;
+      /** What the existing config Secret holds; defaults to the Anthropic key alone. */
+      storedConfig?: ModelGatewayConfig;
       createFailure?: string;
       /** Defaults to true: the chart's TLS Secret carries this release's labels. */
       tlsSecretOwned?: boolean;
@@ -428,6 +457,13 @@ export const gatewayRespond =
       }
       if (argv.includes('get') && argv.includes('secret')) {
         if (argv.includes(modelConfigSecretName)) {
+          if (!argv.includes('--ignore-not-found')) {
+            const stored = options.storedConfig ?? {
+              signingKey: storedSigningKey,
+              providers: buildModelGatewayConfig({ anthropic: anthropicKey }).providers,
+            };
+            return { stdout: Buffer.from(JSON.stringify(stored)).toString('base64') };
+          }
           return { stdout: options.secretExists ? `secret/${modelConfigSecretName}\n` : '' };
         }
         if (argv.includes(modelGatewayTlsSecretName)) {

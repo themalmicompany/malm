@@ -3,11 +3,8 @@
 Thank you for helping improve Malm. Contributions are welcome through issues, discussions, and pull requests.
 
 New to the codebase? The docs site has a contributor section covering
-[development setup](docs/site/contribute/development-setup.mdx), the
-[codebase tour](docs/site/contribute/codebase-tour.mdx),
-[architecture](docs/site/contribute/architecture.mdx),
-[testing](docs/site/contribute/testing.mdx) and
-[releasing](docs/site/contribute/releasing.mdx).
+[setup and the repository layout](docs/site/contribute/index.mdx) and
+[testing](docs/site/contribute/testing.mdx).
 
 ## Before you start
 
@@ -19,7 +16,7 @@ New to the codebase? The docs site has a contributor section covering
 
 ## Development
 
-Malm is a TypeScript monorepo. Evaluations use the same API, queue and worker code in every deployment. [Development setup](docs/site/contribute/development-setup.mdx) owns the prerequisites, clone, install and build steps and the CLI source workflow.
+Malm is a TypeScript monorepo. Evaluations use the same API, queue and worker code in every deployment. The [contributor overview](docs/site/contribute/index.mdx) owns the prerequisites, install and build steps and the CLI source workflow.
 
 CI runs `pnpm check` and `pnpm test`. [Testing](docs/site/contribute/testing.mdx)
 owns what each check covers, when to run it locally, the commit hook and the test
@@ -43,10 +40,10 @@ and editors that load the workspace TypeScript use the 6.0 API (`tsc6` runs it).
 A TypeScript 7-only error can therefore show in `pnpm check` but not in the
 editor. Don't set typescript-eslint's `tsgo` backend: it needs TypeScript 7.1.
 Drop the alias once TypeScript 7.1 is stable and typescript-eslint and
-dependency-cruiser support it (FOUND-260, typescript-eslint#10940).
+dependency-cruiser support it (typescript-eslint#10940).
 
 Keep changes focused and preserve the boundaries between the CLI, control plane, and eval runner. Update relevant documentation and tests with behavior changes.
-Group related files in named folders by feature or responsibility. Keep feature-specific helpers with their owning module, and put code shared across modules in `packages/`. The [codebase tour](docs/site/contribute/codebase-tour.mdx) lists what each application and package owns.
+Group related files in named folders by feature or responsibility. Keep feature-specific helpers with their owning module, and put code shared across modules in `packages/`. The [contributor overview](docs/site/contribute/index.mdx) lists what each application and package owns.
 
 ## Vocabulary
 

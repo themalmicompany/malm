@@ -3,6 +3,12 @@ import { executableName, text } from './eval-source.schema.ts';
 
 export const pluginFormatSchema = z.enum(['claude', 'codex', 'opencode', 'agent-plugins']);
 export type PluginFormat = z.infer<typeof pluginFormatSchema>;
+/** The plugin formats each coding agent loads natively; no format is ever converted. */
+export const agentPluginFormats: Record<'claude' | 'codex' | 'opencode', PluginFormat[]> = {
+  claude: ['claude'],
+  codex: ['codex', 'agent-plugins'],
+  opencode: ['opencode'],
+};
 export const pluginInterfaceSchema = z
   .object({
     kind: z.literal('plugin'),

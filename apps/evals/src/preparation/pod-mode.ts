@@ -19,13 +19,11 @@ import {
   sealResourceFile,
 } from './docker/resource-files.ts';
 
-/** The coordinator selects its container backend explicitly; the default stays host. */
-export const preparationPodRunnerEnvironment = 'MALM_PREPARATION_CONTAINER_RUNNER';
-
 /** The controller passes the private registry host; runtime images resolve there by digest. */
 export const preparationPodRegistryHostEnvironment = 'MALM_PREPARATION_REGISTRY_HOST';
 
-export type PreparationPodRunner = 'host' | 'pod';
+/** Set by the controller in every preparation pod; absent only for the local runtime-image build. */
+export const preparationPodRunnerEnvironment = 'MALM_PREPARATION_CONTAINER_RUNNER';
 
 export class PreparationPodError extends Error {
   readonly code: string;
@@ -52,25 +50,8 @@ export const preparationPodRegistryHost = (environment: NodeJS.ProcessEnv = proc
   return host;
 };
 
-/**
- * Pod mode is passed by the controller, never inferred from the uid. An unknown
- * value fails closed instead of silently using host Docker or systemd.
- */
-export const preparationPodRunner = (
-  environment: NodeJS.ProcessEnv = process.env,
-): PreparationPodRunner => {
-  const value = environment[preparationPodRunnerEnvironment]?.trim();
-  if (!value || value === 'host') {
-    return 'host';
-  }
-  if (value === 'pod') {
-    return 'pod';
-  }
-  throw new PreparationPodError(
-    'PREPARATION_POD_RUNNER_INVALID',
-    `${preparationPodRunnerEnvironment} must be host or pod.`,
-  );
-};
+export const inPreparationPod = (environment: NodeJS.ProcessEnv = process.env) =>
+  environment[preparationPodRunnerEnvironment]?.trim() === 'pod';
 
 /** Every Docker-backed step refuses before it can reach a socket or spawn Docker. */
 export const preparationPodContainersUnavailable = () =>

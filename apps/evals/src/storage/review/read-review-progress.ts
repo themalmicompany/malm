@@ -68,7 +68,7 @@ export const readReviewProgress = async (
   ) {
     summary.status = 'interrupted';
     summary.message =
-      'The execution owner stopped before these reviews settled. Verify that Harbor and reviewer containers have stopped before explicit recovery; completed siblings remain saved.';
+      'The execution owner stopped before these reviews settled. Verify that the runtime and reviewer containers have stopped before explicit recovery; completed siblings remain saved.';
   }
   return { summary, recorded: true };
 };

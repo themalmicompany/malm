@@ -15,6 +15,7 @@ import {
   executionStatusSchema,
   hostedEvalConfigSchema,
   inputReferenceSchema,
+  reviewAgentsSchema,
 } from '@malm/eval-contracts';
 
 import { api, malm, executionController, gateway, operator } from './roles.ts';
@@ -43,6 +44,10 @@ export const executions = malm
       selection: typedJson(storedExecutionSelectionSchema, 'executions.selection').notNull(),
       status: text('status').$type<ExecutionStatus>().notNull(),
       uses_plan_auth: boolean('uses_plan_auth').default(false).notNull(),
+      /** Per config agent, the agent that reviews its trials, resolved once at submission; null when no review model is served. */
+      review_agents: typedJson(reviewAgentsSchema, 'executions.review_agents')
+        .default(sql`'[]'::jsonb`)
+        .notNull(),
       current_request_id: uuid('current_request_id'),
       materialized_count: bigint('materialized_count', { mode: 'number' }).default(0).notNull(),
       is_materialized: boolean('is_materialized').default(true).notNull(),

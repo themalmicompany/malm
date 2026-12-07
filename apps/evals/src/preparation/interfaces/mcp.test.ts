@@ -6,7 +6,6 @@ import {
   preparationExecutionPod,
 } from '../docker/pods/pod-spec.ts';
 import { preparationOptionsSchema } from '../prepare.schema.ts';
-import { preparationPodRunnerEnvironment } from '../pod-mode.ts';
 
 const captured = vi.hoisted(() =>
   vi.fn<
@@ -77,7 +76,6 @@ const podFor = (args: readonly string[], environment: Record<string, string> = {
 };
 
 beforeEach(() => {
-  vi.stubEnv(preparationPodRunnerEnvironment, 'host');
   captured.mockReset();
   captured.mockResolvedValue({ stdout: JSON.stringify({ tools: [] }), stderr: '' });
 });
@@ -142,37 +140,7 @@ test('an HTTP MCP check without auth passes its URL explicitly and builds a pod 
   });
 });
 
-test('an HTTP MCP check with auth keeps its credential bare and refuses to build', async () => {
-  await inspectHttpMcp({
-    runtime,
-    url: 'https://example.test/mcp',
-    auth: { header: 'Authorization', value: 'Bearer secret' },
-  });
-  const args = argsOf();
-  expect(args).toContain('MALM_MCP_URL=https://example.test/mcp');
-  expect(args).toContain('MALM_MCP_AUTH_HEADER=Authorization');
-  expect(args).toContain('MALM_MCP_AUTH_VALUE');
-  expect(() => podFor(args, { MALM_MCP_AUTH_VALUE: 'Bearer secret' })).toThrow(
-    /PREPARATION_POD_SECRET_ENV_UNSUPPORTED/u,
-  );
-});
-
-test('a stdio MCP check leaves a host reference bare', async () => {
-  const config = stdioConfig({ HOST_REFERENCE: { kind: 'env', from_env: 'HOST_VALUE' } });
-  await inspectStdioCandidate(config, runtime, {
-    FIRST_KEY: 'model-key',
-    HOST_VALUE: 'from-host',
-  });
-  const args = argsOf();
-  expect(args).toContain('HOST_REFERENCE');
-  expect(args).not.toContain('HOST_REFERENCE=from-host');
-  expect(() => podFor(args, { HOST_REFERENCE: 'from-host' })).toThrow(
-    /PREPARATION_POD_SECRET_ENV_UNSUPPORTED/u,
-  );
-});
-
 test('pod stdio defers without resolving a host reference', async () => {
-  vi.stubEnv(preparationPodRunnerEnvironment, 'pod');
   const result = await inspectStdioCandidate(
     stdioConfig({ HOST_REFERENCE: { kind: 'env', from_env: 'HOST_VALUE' } }),
     runtime,
@@ -187,7 +155,6 @@ test.each([
   ['a query string', 'https://example.test/mcp?key=secret'],
   ['userinfo and a query string', 'https://user:token@example.test/mcp?key=secret'],
 ])('pod HTTP defers %s before invoking the runner', async (_label, url) => {
-  vi.stubEnv(preparationPodRunnerEnvironment, 'pod');
   const result = await inspectHttpMcp({ runtime, url });
   expect(captured.mock.calls.length).toBe(0);
   expect(result).toStrictEqual(deferred);
@@ -196,7 +163,6 @@ test.each([
 test.each(['', 'Bearer secret'])(
   'pod HTTP defers an auth header before invoking the runner (value: %j)',
   async (value) => {
-    vi.stubEnv(preparationPodRunnerEnvironment, 'pod');
     const result = await inspectHttpMcp({
       runtime,
       url: 'https://example.test/mcp',
@@ -208,7 +174,6 @@ test.each(['', 'Bearer secret'])(
 );
 
 test('pod HTTP probes a URL with only a fragment', async () => {
-  vi.stubEnv(preparationPodRunnerEnvironment, 'pod');
   const url = 'https://example.test/mcp#fragment';
   expect(await inspectHttpMcp({ runtime, url })).toStrictEqual([]);
   expect(argsOf()).toStrictEqual([...run, '--env', `MALM_MCP_URL=${url}`, ...httpCommand]);

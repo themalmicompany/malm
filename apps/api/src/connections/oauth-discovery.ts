@@ -177,7 +177,9 @@ export const discoverConnectionOAuth = async (
         'The operator must configure the HTTPS OAuth callback before automatic client registration.',
       );
     }
-    if (metadata['client_id_metadata_document_supported'] === true) {
+    // RFC 8252 loopback client: a remote server cannot fetch a loopback metadata URL, so it registers.
+    const loopback = new URL(redirectUri).protocol === 'http:';
+    if (metadata['client_id_metadata_document_supported'] === true && !loopback) {
       clientId = new URL('/v1/public/oauth-client', redirectUri).href;
     } else if (metadata.registration_endpoint) {
       try {
@@ -190,7 +192,7 @@ export const discoverConnectionOAuth = async (
               grant_types: ['authorization_code', 'refresh_token'],
               response_types: ['code'],
               token_endpoint_auth_method: 'none',
-              application_type: 'web',
+              application_type: loopback ? 'native' : 'web',
             },
             settings,
           ),

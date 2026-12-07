@@ -170,7 +170,7 @@ const fixture = async (options: {
     status: options.status ?? 'failed',
     started_at: '2026-12-05T01:50:00.000Z',
     finished_at: '2026-12-05T01:53:00.000Z',
-    reason: 'Harbor recorded an execution exception.',
+    reason: 'The runtime recorded an execution exception.',
     harbor_trial_id: harborTrialId,
     harbor_directory: harbor,
   });

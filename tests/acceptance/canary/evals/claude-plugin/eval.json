@@ -1,0 +1,58 @@
+{
+  "name": "claude-plugin",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "npm",
+    "package": "@faircopy/plugin",
+    "version": "1.28.0"
+  },
+  "interface": {
+    "kind": "plugin",
+    "format": "claude"
+  },
+  "agents": [
+    {
+      "kind": "claude",
+      "model": "claude-sonnet-5-5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "ANTHROPIC_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": {
+      "kind": "env",
+      "from_env": "ANTHROPIC_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "list-plugin",
+      "prompt": "Use the faircopy skill's rules (not the linter command) to rewrite this landing page line so it passes, and write only the rewritten line to plugin.txt: \"Malm is truly the fastest way to test agents - not a toy, a real tool.\"",
+      "requirements": [
+        {
+          "id": "out",
+          "kind": "file",
+          "path": "plugin.txt",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ]
+    }
+  ]
+}

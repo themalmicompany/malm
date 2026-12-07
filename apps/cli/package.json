@@ -16,6 +16,8 @@
     "malm": "dist/index.js"
   },
   "files": [
+    ".claude-plugin",
+    ".codex-plugin",
     "dist",
     "skills"
   ],
@@ -25,8 +27,7 @@
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "engines": {
-    "node": ">=22.14",
-    "npm": ">=11"
+    "node": ">=22.14"
   },
   "dependencies": {
     "@napi-rs/keyring": "2.1.2",

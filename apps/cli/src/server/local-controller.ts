@@ -4,7 +4,7 @@ import { localRegistryAddress, registryCaSecretName, registryPushSecretName } fr
 import type { ServerState } from './server.schema.ts';
 
 export const modelKeyRecoveryHint =
-  'Export ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY (or enter one at the prompt), then run malm server up again.';
+  'Export ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY (or enter one at the prompt), or pass --claude-plan to run on a Claude plan, then run malm server up again.';
 
 export const modelKeyMissingWarning = `MODEL_KEY_MISSING: No provider key, so the model gateway and trial controller stay off. ${modelKeyRecoveryHint}`;
 
@@ -35,6 +35,10 @@ export const preparationDnsCidrs = (code: number, stdout: string): string[] => {
 export const localControllerValues = (options: {
   images: ServerState['controller_images'];
   gatewayAddress: string | undefined;
+  /** The models the gateway serves; the API tells preview and submit about them. */
+  models: readonly string[];
+  /** The models a provider key serves; a Claude plan adds none, so reviews and analysis cannot use it. */
+  reviewModels: readonly string[];
   controller?: {
     id: string;
     apparmor: NonNullable<ServerState['trial_apparmor']>;
@@ -48,7 +52,7 @@ export const localControllerValues = (options: {
     };
   };
 }): { values: string[]; warning?: string } => {
-  const { images, gatewayAddress, controller } = options;
+  const { images, gatewayAddress, models, reviewModels, controller } = options;
   if (!gatewayAddress) {
     return { values: [], warning: modelKeyMissingWarning };
   }
@@ -109,6 +113,13 @@ export const localControllerValues = (options: {
       ].map((address, index) => `controller.protectedAddresses[${String(index)}]=${address}`),
       'controller.nodeProxyAccess.enabled=true',
       'trials.storageClass.create=true',
-    ].flatMap((value) => ['--set', value]),
+    ]
+      .flatMap((value) => ['--set', value])
+      .concat([
+        '--set-json',
+        `api.executionModels=${JSON.stringify(models)}`,
+        '--set-json',
+        `api.reviewModels=${JSON.stringify(reviewModels)}`,
+      ]),
   };
 };

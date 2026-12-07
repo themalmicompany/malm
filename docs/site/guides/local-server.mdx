@@ -1,0 +1,114 @@
+---
+title: 'Run the local server'
+description: 'Start, check and remove the Malm server on your machine.'
+---
+
+import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+
+<AgentPrompt
+  page="/guides/local-server"
+  prompt="Check my local Malm server. Run malm server status and, if something is wrong, malm server logs api. Explain the problem and propose the fix. Ask me before running malm server up or down, because down deletes all data."
+/>
+
+`malm server up` runs Malm on your machine in a small k3d cluster inside Docker. Nothing else is installed on your machine.
+
+## Requirements
+
+| Need        | Details                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| OS          | macOS or glibc Linux                                                                            |
+| Docker      | Docker Desktop or Docker Engine with Buildx, and at least 6 GiB of memory (8 GiB recommended)   |
+| Malm source | A clone of the Malm repository. `up` builds the images from it. Pass `--source` to point at it. |
+| Free ports  | 3100 (API), 6445 (Kubernetes API), 5001 (image registry), all on loopback                       |
+
+## Commands
+
+| Command                                                             | What it does                                                                                          |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `malm server up --admin-email ... --admin-name ... --admin-org ...` | Build, install and start the server. Creates the first admin and prints a one-time set-password link. |
+| `malm server status`                                                | Show the server, its pods and whether the API answers.                                                |
+| `malm server logs api --follow`                                     | Stream API logs. Also `logs controller` and `logs trial <id>`.                                        |
+| `malm server down`                                                  | Delete the cluster, the registry and all data. Add `--remove-images` to delete the Docker images too. |
+
+Run `up` again at any time: it upgrades in place and keeps your data. To upgrade, update your checkout and run `up`.
+
+The API listens on `http://127.0.0.1:3100`.
+
+## Model keys
+
+Trials need a key for the models your agents use. `up` reads them from the environment, or asks in a terminal, where you can skip any:
+
+```bash
+export ANTHROPIC_API_KEY=...
+malm server up
+```
+
+| Agent       | Key                 |
+| ----------- | ------------------- |
+| Claude Code | `ANTHROPIC_API_KEY` |
+| Codex       | `OPENAI_API_KEY`    |
+| OpenCode    | `DEEPSEEK_API_KEY`  |
+
+- Without a key, the server starts but can't run trials. You'll see `MODEL_KEY_MISSING`.
+- To add or replace a key, export it and run `malm server up` again: it keeps your data and the keys already set. To remove a key, run `malm server down`, which deletes all data, then `malm server up`.
+- Keys never appear in arguments, logs or output.
+
+## Claude plan
+
+Claude Code can run on your Claude plan instead of a key. Start the server with `malm server up --claude-plan`, then connect the plan as [Run an eval](/guides/run-an-eval) shows. Codex and OpenCode in the same eval still use API keys.
+
+AI-reviewed expectations need a provider key on the server. Without one they fail with `TRIAL_PLAN_REVIEW_UNSUPPORTED`.
+
+<Warning>
+  On a plan, each trial holds your Claude token. Anything that runs in the trial, including the
+  package under test and what the agent installs, could send it out. Only test packages you trust.
+</Warning>
+
+## Trial network
+
+Trials reach public internet addresses on ports 443 and 80. Private and internal ranges and the server's own addresses stay blocked. Packages can send data out, so only test packages you trust.
+
+## Sign in with an API key
+
+Instead of `malm login`, the CLI can use an organization API key from the environment, for example on a host with no credential store:
+
+```bash
+export MALM_API_ORIGIN=http://127.0.0.1:3100
+export MALM_API_KEY=<organization API key>
+malm whoami
+```
+
+`MALM_API_ORIGIN` may name an `http` origin on `localhost`, `127.0.0.1` or `[::1]`; any other `http` origin is refused. The key stays in the environment and is never saved to disk. To save it in the credential store instead, run `malm login --api-key-env MALM_API_KEY`. `malm logout` then removes it from this machine only; revoke the key with `malm api-keys delete`.
+
+An admin creates keys after `malm login` with `malm api-keys create`, and manages them with `malm api-keys list` and `malm api-keys delete`.
+
+## Linux with AppArmor
+
+Run this only if `cat /sys/module/apparmor/parameters/enabled` prints `Y`. Trials then need two profiles loaded in enforce mode. From your Malm checkout:
+
+```bash
+sudo apparmor_parser --skip-cache --replace infra/kubernetes/trials/malm-kubernetes-trial-v1
+sudo grep -q '^cri-containerd[.]apparmor[.]d ' /sys/kernel/security/apparmor/profiles ||
+  sudo apparmor_parser --skip-cache --add infra/kubernetes/trials/cri-containerd.apparmor.d
+```
+
+Check both say `(enforce)`:
+
+```bash
+sudo grep -E '^(malm-kubernetes-trial-v1|cri-containerd[.]apparmor[.]d) ' /sys/kernel/security/apparmor/profiles
+```
+
+- If `cri-containerd.apparmor.d` already exists in complain mode, use `--replace` instead of `--add`. This overwrites the host's copy.
+- Without them, `up` with a model key or `--claude-plan` creates the cluster, then stops with `APPARMOR_FALLBACK_REFUSED` before it builds the Malm images. Load the profiles, then run `up` again: no `down` is needed.
+- Load them again after each reboot and after updating the checkout.
+
+## Remove the server
+
+<Warning>
+  `down` deletes the database (accounts, organizations, evals) and object storage. Copy anything you
+  need first.
+</Warning>
+
+`down` keeps the Docker images `up` built, which can take several GB. `malm server down --remove-images` deletes the Malm server images too; an image Docker still needs stays, with a warning. On Linux with AppArmor, remove the node image with `docker image rm malm-local/k3s:apparmor`.
+
+`down` removes only what Malm created. `up` keeps its state in `~/.malm/server/`. Error codes are in [Error codes](/reference/error-codes).

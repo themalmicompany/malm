@@ -233,3 +233,10 @@ test('repeated failures share a receipt and concurrent distinct failures rotate 
   expect(await readFile(evidence, 'utf8')).toBe('canonical evidence');
   expect(log.mock.calls).toHaveLength(60);
 });
+
+test('a flag such as LOCAL_PLAN_SECRETS=1 does not redact every digit in a diagnostic', () => {
+  const config = { ...configFor(root), LOCAL_PLAN_SECRETS: '1' as const };
+  expect(describeControllerFailure(config, new Error('main.js:16492 failed')).message).toBe(
+    'main.js:16492 failed',
+  );
+});

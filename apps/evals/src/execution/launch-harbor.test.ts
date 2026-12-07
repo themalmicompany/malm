@@ -27,7 +27,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-test('a failed Harbor job keeps its exit code and a redacted stderr tail', async () => {
+test('a failed runtime job keeps its exit code and a redacted stderr tail', async () => {
   const python = join(root, 'malm-home', 'runtime', 'harbor-0.22.0', '.venv', 'bin', 'python');
   await mkdir(join(python, '..'), { recursive: true });
   await writeFile(
@@ -51,12 +51,14 @@ test('a failed Harbor job keeps its exit code and a redacted stderr tail', async
       handleRequest: () => Promise.resolve({}),
       cancelRequests: () => undefined,
     }),
-  ).rejects.toThrow('Harbor exited unsuccessfully (harbor job exited 7: KeyError: [redacted]).');
+  ).rejects.toThrow(
+    'The runtime exited unsuccessfully (runtime job exited 7: KeyError: [redacted]).',
+  );
 
-  expect(stderr.mock.calls).toStrictEqual([['harbor job exited 7: KeyError: [redacted]\n']]);
+  expect(stderr.mock.calls).toStrictEqual([['runtime job exited 7: KeyError: [redacted]\n']]);
 });
 
-test('a completed Harbor job carries no failure detail', async () => {
+test('a completed runtime job carries no failure detail', async () => {
   const python = join(root, 'malm-home', 'runtime', 'harbor-0.22.0', '.venv', 'bin', 'python');
   await mkdir(join(python, '..'), { recursive: true });
   await writeFile(python, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -78,4 +80,54 @@ test('a completed Harbor job carries no failure detail', async () => {
   ).resolves.toBe('completed');
 
   expect(stderr.mock.calls).toStrictEqual([]);
+});
+
+test('known LiteLLM noise is dropped and the runtime sees the local cost map', async () => {
+  const python = join(root, 'malm-home', 'runtime', 'harbor-0.22.0', '.venv', 'bin', 'python');
+  await mkdir(join(python, '..'), { recursive: true });
+  await writeFile(
+    python,
+    '#!/bin/sh\necho "LiteLLM:WARNING: get_model_cost_map.py:448 - LiteLLM: Failed to fetch remote model cost map: dns error" >&2\necho "cost map=$LITELLM_LOCAL_MODEL_COST_MAP" >&2\nexit 3\n',
+    { mode: 0o755 },
+  );
+  await chmod(python, 0o755);
+  process.env['MALM_TEST_RUNTIME_FILE'] = python;
+  const workspace = join(root, 'workspace');
+  const directory = join(workspace, 'execution');
+  await mkdir(directory, { recursive: true });
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+  await expect(
+    launchHarbor({
+      directory,
+      workspaceDirectory: workspace,
+      environment: {},
+      handleRequest: () => Promise.resolve({}),
+      cancelRequests: () => undefined,
+    }),
+  ).rejects.toThrow('(runtime job exited 3: cost map=True).');
+
+  expect(stderr.mock.calls).toStrictEqual([['runtime job exited 3: cost map=True\n']]);
+});
+
+test('a killed runtime job names the signal instead of "unknown"', async () => {
+  const python = join(root, 'malm-home', 'runtime', 'harbor-0.22.0', '.venv', 'bin', 'python');
+  await mkdir(join(python, '..'), { recursive: true });
+  await writeFile(python, '#!/bin/sh\nkill -9 $$\n', { mode: 0o755 });
+  await chmod(python, 0o755);
+  process.env['MALM_TEST_RUNTIME_FILE'] = python;
+  const workspace = join(root, 'workspace');
+  const directory = join(workspace, 'execution');
+  await mkdir(directory, { recursive: true });
+  vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+  await expect(
+    launchHarbor({
+      directory,
+      workspaceDirectory: workspace,
+      environment: {},
+      handleRequest: () => Promise.resolve({}),
+      cancelRequests: () => undefined,
+    }),
+  ).rejects.toThrow('(runtime job exited SIGKILL).');
 });

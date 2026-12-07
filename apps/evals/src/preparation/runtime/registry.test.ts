@@ -4,7 +4,7 @@ import type * as runtimeImagesModule from './runtime-images.ts';
 const host = vi.hoisted(() => {
   const imageId = `sha256:${'a'.repeat(64)}`;
   return {
-    context: { runner: 'pod' },
+    context: {},
     requireRuntimeImage: vi.fn(),
     imageId,
     catalog: {

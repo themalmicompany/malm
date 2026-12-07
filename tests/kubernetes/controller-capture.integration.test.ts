@@ -1110,6 +1110,40 @@ describe.skipIf(!dbUrl)('controller capture from files to object storage', () =>
     }
   });
 
+  test.each([
+    { cancelRequested: true, expected: 'cancelled' },
+    { cancelRequested: false, expected: 'unknown' },
+  ])(
+    'a lost runtime ends $expected when cancel requested is $cancelRequested',
+    async ({ cancelRequested, expected }) => {
+      const { scope, identity } = await seed();
+      if (cancelRequested) {
+        await admin.execute(
+          sql`UPDATE malm.executions SET cancel_requested_at=clock_timestamp() WHERE org_id=${org} AND id=${scope.execution_id}`,
+        );
+      }
+      // The runtime is lost: the attempt is held as interrupted before its capture applies.
+      await admin.execute(
+        sql`UPDATE malm.attempts SET failure=NULL,status='running' WHERE org_id=${org} AND execution_id=${scope.execution_id}`,
+      );
+      await holdTrialFinalization(
+        controller,
+        scope,
+        { identity, node_runtime_absent: true, observed_at: new Date().toISOString() },
+        true,
+      );
+      const applied = await capture(scope);
+      expect.assert(applied.sha256);
+      await releaseCapturedTrial(controller, scope, {
+        identity,
+        acknowledgement_sha256: applied.sha256,
+        workspace_absent: true,
+        observed_at: new Date().toISOString(),
+      });
+      expect((await captureRow(scope)).status).toBe(expected);
+    },
+  );
+
   test('release observes only a pending receipt and acknowledges after the observation', async () => {
     const seeded = await seed();
     const { scope, identity, root } = seeded;

@@ -50,7 +50,7 @@ export const cliErrors = {
     new CliError({
       code: 'CREDENTIAL_STORE_UNAVAILABLE',
       message: 'The secure credential store is unavailable',
-      hint: 'Check access to the system credential store and try again.',
+      hint: 'Check access to the system credential store and try again. On a headless host with no keychain, skip login: set MALM_API_KEY to an organization API key (and MALM_API_ORIGIN to your server).',
     }),
   internal: (): CliError =>
     new CliError({

@@ -111,6 +111,14 @@ spec:
               value: {{ .Values.api.privatePort | quote }}
             - name: LOCAL_PLAN_SECRETS
               value: {{ ternary "1" "0" .Values.api.localPlanSecrets | quote }}
+            {{- if kindIs "slice" .Values.api.executionModels }}
+            - name: EXECUTION_MODELS
+              value: {{ join "," .Values.api.executionModels | quote }}
+            {{- end }}
+            {{- if kindIs "slice" .Values.api.reviewModels }}
+            - name: REVIEW_MODELS
+              value: {{ join "," .Values.api.reviewModels | quote }}
+            {{- end }}
             - name: S3_ENDPOINT
               value: {{ include "malm.objectStoreEndpoint" . | quote }}
             - name: S3_REGION

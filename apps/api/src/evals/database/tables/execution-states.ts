@@ -15,6 +15,7 @@ import {
   controllerExecutionActionSchema,
   controllerExecutionResultHeadSchema,
   controllerPreparedImageSchema,
+  executionCapacityWaitSchema,
   preparedEvalCandidateSchema,
 } from '@malm/eval-contracts';
 
@@ -46,6 +47,7 @@ export const executionStates = malm
       }),
       checkpoint: typedJson(checkpointReferenceSchema, 'execution_states.checkpoint'),
       result_head: typedJson(controllerExecutionResultHeadSchema, 'execution_states.result_head'),
+      capacity_wait: typedJson(executionCapacityWaitSchema, 'execution_states.capacity_wait'),
       last_event_seq: integer('last_event_seq').default(0).notNull(),
       last_event_sha256: text('last_event_sha256'),
       uploaded_bytes: bigint('uploaded_bytes', { mode: 'bigint' })

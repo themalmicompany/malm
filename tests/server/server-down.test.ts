@@ -189,6 +189,57 @@ describe('server down', () => {
   });
 
   test.each([
+    ['everything goes', 0, '', 2, 2000000000, []],
+    [
+      'Docker keeps one tag',
+      1,
+      'Error: image is in use',
+      1,
+      0,
+      [
+        'Some Malm images could not be removed: Error: image is in use. Remove them with docker image rm once nothing uses them.',
+      ],
+    ],
+  ])(
+    'with --remove-images, removes only the tags server up built when %s',
+    async (_description, rmCode, rmStderr, removed, bytes, warnings) => {
+      await seedState();
+      boundary.remove.mockResolvedValue(true);
+      let listings = 0;
+      const { calls, run } = runner((argv) => {
+        if (argv[1] === 'image' && argv[2] === 'ls') {
+          listings += 1;
+          // The contributor's :development tag is never listed for removal.
+          return {
+            stdout:
+              listings === 1
+                ? 'malm/api:local-server\nmalm/api:sha-aaaaaaaaaaaa\nmalm/api:development\nmalm/controller:<none>\n'
+                : rmCode === 0
+                  ? 'malm/api:development\n'
+                  : 'malm/api:sha-aaaaaaaaaaaa\nmalm/api:development\n',
+          };
+        }
+        if (argv[1] === 'image' && argv[2] === 'inspect' && argv.includes('{{.Id}} {{.Size}}')) {
+          return { stdout: 'sha256:aa 2000000000\nsha256:aa 2000000000\n' };
+        }
+        if (argv[1] === 'image' && argv[2] === 'inspect') {
+          return { stdout: rmCode === 0 ? '' : 'sha256:aa\n' };
+        }
+        if (argv[1] === 'image' && argv[2] === 'rm') {
+          return { code: rmCode, stderr: rmStderr };
+        }
+        return runningServer(argv);
+      });
+      const result = await serverDown({ run, removeImages: true });
+      expect(calls.filter((argv) => argv[1] === 'image' && argv[2] === 'rm')).toStrictEqual([
+        ['docker', 'image', 'rm', 'malm/api:local-server', 'malm/api:sha-aaaaaaaaaaaa'],
+      ]);
+      expect(result.images).toStrictEqual({ removed, bytes });
+      expect(result.warnings).toStrictEqual(warnings);
+    },
+  );
+
+  test.each([
     [
       'another owner',
       'another',

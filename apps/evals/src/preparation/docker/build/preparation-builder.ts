@@ -32,7 +32,10 @@ import {
   removeBuilderScratch,
   runPreparationBuild,
 } from './probe-build.ts';
-import { recipeFor } from './recipe.ts';
+import { npmPluginRecipe, PLUGIN_ROOT, recipeFor, type Recipe } from './recipe.ts';
+import { inspectPluginTree } from './plugin-inspection.ts';
+import { pluginTreeSchema } from './plugin-inspection.schema.ts';
+import { fetchBuilderDownloadSource } from './download-source.ts';
 import { readBuilderLocalSource } from './local-source.ts';
 import { MALM_TOOLS_STAGE, recorderTooling } from './malm-tools.ts';
 import { verifyPythonIdentity } from './python-identity.ts';
@@ -94,10 +97,25 @@ const fact = async (path: string, limit: number, signal: AbortSignal) => {
 };
 
 const run = async (request: BuilderRequest) => {
-  if (request.interface.kind !== 'cli' || !request.record_cli) {
+  const remote = request.interface.kind === 'mcp-http';
+  const stdio = request.interface.kind === 'mcp-stdio';
+  const plugin = request.interface.kind === 'plugin' ? request.interface : undefined;
+  if (plugin && request.source?.kind !== 'npm') {
     throw new PreparationPodError(
       'PREPARATION_POD_CONTAINERS_UNAVAILABLE',
-      'Isolated builder preparation currently requires a CLI interface with command recording.',
+      'Isolated builder preparation loads a plugin only from a pinned npm package.',
+    );
+  }
+  if (
+    !remote &&
+    !plugin &&
+    (stdio
+      ? request.record_cli || (request.source?.kind !== 'npm' && request.source?.kind !== 'pypi')
+      : request.interface.kind !== 'cli' || !request.record_cli)
+  ) {
+    throw new PreparationPodError(
+      'PREPARATION_POD_CONTAINERS_UNAVAILABLE',
+      'Isolated builder preparation currently requires a CLI interface with command recording, a stdio MCP server from an npm or Python package, an npm plugin, or a remote HTTP MCP server.',
     );
   }
   const address =
@@ -105,7 +123,13 @@ const run = async (request: BuilderRequest) => {
   if (!/^unix:\/\/\/[a-zA-Z0-9_./-]+$/u.test(address)) {
     throw new Error('Isolated preparation builder requires a Unix BuildKit endpoint.');
   }
-  const { command, readiness_args: readinessArgs } = request.interface;
+  // A remote MCP server has no command and no source: its runtime is the agent base.
+  const { command, readiness_args: readinessArgs } =
+    request.interface.kind === 'cli'
+      ? request.interface
+      : request.interface.kind === 'mcp-stdio'
+        ? { command: request.interface.command, readiness_args: undefined }
+        : { command: undefined, readiness_args: undefined };
   const { source, runtime_base: base } = request;
   const abort = new AbortController();
   currentAbort = abort;
@@ -121,7 +145,8 @@ const run = async (request: BuilderRequest) => {
     const recorderSha256 = createHash('sha256').update(recorderScript).digest('hex');
     let stagedLocalSource: string | undefined;
     let localInterpreter: string | undefined;
-    if (source.kind === 'local') {
+    let stagedSha256: string | undefined;
+    if (source?.kind === 'local') {
       if (!request.local_source) {
         throw new PreparationPodError(
           'PREPARATION_LOCAL_SOURCE_INVALID',
@@ -136,16 +161,31 @@ const run = async (request: BuilderRequest) => {
       );
       await writeFile(join(context, localSourceFile), local.body, { mode: 0o600, flag: 'wx' });
       stagedLocalSource = localSourceFile;
+      stagedSha256 = request.local_source.sha256;
       localInterpreter = local.interpreter;
+    } else if (source?.kind === 'download') {
+      const downloaded = await fetchBuilderDownloadSource(source, base.platform, signal);
+      await writeFile(join(context, localSourceFile), downloaded.body, { mode: 0o600, flag: 'wx' });
+      stagedLocalSource = localSourceFile;
+      stagedSha256 = source.sha256;
+      localInterpreter = downloaded.interpreter;
     }
-    const recipe = await recipeFor(
-      source,
-      command,
-      context,
-      recorderSha256,
-      stagedLocalSource,
-      localInterpreter,
-    );
+    // Commands the CLI recorder wraps: a CLI's own command, or a plugin's declared requirements.
+    const recorded = command ? [command] : (plugin?.commands ?? []);
+    const recipe: Recipe =
+      plugin && source?.kind === 'npm'
+        ? npmPluginRecipe(source, plugin.format)
+        : source && command
+          ? await recipeFor(
+              source,
+              command,
+              context,
+              // A stdio server keeps its real executable: the recorder buffers output through pipes.
+              stdio ? undefined : recorderSha256,
+              stagedLocalSource,
+              localInterpreter,
+            )
+          : { sourceRecipe: 'FROM malm-base AS installed' };
     await cp(script, join(context, 'cli-recorder.mjs'));
     const mcpReadiness = join(context, 'mcp-readiness-check');
     await cp(evaluationRuntimeFile('preparation/interfaces/mcp-readiness'), mcpReadiness, {
@@ -160,7 +200,7 @@ const run = async (request: BuilderRequest) => {
       'FROM installed AS candidate',
       'USER root',
       'RUN printf \'export PATH="%s:$PATH"\\n\' "$PATH" > /etc/profile.d/malm-candidate-path.sh',
-      ...cliRecorderInstructions([command], recorderTooling),
+      ...(recorded.length && !stdio ? cliRecorderInstructions(recorded, recorderTooling) : []),
       // Facts written last, after the recorder, so tenant code cannot rewrite them.
       ...(recipe.facts ?? []),
       'WORKDIR /workspace',
@@ -181,7 +221,7 @@ const run = async (request: BuilderRequest) => {
         diskBytes: request.disk_bytes,
         candidateRecipe,
         probes: {
-          command,
+          ...(command ? { command } : {}),
           workdir: '/workspace',
           ...(recipe.files ? { files: recipe.files } : {}),
           ...(recipe.dynamicExecutable ? { dynamicExecutable: recipe.dynamicExecutable } : {}),
@@ -222,6 +262,78 @@ const run = async (request: BuilderRequest) => {
     }
     if ((await readFile(marker, 'utf8')) !== 'verified\n') {
       throw new Error('The offline solve did not verify the candidate.');
+    }
+    if (request.interface.kind === 'mcp-http') {
+      const { server_name: name, url, auth } = request.interface;
+      const remoteResult = preparationBuilderResultSchema.parse({
+        digest: result.digest,
+        config_digest: result.configDigest,
+        archive,
+        probes,
+        candidate: {
+          kind: 'mcp-http',
+          identity: { name },
+          runtime: {
+            kind: 'docker',
+            image: `malm-candidate@${result.digest}`,
+            image_id: result.configDigest,
+            platform: base.platform,
+            agent_installations: base.installations,
+            working_directory: '/workspace',
+          },
+          // The builder cannot reach the server, and its credentials never enter a pod.
+          inspection: { kind: 'mcp', tools: [], discovery: 'deferred' },
+          name,
+          url,
+          ...(auth ? { auth } : {}),
+        },
+      });
+      completed = true;
+      return remoteResult;
+    }
+    if (plugin && source?.kind === 'npm') {
+      const tree = pluginTreeSchema.parse(
+        parseJson(await readFile(join(result.probesDirectory, 'file-0'), 'utf8')),
+      );
+      const hash = (await readFile(join(result.probesDirectory, 'file-1'), 'utf8')).split(' ')[0];
+      if (
+        tree.name !== source.package ||
+        tree.version !== source.version ||
+        !hash ||
+        !/^[a-f0-9]{64}$/u.test(hash)
+      ) {
+        throw new Error('The offline solve did not verify the selected npm plugin identity.');
+      }
+      const inspected = await inspectPluginTree(tree, plugin);
+      const pluginResult = preparationBuilderResultSchema.parse({
+        digest: result.digest,
+        config_digest: result.configDigest,
+        archive,
+        probes,
+        candidate: {
+          kind: 'plugin',
+          source,
+          ...inspected,
+          identity: { ...inspected.identity, version: tree.version, sha256: hash },
+          root: PLUGIN_ROOT,
+          runtime: {
+            kind: 'docker',
+            image: `malm-candidate@${result.digest}`,
+            image_id: result.configDigest,
+            platform: base.platform,
+            agent_installations: base.installations,
+            working_directory: '/workspace',
+            ...(recorded.length
+              ? { cli_recorder: cliRecorderMetadata(base.digest, recorded, recorderScript) }
+              : {}),
+          },
+        },
+      });
+      completed = true;
+      return pluginResult;
+    }
+    if (!source || !command) {
+      throw new Error('A CLI preparation requires its source and command.');
     }
     let identity: { name: string; version?: string; sha256?: string; commit?: string } = {
       name: command,
@@ -271,40 +383,56 @@ const run = async (request: BuilderRequest) => {
         version: source.version,
         sha256: hash,
       };
-    } else if (source.kind === 'local') {
+    } else if (stagedSha256 !== undefined) {
       const hash = (await readFile(join(result.probesDirectory, 'file-0'), 'utf8')).split(' ')[0];
-      if (
-        !hash ||
-        !/^[a-f0-9]{64}$/u.test(hash) ||
-        request.local_source === undefined ||
-        hash !== request.local_source.sha256
-      ) {
-        throw new Error('The offline solve did not install the verified local executable bytes.');
+      if (!hash || !/^[a-f0-9]{64}$/u.test(hash) || hash !== stagedSha256) {
+        throw new Error('The offline solve did not install the verified executable bytes.');
       }
       identity = { name: command, sha256: hash };
     }
+    const runtime = {
+      kind: 'docker' as const,
+      image: `malm-candidate@${result.digest}`,
+      image_id: result.configDigest,
+      platform: base.platform,
+      agent_installations: base.installations,
+      working_directory: '/workspace',
+    };
     const factResult = preparationBuilderResultSchema.parse({
       digest: result.digest,
       config_digest: result.configDigest,
       archive,
       probes,
-      candidate: {
-        kind: 'cli',
-        identity,
-        source,
-        runtime: {
-          kind: 'docker',
-          image: `malm-candidate@${result.digest}`,
-          image_id: result.configDigest,
-          platform: base.platform,
-          agent_installations: base.installations,
-          working_directory: '/workspace',
-          cli_recorder: cliRecorderMetadata(base.digest, [command], recorderScript),
-        },
-        command,
-        args: [],
-        inspection: { kind: 'cli', command },
-      },
+      candidate:
+        request.interface.kind === 'mcp-stdio'
+          ? {
+              kind: 'mcp-stdio',
+              identity,
+              source,
+              runtime,
+              command,
+              args: request.interface.args ?? [],
+              name: request.interface.server_name,
+              // The builder holds no target credentials, so it cannot start the server to list tools.
+              inspection: {
+                kind: 'mcp',
+                tools: [],
+                discovery: 'deferred',
+                discovery_reason: 'pod-credential-boundary',
+              },
+            }
+          : {
+              kind: 'cli',
+              identity,
+              source,
+              runtime: {
+                ...runtime,
+                cli_recorder: cliRecorderMetadata(base.digest, [command], recorderScript),
+              },
+              command,
+              args: [],
+              inspection: { kind: 'cli', command },
+            },
     });
     completed = true;
     return factResult;

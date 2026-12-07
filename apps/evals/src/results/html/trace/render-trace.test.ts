@@ -293,8 +293,8 @@ test('trace reads saved evidence and environment references, and handles unavail
     expect(output).toMatch(/REDACTED/u);
     expect(output).not.toMatch(/recorded steps?/u);
     expect(output).not.toMatch(/saved-secret/u);
-    entry.evidence.harbor = { status: 'unavailable', reason: 'No Harbor directory was recorded.' };
-    expect(await renderTrace(directory, entry)).toMatch(/No Harbor directory was recorded/u);
+    entry.evidence.harbor = { status: 'unavailable', reason: 'No runtime directory was recorded.' };
+    expect(await renderTrace(directory, entry)).toMatch(/No runtime directory was recorded/u);
   } finally {
     if (previousApiToken === undefined) {
       delete process.env['API_TOKEN'];

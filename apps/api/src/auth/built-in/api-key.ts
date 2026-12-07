@@ -5,7 +5,9 @@ import type { BetterAuthPlugin } from 'better-auth';
  * Organization API keys: one configuration, owned by the Better Auth
  * organization (`references: 'organization'`), with the `malm_` prefix readers
  * use to route a bearer value. The request hook verifies these keys with
- * `verifyApiKey`; the product API role never reads or writes `auth.apikey`.
+ * its own read-only lookup in `index.ts`, not the plugin's `verifyApiKey`, which
+ * writes the key row on every request; the product API role never reads or
+ * writes `auth.apikey`.
  *
  * The plugin needs its model's camelCase fields mapped to our snake_case
  * columns, the same way `index.ts` maps the other auth tables.
@@ -45,8 +47,7 @@ export const organizationApiKeys = (): BetterAuthPlugin =>
       defaultExpiresIn: ORGANIZATION_API_KEY_LIFETIME_SECONDS,
       disableCustomExpiresTime: true,
     },
-    // The product API does not rate-limit by key; verification still records
-    // `lastRequest` so the list can show when a key was last used.
+    // The product API does not rate-limit by key.
     rateLimit: { enabled: false },
     schema: { apikey: { fields: apiKeyFields } },
   });

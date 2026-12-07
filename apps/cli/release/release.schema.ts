@@ -22,5 +22,5 @@ export const releaseResultSchema = z.object({
 export const packedTarballSchema = z.object({ filename: z.string() });
 export const packedTarballsSchema = z.array(packedTarballSchema);
 export const cliVersionEnvelopeSchema = z.object({
-  data: z.object({ help: z.string() }).optional(),
+  data: z.object({ version: z.string() }).optional(),
 });

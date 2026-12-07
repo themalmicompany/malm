@@ -15,6 +15,7 @@ import {
   kubernetesReleaseProofSchema,
   kubernetesStopProofSchema,
   trialPodIdentitySchema,
+  type executionCapacityWaitSchema,
 } from '@malm/eval-contracts';
 import { controllerInterruptionSchema } from '../controller/ownership.schema.ts';
 import type { z } from 'zod';
@@ -294,6 +295,8 @@ export const buildKubernetesStatus = (input: {
   attempts: Attempt[];
   reviews: Review[];
   unmaterialized: 'failed' | 'cancelled' | null;
+  preparation_failure: Status['preparation_failure'];
+  capacity_wait: z.infer<typeof executionCapacityWaitSchema> | null;
   report: {
     head: unknown;
     checkpoint: unknown;
@@ -411,6 +414,21 @@ export const buildKubernetesStatus = (input: {
     (head.protocol === 'controller_execution_results_v1'
       ? head.evaluation_id === execution.evaluation_id
       : trialHeadAttempt(head, attempts));
+  // Only queued trials wait on capacity; a recorded wait on a stopped execution is stale.
+  const capacityExplanation: Status['wait'] =
+    input.capacity_wait &&
+    trials.queued > 0 &&
+    ['queued', 'preparing', 'running'].includes(execution.status)
+      ? {
+          code: 'machine_capacity',
+          message: `waiting for machine capacity: ${String(trials.running)} of ${String(total)} trials running; ${
+            input.capacity_wait.limit === 'memory'
+              ? `each trial reserves ~${String(Math.round((input.capacity_wait.per_trial_mib / 1024) * 10) / 10)} GiB of memory; memory is the limit — free memory`
+              : 'disk is the limit — free disk'
+          } or lower settings.concurrency.`,
+          trials: trials.queued,
+        }
+      : null;
   const cleanupPending = release.pending_receipt > 0 || review_release.pending > 0;
   const reportReady =
     head !== null &&
@@ -464,7 +482,8 @@ export const buildKubernetesStatus = (input: {
     ]),
     stage,
     total,
-    wait: waitExplanation,
+    wait: waitExplanation ?? capacityExplanation,
+    preparation_failure: input.preparation_failure,
     trial_failures: attempts.flatMap((attempt) => {
       const failure = trialFailure(attempt);
       return failure ? [failure] : [];
@@ -550,7 +569,9 @@ export const readKubernetesStatus = async (
   ).rows.map((row) => executionReviewStatusRowSchema.parse(row));
   const metadataRow = (
     await client.execute(sql`SELECT
-      s.result_head,s.checkpoint
+      s.result_head,s.checkpoint,
+      CASE WHEN s.action->>'failure'='preparation_failed' THEN s.action->'failure_cause' END AS preparation_failure,
+      s.capacity_wait
       FROM malm.execution_states s
       JOIN malm.executions e ON e.org_id=s.org_id AND e.id=s.execution_id
       WHERE s.org_id=${org} AND e.evaluation_id=${evaluation} AND s.execution_id=${execution.id}`)
@@ -563,6 +584,8 @@ export const readKubernetesStatus = async (
     attempts,
     reviews,
     unmaterialized,
+    preparation_failure: metadata?.preparation_failure ?? null,
+    capacity_wait: metadata?.capacity_wait ?? null,
     report: {
       head: metadata?.result_head ?? null,
       checkpoint: metadata?.checkpoint ?? null,

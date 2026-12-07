@@ -59,8 +59,8 @@ export const prepareAssignedReviews = async (
     signal?.throwIfAborted();
     const assigned = work.trials.find((entry) => entry.trial_id === trial.trial_id);
     const scenario = run.config.scenarios.find((entry) => entry.id === trial.scenario_id);
-    const reviewer = run.config.agents[trial.coding_agent_index];
-    if (!assigned || !scenario || !reviewer) {
+    const reviewer = work.reviewer;
+    if (!assigned || !scenario) {
       throw new Error('Assigned reviews require exact saved trials and a supported reviewer.');
     }
     const source = await readAutomaticJudgeState(directory, run, trial, assigned.source_state);

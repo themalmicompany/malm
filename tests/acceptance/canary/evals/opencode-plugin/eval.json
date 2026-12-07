@@ -1,0 +1,58 @@
+{
+  "name": "opencode-plugin",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "npm",
+    "package": "@tarquinen/opencode-dcp",
+    "version": "3.2.2"
+  },
+  "interface": {
+    "kind": "plugin",
+    "format": "opencode"
+  },
+  "agents": [
+    {
+      "kind": "opencode",
+      "model": "deepseek/deepseek-flash",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "DEEPSEEK_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "DEEPSEEK_API_KEY": {
+      "kind": "env",
+      "from_env": "DEEPSEEK_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "list-plugin",
+      "prompt": "Name the tools or commands the dynamic context pruning plugin gives you, one per line, in plugin.txt. Do not run network commands.",
+      "requirements": [
+        {
+          "id": "out",
+          "kind": "file",
+          "path": "plugin.txt",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ]
+    }
+  ]
+}

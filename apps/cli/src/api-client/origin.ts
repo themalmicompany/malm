@@ -134,7 +134,12 @@ export const resolveOriginSource = async (
 ): Promise<{ origin: string; fromLocalRecord: boolean }> => {
   const requested = selection.apiOrigin ?? process.env['MALM_API_ORIGIN'];
   if (requested !== undefined) {
-    return { origin: apiOrigin(requested, selection.allowLoopbackHttp), fromLocalRecord: false };
+    // Setting MALM_API_ORIGIN is an explicit choice, so it may name a literal loopback http origin.
+    const fromEnvironment = selection.apiOrigin === undefined;
+    return {
+      origin: apiOrigin(requested, selection.allowLoopbackHttp || fromEnvironment),
+      fromLocalRecord: false,
+    };
   }
   const local = await chosenLocalServerOrigin();
   if (local !== undefined) {

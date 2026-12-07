@@ -10,8 +10,14 @@ import {
   analysisSourceIdentity,
   analysisStatusSchema,
   analysisOverviewSchema,
+  resolveReviewAgent,
 } from '@malm/eval-contracts';
-import type { analysisInventorySchema, hostedEvalConfigSchema } from '@malm/eval-contracts';
+import type {
+  analysisInventorySchema,
+  EvalAgent,
+  hostedEvalConfigSchema,
+} from '@malm/eval-contracts';
+import { noReviewModelMessage } from '../executions/admission.ts';
 import type { z } from 'zod';
 import {
   analysisInventoryDigest,
@@ -38,15 +44,24 @@ const analysisNotChecked = [
   'Actual retained file readability',
 ] as const;
 
-const previewReviewer = (config: z.infer<typeof hostedEvalConfigSchema>, reviewerIndex: number) => {
-  const reviewer = config.agents[reviewerIndex];
-  if (!reviewer) {
+/** The routes pass the agent resolved by `analysisReviewer`; without one, the chosen agent itself. */
+const analystAgent = (
+  config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>,
+  reviewerIndex: number,
+  analyst?: EvalAgent,
+) => {
+  const agent = analyst ?? config.agents[reviewerIndex];
+  if (!agent) {
     throw new ApiError(
       400,
       'ANALYSIS_REVIEWER_INVALID',
       'Choose an agent from the saved execution.',
     );
   }
+  return agent;
+};
+
+const previewReviewer = (reviewer: EvalAgent) => {
   const settings = analystSettings(reviewer, reviewer.kind === 'codex' ? 'high' : null);
   return {
     settings_sha256: settings.sha256,
@@ -58,8 +73,9 @@ export const previewAnalysis = (
   source: AnalysisFinalizedSource,
   reviewerIndex: number,
   inventory?: z.infer<typeof analysisInventorySchema>,
+  analyst?: EvalAgent,
 ) => {
-  const reviewer = previewReviewer(source.config, reviewerIndex);
+  const reviewer = previewReviewer(analystAgent(source.config, reviewerIndex, analyst));
   return analysisPreviewSchema.parse({
     evaluation_id: source.manifest.evaluation_id,
     execution_id: source.manifest.execution_id,
@@ -83,8 +99,9 @@ export const previewReadyAnalysis = (
   config: ReadyAnalysisSelection['config'],
   reviewerIndex: number,
   ready: Pick<ReadyAnalysisSelection, 'scope' | 'selection'>,
+  analyst?: EvalAgent,
 ) => {
-  const reviewer = previewReviewer(config, reviewerIndex);
+  const reviewer = previewReviewer(analystAgent(config, reviewerIndex, analyst));
   return analysisPreviewSchema.parse({
     evaluation_id: ready.scope.evaluation_id,
     execution_id: ready.scope.execution_id,
@@ -150,7 +167,7 @@ export const publicAnalysis = async (
     WHERE e.org_id=${row.org_id} AND e.evaluation_id=${row.evaluation_id} AND e.id=${row.execution_id}`);
   const current = analysisSourceQueryRowSchema.parse(result.rows[0]);
   const identity = analysisSourceIdentity(row.source);
-  const reviewer = previewReviewer(row.source.config, row.reviewer_index);
+  const reviewer = previewReviewer(row.reviewer_agent);
   return analysisStatusSchema.parse({
     id: row.id,
     evaluation_id: row.evaluation_id,
@@ -187,6 +204,40 @@ export const newerAnalysisStatuses = async (
       ORDER BY a.created_at DESC, a.id DESC`)
   ).rows.map((entry) => analysisStatusSchema.shape.status.parse(entry['status']));
 
+/**
+ * The agent that runs an analysis: the chosen agent itself when it is served and not on the plan,
+ * else the first served review model. Refused only when the gateway serves no review model.
+ */
+export const analysisReviewerFor = (
+  config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>,
+  reviewerIndex: number,
+  usesPlanAuth: boolean,
+  reviewModels: readonly string[] | undefined,
+) => {
+  const agent = analystAgent(config, reviewerIndex);
+  const reviewer = resolveReviewAgent(agent, reviewModels, usesPlanAuth && agent.kind === 'claude');
+  if (!reviewer) {
+    throw new ApiError(400, 'TRIAL_PLAN_REVIEW_UNSUPPORTED', noReviewModelMessage('analysis'));
+  }
+  return reviewer;
+};
+
+export const analysisReviewer = async (
+  client: Transaction,
+  org: string,
+  execution: string,
+  config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>,
+  reviewerIndex: number,
+  reviewModels: readonly string[] | undefined,
+) => {
+  const [row] = (
+    await client.execute(
+      sql`SELECT uses_plan_auth FROM malm.executions WHERE org_id=${org}::uuid AND id=${execution}::uuid`,
+    )
+  ).rows;
+  return analysisReviewerFor(config, reviewerIndex, row?.['uses_plan_auth'] === true, reviewModels);
+};
+
 /** Serialize on the organization before checking bounds and idempotency. Never update execution heads. */
 export const admitAnalysis = async (
   client: Transaction,
@@ -194,12 +245,14 @@ export const admitAnalysis = async (
   source: Source,
   raw: z.infer<typeof analysisRequestSchema>,
   selection?: AnalysisSelection,
+  analyst?: EvalAgent,
 ) => {
   const request = analysisRequestSchema.parse(raw);
+  const reviewer = analystAgent(source.config, request.reviewer_index, analyst);
   const preview =
     'kind' in source
-      ? previewReadyAnalysis(source.config, request.reviewer_index, source)
-      : previewAnalysis(source, request.reviewer_index);
+      ? previewReadyAnalysis(source.config, request.reviewer_index, source, reviewer)
+      : previewAnalysis(source, request.reviewer_index, undefined, reviewer);
   const scope = { org, evaluation: preview.evaluation_id, execution: preview.execution_id };
   const hash = canonicalJson(toJsonValue({ ...scope, ...request })).hash;
   const organization = await client.execute(
@@ -352,10 +405,10 @@ export const admitAnalysis = async (
   const previous = reused[0] ? analysisRowSchema.parse(reused[0]) : null;
   const now = new Date();
   const inserted = await client.execute(sql`INSERT INTO malm.analyses(
-    org_id,execution_id,request_id,request_sha256,source,reviewer_index,replaces_existing,model_budget,settings_sha256,
+    org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,settings_sha256,
     status,output,input_sha256,reused_analysis_id,finished_at,released_at)
     VALUES(${org},${scope.execution},${request.request_id},${hash},${toJsonValue(stored)}::jsonb,
-      ${request.reviewer_index},${request.replaces_existing},${toJsonValue(analysisAllowance)}::jsonb,${preview.settings_sha256},
+      ${request.reviewer_index},${JSON.stringify(reviewer)}::jsonb,${request.replaces_existing},${toJsonValue(analysisAllowance)}::jsonb,${preview.settings_sha256},
       ${previous ? 'completed' : 'queued'},${previous?.output ? toJsonValue(previous.output) : null}::jsonb,
       ${previous?.input_sha256 ?? null},${previous ? (previous.reused_analysis_id ?? previous.id) : null},
       ${previous ? now : null},${previous ? now : null}) RETURNING *`);
@@ -395,9 +448,6 @@ export const analysisOverview = async (
     return analysisOverviewSchema.parse({ latest: null, matching_success: null });
   }
   const newest = analysisRowSchema.parse(latest.rows[0]);
-  const hashes = newest.source.config.agents.map(
-    (reviewer) => analystSettings(reviewer, reviewer.kind === 'codex' ? 'high' : null).sha256,
-  );
   const candidates =
     await client.execute(sql`SELECT DISTINCT ON (a.reviewer_index) a.* FROM malm.analyses a
     JOIN malm.executions e ON e.org_id=a.org_id AND e.id=a.execution_id
@@ -406,7 +456,6 @@ export const analysisOverview = async (
       AND a.status='completed' AND a.released_at IS NOT NULL
       AND a.source->'checkpoint'->>'sha256'=st.result_head->>'manifest_sha256'
       AND a.source->'manifest'->>'request_id'=e.current_request_id::text
-      AND a.settings_sha256 IN (SELECT jsonb_array_elements_text(${JSON.stringify(hashes)}::jsonb))
     ORDER BY a.reviewer_index,a.created_at DESC,a.id DESC`);
   const successes = await Promise.all(
     candidates.rows.map((row) => publicAnalysis(client, analysisRowSchema.parse(row))),

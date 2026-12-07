@@ -150,6 +150,8 @@ const status = (input: Partial<Input> = {}) =>
     attempts: [],
     reviews: [],
     unmaterialized: null,
+    preparation_failure: null,
+    capacity_wait: null,
     report: { head: null, checkpoint: null },
     ...input,
   });
@@ -982,4 +984,50 @@ test('retrying the same read is deterministic and old responses keep their shape
       },
     }),
   ).toStrictEqual(current);
+});
+
+test('a failed preparation is reported with its stable code and reason', () => {
+  const preparation_failure = {
+    code: 'PREPARATION_INTERFACE_UNSUPPORTED',
+    message: 'Plugin evals cannot run here yet.',
+    next: 'Use a CLI eval.',
+  };
+  expect(status({ preparation_failure }).preparation_failure).toStrictEqual(preparation_failure);
+  expect(status().preparation_failure).toBeNull();
+});
+
+test('queued trials held by the machine report a stable capacity wait that clears once admitted', () => {
+  const capacity_wait = { limit: 'memory' as const, per_trial_mib: 1792 };
+  const queued = status({
+    execution: execution({ selected_trials: selected(5) }),
+    attempts: selected(2).map((trial) => attempt({ trial_id: trial.trial_id })),
+    capacity_wait,
+  });
+  expect(queued.wait).toStrictEqual({
+    code: 'machine_capacity',
+    message:
+      'waiting for machine capacity: 2 of 5 trials running; each trial reserves ~1.8 GiB of memory; memory is the limit — free memory or lower settings.concurrency.',
+    trials: 3,
+  });
+  const admitted = status({
+    execution: execution({ selected_trials: selected(5) }),
+    attempts: selected(5).map((trial) => attempt({ trial_id: trial.trial_id })),
+    capacity_wait,
+  });
+  expect(admitted.wait).toBeNull();
+  expect(
+    status({ execution: execution({ selected_trials: selected(5) }), attempts: [attempt()] }).wait,
+  ).toBeNull();
+});
+
+test('a disk-bound capacity wait names disk, not a memory reservation', () => {
+  expect(
+    status({
+      execution: execution({ selected_trials: selected(2) }),
+      attempts: [attempt()],
+      capacity_wait: { limit: 'disk', per_trial_mib: 1792 },
+    }).wait?.message,
+  ).toBe(
+    'waiting for machine capacity: 1 of 2 trials running; disk is the limit — free disk or lower settings.concurrency.',
+  );
 });

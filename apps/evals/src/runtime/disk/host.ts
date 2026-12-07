@@ -1,13 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { readFile, readlink, stat, realpath } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalJson, toJsonValue, parseJson } from '@malm/contracts';
-import { supervisorIdentitySchema, scratchIntentSchema } from '@malm/eval-contracts';
-import type { scratchActiveSchema } from '@malm/eval-contracts';
-import type { z } from 'zod';
+import { parseJson } from '@malm/contracts';
+import { scratchIntentSchema } from '@malm/eval-contracts';
 import { command } from '../../preparation/docker/resources/manager.ts';
-import { processStillRunning } from '../linux-process.ts';
 import { OwnedContainerError } from '../../preparation/docker/containers/containers.schema.ts';
 import {
   scratchUnitSchema,
@@ -100,76 +97,6 @@ export const readDiskMount = async (target: string) => {
     }
     throw error;
   }
-};
-export const verifyDiskHelper = async (expected: {
-  unit: string;
-  description: string;
-  cgroup: string;
-  boot_id: string;
-  image: string;
-  mountpoint: string;
-  filesystem?: 'ext4';
-  active: z.infer<typeof scratchActiveSchema> | null;
-}) => {
-  const unit = await readDiskUnit(expected.unit);
-  const { cgroup, active } = expected;
-  if (
-    unit.LoadState !== 'loaded' ||
-    unit.ActiveState !== 'active' ||
-    unit.Description !== expected.description ||
-    unit.ControlGroup !== cgroup ||
-    !/^[a-f0-9]{32}$/u.test(unit.InvocationID) ||
-    !/^[1-9][0-9]*$/u.test(unit.MainPID) ||
-    unit.MemoryMax !== String(128 * 1024 ** 2) ||
-    unit.MemorySwapMax !== '0' ||
-    unit.TasksMax !== '16' ||
-    unit.CapabilityBoundingSet !== 'cap_sys_admin' ||
-    unit.Type !== 'exec' ||
-    unit.Restart !== 'no'
-  ) {
-    throw held();
-  }
-  const prefix = `/proc/${unit.MainPID}`;
-  const before = await readFile(join(prefix, 'stat'), 'utf8');
-  const status = await readFile(join(prefix, 'status'), 'utf8');
-  const identity = supervisorIdentitySchema.parse({
-    boot_id: expected.boot_id,
-    pid: Number(unit.MainPID),
-    start_ticks: before.slice(before.lastIndexOf(')') + 2).split(' ')[19],
-  });
-  if (
-    !Buffer.from(
-      `${diskCommand(expected.image, expected.mountpoint, expected.filesystem).join('\0')}\0`,
-    ).equals(await readFile(join(prefix, 'cmdline'))) ||
-    (await readlink(join(prefix, 'exe'))) !==
-      (expected.filesystem === 'ext4' ? await realpath(process.execPath) : '/usr/bin/fuse2fs') ||
-    (await readFile(join(prefix, 'cgroup'), 'utf8')).trim() !== `0::${cgroup}` ||
-    !/^Uid:\s+0\s+0\s+0\s+0$/mu.test(status) ||
-    !/^NoNewPrivs:\s+1$/mu.test(status) ||
-    !/^CapBnd:\s+0000000000200000$/mu.test(status) ||
-    !(await processStillRunning(identity))
-  ) {
-    throw held();
-  }
-  const inode = (await stat(`/sys/fs/cgroup${cgroup}`, { bigint: true })).ino.toString();
-  for (const [file, value] of [
-    ['memory.max', String(128 * 1024 ** 2)],
-    ['memory.swap.max', '0'],
-    ['pids.max', '16'],
-  ] as const) {
-    if ((await readFile(`/sys/fs/cgroup${cgroup}/${file}`, 'utf8')).trim() !== value) {
-      throw held();
-    }
-  }
-  if (
-    active &&
-    (active.invocation_id !== unit.InvocationID ||
-      active.cgroup_inode !== inode ||
-      canonicalJson(toJsonValue(active.process)).hash !== canonicalJson(toJsonValue(identity)).hash)
-  ) {
-    throw held();
-  }
-  return { unit, process: identity, inode };
 };
 
 export const assertDiskDetached = async (image: string) => {

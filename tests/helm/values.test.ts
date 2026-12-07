@@ -34,6 +34,24 @@ describe.skipIf(!helmAvailable)('charts/malm: chart values validation', () => {
     ).toThrow(/nodePort/u);
   });
 
+  test('tells the API its gateway models only when api.executionModels is a list', () => {
+    const bundled = join(chart, 'ci/bundled.yaml');
+    const declared = (extra: string[]) =>
+      /EXECUTION_MODELS\n\s+value: (.*)/u.exec(render(bundled, extra).text)?.[1];
+    expect(declared([])).toBeUndefined();
+    expect(declared(['--set-json', 'api.executionModels=[]'])).toBe('""');
+    expect(declared(['--set-json', 'api.executionModels=["a","b"]'])).toBe('"a,b"');
+  });
+
+  test('tells the API its provider-key models only when api.reviewModels is a list', () => {
+    const bundled = join(chart, 'ci/bundled.yaml');
+    const declared = (extra: string[]) =>
+      /REVIEW_MODELS\n\s+value: (.*)/u.exec(render(bundled, extra).text)?.[1];
+    expect(declared([])).toBeUndefined();
+    expect(declared(['--set-json', 'api.reviewModels=[]'])).toBe('""');
+    expect(declared(['--set-json', 'api.reviewModels=["a"]'])).toBe('"a"');
+  });
+
   test('rejects values the chart cannot honour', () => {
     const bundled = join(chart, 'ci/bundled.yaml');
     expect(() =>

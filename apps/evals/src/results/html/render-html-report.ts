@@ -139,7 +139,7 @@ export const renderHtmlReport = async (
       : []),
   ] as const;
   const parts: Record<string, string> = {
-    TITLE: html(`Malm evaluation — ${execution.execution_id}`),
+    TITLE: html(`${execution.name} — ${execution.execution_id}`),
     GENERATED: html(generatedAt),
     CLOSE: icon('X'),
     MOON: icon('Moon'),
@@ -152,7 +152,7 @@ export const renderHtmlReport = async (
     SCRIPT: `${script}\n${viewsScript}`,
     LOGO: logo.replace('<svg ', '<svg class="logo" aria-label="Malm" role="img" '),
     INTERFACE: `<div class="interface-segment" role="group" aria-label="Evaluated interface">${(['cli', 'mcp', 'plugin'] as const).map((kind) => `<button type="button" ${kind === execution.interface ? 'aria-pressed="true"' : 'disabled aria-pressed="false"'}>${kind.toUpperCase()}</button>`).join('')}</div>`,
-    CANDIDATE: `${html(`${execution.candidate.name} ${execution.candidate.version ?? ''}`)}${execution.candidate.format ? ` <span class="candidate-name">${html(execution.candidate.format)} / ${String(execution.candidate.components?.skills.length ?? 0)} skills / ${String(execution.candidate.components?.mcp_servers.length ?? 0)} declared MCP servers / ${String(execution.candidate.components?.extensions.length ?? 0)} extensions</span>` : ''}`,
+    CANDIDATE: `${html(execution.name)} <span class="candidate-name">${html(`${execution.candidate.name} ${execution.candidate.version ?? ''}`.trim())}</span>${execution.candidate.format ? ` <span class="candidate-name">${html(execution.candidate.format)} / ${String(execution.candidate.components?.skills.length ?? 0)} skills / ${String(execution.candidate.components?.mcp_servers.length ?? 0)} declared MCP servers / ${String(execution.candidate.components?.extensions.length ?? 0)} extensions</span>` : ''}`,
     EXECUTIONSTATUS: html(`Execution ${execution.status}`),
     PRINTCONTEXT: `<p>Execution ${html(execution.status)}</p>${criticalWarnings.map((warning) => `<p class="notice">${html(warning)}</p>`).join('')}`,
     COLUMNS: execution.agents

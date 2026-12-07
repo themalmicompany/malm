@@ -121,16 +121,23 @@ vi.mock('node:fs/promises', async (original) => {
     },
   };
 });
-vi.mock('../../../apps/api/src/evals/executions/controller/release.ts', async (original) => ({
-  ...(await original<typeof ReleaseModule>()),
-  verifyControllerRuntime: () =>
-    Promise.resolve({
-      files: {
-        'dist/controller-analysis.js': { bytes: 1, sha256: 'a'.repeat(64) },
-        'dist/controller-analysis-prepare.js': { bytes: 1, sha256: 'a'.repeat(64) },
-      },
-    }),
-}));
+vi.mock('../../../apps/api/src/evals/executions/controller/release.ts', async (original) => {
+  const release = await original<typeof ReleaseModule>();
+  const manifest = {
+    files: {
+      'dist/controller-analysis.js': { bytes: 1, sha256: 'a'.repeat(64) },
+      'dist/controller-analysis-prepare.js': { bytes: 1, sha256: 'a'.repeat(64) },
+    },
+  };
+  return {
+    ...release,
+    verifyControllerRuntime: () => Promise.resolve(manifest),
+    // The real resolver calls the module-internal verifier, so the fixture stubs the pinned lookup;
+    // every analysis here uses the installed release, which resolves to the config itself.
+    pinnedControllerRuntime: (config: Parameters<typeof release.pinnedControllerRuntime>[0]) =>
+      Promise.resolve({ runtime: config, manifest }),
+  };
+});
 vi.mock('../../../apps/api/src/evals/executions/controller/runtime/child.ts', () => ({
   runBoundedChild: (
     config: ExecutionControllerConfig,
@@ -387,10 +394,10 @@ describe.skipIf(!dbUrl || !redisUrl)('a controller restart drains one running an
     const artifact = 'f'.repeat(64);
     const inputSha = 'b'.repeat(64);
     await admin.execute(sql`INSERT INTO malm.analyses(
-      id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,replaces_existing,model_budget,
+      id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
       settings_sha256,status,artifact_sha256,input_sha256,anchor,reserved_bytes,reserved_operations)
       VALUES(${analysisId},${fixture.org},${execution},${randomUUID()},${'d'.repeat(64)},
-        ${toJsonValue(fixture.source)}::jsonb,0,false,${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,
+        ${toJsonValue(fixture.source)}::jsonb,0,${toJsonValue(fixture.source.config.agents[0])}::jsonb,false,${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,
         ${fixture.input.settings_sha256},'queued',${artifact},${inputSha},${toJsonValue(anchor)}::jsonb,4096,16)`);
     const scope = {
       org_id: fixture.org,

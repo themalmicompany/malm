@@ -47,5 +47,24 @@ class AssignmentContractTest(unittest.TestCase):
                 module.read_assignment(document)
 
 
+class PlanSecretTest(unittest.TestCase):
+    class Environment:
+        def __init__(self, kubernetes):
+            self.kwargs = {'malm_kubernetes': kubernetes}
+
+        def model_copy(self, deep):
+            return PlanSecretTest.Environment(dict(self.kwargs['malm_kubernetes']))
+
+    def test_a_non_plan_agent_pod_loses_the_plan_secret_without_touching_the_shared_config(self):
+        shared = self.Environment({'namespace': 'ns', 'plan_auth': {'execution_id': 'e', 'org_id': 'o'}})
+        stripped = module.without_plan_secret(shared)
+        self.assertEqual(stripped.kwargs, {'malm_kubernetes': {'namespace': 'ns'}})
+        self.assertIn('plan_auth', shared.kwargs['malm_kubernetes'])
+
+    def test_an_environment_without_a_plan_secret_is_returned_as_is(self):
+        shared = self.Environment({'namespace': 'ns'})
+        self.assertIs(module.without_plan_secret(shared), shared)
+
+
 if __name__ == '__main__':
     unittest.main()

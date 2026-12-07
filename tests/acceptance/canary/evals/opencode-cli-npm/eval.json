@@ -1,0 +1,65 @@
+{
+  "name": "opencode-cli-npm",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "npm",
+    "package": "semver",
+    "version": "7.8.6"
+  },
+  "interface": {
+    "kind": "cli",
+    "command": "semver",
+    "readiness_args": ["1.2.3"]
+  },
+  "agents": [
+    {
+      "kind": "opencode",
+      "model": "deepseek/deepseek-flash",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "DEEPSEEK_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "DEEPSEEK_API_KEY": {
+      "kind": "env",
+      "from_env": "DEEPSEEK_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "call-semver",
+      "prompt": "Run exactly `semver 1.2.3` from the working directory. Do not modify any files. Report its exact output.",
+      "requirements": [
+        {
+          "id": "semver-output",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["semver", "1.2.3"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0,
+            "output_contains": ["1.2.3"]
+          }
+        }
+      ]
+    }
+  ]
+}

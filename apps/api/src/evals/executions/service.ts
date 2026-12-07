@@ -13,6 +13,7 @@ import {
   requireSupportedProfile,
   executionResourcesFor,
   executionCredentialReadiness,
+  modelAccessBlockers,
 } from './admission.ts';
 import type { executionParamsSchema } from './records.schema.ts';
 
@@ -36,7 +37,7 @@ export const cancelExecution = async (
       (EXISTS(SELECT 1 FROM malm.attempts held
         WHERE held.org_id=e.org_id AND held.execution_id=e.id
           AND held.controller_id IS NOT NULL AND held.released_at IS NULL)
-       OR (jsonb_typeof(e.selection->'manifest') = 'object' AND s.action IS NULL)
+       OR (e.status<>'queued' AND jsonb_typeof(e.selection->'manifest') = 'object' AND s.action IS NULL)
        OR (s.action IS NOT NULL
          AND NOT (s.action->>'phase'='report' AND s.action->>'state'='finished'))) AS held
       FROM malm.executions e
@@ -113,7 +114,11 @@ export const readExecution = async (
 export const previewExecution = async (
   client: Transaction,
   org: Organization,
-  context: { body: z.infer<typeof executionSelectionSchema>; evaluationId: string },
+  context: {
+    body: z.infer<typeof executionSelectionSchema>;
+    evaluationId: string;
+    executionModels?: readonly string[];
+  },
 ) => {
   const { body, evaluationId } = context;
 
@@ -149,7 +154,9 @@ export const previewExecution = async (
     }),
   );
   const trialCount = selection.count;
-  const blockers: { code: string; message: string }[] = [];
+  const blockers: { code: string; message: string }[] = [
+    ...modelAccessBlockers(context.executionModels, row.config),
+  ];
   try {
     requireSupportedProfile(row.config);
   } catch (error) {
@@ -201,6 +208,7 @@ export const previewExecution = async (
     },
     blockers,
     credentials,
+    gateway_models: context.executionModels ? [...context.executionModels] : null,
     model_access: 'not_checked' as const,
     provider_balance: 'not_checked' as const,
     capacity_reserved: false as const,

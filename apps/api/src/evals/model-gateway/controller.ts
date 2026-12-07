@@ -35,16 +35,17 @@ export const withControllerModelAttempt = <T>(
           await client.execute(
             sql`SELECT id FROM malm.executions WHERE org_id=${scope.org_id} AND id=${scope.execution_id} FOR SHARE`,
           );
-          const budget =
-            scope.purpose === 'judge'
-              ? sql`SELECT t.model_budget,(r.request->>'action_revision')::int AS action_revision FROM malm.trial_actions t JOIN malm.execution_requests r ON r.org_id=t.org_id AND r.id=t.request_id WHERE t.org_id=${scope.org_id} AND t.execution_id=${scope.execution_id} AND t.request_id=${scope.request_id} AND t.trial_id=${scope.trial_id} AND t.attempt=${scope.attempt} FOR UPDATE OF t`
-              : sql`SELECT a.model_budget FROM malm.attempts a WHERE a.org_id=${scope.org_id} AND a.execution_id=${scope.execution_id} AND a.request_id=${scope.request_id} AND a.trial_id=${scope.trial_id} AND a.attempt=${scope.attempt} AND a.controller_id=${scope.controller_id} AND a.controller_epoch=${scope.controller_epoch} FOR UPDATE`;
+          const reviewing = scope.purpose === 'judge';
+          const budget = reviewing
+            ? sql`SELECT t.model_budget,(r.request->>'action_revision')::int AS action_revision FROM malm.trial_actions t JOIN malm.execution_requests r ON r.org_id=t.org_id AND r.id=t.request_id WHERE t.org_id=${scope.org_id} AND t.execution_id=${scope.execution_id} AND t.request_id=${scope.request_id} AND t.trial_id=${scope.trial_id} AND t.attempt=${scope.attempt} FOR UPDATE OF t`
+            : sql`SELECT a.model_budget FROM malm.attempts a WHERE a.org_id=${scope.org_id} AND a.execution_id=${scope.execution_id} AND a.request_id=${scope.request_id} AND a.trial_id=${scope.trial_id} AND a.attempt=${scope.attempt} AND a.controller_id=${scope.controller_id} AND a.controller_epoch=${scope.controller_epoch} FOR UPDATE`;
           const selected = await client.execute(budget);
-          const result = await client.execute(sql`SELECT e.config AS config_snapshot,
+          const result =
+            await client.execute(sql`SELECT e.config AS config_snapshot,e.review_agents,
     o.status='active'
       AND e.cancel_requested_at IS NULL AND e.current_request_id=${scope.request_id}
       AND e.status IN ('preparing','running','finalizing') AS live,
-    CASE WHEN ${scope.purpose === 'judge'} THEN EXISTS(
+    CASE WHEN ${reviewing} THEN EXISTS(
       SELECT 1 FROM malm.trial_actions t WHERE t.org_id=e.org_id AND t.execution_id=e.id
         AND t.request_id=${scope.request_id} AND t.trial_id=${scope.trial_id} AND t.attempt=${scope.attempt}
         AND t.state='requested' AND t.reviewer->'launch_requested'='true'::jsonb
@@ -81,7 +82,9 @@ export const withControllerModelAttempt = <T>(
             throw new ModelError('MODEL_SCOPE_INVALID');
           }
           const trial = trialForId(scope.execution_id, row.data.config_snapshot, scope.trial_id);
-          const agent = trial && row.data.config_snapshot.agents[trial.coding_agent_index];
+          // A review speaks to the persisted reviewer route; the task route is unchanged.
+          const routes = reviewing ? row.data.review_agents : row.data.config_snapshot.agents;
+          const agent = trial && routes[trial.coding_agent_index];
           if (
             !trial ||
             !agent ||

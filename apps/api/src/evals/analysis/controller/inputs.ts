@@ -90,6 +90,7 @@ export const stageAnalysisInputs = async (
     source_sha256: identity.sha256,
     settings_sha256: row.settings_sha256,
     reviewer_index: row.reviewer_index,
+    reviewer: row.reviewer_agent,
     source: analysisPreparationSource(row.source),
     config: row.source.config,
     trials,

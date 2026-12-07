@@ -27,7 +27,7 @@ export const readGradingEvidence = async (
       files: [],
       call_coverage: 'unavailable',
       call_count_evidence: [],
-      limitations: ['This trial has no recorded Harbor evidence directory.'],
+      limitations: ['This trial has no recorded runtime evidence directory.'],
     });
   }
   const root = relative(directory, trial.harbor_directory);

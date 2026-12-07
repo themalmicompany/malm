@@ -98,6 +98,15 @@ afterEach(() => {
   planSecret.sweep.mockResolvedValue({ deleted: 0 });
 });
 
+test('--version reports the version under a version key', async () => {
+  const result = await runCli(['--version']);
+  expect(parse(result.stdout.split('\n')[0] ?? '')).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    data: { version: 'fixture' },
+  });
+});
+
 test('plan rejects an agent other than claude before touching a credential', async () => {
   const result = await runCli(['plan', 'connect', 'codex', '--container-token']);
   expect(failure(result.stdout)).toMatchObject({ code: 'INVALID_ARGUMENTS' });

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { jsonObjectSchema } from '@malm/contracts';
+import { buildCliArtifact } from '../../apps/cli/build.ts';
 import { cliPackageSchema } from '../../apps/cli/build.schema.ts';
 import { createCli } from '../../apps/cli/src/cli.ts';
 import { renderEvalSetupSchema } from '../../apps/cli/tooling/eval-setup-schema.ts';
@@ -85,6 +86,39 @@ test.each(['claude', 'codex', 'agent-plugins'] as const)(
     });
   },
 );
+
+// The npm package is itself a plugin: with several manifests present the format must be explicit.
+test.each(['claude', 'codex'] as const)(
+  'the evaluator reads the %s manifest shipped in the npm package',
+  async (format) => {
+    const cli = await mkdtemp(join(tmpdir(), 'malm-package-'));
+    directories.push(cli);
+    await buildCliArtifact(cli);
+    expect(await inspectPlugin(cli, { kind: 'plugin', format })).toStrictEqual({
+      identity: { name: 'malm', version: await cliVersion() },
+      format,
+      inspection: {
+        kind: 'plugin',
+        skills: ['malm-cli-management', 'malm-eval-setup', 'malm-evaluation'],
+        mcp_servers: [],
+        extensions: [],
+      },
+    });
+    await expect(inspectPlugin(cli, { kind: 'plugin' })).rejects.toThrow(
+      'Plugin format is ambiguous or unknown',
+    );
+  },
+  30_000,
+);
+
+test('the npm package manifests match the plugin manifests', async () => {
+  expect(await readJson('apps/cli/.claude-plugin/plugin.json')).toStrictEqual(
+    await readJson('plugins/malm/.claude-plugin/plugin.json'),
+  );
+  expect(await readJson('apps/cli/.codex-plugin/plugin.json')).toStrictEqual(
+    await readJson('plugins/malm/.codex-plugin/plugin.json'),
+  );
+});
 
 const stdoutIsTty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
 const stdinIsTty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');

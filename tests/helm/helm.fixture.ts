@@ -117,6 +117,8 @@ export const localControllerArgs = (id: string): string[] => {
   const digest = `sha256:${'a'.repeat(64)}`;
   const { values, warning } = localControllerValues({
     gatewayAddress: '10.43.0.9',
+    models: ['claude-sonnet-5-5'],
+    reviewModels: ['claude-sonnet-5-5'],
     images: {
       controller: `k3d-malm-registry:5000/malm/controller@${digest}`,
       compute: `k3d-malm-registry:5000/malm/eval/compute@${digest}`,

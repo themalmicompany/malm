@@ -84,7 +84,8 @@ const builderProbeEvidenceSchema = builderEvidenceSchema.extend({
 
 export const preparationBuilderRequestSchema = z
   .object({
-    source: evalSourceSchema,
+    /** Absent only for a remote HTTP MCP server, which has nothing to build. */
+    source: evalSourceSchema.optional(),
     interface: evalInterfaceSchema,
     record_cli: z.boolean(),
     /** The verified local executable the controller streamed to `preparationLocalSourcePath`. */
@@ -105,14 +106,21 @@ export const preparationBuilderRequestSchema = z
   })
   .strict()
   .superRefine((request, context) => {
-    if (request.source.kind === 'local' && request.local_source === undefined) {
+    if (request.source === undefined && request.interface.kind !== 'mcp-http') {
+      context.addIssue({
+        code: 'custom',
+        path: ['source'],
+        message: 'Only a remote HTTP MCP server may omit its source.',
+      });
+    }
+    if (request.source?.kind === 'local' && request.local_source === undefined) {
       context.addIssue({
         code: 'custom',
         path: ['local_source'],
         message: 'A local CLI source requires the verified local source bytes and checksum.',
       });
     }
-    if (request.source.kind !== 'local' && request.local_source !== undefined) {
+    if (request.source?.kind !== 'local' && request.local_source !== undefined) {
       context.addIssue({
         code: 'custom',
         path: ['local_source'],

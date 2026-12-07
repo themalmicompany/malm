@@ -2,9 +2,6 @@ import { z } from 'zod';
 export {
   preparationResourceIntentSchema,
   preparationResourceActiveSchema,
-  preparationResourceCreateIssuedSchema,
-  preparationResourceStopIntentSchema,
-  preparationResourceStoppedSchema,
 } from '@malm/eval-contracts';
 
 export const preparationSliceStateSchema = z.object({

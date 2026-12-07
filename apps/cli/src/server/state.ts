@@ -15,7 +15,21 @@ const malmHome = (): string => resolve(process.env['MALM_HOME'] ?? join(homedir(
  * the server files without allowing another process to bypass a live lock.
  */
 export const withServerMutationLock = async <T>(action: () => Promise<T>): Promise<T> => {
-  const { DatabaseSync } = await import('node:sqlite');
+  // Node prints an ExperimentalWarning from the default 'warning' listeners when
+  // node:sqlite loads; hold them back until that warning has been emitted.
+  const listeners = process.listeners('warning');
+  process.removeAllListeners('warning');
+  const { DatabaseSync } = await (async () => {
+    try {
+      const sqlite = await import('node:sqlite');
+      await new Promise((resolve) => setImmediate(resolve));
+      return sqlite;
+    } finally {
+      for (const listener of listeners) {
+        process.on('warning', listener);
+      }
+    }
+  })();
   const root = malmHome();
   await mkdir(root, { recursive: true, mode: 0o700 });
   const lock = new DatabaseSync(join(root, 'server.lock'));

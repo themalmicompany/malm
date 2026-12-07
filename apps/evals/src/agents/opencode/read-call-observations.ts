@@ -27,7 +27,7 @@ export const readOpenCodeCallObservations = async (
   >();
   if (native.status !== 'available') {
     observations.limitations.push(
-      `OpenCode tool stream is ${native.reason}. Task submissions remain available from Harbor.`,
+      `OpenCode tool stream is ${native.reason}. Task submissions remain available from the runtime.`,
     );
   } else {
     for (const [index, line] of native.data.toString('utf8').split('\n').entries()) {

@@ -120,6 +120,9 @@ const failureCauses = (execution: z.infer<typeof executionSchema>) =>
     ? execution.kubernetes_status.trial_failures
     : undefined;
 
+const preparationFailure = (execution: z.infer<typeof executionSchema>) =>
+  execution.kubernetes_status?.preparation_failure ?? undefined;
+
 // Trial and reviewer processes must both be proven stopped; anything unproven stays unverified.
 const processStop = (
   execution: z.infer<typeof executionSchema>,
@@ -218,6 +221,9 @@ export const readResults = async (
           verdict,
           grading,
           ...(failureCauses(execution) ? { trial_failures: failureCauses(execution) } : {}),
+          ...(preparationFailure(execution)
+            ? { preparation_failure: preparationFailure(execution) }
+            : {}),
           ...(reviewTrial ? judgePreview(context, reviewTrial) : {}),
           ...(context.source ? { result_source: context.source } : {}),
           trial_index: { entries: manifest.result_entries, page_size: 100 },
@@ -338,6 +344,9 @@ export const readResults = async (
         verdict,
         ...(pendingReviewTrial ? judgePreview(context, pendingReviewTrial) : {}),
         ...(failureCauses(execution) ? { trial_failures: failureCauses(execution) } : {}),
+        ...(preparationFailure(execution)
+          ? { preparation_failure: preparationFailure(execution) }
+          : {}),
         trials,
         process_stop: processStop(execution),
         ...(execution.observation ? { observation: execution.observation } : {}),

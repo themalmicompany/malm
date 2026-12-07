@@ -301,7 +301,7 @@ const configureEvaluation = async (
                         pinned_revision: ref.revision ?? null,
                         check_status: connectionChecks[ref.name] ?? 'not_checked',
                         field: ref.field,
-                        delivery: ref.file_path ? { file: ref.file_path } : { environment: name },
+                        delivery: { environment: name },
                         ...(ref.id
                           ? {}
                           : {

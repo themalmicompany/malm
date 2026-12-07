@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ZodError } from 'zod';
@@ -338,7 +338,7 @@ const cases = [
         path: ['source', 'kind'],
         code: 'invalid_union',
         message:
-          'Choose a source kind that hosted evaluation installs: npm, pypi, go, cargo, local or download.',
+          'Choose a source kind that hosted evaluation installs: npm, pypi, local or download.',
       },
     ],
   },
@@ -358,7 +358,42 @@ const cases = [
         path: ['source', 'kind'],
         code: 'invalid_union',
         message:
-          'Choose a source kind that hosted evaluation installs: npm, pypi, go, cargo, local or download.',
+          'Choose a source kind that hosted evaluation installs: npm, pypi, local or download.',
+      },
+    ],
+  },
+  {
+    name: 'a go source',
+    config: {
+      ...validConfig(),
+      source: {
+        kind: 'go',
+        module: 'example.com/cli',
+        package: 'example.com/cli',
+        version: 'v1.2.3',
+      },
+    },
+    fields: [
+      {
+        path: ['source', 'kind'],
+        code: 'invalid_union',
+        message:
+          "Go and Cargo sources aren't supported on the local server yet; use npm, PyPI or an uploaded local executable.",
+      },
+    ],
+  },
+  {
+    name: 'a cargo source',
+    config: {
+      ...validConfig(),
+      source: { kind: 'cargo', package: 'fixture-cli', version: '1.2.3' },
+    },
+    fields: [
+      {
+        path: ['source', 'kind'],
+        code: 'invalid_union',
+        message:
+          "Go and Cargo sources aren't supported on the local server yet; use npm, PyPI or an uploaded local executable.",
       },
     ],
   },
@@ -526,4 +561,17 @@ test('the CLI reports server-owned eval.json fields with the lock-file guidance'
   ]) {
     expect(rendered).toContain(message);
   }
+});
+
+test('invalid JSON names the line and column of the syntax error', async () => {
+  directory = await mkdtemp(join(tmpdir(), 'malm-config-errors-'));
+  const path = join(directory, 'eval.json');
+  await writeFile(path, '{\n  "name": "x",\n  "agents": [,]\n}\n');
+  const failure = await readLocalJson(path, evaluationSetupConfigSchema).catch(
+    (error: unknown) => error,
+  );
+  expect(failure).toMatchObject({
+    code: 'LOCAL_JSON_INVALID',
+    details: { path, line: 3, column: 14 },
+  });
 });

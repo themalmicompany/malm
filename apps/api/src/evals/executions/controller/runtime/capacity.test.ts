@@ -3,6 +3,7 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { openDatabase } from '../../../../database/connection.ts';
 import type * as FileSystem from 'node:fs/promises';
 import { sql } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { controllerExecutionActionSchema, controllerScopeSchema } from '@malm/eval-contracts';
 import type * as telemetry from '../telemetry.ts';
 import { executionControllerConfigSchema } from '../config.schema.ts';
@@ -54,7 +55,12 @@ vi.mock('../telemetry.ts', async (importOriginal) => ({
   observeControllerHeadroom: host.observeHeadroom,
 }));
 
-import { controllerHasHeadroom } from './capacity.ts';
+import {
+  controllerBlockingLimit,
+  controllerHasHeadroom,
+  recordCapacityWait,
+  trialReservationMib,
+} from './capacity.ts';
 
 const MiB = 1024n ** 2n;
 const GiB = 1024n ** 3n;
@@ -524,4 +530,49 @@ test('counts held trials for this controller and reads its own state directory',
   );
   expect(host.statfsPaths).toStrictEqual([config.CONTROLLER_STATE_DIRECTORY]);
   expect(host.statfsOptions).toStrictEqual([{ bigint: true }]);
+});
+
+test('names memory, then disk, as the limit that holds admission, and null with headroom', async () => {
+  diskAvailable(64n * GiB);
+  memoryAvailable(1024);
+  await expect(controllerBlockingLimit(config, pool, [], false)).resolves.toBe('memory');
+  memoryAvailable(8 * 1024 * 1024);
+  await expect(controllerBlockingLimit(config, pool, [], false)).resolves.toBeNull();
+  diskAvailable(64n * MiB);
+  await expect(controllerBlockingLimit(config, pool, [], false, [preparation])).resolves.toBe(
+    'disk',
+  );
+});
+
+test('a trial reserves its pod memory plus the runtime process', () => {
+  expect(trialReservationMib).toBe(1792);
+});
+
+const recorded = async (limit: 'memory' | 'disk' | null) => {
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const dialect = new PgDialect();
+  const client = {
+    execute: (statement: Parameters<PgDialect['sqlToQuery']>[0]) => {
+      queries.push(dialect.sqlToQuery(statement));
+      return Promise.resolve({ rows: [] });
+    },
+  };
+  // No test above opens a transaction, so the never-connected pool can stand in for one.
+  Object.assign(pool, {
+    transaction: (run: (value: typeof client) => Promise<unknown>) => run(client),
+  });
+  await recordCapacityWait(pool, { org_id: scope.org_id, execution_id: scope.execution_id }, limit);
+  return queries;
+};
+
+test('records the binding limit and per-trial reservation on the execution, and clears it', async () => {
+  const set = await recorded('memory');
+  expect(set.at(-1)?.sql).toContain('UPDATE malm.execution_states SET capacity_wait=');
+  expect(set.at(-1)?.params).toContain('{"limit":"memory","per_trial_mib":1792}');
+  expect((await recorded(null)).at(-1)?.params).toStrictEqual([
+    null,
+    scope.org_id,
+    scope.execution_id,
+    null,
+  ]);
 });

@@ -40,7 +40,7 @@ const authorizationErrors = {
   CONNECTION_TOKEN_UNSUPPORTED:
     'This connection requires a Bearer access token with a positive expires_in. Proof-of-possession and tokens without an expiry are not supported.',
   CONNECTION_RECONNECT_REQUIRED:
-    'The OAuth grant could not be refreshed. Explicitly replace and authorize this connection, then refresh future eval pins. No eval was replayed.',
+    'The OAuth grant could not be refreshed. Reconnect with malm connections replace NAME, then malm connections authorize NAME --poll, and refresh future eval pins with malm eval setup. No eval was replayed.',
   CONNECTION_CONSENT_EXPIRED:
     'No live consent session remains. Read connection metadata; start authorization again only if not already authorized. No eval was started.',
   CONNECTION_REPLACE_REQUIRED:

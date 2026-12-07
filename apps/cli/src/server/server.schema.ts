@@ -110,6 +110,7 @@ export const serverUpOptionsSchema = z.object({
   port: z.coerce.number().int().min(1024).max(65535).default(3100),
   portExplicit: z.boolean().default(false),
   runtime: z.string().optional(),
+  claudePlan: z.boolean().default(false),
   adminEmail: z.email().max(320).optional(),
   adminName: z.string().min(1).max(200).optional(),
   adminOrg: z.string().min(1).max(200).optional(),
@@ -194,6 +195,7 @@ export const trialPodNameSchema = z
 export const serverResetOptionsSchema = z.object({
   source: z.string().min(1).optional(),
   yes: z.boolean().default(false),
+  claudePlan: z.boolean().default(false),
   adminEmail: z.email().max(320).optional(),
   adminName: z.string().min(1).max(200).optional(),
   adminOrg: z.string().min(1).max(200).optional(),

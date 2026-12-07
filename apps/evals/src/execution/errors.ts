@@ -1,4 +1,4 @@
-import { type RuntimeValue } from '@malm/contracts';
+import { redactSecrets, type RuntimeValue } from '@malm/contracts';
 import { runErrorSchema, type RunError } from '@malm/eval-contracts';
 import { messageOnlyErrorSchema, systemCodeErrorSchema, type EvalStage } from './errors.schema.ts';
 
@@ -17,6 +17,11 @@ export class EvaluationError extends Error {
   }
 }
 
+/** The runtime process ran and then exited badly; a launch or lifecycle failure is a different error. */
+export class RuntimeExitError extends Error {
+  override name = 'RuntimeExitError';
+}
+
 export const describeExecutionError = (
   error: RuntimeValue | Error,
   fallback: RunError,
@@ -26,9 +31,21 @@ export const describeExecutionError = (
   }
   const systemCode =
     error instanceof Error ? systemCodeErrorSchema.safeParse(error).data?.code : undefined;
+  const detail =
+    error instanceof Error && error.message
+      ? redactSecrets(error.message, []).slice(0, 512)
+      : undefined;
   return {
     ...fallback,
-    ...(systemCode ? { context: { ...fallback.context, system_code: systemCode } } : {}),
+    ...(systemCode || detail
+      ? {
+          context: {
+            ...fallback.context,
+            ...(systemCode ? { system_code: systemCode } : {}),
+            ...(detail ? { detail } : {}),
+          },
+        }
+      : {}),
   };
 };
 
@@ -48,7 +65,7 @@ export const evalErrors = {
           stage,
           context,
           message:
-            'The execution was created, but its scheduled trial records could not all be saved. Harbor was not started.',
+            'The execution was created, but its scheduled trial records could not all be saved. The runtime was not started.',
           hint: preparationHint,
         };
       case 'task-preparation':
@@ -57,17 +74,17 @@ export const evalErrors = {
           stage,
           context,
           message:
-            'Scenario inputs or Harbor configuration could not be prepared. Harbor was not started.',
+            'Scenario inputs or the runtime configuration could not be prepared. The runtime was not started.',
           hint: preparationHint,
         };
       case 'execution':
         return {
-          code: 'EVAL_HARBOR_EXECUTION_FAILED',
+          code: 'EVAL_EXECUTION_FAILED',
           stage,
           context,
           message:
-            'Harbor execution could not complete reliably. Saved trial records and evidence contain the available outcomes.',
-          hint: 'Inspect the retained Harbor result, trial records and logs for the provider or runtime failure. Correct the cause before authorizing a new execution.',
+            'The runtime execution could not complete reliably. Saved trial records and evidence contain the available outcomes.',
+          hint: 'Inspect the retained runtime result, trial records and logs for the provider or runtime failure. Correct the cause before authorizing a new execution.',
         };
     }
   },
@@ -82,7 +99,7 @@ export const evalErrors = {
     code: 'EVAL_RUN_CREATE_FAILED',
     stage: 'initialization',
     message:
-      'The execution directory could not be fully created. Harbor was not started and no execution record was saved.',
+      'The execution directory could not be fully created. The runtime was not started and no execution record was saved.',
     hint: 'Check disk space and write permissions at the reported path. Partial directories may remain; preserve them for diagnosis before retrying.',
     context: { execution_id: executionId, path: directory },
   }),
@@ -90,7 +107,7 @@ export const evalErrors = {
     code: 'EVAL_RUN_CREATE_FAILED',
     stage: 'initialization',
     message:
-      'The initial execution record could not be saved. Harbor was not started; partial execution files may remain.',
+      'The initial execution record could not be saved. The runtime was not started; partial execution files may remain.',
     hint: 'Check disk space and write permissions for the execution directory. Preserve any partial files before retrying.',
     context: { execution_id: executionId, path: directory },
   }),
@@ -140,7 +157,7 @@ export const evalErrors = {
     code: 'EVAL_TRIAL_OUTCOME_INCOMPLETE',
     stage: 'finalization',
     message:
-      'Harbor exited, but not every scheduled trial has a confirmed successful execution outcome.',
+      'The runtime exited, but not every scheduled trial has a confirmed successful execution outcome.',
     hint: 'Inspect individual trial failures and finalization errors. Missing records are not proof that a task succeeded.',
     context: { execution_id: executionId, path: directory },
   }),
@@ -172,8 +189,8 @@ export const evalErrors = {
     code: 'EVAL_HARBOR_RUNTIME_MISSING',
     stage: 'readiness',
     message:
-      'The Harbor 0.22.0 Python executable is missing or inaccessible. No execution was created.',
-    hint: 'Restore the local Harbor runtime and check its executable permissions before retrying.',
+      'The Python executable of the evaluation runtime is missing or inaccessible. No execution was created.',
+    hint: 'Restore the local evaluation runtime and check its executable permissions before retrying.',
     context: { path },
   }),
   preparedImageUnavailable: (): RunError => ({

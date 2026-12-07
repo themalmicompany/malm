@@ -41,7 +41,8 @@ await writeFile(
 
 await writeManifest(join(plugin, 'plugin.json'), manifest);
 await writeManifest(join(plugin, '.claude-plugin/plugin.json'), identity);
-await writeManifest(join(plugin, '.codex-plugin/plugin.json'), {
-  ...identity,
-  skills: './skills/',
-});
+const codex = { ...identity, skills: './skills/' };
+await writeManifest(join(plugin, '.codex-plugin/plugin.json'), codex);
+// The npm package ships the same Claude and Codex manifests beside its own skills directory.
+await writeManifest(join(root, 'apps/cli/.claude-plugin/plugin.json'), identity);
+await writeManifest(join(root, 'apps/cli/.codex-plugin/plugin.json'), codex);

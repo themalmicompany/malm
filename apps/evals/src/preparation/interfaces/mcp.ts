@@ -1,7 +1,6 @@
 import { mcpToolListSchema, type EvalConfig, type PreparedEvalRuntime } from '@malm/eval-contracts';
 
 import { executePreparationDocker as execute } from '../docker/runner.ts';
-import { preparationPodRunner } from '../pod-mode.ts';
 import { candidateEnvironmentNames, resolveCandidateEnvironment } from './candidate-environment.ts';
 
 const toolsFromOutput = (output: string) => {
@@ -30,7 +29,7 @@ export const inspectStdioCandidate = async (
   if (Object.values(config.env ?? {}).some((value) => value.kind === 'connection')) {
     return { kind: 'mcp' as const, tools: [], discovery: 'deferred' as const };
   }
-  if (preparationPodRunner() === 'pod' && candidateEnvironmentNames(config).length > 0) {
+  if (candidateEnvironmentNames(config).length > 0) {
     return deferPodMcpDiscovery();
   }
   const { command, args = [] } = config.interface;
@@ -71,7 +70,7 @@ export const inspectHttpMcp = async (input: {
   auth?: { header: string; value: string };
 }) => {
   const urlArgument = mcpUrlArgument(input.url);
-  if (preparationPodRunner() === 'pod' && (input.auth || urlArgument === 'MALM_MCP_URL')) {
+  if (input.auth || urlArgument === 'MALM_MCP_URL') {
     return deferPodMcpDiscovery();
   }
   const result = await execute(
@@ -82,25 +81,11 @@ export const inspectHttpMcp = async (input: {
       input.runtime.platform,
       '--env',
       urlArgument,
-      ...(input.auth
-        ? ['--env', `MALM_MCP_AUTH_HEADER=${input.auth.header}`, '--env', 'MALM_MCP_AUTH_VALUE']
-        : []),
       input.runtime.image,
       'node',
       '/opt/malm/mcp-readiness-check/inspect-http.mjs',
     ],
-    {
-      env: {
-        ...process.env,
-        MALM_MCP_URL: input.url,
-        ...(input.auth
-          ? {
-              MALM_MCP_AUTH_HEADER: input.auth.header,
-              MALM_MCP_AUTH_VALUE: input.auth.value,
-            }
-          : {}),
-      },
-    },
+    { env: { ...process.env, MALM_MCP_URL: input.url } },
   );
   return toolsFromOutput(result.stdout);
 };

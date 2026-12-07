@@ -1,16 +1,36 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, rename, rm } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { objectChunkSchema } from '@malm/contracts';
 import { errorCode } from '@malm/os-compat';
 import type { z } from 'zod';
 import { controllerChildEnvironment, controllerKubectlArgs } from '../control.ts';
+import { ChildPodError } from '../runtime/child-access.ts';
 import type { ChildTransport } from '../runtime/compute-inputs.ts';
 import { exportTimeout } from '../runtime/child-staging.ts';
-import { builderTransferInventorySchema } from './preparation.schema.ts';
+import { builderPodStateSchema, builderTransferInventorySchema } from './preparation.schema.ts';
+
+/** The FOUND-401 wording, shared with the builder command path. */
+export const builderKilledMessage =
+  'The preparation builder was killed (exit 137), most likely for running out of memory while installing the package. Retry setup; if it repeats, the package needs more memory than the builder is given, so ask the Malm operator to raise the preparation memory.';
+
+const maxTransferRetries = 2;
+const stderrTailBytes = 2048;
+
+/** A stream that ended before its declared byte count, with what the exec process reported. */
+class TransferEnded extends Error {
+  constructor(
+    readonly exit: { code: number | null; signal: NodeJS.Signals | null },
+    readonly timedOut: boolean,
+    readonly stderr: string,
+  ) {
+    super('Preparation transfer ended before its declared byte count.');
+  }
+}
 
 const verificationMarker = Buffer.from('verified\n');
 const verificationMarkerHash = createHash('sha256').update(verificationMarker).digest('hex');
@@ -85,17 +105,14 @@ const syncDirectory = async (path: string) => {
   }
 };
 
-/** Read the declared archive and evidence through one UID-checked, bounded exec stream. */
-export const transferBuilderOutputs = async (
+const receiveOnce = async (
   config: ChildTransport,
   pod: BuilderTransfer,
-  inventory: z.infer<typeof builderTransferInventorySchema>,
+  files: ReturnType<typeof verifyInventory>['files'],
+  bytes: number,
   destination: string,
-  limit: number,
   signal: AbortSignal,
 ) => {
-  signal.throwIfAborted();
-  const { files, bytes } = verifyInventory(inventory, limit);
   const existing = await lstat(destination).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') {
       return null;
@@ -133,13 +150,24 @@ export const transferBuilderOutputs = async (
       killSignal: 'SIGKILL',
     },
   );
-  child.stderr.resume();
-  const closed = new Promise<number | null>((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', resolve);
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString('utf8')).slice(-stderrTailBytes);
   });
+  const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code, exitSignal) => {
+        resolve({ code, signal: exitSignal });
+      });
+    },
+  );
   void closed.catch(() => {});
-  const timer = setTimeout(() => child.kill('SIGKILL'), exportTimeout(bytes));
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill('SIGKILL');
+  }, exportTimeout(bytes));
   try {
     const stream = child.stdout[Symbol.asyncIterator]();
     let remainingChunk: Uint8Array = new Uint8Array(0);
@@ -155,7 +183,7 @@ export const transferBuilderOutputs = async (
           if (!remainingChunk.length) {
             const chunk = await stream.next();
             if (chunk.done) {
-              throw new Error('Preparation transfer ended before its declared byte count.');
+              throw new TransferEnded(await closed, timedOut, stderr);
             }
             remainingChunk = objectChunkSchema.parse(chunk.value);
           }
@@ -177,8 +205,12 @@ export const transferBuilderOutputs = async (
         await syncDirectory(directory);
       }
     }
-    if (remainingChunk.length || !(await stream.next()).done || (await closed) !== 0) {
+    if (remainingChunk.length || !(await stream.next()).done) {
       throw new Error('Preparation transfer did not finish at its declared byte count.');
+    }
+    const ended = await closed;
+    if (ended.code !== 0) {
+      throw new TransferEnded(ended, timedOut, stderr);
     }
     signal.throwIfAborted();
     await syncDirectory(pending);
@@ -188,5 +220,140 @@ export const transferBuilderOutputs = async (
     clearTimeout(timer);
     child.kill('SIGKILL');
     await rm(pending, { recursive: true, force: true });
+  }
+};
+
+/** Read the builder pod once: it is only worth another stream while the same pod is running. */
+const readBuilderPod = async (
+  config: ChildTransport,
+  pod: BuilderTransfer,
+  signal: AbortSignal,
+) => {
+  try {
+    const { stdout } = await promisify(execFile)(
+      config.CONTROLLER_KUBECTL,
+      [...controllerKubectlArgs(config), '-n', pod.namespace, 'get', 'pod', pod.name, '-o', 'json'],
+      { env: controllerChildEnvironment(config), timeout: 30000, maxBuffer: 1024 ** 2, signal },
+    );
+    return builderPodStateSchema.parse(JSON.parse(stdout));
+  } catch (error) {
+    const stderr = error instanceof Error && 'stderr' in error ? String(error.stderr) : '';
+    return stderr.includes('NotFound') ? ('gone' as const) : ('unknown' as const);
+  }
+};
+
+const exitText = ({ code, signal }: TransferEnded['exit']) =>
+  code === null ? `signal ${signal ?? 'unknown'}` : `exit ${String(code)}`;
+
+const kubectlCause = (ended: TransferEnded) =>
+  new Error(
+    `kubectl ${exitText(ended.exit)}` + (ended.stderr.trim() ? `: ${ended.stderr.trim()}` : ''),
+  );
+
+/** Name why the transfer ended early, or return undefined when the same builder is still running. */
+const transferCause = async (
+  config: ChildTransport,
+  pod: BuilderTransfer,
+  ended: TransferEnded,
+  signal: AbortSignal,
+) => {
+  const cause = kubectlCause(ended);
+  if (ended.timedOut) {
+    return new ChildPodError(
+      'PREPARATION_TRANSFER_TIMEOUT',
+      'Copying the prepared image out of the builder took longer than its transfer limit; the image may be too large or the cluster too slow.',
+      undefined,
+      undefined,
+      { cause },
+    );
+  }
+  const state = await readBuilderPod(config, pod, signal);
+  if (state === 'unknown') {
+    return new ChildPodError(
+      'PREPARATION_TRANSFER_FAILED',
+      `Copying the prepared image out of the builder failed (kubectl ${exitText(ended.exit)}) and the builder pod could not be read.`,
+      undefined,
+      undefined,
+      { cause },
+    );
+  }
+  if (state === 'gone' || state.metadata.uid !== pod.uid || state.metadata.deletionTimestamp) {
+    return new ChildPodError(
+      'PREPARATION_BUILDER_LOST',
+      'The preparation builder pod was deleted or replaced while its image was being copied out.',
+      undefined,
+      undefined,
+      { cause },
+    );
+  }
+  const terminated = state.status.containerStatuses?.find((c) => c.state?.terminated)?.state
+    ?.terminated;
+  if (terminated && (terminated.reason === 'OOMKilled' || terminated.exitCode === 137)) {
+    return new ChildPodError(
+      'PREPARATION_OUT_OF_MEMORY',
+      builderKilledMessage,
+      undefined,
+      undefined,
+      { cause },
+    );
+  }
+  if (state.status.phase === 'Failed' || state.status.reason === 'Evicted') {
+    return new ChildPodError(
+      'PREPARATION_BUILDER_LOST',
+      `The preparation builder pod was ${state.status.reason === 'Evicted' ? 'evicted, most likely for node disk or memory pressure' : 'stopped by the cluster'} while its image was being copied out.`,
+      undefined,
+      undefined,
+      { cause },
+    );
+  }
+  return state.status.phase === 'Running'
+    ? undefined
+    : new ChildPodError(
+        'PREPARATION_TRANSFER_FAILED',
+        `Copying the prepared image out of the builder failed (kubectl ${exitText(ended.exit)}).`,
+        undefined,
+        undefined,
+        { cause },
+      );
+};
+
+/**
+ * Read the declared archive and evidence through one UID-checked, bounded exec stream.
+ * A stream that drops while the same builder pod is still running is rerun from scratch
+ * (nothing partial survives an attempt); every integrity failure is final.
+ */
+export const transferBuilderOutputs = async (
+  config: ChildTransport,
+  pod: BuilderTransfer,
+  inventory: z.infer<typeof builderTransferInventorySchema>,
+  destination: string,
+  limit: number,
+  signal: AbortSignal,
+) => {
+  signal.throwIfAborted();
+  const { files, bytes } = verifyInventory(inventory, limit);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await receiveOnce(config, pod, files, bytes, destination, signal);
+      return;
+    } catch (error) {
+      if (!(error instanceof TransferEnded)) {
+        throw error;
+      }
+      signal.throwIfAborted();
+      const named = await transferCause(config, pod, error, signal);
+      if (named) {
+        throw named;
+      }
+      if (attempt >= maxTransferRetries) {
+        throw new ChildPodError(
+          'PREPARATION_TRANSFER_FAILED',
+          `Copying the prepared image out of the builder dropped ${String(attempt + 1)} times while the builder was still running (kubectl ${exitText(error.exit)}).`,
+          undefined,
+          undefined,
+          { cause: kubectlCause(error) },
+        );
+      }
+    }
   }
 };

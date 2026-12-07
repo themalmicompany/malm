@@ -1,14 +1,18 @@
 import { z } from 'zod';
 import { cliVersionSchema } from './cli-version.schema.ts';
 import { blankIsUnset } from './env.schema.ts';
-export const apiConfigSchema = z.object({
+// RFC 8252 loopback hosts; `URL.hostname` keeps the brackets on IPv6.
+const isLoopbackHost = (hostname: string): boolean =>
+  ['127.0.0.1', '[::1]', 'localhost'].includes(hostname);
+
+export const apiConfigShape = z.object({
   DATABASE_URL: z.url(),
   CONNECTION_OAUTH_REDIRECT_URI: z
     .url()
     .refine((value) => {
       const url = new URL(value);
       return (
-        url.protocol === 'https:' &&
+        (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname))) &&
         url.pathname === '/v1/connections/oauth/callback' &&
         !url.username &&
         !url.password &&
@@ -35,6 +39,25 @@ export const apiConfigSchema = z.object({
   API_PRIVATE_PORT: z.coerce.number().int().min(1).max(65535).default(3101),
   /** Local-only: accept Claude plan submissions that a CLI-owned Secret backs. */
   LOCAL_PLAN_SECRETS: z.enum(['0', '1']).default('0'),
+  /**
+   * Comma-separated models this server's gateway serves; blank means none.
+   * Unset skips the check (deployments that do not declare it).
+   */
+  EXECUTION_MODELS: z.string().optional(),
+  /** Comma-separated models a provider key serves (reviews and analysis route through them); unset skips the check. */
+  REVIEW_MODELS: z.string().optional(),
+});
+
+/** Loopback http is for the local server only: `malm server up` always sets LOCAL_PLAN_SECRETS=1, plan or not. */
+export const apiConfigSchema = apiConfigShape.superRefine((config, context) => {
+  const redirect = config.CONNECTION_OAUTH_REDIRECT_URI;
+  if (redirect?.startsWith('http:') && config.LOCAL_PLAN_SECRETS !== '1') {
+    context.addIssue({
+      code: 'custom',
+      path: ['CONNECTION_OAUTH_REDIRECT_URI'],
+      message: 'CONNECTION_OAUTH_REDIRECT_URI may use http only on the local server.',
+    });
+  }
 });
 
 export const runtimeRoleSchema = z.object({

@@ -75,8 +75,9 @@ export const accountGuidance = async (
   const argv = ['malm', ...(await accountOptionArguments(options))];
   const login = loginAction(argv, cwd);
   const credentials = [...argv, 'login', '--api-key-env', agentCredentialEnv];
+  const serverChosen = argv.includes('--api-origin');
   return {
-    instructions: `Interactive access where browser login is enabled: ${login.argv.map(shellArgument).join(' ')}. Approve the sign-in in your browser and select your organization.\nFor API-key access, obtain an organization key from a Malm administrator, set it in a secret environment variable, then verify and save it: ${credentials.map(shellArgument).join(' ')}.\nAgents: supply ${agentCredentialEnv} through an approved secret environment. Keep its value in the secret store.`,
+    instructions: `${serverChosen ? '' : 'No Malm server is selected. Start the local server with malm server up, or pass --api-origin for another server.\n'}Interactive access where browser login is enabled: ${login.argv.map(shellArgument).join(' ')}. Approve the sign-in in your browser and select your organization.\nFor API-key access, an organization admin can create an organization key with malm api-keys create after signing in; members ask an admin or their server administrator for one; set it in a secret environment variable, then verify and save it: ${credentials.map(shellArgument).join(' ')}.\nAgents: supply ${agentCredentialEnv} through an approved secret environment. Keep its value in the secret store.`,
     credential_action: { argv: credentials, cwd },
     verification_action: { argv: [...argv, 'whoami'], cwd },
     agent_credential_env: agentCredentialEnv,
@@ -253,6 +254,8 @@ export const loginAccount = async (
   const origin = await selectedOrigin(options);
   const profile = await originProfile(origin, options.profile);
   const name = entryName(origin, profile);
+  const { assertCredentialStoreUsable } = await import('../credentials/credentials.ts');
+  await assertCredentialStoreUsable();
   const device = await builtInDeviceLogin(origin, showCode, signal);
   if (device === undefined) {
     const guidance = await accountGuidance({
@@ -342,10 +345,14 @@ export const logoutAccount = async (options: AccountOptions): Promise<LogoutResu
       return { profile, signed_out: false };
     }
     const account = await parseAccount(options, stored.value);
-    if (account.origin !== origin || account.schema_version === 1) {
+    if (account.origin !== origin) {
       return { profile, signed_out: false };
     }
     assertOrganization(options.org, account.organization_id);
+    // A stored organization key is only forgotten here; `api-keys delete` revokes it on the server.
+    if (account.schema_version === 1) {
+      return { profile, signed_out: await removeCredentialProfile(name) };
+    }
     const revoked = await revokeDeviceTokens(origin, account.refresh_token);
     return {
       profile,

@@ -788,3 +788,106 @@ test('python refuses a bin link whose .. climbs above the candidate root', async
     await rm(parent, { recursive: true, force: true });
   }
 });
+
+test('npm verifies an unwrapped stdio command and still refuses a different version', async () => {
+  const c = await realpath(await mkdtemp(join(tmpdir(), 'malm-npm-stdio-proof-')));
+  try {
+    const root = join(c, 'usr/local/lib/node_modules');
+    const packageDirectory = join(root, 'pkg');
+    await mkdir(packageDirectory, { recursive: true });
+    await writeFile(join(packageDirectory, 'main.js'), '');
+    await chmod(join(packageDirectory, 'main.js'), 0o755);
+    const manifest = JSON.stringify({ name: 'pkg', version: '1.2.3', bin: { cli: './main.js' } });
+    await writeFile(join(packageDirectory, 'package.json'), manifest);
+    const bin = join(c, 'usr/local/bin');
+    await mkdir(bin, { recursive: true });
+    const executable = join(bin, 'cli');
+    await symlink(relative(bin, join(packageDirectory, 'main.js')), executable);
+    const packed = join(c, 'packed.json');
+    await writeFile(packed, manifest);
+    const output = join(c, 'out.json');
+    const run = (version: string) =>
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          npmCommandProof,
+          '--',
+          root,
+          'pkg',
+          version,
+          'cli',
+          executable,
+          packed,
+          c,
+          executable,
+          CANDIDATE_BASE_PATH,
+          '',
+          output,
+        ],
+        { stdio: 'pipe' },
+      );
+    run('1.2.3');
+    expect(JSON.parse(await readFile(output, 'utf8'))).toStrictEqual({
+      name: 'pkg',
+      version: '1.2.3',
+    });
+    expect(() => run('2.0.0')).toThrow();
+  } finally {
+    await rm(c, { recursive: true, force: true });
+  }
+});
+
+test('python verifies an unwrapped stdio command against its RECORD hash', async () => {
+  const c = await realpath(await mkdtemp(join(tmpdir(), 'malm-python-stdio-proof-')));
+  try {
+    const libRoot = join(c, 'opt/malm/candidate-python/lib');
+    const sitePackages = join(libRoot, 'python3.11/site-packages');
+    const distInfo = join(sitePackages, 'fixture-1.2.3.dist-info');
+    const binDir = join(c, 'opt/malm/candidate-python/bin');
+    await mkdir(distInfo, { recursive: true });
+    await mkdir(binDir, { recursive: true });
+    const bytes = 'candidate command';
+    await writeFile(join(binDir, 'cli'), bytes);
+    await chmod(join(binDir, 'cli'), 0o755);
+    await writeFile(
+      join(distInfo, 'METADATA'),
+      'Metadata-Version: 2.1\nName: fixture\nVersion: 1.2.3\n',
+    );
+    await writeFile(
+      join(distInfo, 'entry_points.txt'),
+      '[console_scripts]\ncli = fixture.cli:main\n',
+    );
+    const digest = createHash('sha256').update(bytes).digest('base64url');
+    await writeFile(
+      join(distInfo, 'RECORD'),
+      `../../../bin/cli,sha256=${digest},${String(bytes.length)}\n`,
+    );
+    const output = join(c, 'out.json');
+    const args = [
+      '-e',
+      pythonCommandProof,
+      '--',
+      libRoot,
+      'fixture',
+      '1.2.3',
+      'cli',
+      binDir,
+      c,
+      PYTHON_CANDIDATE_PATH,
+      '',
+      output,
+    ];
+    execFileSync(process.execPath, args, { stdio: 'pipe' });
+    expect(JSON.parse(await readFile(output, 'utf8'))).toStrictEqual({
+      name: 'fixture',
+      version: '1.2.3',
+    });
+    // A command rewritten after install no longer matches the distribution's RECORD.
+    await writeFile(join(binDir, 'cli'), 'forged');
+    await rm(output);
+    expect(() => execFileSync(process.execPath, args, { stdio: 'pipe' })).toThrow();
+  } finally {
+    await rm(c, { recursive: true, force: true });
+  }
+});

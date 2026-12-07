@@ -46,6 +46,7 @@ import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerInClusterTokenPath } from '../control.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { pinnedControllerRuntime } from '../release.ts';
+import { isUnrecoverableControllerError, reportControllerError } from '../diagnostics.ts';
 import { runBoundedChild } from '../runtime/child.ts';
 import { childHostProof } from '../runtime/child-pod.ts';
 import { runSavedReviewers } from './parallel.ts';
@@ -74,6 +75,44 @@ import {
   type ControllerObservationExpectation,
 } from '../observation-grading.ts';
 
+/**
+ * Without its sealed release nothing can start or release a reviewer, so end the action as
+ * failed (or cancelled) instead of retrying forever. A trial that already placed a reviewer
+ * stays held: its release needs the runtime.
+ */
+const settleWithoutRuntime = async (
+  config: ExecutionControllerConfig,
+  pool: Database,
+  action: z.infer<typeof controllerExecutionActionSchema>,
+  trialUnit: (trial: string) => string,
+) => {
+  const scope = action.scope;
+  const work = await readControllerSavedWork(pool, scope, action.automatic_trial_id);
+  if (
+    work.trials.some(
+      (trial) => trial.reviewer?.placement_requested && !trial.reviewer.release_proof,
+    )
+  ) {
+    return;
+  }
+  for (const trial of work.trials) {
+    await closeControllerSavedGrade(
+      pool,
+      scope,
+      trial.trial_id,
+      work.cancelled ? 'cancelled' : 'failed',
+    );
+  }
+  const stopped = controllerSavedStopSchema.parse({
+    protocol: 'controller_saved_stop_v1',
+    scope,
+    host: await childHostProof(config, controllerSavedIdentity(action).unit, [
+      ...new Set(work.trials.map((trial) => trialUnit(trial.trial_id))),
+    ]),
+  });
+  await finishControllerSavedAction(pool, scope, stopped, action.automatic_trial_id);
+};
+
 /** Saved actions preserve task evidence; recovery observes the original output without replay. */
 export const runControllerSaved = async (
   config: ExecutionControllerConfig,
@@ -84,19 +123,25 @@ export const runControllerSaved = async (
   concurrency = action.resources.concurrency,
 ) => {
   const scope = action.scope;
-  const { runtime, manifest: release } = await pinnedControllerRuntime(
-    config,
-    action.artifact_sha256,
-  );
-  if (!release.files['dist/controller-grade.js']) {
-    throw new Error('This saved action requires its original sealed grading runtime.');
-  }
   const identity = controllerSavedIdentity(action);
   const root = join(config.CONTROLLER_STATE_DIRECTORY, 'saved', identity.id);
   const parentUnit = identity.unit;
   const parallel = action.resources.concurrency > 1;
   const trialUnit = (trial: string) =>
     parallel ? parentUnit + '-' + sha256(Buffer.from(trial)).slice(0, 32) : parentUnit;
+  let pinned: Awaited<ReturnType<typeof pinnedControllerRuntime>>;
+  try {
+    pinned = await pinnedControllerRuntime(config, action.artifact_sha256);
+  } catch (error) {
+    if (isUnrecoverableControllerError(error)) {
+      await settleWithoutRuntime(config, pool, action, trialUnit);
+    }
+    throw error;
+  }
+  const { runtime, manifest: release } = pinned;
+  if (!release.files['dist/controller-grade.js']) {
+    throw new Error('This saved action requires its original sealed grading runtime.');
+  }
   await mkdir(root, { mode: 0o750, recursive: true });
   for (const path of [dirname(root), root]) {
     const info = await lstat(path);
@@ -370,7 +415,8 @@ export const runControllerSaved = async (
         },
       });
       const selectedTrial = trialForId(scope.execution_id, work.config, trial.trial_id);
-      const agent = selectedTrial && work.config.agents[selectedTrial.coding_agent_index];
+      // The reviewer was resolved once at submission; nothing here recomputes it.
+      const agent = selectedTrial && work.review_agents[selectedTrial.coding_agent_index];
       if (judging && !agent) {
         throw new Error('Saved reviewer does not match the frozen trial.');
       }
@@ -404,8 +450,30 @@ export const runControllerSaved = async (
               directory,
               model.network,
               agent.kind,
-            )
+            ).catch(async (error: unknown) => {
+              if (!isUnrecoverableControllerError(error)) {
+                throw error;
+              }
+              // No reviewer pod exists yet, so ending the trial leaves nothing to release.
+              await reportControllerError(config, error, scope);
+              await confirm(unit);
+              const { cancelled } = await readControllerSavedWork(
+                pool,
+                scope,
+                action.automatic_trial_id,
+              );
+              await closeControllerSavedGrade(
+                pool,
+                scope,
+                trial.trial_id,
+                cancelled ? 'cancelled' : 'failed',
+              );
+              return undefined;
+            })
           : null;
+      if (reviewer === undefined) {
+        return;
+      }
       if (judging && (!model || !/^[A-Za-z0-9_-]{43}$/u.test(model.nonce))) {
         throw new Error('The isolated reviewer rehearsal needs its scoped model nonce.');
       }
@@ -462,6 +530,7 @@ export const runControllerSaved = async (
           const recoveryInvocation = controllerSavedJudgeInvocationSchema.parse({
             ...invocation,
             protocol: 'controller_saved_judge_v1',
+            reviewer: agent,
             directory: target,
             placement: controllerReviewerPlacementSchema.parse({
               scope: reviewer.operation.scope,
@@ -547,6 +616,7 @@ export const runControllerSaved = async (
             ? controllerSavedJudgeInvocationSchema.parse({
                 ...invocation,
                 protocol: 'controller_saved_judge_v1',
+                reviewer: agent,
                 placement: await placeControllerReviewer(
                   runtime,
                   savedReviewerOwner(pool),

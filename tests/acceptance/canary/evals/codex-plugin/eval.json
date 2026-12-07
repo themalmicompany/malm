@@ -1,0 +1,58 @@
+{
+  "name": "codex-plugin",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "npm",
+    "package": "@tanaab/codex-tools",
+    "version": "1.1.0"
+  },
+  "interface": {
+    "kind": "plugin",
+    "format": "codex"
+  },
+  "agents": [
+    {
+      "kind": "codex",
+      "model": "gpt-5.5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "OPENAI_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "OPENAI_API_KEY": {
+      "kind": "env",
+      "from_env": "OPENAI_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "list-plugin",
+      "prompt": "Name the skills the codex-tools plugin gives you, one per line, in plugin.txt. Do not run network commands.",
+      "requirements": [
+        {
+          "id": "out",
+          "kind": "file",
+          "path": "plugin.txt",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -32,7 +32,11 @@ export const renderTrialDetails = (
       ? `<p class="notice">${html(harbor.failure.exception_type)}: ${html(harbor.failure.exception_message)}</p>`
       : '';
   const task = 'steps' in harbor ? harbor.steps.task : null;
-  const cost = (context.retainedUsage ?? task?.usage)?.cost_usd;
+  const usage = context.retainedUsage ?? task?.usage;
+  const cost = usage?.cost_usd;
+  // Zero cost with zero tokens means no model call was priced, not a free run.
+  const costMeasured =
+    cost != null && !(cost === 0 && !usage?.input_tokens && !usage?.output_tokens);
   const planAuth = entry.auth_method === 'chatgpt-plan' || entry.auth_method === 'claude-plan';
   const planRerunNote =
     entry.auth_method === 'claude-plan'
@@ -46,9 +50,9 @@ export const renderTrialDetails = (
         : 'API key';
   const costLabel = planAuth
     ? 'Not applicable (plan)'
-    : cost == null
-      ? 'Unavailable'
-      : `$${cost.toFixed(4)}`;
+    : costMeasured
+      ? `$${cost.toFixed(4)}`
+      : 'Not measured';
   const interruption = entry.interruption
     ? `<p class="notice">${html(entry.interruption.code)}: ${html(entry.interruption.message)} ${html(entry.interruption.hint)}</p>`
     : '';

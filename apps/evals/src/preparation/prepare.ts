@@ -5,7 +5,6 @@ import { resolveEvaluationEnvironment, loadEvaluationEnvironment } from '../cred
 import { createPreparationDirectory, savePreparedEvalCandidate } from '../storage/preparations.ts';
 import { withPreparationDocker } from './docker/context.ts';
 import { deferPodMcpDiscovery, inspectHttpMcp } from './interfaces/mcp.ts';
-import { preparationPodRunner } from './pod-mode.ts';
 import { prepareNpmPackage } from './sources/npm/npm-package.ts';
 import { preparePythonPackage } from './sources/python-package.ts';
 import { prepareGoPackage } from './sources/go/go-package.ts';
@@ -62,7 +61,7 @@ export const prepareEvaluation = async (
       );
       const deferral = connected
         ? { kind: 'mcp' as const, tools: [], discovery: 'deferred' as const }
-        : auth && preparationPodRunner() === 'pod'
+        : auth
           ? deferPodMcpDiscovery()
           : undefined;
       const credentialName = auth?.key_env;

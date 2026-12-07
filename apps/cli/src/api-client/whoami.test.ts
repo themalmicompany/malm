@@ -26,6 +26,7 @@ vi.mock('../credentials/credentials.ts', () => ({
   readCredentialProfile: boundary.credential,
   writeCredentialProfile: boundary.save,
   removeCredentialProfile: vi.fn(),
+  assertCredentialStoreUsable: vi.fn(),
 }));
 vi.mock('./device-login.ts', () => ({
   builtInDeviceLogin: boundary.builtIn,

@@ -60,7 +60,8 @@ const printWebGrade = (report: WebGradeReport, mode: OutputMode): void => {
 
 export const registerWebGradeCommands = (program: Command, mode: () => OutputMode): void => {
   program
-    .command('web')
+    // Hidden until it works against the local server.
+    .command('web', { hidden: true })
     .description('Assess a Web page through local HTTP observations')
     .command('assess')
     .description('Assess agent resource discoverability and usability')

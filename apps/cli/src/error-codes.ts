@@ -109,6 +109,7 @@ export const cliErrorCodes = {
   HELM_STATUS_INVALID: 'Helm returned local server release data the CLI cannot read.',
   IDENTITY_UNAVAILABLE: 'Could not verify the API account securely.',
   IMAGE_BUILD_FAILED: 'Building the local server source failed.',
+  IMAGE_DELETE_FAILED: 'The local server Docker images could not be listed for removal.',
   IMAGE_IMPORT_FAILED: 'The local server API image could not be imported into the cluster.',
   INPUTS_STALE: 'The sealed inputs are stale; run eval setup again.',
   INPUT_CHANGED: 'An input changed while it was being hashed.',
@@ -220,7 +221,7 @@ export const cliErrorCodes = {
   RESULT_OPTIONS_INVALID: 'The result-read options are invalid.',
   RESULT_SCOPE_INVALID: 'The result evidence does not match the selected execution or attempt.',
   RUNTIME_UNSUPPORTED:
-    'The requested local server runtime is not supported; use the Malm Helm chart for an existing cluster.',
+    'The requested local server runtime is not supported; malm server up runs only on Docker with k3d.',
   SAVED_OPTIONS_INVALID: 'The saved-action options are invalid.',
   SAVED_SELECTION_INVALID: 'The selected trials are not valid for the frozen checkpoint.',
   SECRET_CONFLICT:

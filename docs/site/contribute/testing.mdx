@@ -1,139 +1,71 @@
 ---
 title: 'Testing'
-description: 'Run the standard checks, the Vitest suites and the service-backed tests.'
+description: 'Run pnpm check, focused Vitest tests, the canary and the malm-on-malm eval.'
 sidebarTitle: 'Testing'
 ---
 
-import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+## Check
 
-<AgentPrompt
-  page="/contribute/testing"
-  prompt="Run the right Malm checks for my change. Look at what I changed, pick the focused tests from this page, run them, and tell me the result. Run only one heavy check at a time."
-/>
+`pnpm check` runs typecheck (which builds first), ESLint, the architecture,
+structure and vocabulary lints, `knip` for unused code, and the Prettier check.
+CI runs it in the `quality` job. Run it locally when you change exported types,
+lint, format, TypeScript or build configuration, or dependencies.
 
-## Run the standard checks
+## Tests
 
-```sh
-pnpm check
-```
+`pnpm test` runs the whole Vitest suite. Build first. It needs no provider keys
+or running services, but it calls `python3` and `docker compose`.
 
-`pnpm check` runs, in order:
-
-| Step         | Script                   | Covers                                                                                                        |
-| ------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Type check   | `pnpm typecheck`         | Builds the workspace, then type-checks every package, the tests and the config projects                       |
-| Lint         | `pnpm lint`              | The ESLint configuration test, then ESLint over `apps/`, `packages/`, `tests/` and the rest of the repository |
-| Architecture | `pnpm lint:architecture` | dependency-cruiser rules over `apps/` and `packages/`                                                         |
-| Structure    | `pnpm lint:structure`    | `alint` directory rules                                                                                       |
-| Unused code  | `pnpm lint:unused`       | `knip` fails on unused files, exports and dependencies                                                        |
-| Formatting   | `pnpm format:check`      | Prettier over the repository                                                                                  |
-
-`pnpm format` rewrites files with Prettier.
-
-The commit hook only checks formatting and lint of the staged files; it never
-rewrites them. Run `pnpm check`
-locally when a change alters exported types or signatures, lint, format,
-TypeScript or build configuration, or dependencies, and before requesting review
-when CI is unavailable.
-
-Two TypeScript versions are installed side by side: `tsc` uses TypeScript 7 and
-editors use the TypeScript 6 API. A TypeScript 7-only error can therefore appear
-in `pnpm check` but not in your editor. Guardrail lint rules cannot be disabled
-inline, and every other `eslint-disable` needs a `-- reason`.
-
-## Run the tests
+Run one file or folder:
 
 ```sh
-pnpm build
-pnpm test
+pnpm vitest run tests/docs
+pnpm vitest run tests/cli/package-engines.test.ts
 ```
 
-The default Vitest suite runs from `vitest.config.ts` and needs no provider keys
-or running services on a fresh clone. It does need `python3` and the `docker
-compose` CLI on the `PATH`, which some tests call directly. It runs unit tests next to the source,
-`tests/` suites that cross module boundaries, and `infra/` tests.
+Tests that need a database, Redis or a prebuilt image skip themselves until you
+set their variable, such as `MALM_TEST_DATABASE_URL`. The list is in
+[CONTRIBUTING.md](https://github.com/themalmicompany/malm/blob/main/CONTRIBUTING.md#testing).
 
-| Command                        | Runs                                                                        |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| `pnpm test`                    | The full suite, excluding browser tests                                     |
-| `pnpm test:watch`              | The same suite in watch mode                                                |
-| `pnpm --filter <package> test` | One package's tests                                                         |
-| `pnpm test:coverage`           | The suite plus a V8 coverage report                                         |
-| `pnpm test:browser`            | The report and reader browser tests; requires Chrome and does not run in CI |
+## Where tests live
 
-`tests/README.md` maps each core flow to its strongest boundary test.
+Unit tests sit next to the code in `apps/` and `packages/`. Tests that cross
+modules are in `tests/`:
 
-## Tests that need Postgres or Redis
+| Folder              | Covers                                      |
+| ------------------- | ------------------------------------------- |
+| `tests/acceptance`  | The canary evals and the malm-on-malm eval  |
+| `tests/api`         | Built-in auth and API integration           |
+| `tests/ci`          | Release title and vocabulary checks         |
+| `tests/cli`         | CLI package and plugin                      |
+| `tests/connections` | The connections workflow                    |
+| `tests/database`    | Database baseline and typed JSON            |
+| `tests/docs`        | Docs links, `llms.txt` and references       |
+| `tests/flows`       | Analysis, execution, publication and schema |
+| `tests/helm`        | The Helm chart                              |
+| `tests/kubernetes`  | Controller and download integration         |
+| `tests/server`      | `malm server` commands                      |
+| `tests/support`     | Shared test fixtures                        |
 
-Integration suites skip themselves when their service variable is unset. To run
-one locally, start a disposable service on `127.0.0.1` and set the variable the
-suite expects. These commands use the same Postgres and Redis images as CI:
+[`tests/README.md`](https://github.com/themalmicompany/malm/blob/main/tests/README.md)
+maps each core flow to its tests.
 
-```sh
-docker run --rm -d --name malm-test-postgres \
-  -p 127.0.0.1:5432:5432 \
-  -e POSTGRES_PASSWORD=integration-test \
-  postgres:18.7-bookworm
+## Acceptance evals
 
-docker run --rm -d --name malm-test-redis \
-  -p 127.0.0.1:16379:6379 \
-  redis:8.12.0-trixie
-```
+Both evals spend model tokens and need a Docker setup with 6 GiB of memory.
+Never run them in CI.
 
-Then point the suites at the cluster:
+- **Canary:** `bash tests/acceptance/canary/run.sh` rebuilds the local k3d
+  cluster, runs the committed evals and prints a pass or fail table. It takes
+  over 30 minutes. See the
+  [canary README](https://github.com/themalmicompany/malm/tree/main/tests/acceptance/canary).
+- **Malm on Malm:** one eval where Claude Code, Codex and OpenCode run 13
+  scenarios against the Malm CLI. With a local server running:
 
-```sh
-MALM_TEST_DATABASE_URL=postgresql://postgres:integration-test@127.0.0.1:5432/postgres \
-  pnpm exec vitest run tests/flows/execution/actions.integration.test.ts
-```
+  ```sh
+  malm eval setup --config tests/acceptance/malm-on-malm/eval.json
+  malm eval execute --evaluation EVAL_ID
+  ```
 
-Wait until Postgres accepts connections
-(`docker exec malm-test-postgres pg_isready -U postgres`) before the first run.
-The Redis container is for suites that read a `*_REDIS_URL` variable, such as
-`MALM_TEST_REDIS_URL=redis://127.0.0.1:16379`.
-
-Every database suite creates its own `malm_<suite>_*` database on that cluster and
-drops it when it finishes, so one `MALM_TEST_DATABASE_URL` serves them all. Roles are
-cluster-wide and keep a test-only password, so run one suite at a time and use a
-throwaway cluster. `CONTRIBUTING.md` lists the full set of service variables. The
-`integration.yml` workflow shows the exact services and ports each integration group
-uses in CI.
-
-## Tests that need an explicit opt-in
-
-Some suites also need a prebuilt image or a Kubernetes rehearsal. They run only
-with an explicit opt-in and skip otherwise:
-
-- Image-backed suites read variables such as `MALM_JUDGE_TEST_IMAGE`,
-  `MALM_OPENCODE_JUDGE_TEST_IMAGE` and `MALM_CLI_RECORDER_TEST_IMAGE`.
-- `MALM_GRADING_CONTAINER_TEST=1` grades output produced by a real container; its
-  first run needs network access to pull the pinned image.
-- Kubernetes rehearsal suites fail, rather than skip, unless `MALM_KUBERNETES_REHEARSAL=1`
-  is set; the download suite also needs `MALM_KUBERNETES_DOWNLOAD_INPUT`.
-
-The testing section of `CONTRIBUTING.md` is the complete list of service and
-image variables.
-
-## Generated reference docs
-
-The CLI reference pages under `docs/site/reference/` are generated from the
-command definitions and public schemas:
-
-```sh
-pnpm docs:reference
-```
-
-`tests/docs/reference.test.ts` runs in `pnpm test` and fails when a committed
-reference page differs from the generated output. Regenerate and commit the pages
-rather than editing them by hand.
-
-## The docs site
-
-`.github/workflows/docs.yml` builds the Mintlify site in `docs/site` on every docs
-change, so invalid `docs.json`, MDX that does not parse and missing navigation pages
-fail CI. Run the same check locally:
-
-```sh
-cd docs/site
-npx --yes mint@4.3.34 validate
-```
+  See the
+  [malm-on-malm README](https://github.com/themalmicompany/malm/tree/main/tests/acceptance/malm-on-malm).

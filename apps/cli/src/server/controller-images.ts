@@ -6,6 +6,7 @@ import { parseJson } from '@malm/contracts';
 import { runtimeImagesSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { redactToolOutput, required, serverError } from './failures.ts';
+import type { BuildSteps } from './build-progress.ts';
 import {
   computeBuildImage,
   computeImageRepository,
@@ -120,7 +121,7 @@ const buildRuntimeCatalog = async (
       cwd: source,
     }),
     'CONTROLLER_IMAGE_BUILD_FAILED',
-    'Building the local Claude runtime bundle failed.',
+    'Building the local agent runtime bundle failed.',
     'Check Docker and its Buildx plugin, then run malm server up again.',
     { stage: 'runtime-build' },
   );
@@ -163,7 +164,7 @@ const buildRuntimeCatalog = async (
     sha256,
   ]);
   if (result.code !== 0) {
-    pushFailure(result, 'CONTROLLER_IMAGE_PUSH_FAILED', 'Claude runtime', 'push');
+    pushFailure(result, 'CONTROLLER_IMAGE_PUSH_FAILED', 'agent runtime', 'push');
   }
   return { catalogPath, contents, platform: catalog.platform, sha256 };
 };
@@ -403,26 +404,31 @@ export const buildAndPushControllerImages = async (options: {
   /** The Docker network the registry container is attached to. */
   network: string;
   sealRuntime?: boolean;
+  step: BuildSteps;
 }): Promise<ControllerImages> => {
   const directory = imageArchivesDirectory();
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const artifacts = await mkdtemp(join(tmpdir(), 'malm-controller-'));
   try {
+    const { step } = options;
     const catalog = options.sealRuntime
-      ? await buildRuntimeCatalog(options.run, options.source, artifacts, options.network)
+      ? await step('runtime tool, agent runtime and 3 reviewer images', 5, () =>
+          buildRuntimeCatalog(options.run, options.source, artifacts, options.network),
+        )
       : undefined;
-    const controllerTag = await buildController(options.run, options.source, artifacts, catalog);
-    const compute = await buildCompute(
-      options.run,
-      options.source,
-      join(artifacts, '.local/eval-artifact'),
-      catalog?.platform,
+    const controllerTag = await step('malm-controller', 1, () =>
+      buildController(options.run, options.source, artifacts, catalog),
     );
-    const builderTag = await buildPreparationBuilder(
-      options.run,
-      options.source,
-      artifacts,
-      catalog?.platform,
+    const compute = await step('malm-compute', 1, () =>
+      buildCompute(
+        options.run,
+        options.source,
+        join(artifacts, '.local/eval-artifact'),
+        catalog?.platform,
+      ),
+    );
+    const builderTag = await step('malm-preparation-builder', 1, () =>
+      buildPreparationBuilder(options.run, options.source, artifacts, catalog?.platform),
     );
     const controller = await pushImage(options.run, {
       archive: join(directory, 'controller.tar'),

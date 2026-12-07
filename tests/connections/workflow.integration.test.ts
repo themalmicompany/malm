@@ -255,7 +255,9 @@ test.skipIf(!dbUrl)('Kubernetes Connection reads are scoped to active static pin
       1,
     ),
   });
-  requireSupportedProfile(config);
+  expect(() => {
+    requireSupportedProfile(config);
+  }).not.toThrow();
   const readiness = await inOrganization(
     runtime,
     { actor: { kind: 'api-key', id: 'synthetic-a' }, org_id: orgA },
@@ -597,7 +599,6 @@ test.skipIf(!dbUrl)(
           id: connectionId,
           revision: 1,
           field: 'config_file',
-          file_path: '/home/malm/.config/example/auth.json',
         },
         EXAMPLE_TOKEN: {
           kind: 'connection',
@@ -807,7 +808,6 @@ test.skipIf(!dbUrl)('generic named fields, file bindings and destination checks'
             kind: 'connection',
             name: saved.name,
             field: 'config_json',
-            file_path: '/home/malm/.config/example/auth.json',
             id: saved.id,
             revision: 1,
           },

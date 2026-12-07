@@ -1,10 +1,16 @@
-// The release tarball may ship only the built CLI and its Skills. Every other
-// entry, including anything that looks like a secret or a test fixture, fails
-// the release before publication. `package/` directory entries are ignored
-// because they carry no content of their own.
+// The release tarball may ship only the built CLI, its Skills and the plugin
+// manifests that load them. Every other entry, including anything that looks
+// like a secret or a test fixture, fails the release before publication.
+// `package/` directory entries are ignored because they carry no content of
+// their own.
 const allowedFiles = new Set(['package/package.json', 'package/README.md', 'package/CHANGELOG.md']);
 
-const allowedPrefixes = ['package/dist/', 'package/skills/'];
+const allowedPrefixes = [
+  'package/.claude-plugin/',
+  'package/.codex-plugin/',
+  'package/dist/',
+  'package/skills/',
+];
 
 // LICENSE, LICENSE.md, LICENSE.txt and similar variants are all allowed.
 const allowedLicense = /^package\/LICENSE(?:\.[^/]+)?$/;

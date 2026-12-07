@@ -270,7 +270,7 @@ export const packageJudgeEvidence = async (input: ReviewEvidenceInput) => {
       await visit(join(harbor, harborEvidenceLayout.taskAgentDirectory), 'native');
       await visit(join(harbor, 'steps/task/artifacts'), 'artifact');
     } else {
-      unavailable('harbor/task', 'trajectory', 'No Harbor evidence directory was retained.');
+      unavailable('harbor/task', 'trajectory', 'No runtime evidence directory was retained.');
     }
     if (scenario.preparation) {
       await visit(join('evidence/preparation', scenario.id), 'preparation');

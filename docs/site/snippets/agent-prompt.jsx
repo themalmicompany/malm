@@ -1,6 +1,6 @@
 export const AgentPrompt = ({ prompt, page, label = 'Copy prompt' }) => {
   const rules = `Safety rules, always:
-- Never read, print or ask me for passwords, API keys, tokens, one-time links or sign-in codes.
+- Never read, print or ask me for passwords, API keys, tokens or one-time links.
 - Never open, fill in or approve a sign-in or password page. I do that in my own browser.
 - Never put a secret in eval.json, a prompt, a file or this chat.
 - Ask me before anything that costs model tokens, changes a server or cluster, or deletes data.`;

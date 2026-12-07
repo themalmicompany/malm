@@ -164,6 +164,7 @@ class KubernetesEnvironment(BaseEnvironment):
             "model_ca",
             "apparmor",
             "plan_auth",
+            "network",
         }:
             raise ValueError("Unsupported Kubernetes configuration.")
         self.runtime = malm_kubernetes
@@ -698,6 +699,9 @@ class KubernetesEnvironment(BaseEnvironment):
                 {"ip": address, "hostnames": sorted(hosts)}
                 for address, hosts in sorted(aliases.items())
             ]
+        if not self.reviewer and self.runtime.get("network") != "sealed":
+            # Selected by the chart's trial public-internet NetworkPolicy.
+            pod["metadata"]["labels"]["malm.io/trial-network"] = "public"
         if self.reviewer:
             pod["metadata"]["labels"]["malm-runtime"] = "reviewer"
             pod["spec"]["initContainers"][0]["command"] = [

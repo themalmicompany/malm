@@ -22,7 +22,7 @@ test('the generated starter declares the canonical authoring schema', () => {
   expect(Object.keys(generated)[0]).toBe('$schema');
   expect(generated).toStrictEqual(evaluationStarter);
   expect(generated).toMatchObject({
-    $schema: 'https://malmhq.com/schemas/eval/v1.json',
+    $schema: 'https://docs.malmhq.com/schemas/eval/v1.json',
   });
   expect(generated).not.toHaveProperty('schema_version');
 });

@@ -91,10 +91,16 @@ describe('the baseline is generated from the next/ schemas', () => {
       const committed = await readFile(baselinePath, 'utf8');
       // Migration 0002 alters the controller policies to the missing-ok form of
       // the setting; apps/api policies.test.ts proves the snapshot matches it.
-      const baselineForm = regenerated.replaceAll(
-        "current_setting('malm.org_id', true)",
-        "current_setting('malm.org_id')",
-      );
+      // Migration 0005 adds execution_states.capacity_wait after the baseline; migration 0006
+      // adds executions.review_agents and analyses.reviewer_agent. Migration 0007 lets the
+      // controller read OAuth Connections and store a refreshed token.
+      const baselineForm = regenerated
+        .replace("AND kind IN ('static', 'oauth2') AND status", "AND kind = 'static' AND status")
+        .replace(/CREATE POLICY "connections_controller_refresh" [^\n]*\n/u, '')
+        .replaceAll("current_setting('malm.org_id', true)", "current_setting('malm.org_id')")
+        .replace('\t"capacity_wait" jsonb,\n', '')
+        .replace('\t"review_agents" jsonb DEFAULT \'[]\'::jsonb NOT NULL,\n', '')
+        .replace('\t"reviewer_agent" jsonb NOT NULL,\n', '');
       expect(baselineForm.trimEnd()).toBe(withoutDroppedTables(generatedSection(committed)));
     } finally {
       await rm(directory, { recursive: true, force: true });

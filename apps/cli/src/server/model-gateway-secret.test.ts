@@ -11,6 +11,7 @@ import {
   anthropicKey,
   openaiKey,
   deepseekKey,
+  storedSigningKey,
   clusterIp,
   dockerIpFormat,
   registryId,
@@ -21,6 +22,7 @@ import {
   baseValues,
   gatewayValues,
   configuredValues,
+  storedRevisionValues,
   controllerValues,
   source,
   seedState,
@@ -219,6 +221,73 @@ describe('model gateway secret', () => {
     // Only the connection keys Secret is written; the gateway Secret is reused.
     expect(inputs.some((input) => input?.includes('gateway.json'))).toBe(false);
     expect(calls.some((argv) => argv.includes('modelGateway.enabled=true'))).toBe(true);
+    // A retry still names the config revision, so an interrupted run never leaves the gateway on stale routes.
+    expect(
+      calls
+        .filter((argv) => argv.includes(helmImage))
+        .every((argv) => storedRevisionValues.every((value) => argv.includes(value))),
+    ).toBe(true);
+  });
+
+  test('a re-run with new provider keys updates the Secret, keeps its signing key and restarts the gateway', async () => {
+    vi.stubEnv('OPENAI_API_KEY', openaiKey);
+    vi.stubEnv('DEEPSEEK_API_KEY', deepseekKey);
+    await seedState({
+      model_config_secret: modelConfigSecretName,
+      model_config_secret_created: true,
+    });
+    await seedKubeconfig();
+    const { calls, inputs, run } = runner(
+      gatewayRespond({ namespaceExists: true, secretExists: true }),
+    );
+
+    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+
+    const replaceIndex = calls.findIndex((argv) => argv.at(-3) === 'replace');
+    const manifest = modelConfigManifestSchema.parse(JSON.parse(inputs[replaceIndex] ?? '{}'));
+    const config = modelConfigSchema.parse(JSON.parse(manifest.stringData['gateway.json'] ?? '{}'));
+    // The stored Anthropic route stays; the new keys add the Codex and OpenCode routes.
+    expect({
+      signingKey: config.signingKey,
+      providers: config.providers.map(({ provider, operation, providerKey }) => ({
+        provider,
+        operation,
+        providerKey,
+      })),
+    }).toStrictEqual({
+      signingKey: storedSigningKey,
+      providers: [
+        { provider: 'anthropic', operation: 'messages', providerKey: anthropicKey },
+        { provider: 'openai', operation: 'responses', providerKey: openaiKey },
+        { provider: 'deepseek', operation: 'chat-completions', providerKey: deepseekKey },
+      ],
+    });
+    // The pod template changes, so the gateway reloads the Secret it read at startup.
+    const helmCalls = calls.filter((argv) => argv.includes(helmImage));
+    expect(
+      helmCalls.map((argv) =>
+        argv.filter((value) =>
+          value.startsWith('modelGateway.podAnnotations.malm\\.io/model-config-revision='),
+        ),
+      ),
+    ).toStrictEqual([
+      [
+        expect.stringMatching(
+          /^modelGateway\.podAnnotations\.malm\\\.io\/model-config-revision=[a-f0-9]{16}$/u,
+        ),
+      ],
+      [
+        expect.stringMatching(
+          /^modelGateway\.podAnnotations\.malm\\\.io\/model-config-revision=[a-f0-9]{16}$/u,
+        ),
+      ],
+    ]);
+    // The API advertises the models the gateway can now serve.
+    expect(JSON.stringify(helmCalls.at(-1))).toContain('gpt-5.5');
+    expect(JSON.stringify(helmCalls.at(-1))).toContain('deepseek-flash');
+    for (const secret of [openaiKey, deepseekKey]) {
+      expect(JSON.stringify(calls)).not.toContain(secret);
+    }
   });
 
   test('a re-run with the recorded address keeps the certificate and sends the same values', async () => {
@@ -245,8 +314,10 @@ describe('model gateway secret', () => {
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
     const recorded = await readServerState();
     expect(helmCalls).toStrictEqual([
-      helmCommand(source, [...baseValues, ...configuredValues], { network: 'k3d-malm' }),
-      helmCommand(source, [...baseValues, ...configuredValues], {
+      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
+        network: 'k3d-malm',
+      }),
+      helmCommand(source, [...baseValues, ...configuredValues, ...storedRevisionValues], {
         phase: 'upgrade',
         network: 'k3d-malm',
         controller: controllerValues(recorded?.controller_id),

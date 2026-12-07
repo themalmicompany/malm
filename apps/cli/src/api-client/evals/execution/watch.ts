@@ -10,6 +10,20 @@ import { watchOptionsSchema } from './execution.schema.ts';
 import { readResults } from '../results/results.ts';
 import { deleteRecordedPlanSecret, readPlanSecretRecord } from '../submission/plan-secret.ts';
 
+// The API sends no `observation`; the controller's per-trial release counts are the evidence.
+const resourceRelease = (execution: z.infer<typeof executionSchema>) => {
+  const status = execution.kubernetes_status;
+  if (!status) {
+    return execution.observation?.release ?? 'unverified';
+  }
+  const { verified, not_started, pending_receipt, unreleased, unverified } = status.release;
+  return !status.wait &&
+    verified + not_started === status.total &&
+    pending_receipt + unreleased + unverified + status.review_release.pending === 0
+    ? 'acknowledged'
+    : 'unverified';
+};
+
 export const watchExecution = async (
   accountOptions: z.infer<typeof accountOptionsSchema>,
   raw: z.input<typeof watchOptionsSchema>,
@@ -44,7 +58,7 @@ export const watchExecution = async (
       observation: {
         reason,
         grading,
-        resource_release: last?.observation?.release ?? 'unverified',
+        resource_release: last ? resourceRelease(last) : 'unverified',
         message:
           next?.message ??
           (reason === 'timeout'

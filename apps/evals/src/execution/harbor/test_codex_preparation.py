@@ -1,3 +1,5 @@
+import json
+import shlex
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -91,6 +93,69 @@ class CodexPreparationTest(unittest.TestCase):
                 'supports_websockets': False, 'request_max_retries': 0, 'stream_max_retries': 0,
             }},
         })
+
+
+SECRET = 'lin_api_SECRET_VALUE'
+REMOTE = [MCPServerConfig(name='linear', transport='streamable-http', url='https://mcp.linear.app/mcp')]
+BEARER = {'header': 'Authorization', 'key_env': 'LINEAR_KEY', 'prefix': 'Bearer '}
+
+
+class DirectMcpHeaderAuthTest(unittest.TestCase):
+    def test_codex_reads_the_bearer_token_from_the_environment(self):
+        agent = module.PreparedCodex(logs_dir=Path('/tmp'), model_name='gpt-5.3-codex', mcp_servers=REMOTE, mcp_http_auth=BEARER)
+        self.assertEqual(agent._build_effective_config(), {
+            'mcp_servers': {'linear': {
+                'url': 'https://mcp.linear.app/mcp', 'required': True, 'bearer_token_env_var': 'LINEAR_KEY',
+            }},
+        })
+
+    def test_codex_sends_an_unprefixed_header_from_the_environment(self):
+        auth = {'header': 'X-Api-Key', 'key_env': 'LINEAR_KEY', 'prefix': ''}
+        agent = module.PreparedCodex(logs_dir=Path('/tmp'), model_name='gpt-5.3-codex', mcp_servers=REMOTE, mcp_http_auth=auth)
+        self.assertEqual(agent._build_effective_config()['mcp_servers']['linear']['env_http_headers'], {'X-Api-Key': 'LINEAR_KEY'})
+
+    def test_codex_refuses_a_prefix_it_cannot_apply(self):
+        auth = {'header': 'X-Api-Key', 'key_env': 'LINEAR_KEY', 'prefix': 'Token '}
+        agent = module.PreparedCodex(logs_dir=Path('/tmp'), model_name='gpt-5.3-codex', mcp_servers=REMOTE, mcp_http_auth=auth)
+        with self.assertRaisesRegex(ValueError, 'MCP_HEADER_AUTH_UNSUPPORTED'):
+            agent._build_effective_config()
+
+    def test_claude_config_expands_the_variable_and_never_holds_the_value(self):
+        agent = module.DirectClaudeCode(logs_dir=Path('/tmp'), model_name='claude-sonnet-4-5', mcp_servers=REMOTE, mcp_http_auth=BEARER)
+        command = agent._build_register_mcp_servers_command()
+        written = json.loads(shlex.split(command.removesuffix(' > $CLAUDE_CONFIG_DIR/.claude.json'))[1])
+        self.assertEqual(written, {'mcpServers': {'linear': {
+            'type': 'http', 'url': 'https://mcp.linear.app/mcp',
+            'headers': {'Authorization': 'Bearer ${LINEAR_KEY}'},
+        }}})
+
+    def test_opencode_config_expands_the_variable_and_never_holds_the_value(self):
+        agent = module.PreinstalledOpenCode(logs_dir=Path('/tmp'), model_name='anthropic/claude-sonnet-4-5', mcp_servers=REMOTE, mcp_http_auth=BEARER)
+        written = json.loads(shlex.split(agent._build_register_config_command().split(' && echo ', 1)[1].rsplit(' > ', 1)[0])[0])
+        self.assertEqual(written['mcp']['linear'], {
+            'type': 'remote', 'url': 'https://mcp.linear.app/mcp',
+            'headers': {'Authorization': 'Bearer {env:LINEAR_KEY}'},
+        })
+
+    def test_no_agent_config_holds_the_value(self):
+        agents = [
+            module.PreparedCodex(logs_dir=Path('/tmp'), model_name='m', mcp_servers=REMOTE, mcp_http_auth=BEARER),
+            module.DirectClaudeCode(logs_dir=Path('/tmp'), model_name='m', mcp_servers=REMOTE, mcp_http_auth=BEARER),
+            module.PreinstalledOpenCode(logs_dir=Path('/tmp'), model_name='a/m', mcp_servers=REMOTE, mcp_http_auth=BEARER),
+        ]
+        with patch.dict('os.environ', {'LINEAR_KEY': SECRET}):
+            rendered = [str(agents[0]._build_effective_config()), agents[1]._build_register_mcp_servers_command(), agents[2]._build_register_config_command()]
+        self.assertFalse([text for text in rendered if SECRET in text])
+
+    def test_a_prefix_cannot_smuggle_another_variable(self):
+        auth = {'header': 'Authorization', 'key_env': 'LINEAR_KEY', 'prefix': '${OTHER}'}
+        agent = module.DirectClaudeCode(logs_dir=Path('/tmp'), model_name='m', mcp_servers=REMOTE, mcp_http_auth=auth)
+        with self.assertRaises(ValueError):
+            agent._build_register_mcp_servers_command()
+
+    def test_without_auth_the_servers_are_unchanged(self):
+        agent = module.DirectClaudeCode(logs_dir=Path('/tmp'), model_name='m', mcp_servers=REMOTE)
+        self.assertNotIn('headers', agent._build_register_mcp_servers_command())
 
 
 if __name__ == '__main__':

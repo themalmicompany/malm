@@ -129,11 +129,22 @@ export const statusClaudePlan = async (profile: string) => {
     '--profile',
     profile,
   ]);
-  const version = await claudeVersion(configDir);
+  // A status read must work without Claude Code; only the optional details need it.
+  const optional = async <T>(read: () => Promise<T>): Promise<T | undefined> =>
+    read().catch((error: unknown) => {
+      if (error instanceof CliError && error.code === 'CLAUDE_PLAN_CLI_MISSING') {
+        return undefined;
+      }
+      throw error;
+    });
+  const version = (await optional(() => claudeVersion(configDir))) ?? null;
   const containerTokenPresent =
-    (await lstat(claudePlanContainerTokenPath(profile)).catch(() => undefined))?.isFile() === true;
+    (await lstat(claudePlanContainerTokenPath(profile)).catch(() => undefined))?.isFile() ===
+      true && (await stat(claudePlanContainerTokenPath(profile))).size > 0;
   // Asking Claude Code about a missing profile would create its directory, so skip it.
-  const status = (await pathExists(configDir)) ? await readAuthStatus(configDir) : undefined;
+  const status = (await pathExists(configDir))
+    ? await optional(() => readAuthStatus(configDir))
+    : undefined;
   const common = {
     profile,
     claude_version: version,
@@ -141,6 +152,10 @@ export const statusClaudePlan = async (profile: string) => {
     subscription_type: status?.loggedIn === true ? (status.subscriptionType ?? null) : null,
     container_token_present: containerTokenPresent,
   };
+  // The saved container token is the credential trial pods use.
+  if (containerTokenPresent) {
+    return claudePlanStatusResultSchema.parse({ ...common, state: 'connected', next_action: null });
+  }
   if (status?.loggedIn !== true) {
     return claudePlanStatusResultSchema.parse({
       ...common,

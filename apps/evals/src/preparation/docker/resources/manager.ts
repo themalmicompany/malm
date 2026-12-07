@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
-import { exitCode } from '@malm/os-compat';
 import type { PreparationOptions } from '../../prepare.schema.ts';
 import { preparationSliceName, preparationSliceDescription } from '../scope.ts';
 import {
@@ -59,33 +58,4 @@ export const validateUnit = async (preparation: PreparationOptions) => {
     throw new Error('Preparation resource unit does not match its frozen budget.');
   }
   return state;
-};
-
-export const preparationUnitLoaded = async (unit: string) => {
-  preparationResourceIntentSchema.shape.unit.parse(unit);
-  try {
-    const result = await command('busctl', [
-      'call',
-      'org.freedesktop.systemd1',
-      '/org/freedesktop/systemd1',
-      'org.freedesktop.systemd1.Manager',
-      'GetUnit',
-      's',
-      unit,
-    ]);
-    if (!/^o "\/org\/freedesktop\/systemd1\/unit\/[A-Za-z0-9_]+"\n?$/u.test(result.stdout)) {
-      throw new Error('Preparation unit observation is unknown.');
-    }
-    return true;
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      exitCode(error) === 1 &&
-      'stderr' in error &&
-      error.stderr === `Call failed: Unit ${unit} not loaded.\n`
-    ) {
-      return false;
-    }
-    throw error;
-  }
 };
