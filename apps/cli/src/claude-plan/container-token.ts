@@ -29,37 +29,10 @@ const writeFailed = () =>
     hint: 'Check that your MALM_HOME directory is writable by your user, then retry malm plan connect claude --container-token.',
   });
 
-/** The stdin surface the token reader needs; a bare pipe has no raw mode. */
+/** The stdin surface the token reader needs. */
 type ContainerTokenStream = NodeJS.ReadableStream & {
-  isTTY?: boolean;
   setRawMode?: (mode: boolean) => void;
 };
-
-const readPiped = (stream: ContainerTokenStream): Promise<string> =>
-  new Promise((resolve, reject) => {
-    let value = '';
-    const cleanup = () => {
-      stream.off('data', onData);
-      stream.off('end', onEnd);
-      stream.off('error', onError);
-    };
-    const onData = (chunk: string) => {
-      value += chunk;
-    };
-    const onEnd = () => {
-      cleanup();
-      resolve(value);
-    };
-    const onError = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-    stream.setEncoding('utf8');
-    stream.on('data', onData);
-    stream.once('end', onEnd);
-    stream.once('error', onError);
-    stream.resume();
-  });
 
 /** Bracketed paste wraps a paste in these markers; neither belongs in the token. */
 const bracketedPasteMarkers = ['\u001b[200~', '\u001b[201~'];
@@ -136,9 +109,8 @@ const readHidden = (stream: ContainerTokenStream): Promise<string> =>
     stream.resume();
   });
 
-/** Read a pasted Claude setup token from stdin, using a hidden prompt on a TTY. */
-export const readClaudeContainerToken = (stream: ContainerTokenStream): Promise<string> =>
-  stream.isTTY ? readHidden(stream) : readPiped(stream);
+/** Read a pasted Claude setup token from a TTY without echoing it. */
+export const readClaudeContainerToken = readHidden;
 
 /** Read a connected profile's setup token for a local server Secret, never logging it. */
 export const readClaudeContainerTokenForRun = async (profile: string): Promise<string> => {

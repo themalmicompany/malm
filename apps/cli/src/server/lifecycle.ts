@@ -1992,6 +1992,8 @@ export const installServer = async (
     (await readProviderKeys({
       ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
       ...(dependencies.providerPrompt === undefined ? {} : { prompt: dependencies.providerPrompt }),
+      claudePlan: options.claudePlan,
+      log,
     }));
   const gatewayConfig =
     hasProviderKey(providerKeys) || options.claudePlan
