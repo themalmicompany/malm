@@ -34,7 +34,7 @@ const detect = (
 ) =>
   detectTrialApparmor(
     (argv) => {
-      if (argv[2] === '-i') {
+      if (argv[1] === 'run') {
         // A load that leaves the kernel state unchanged.
         return Promise.resolve(success(''));
       }
@@ -276,8 +276,8 @@ const kernel = (options: { failLoad?: boolean } = {}) => {
   const profiles = new Set<string>();
   const loads: string[] = [];
   const step = (argv: string[], runOptions: { input?: string } = {}) => {
-    if (argv[2] === '-i') {
-      loads.push(argv.slice(4).join(' '));
+    if (argv[1] === 'run') {
+      loads.push(argv.slice(1).join(' '));
       if (options.failLoad) {
         return { code: 1, stdout: '', stderr: 'permission denied' };
       }
@@ -307,7 +307,9 @@ test('loads both profiles on every node when none are loaded, then requires AppA
   ]);
   // The nodes share one kernel, so only the first node loads.
   expect(host.loads).toHaveLength(2);
-  expect(host.loads[0]).toBe('/sbin/apparmor_parser --skip-cache --replace');
+  expect(host.loads[0]).toBe(
+    'run --rm -i --privileged --volume /sys/kernel/security:/sys/kernel/security --entrypoint /sbin/apparmor_parser malm-local/k3s:apparmor --skip-cache --replace',
+  );
 });
 
 test('rerun with the profiles already enforcing loads nothing', async () => {
@@ -330,7 +332,7 @@ test('loads the shipped profile files, not placeholders', async () => {
   const inputs: string[] = [];
   await detectTrialApparmor(
     (argv, options) => {
-      if (argv[2] === '-i' && options?.input) {
+      if (argv[1] === 'run' && options?.input) {
         inputs.push(options.input);
       }
       return host.run(argv, options);
