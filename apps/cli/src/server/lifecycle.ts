@@ -82,6 +82,7 @@ import {
 } from './server.schema.ts';
 import { enginePlatformImages, readServerImages, releaseSource } from './server-images.ts';
 import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
+import { refuseActiveExecutionsOnReleaseChange } from './active-executions.ts';
 import {
   hasServerKubeconfig,
   readServerState,
@@ -2067,6 +2068,20 @@ export const installServer = async (
         tag = await imageContentTag(run);
       }
       images = await buildAndPushControllerImages({ run, source, network, sealRuntime, step });
+    }
+    if (clusterExists) {
+      await refuseActiveExecutionsOnReleaseChange(
+        run,
+        kubectlContainer(serverNamespace, { target: k3dTarget() }),
+        existing,
+        images,
+      ).catch(async (error: unknown) => {
+        // Activation rewrote the record; restore it so a rerun still sees the old release.
+        if (existing) {
+          await writeServerState(existing);
+        }
+        throw error;
+      });
     }
     // Persist only after the catalog and all images are published.
     record = { ...record, image_tag: tag, controller_images: images };
