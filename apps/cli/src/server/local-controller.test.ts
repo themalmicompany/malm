@@ -305,7 +305,8 @@ test('loads both profiles on every node when none are loaded, then requires AppA
     'cri-containerd.apparmor.d',
     'malm-kubernetes-trial-v1',
   ]);
-  expect(host.loads).toHaveLength(nodes.length * 2);
+  // The nodes share one kernel, so only the first node loads.
+  expect(host.loads).toHaveLength(2);
   expect(host.loads[0]).toBe('/sbin/apparmor_parser --skip-cache --replace');
 });
 

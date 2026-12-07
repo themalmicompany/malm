@@ -87,7 +87,7 @@ const loadProfiles = async (run: typeof runProcess, node: string, source: string
       ),
       'APPARMOR_LOAD_FAILED',
       `Could not load the ${name} AppArmor profile through ${node}.`,
-      'Check that the Docker host kernel allows AppArmor profile loading, then retry malm server up. To start fresh without trials, omit provider keys and skip the key prompt.',
+      'Check that the Docker host kernel allows AppArmor profile loading. A cluster created by an older Malm lacks the parser include files: back up its data, then recreate it with malm server down and malm server up. To start fresh without trials, omit provider keys and skip the key prompt.',
     );
   }
 };
@@ -97,21 +97,25 @@ export const detectTrialApparmor = async (
   nodes: readonly [string, ...string[]],
   source: string,
 ): Promise<'required' | 'local-unavailable'> => {
-  const results = await Promise.all(
-    nodes.map(async (node) => {
-      const first = await inspectNode(run, node);
-      if (first !== 'enabled') {
-        return first;
-      }
-      // Only a node with a working parser can load; a stock k3s node cannot and stays refused.
-      const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
-      if (parser.code !== 0) {
-        return 'unverified';
-      }
-      await loadProfiles(run, node, source);
-      return (await inspectNode(run, node)) === 'loaded' ? 'loaded' : 'unverified';
-    }),
-  );
+  // Sequential: every node shares one host kernel, so parallel loads would only race.
+  const results: string[] = [];
+  for (const node of nodes) {
+    results.push(
+      await (async () => {
+        const first = await inspectNode(run, node);
+        if (first !== 'enabled') {
+          return first;
+        }
+        // Only a node with a working parser can load; a stock k3s node cannot and stays refused.
+        const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
+        if (parser.code !== 0) {
+          return 'unverified';
+        }
+        await loadProfiles(run, node, source);
+        return (await inspectNode(run, node)) === 'loaded' ? 'loaded' : 'unverified';
+      })(),
+    );
+  }
   if (results.every((result) => result === 'loaded')) {
     return 'required';
   }
