@@ -7,20 +7,29 @@ const isFile = (path: string): Promise<boolean> =>
     .then((entry) => entry.isFile())
     .catch(() => false);
 
-/** A Malm source checkout has both the chart and the API Dockerfile. */
-export const isServerSource = async (directory: string): Promise<boolean> => {
-  const [chart, dockerfile] = await Promise.all([
-    isFile(join(directory, 'charts/malm/Chart.yaml')),
-    isFile(join(directory, 'apps/api/Dockerfile')),
-  ]);
-  return chart && dockerfile;
+const sourceMarkers = ['charts/malm/Chart.yaml', 'apps/api/Dockerfile'];
+
+const missingMarkers = async (directory: string): Promise<string[]> => {
+  const present = await Promise.all(sourceMarkers.map((path) => isFile(join(directory, path))));
+  return sourceMarkers.filter((_path, index) => !present[index]);
 };
 
-/** Walk from `start` to the filesystem root, returning the nearest checkout. */
-export const findServerSource = async (start: string): Promise<string | undefined> => {
+/** A Malm source checkout has both the chart and the API Dockerfile. */
+export const isServerSource = async (directory: string): Promise<boolean> =>
+  (await missingMarkers(directory)).length === 0;
+
+/** A folder with the CLI package is a Malm repo, even a stale one without the markers. */
+const isMalmRepo = (directory: string): Promise<boolean> =>
+  isFile(join(directory, 'apps/cli/package.json'));
+
+/** Walk from `start` to the filesystem root, returning the nearest matching folder. */
+export const findServerSource = async (
+  start: string,
+  matches: (directory: string) => Promise<boolean> = isServerSource,
+): Promise<string | undefined> => {
   let directory = resolve(start);
   for (;;) {
-    if (await isServerSource(directory)) {
+    if (await matches(directory)) {
       return directory;
     }
     const parent = dirname(directory);
@@ -38,6 +47,14 @@ export const requireServerSource = async (
 ): Promise<string> => {
   const source = explicit ? resolve(explicit) : await findServerSource(start);
   if (!source || (explicit && !(await isServerSource(source)))) {
+    const stale = explicit ? source : await findServerSource(start, isMalmRepo);
+    if (stale && (await isMalmRepo(stale))) {
+      throw serverError(
+        'SOURCE_NOT_FOUND',
+        `${stale} looks like a Malm repository but is missing ${(await missingMarkers(stale)).join(' and ')}.`,
+        'Re-clone the repository (git clone https://github.com/themalmicompany/malm.git): its history was rewritten for 0.1.0, so git pull cannot update an older clone.',
+      );
+    }
     throw serverError(
       'SOURCE_NOT_FOUND',
       explicit
