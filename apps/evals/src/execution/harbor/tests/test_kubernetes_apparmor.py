@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -159,6 +160,35 @@ class KubernetesAppArmorTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unsupported AppArmor mode'):
             initialise(apparmor='optional')
 
+
+
+class KubernetesProfileUnloadedTest(unittest.TestCase):
+    def wait_ready(self, reason):
+        environment = pod_environment('required')
+        pod = SimpleNamespace(
+            status=SimpleNamespace(
+                phase='Failed', reason=reason, container_statuses=None
+            )
+        )
+        environment._connection = lambda: nullcontext(object())
+        environment._owned = lambda api: pod
+        with TemporaryDirectory() as directory:
+            environment.trial_paths = SimpleNamespace(trial_dir=Path(directory))
+            (Path(directory) / 'kubernetes-runtime.json').write_text('{}')
+            with patch.object(module.client, 'CoreV1Api'):
+                environment._wait_ready(Event())
+
+    def test_kubelet_rejection_for_an_unloaded_profile_fails_with_the_server_up_hint(self):
+        with self.assertRaisesRegex(
+            module.ReadinessFailure,
+            'TRIAL_APPARMOR_PROFILE_NOT_LOADED.*malm server up',
+        ):
+            self.wait_ready('AppArmor')
+
+    def test_other_failed_pods_keep_the_generic_error(self):
+        with self.assertRaises(RuntimeError) as raised:
+            self.wait_ready('Evicted')
+        self.assertIs(type(raised.exception), RuntimeError)
 
 
 if __name__ == '__main__':

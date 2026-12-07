@@ -63,7 +63,7 @@ const expectedError = (unverified: string) => ({
     'Could not verify enforcing malm-kubernetes-trial-v1 and cri-containerd.apparmor.d AppArmor profiles and a working parser on: ' +
     unverified +
     '.',
-  hint: 'If this cluster was created with stock k3s, back up its data before recreating it with malm server down and malm server up. To start fresh without trials, omit provider keys and skip the key prompt.',
+  hint: 'Nodes cannot change their image or kernel mounts after creation, so a cluster created with the stock k3s image (no AppArmor parser or host kernel mount) cannot load the profiles in place. If that is the cause, malm server down then malm server up recreates it, and deletes its database and stored files: back them up first. Otherwise check the node AppArmor status named above.',
 });
 
 const errorFields = (error: unknown) => {
