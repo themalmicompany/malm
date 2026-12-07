@@ -68,13 +68,6 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm rebuild @asamarts/alint
       - run: pnpm check
-      - run: node --experimental-strip-types apps/cli/release/prepare-release.ts --contract .github/release-contract.json --tag "$RELEASE_TAG" --output-dir "$RUNNER_TEMP/malm-release"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: malm-cli-release
-          path: ${{ runner.temp }}/malm-release
-          if-no-files-found: error
-          retention-days: 1
 
   verify-approval-gate:
     needs: release
@@ -95,8 +88,66 @@ jobs:
             | length == 1 and .[0].type == "User" and .[0].reviewer.id == $id
           ' >/dev/null
 
-  publish:
+  # Pushes the sealed server images to ghcr.io for the exact release commit.
+  # The reusable workflow only pushes from main or a release tag.
+  server-images:
     needs: [release, verify-approval-gate]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/server-images.yml
+    with:
+      push: true
+      ref: ${{ needs.release.outputs.release_sha }}
+
+  # Packs the CLI with the released server-images.json. This job holds no
+  # publish credentials.
+  package:
+    needs: [release, server-images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_SHA: ${{ needs.release.outputs.release_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.release_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+          cache: pnpm
+      - run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm rebuild @asamarts/alint
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-images
+          path: ${{ runner.temp }}/server-images
+      - run: >-
+          node --experimental-strip-types apps/cli/release/prepare-release.ts
+          --contract .github/release-contract.json
+          --tag "$RELEASE_TAG"
+          --server-images "$RUNNER_TEMP/server-images/server-images.json"
+          --commit "$RELEASE_SHA"
+          --output-dir "$RUNNER_TEMP/malm-release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: malm-cli-release
+          path: ${{ runner.temp }}/malm-release
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [release, verify-approval-gate, package]
     concurrency:
       group: public-release
       cancel-in-progress: false
@@ -164,9 +215,9 @@ jobs:
           RELEASE_STATE: ${{ steps.release-state.outputs.state }}
         run: |
           if [ "$RELEASE_STATE" = true ]; then
-            gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 --clobber
+            gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 "$RUNNER_TEMP/malm-release/server-images.json" --clobber
           else
-            gh release create "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 --draft --generate-notes --verify-tag
+            gh release create "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 "$RUNNER_TEMP/malm-release/server-images.json" --draft --generate-notes --verify-tag
           fi
       - name: Publish or verify the npm package
         env:
