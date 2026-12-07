@@ -41,9 +41,7 @@ Open the set-password link that `server up` prints, then run `malm login`.
 
 **Linux:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org)
 or nvm, and run `sudo apt install libatomic1 docker.io docker-buildx`. Then run
-`sudo usermod -aG docker $USER` and log in again. With AppArmor enabled, `server up`
-with a model key or `--claude-plan` stops with `APPARMOR_FALLBACK_REFUSED` until you
-[load two profiles](https://docs.malmhq.com/guides/local-server#linux-with-apparmor).
+`sudo usermod -aG docker $USER` and log in again.
 
 The [Quickstart](https://docs.malmhq.com/getting-started) walks through your
 first eval.

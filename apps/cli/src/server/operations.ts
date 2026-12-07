@@ -1,5 +1,7 @@
+import { lstat } from 'node:fs/promises';
 import { confirm } from '@clack/prompts';
 import type { CliError } from '../errors.ts';
+import { claudePlanContainerTokenPath } from '../claude-plan/connection.ts';
 import { createHttpClient } from '@malm/http-client';
 import type { z } from 'zod';
 import {
@@ -69,6 +71,58 @@ const podSummary = (pod: PodList['items'][number]) => {
     ready: `${String(statuses.filter((status) => status.ready).length)}/${String(total)}`,
     phase: pod.status?.phase ?? 'Unknown',
     restarts: statuses.reduce((sum, status) => sum + status.restartCount, 0),
+  };
+};
+
+const upArgv = ['malm', 'server', 'up'];
+
+const claudePlanConnectArgv = [
+  'malm',
+  'plan',
+  'connect',
+  'claude',
+  '--container-token',
+  '--profile',
+  'default',
+];
+
+// A file check, not `malm plan status`, which spawns `claude` and could hang this read-only command.
+const claudePlanConnected = async (): Promise<boolean> => {
+  const info = await lstat(claudePlanContainerTokenPath('default')).catch(() => undefined);
+  return info?.isFile() === true && info.size > 0;
+};
+
+const readinessOf = async (state: ServerState): Promise<ServerStatus['readiness']> => {
+  const planConnected = await claudePlanConnected();
+  const trials = state.trial_apparmor !== undefined;
+  const image = state.controller_images !== undefined;
+  const apparmor = trials ? (state.trial_apparmor === 'required' ? 'ready' : 'n-a') : 'not-ready';
+  return {
+    admin_created: state.admin
+      ? { ready: true, next: null }
+      : {
+          ready: false,
+          next: [
+            ...upArgv,
+            '--admin-email',
+            '<email>',
+            '--admin-name',
+            '<name>',
+            '--admin-org',
+            '<org>',
+          ],
+        },
+    trials_enabled: trials
+      ? { ready: true, reason: null, next: null }
+      : { ready: false, reason: 'MODEL_KEY_MISSING', next: upArgv },
+    node_image: {
+      image: image ? 'ready' : 'not-ready',
+      apparmor,
+      next: image && apparmor !== 'not-ready' ? null : upArgv,
+    },
+    claude_plan: planConnected
+      ? { connected: true, next: null }
+      : { connected: false, next: claudePlanConnectArgv },
   };
 };
 
@@ -163,6 +217,7 @@ export const serverStatus = async (
     release,
     pods,
     api: { origin, reachable, ...(apiError ? { error: apiError } : {}) },
+    readiness: state?.status === 'ready' && running ? await readinessOf(state) : null,
   });
 };
 

@@ -88,6 +88,7 @@ describe('k3d registry TLS and the child-pod pool', () => {
       ['docker', 'info', '--format', '{{.MemTotal}}'],
       inspectContainer('k3d-malm-server-0'),
       inspectContainer('k3d-malm-registry'),
+      ['docker', 'info', '--format', '{{range .SecurityOptions}}{{println .}}{{end}}'],
       registryCreate(),
       inspectContainer('k3d-malm-registry', registrySnapshotFormat),
     ]);

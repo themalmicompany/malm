@@ -33,6 +33,10 @@ PLAN_CLAUDE_MOUNT_PATH = "/run/malm-plan/claude"
 PLAN_CLAUDE_TOKEN_FILE = "oauth-token"
 PLAN_SECRET_WAIT_SECONDS = 60
 PLAN_SECRET_MANAGED_BY = "malm-cli"
+# Staging is a few exec uploads and one touch once the init container runs, so it
+# takes seconds to minutes. 30 minutes covers a slow upload and still frees the
+# pod's memory when a stranded execution never stages.
+REVIEWER_STAGING_TIMEOUT_SECONDS = 1800
 
 
 class TransferSocket(WSClient):
@@ -707,7 +711,12 @@ class KubernetesEnvironment(BaseEnvironment):
             pod["spec"]["initContainers"][0]["command"] = [
                 "sh",
                 "-c",
-                "mkdir -p /disk/evidence /disk/request /disk/review/home /disk/tmp && while [ ! -f /disk/staged ]; do sleep 0.2; done",
+                "mkdir -p /disk/evidence /disk/request /disk/review/home /disk/tmp && "
+                f"ticks={REVIEWER_STAGING_TIMEOUT_SECONDS * 5}; "
+                "while [ ! -f /disk/staged ]; do "
+                'if [ "$ticks" -le 0 ]; then '
+                f'echo "Reviewer evidence was not staged within {REVIEWER_STAGING_TIMEOUT_SECONDS} seconds." >&2; exit 1; fi; '
+                "ticks=$((ticks - 1)); sleep 0.2; done",
             ]
             pod["spec"]["containers"][0]["volumeMounts"] = [
                 {
@@ -949,6 +958,16 @@ class KubernetesEnvironment(BaseEnvironment):
                     )
                     temporary.replace(receipt)
                     return
+                if (
+                    observed.status.phase == "Failed"
+                    and observed.status.reason == "AppArmor"
+                ):
+                    # The kernel drops loaded profiles when the Docker VM restarts; kubelet then rejects the pod.
+                    raise ReadinessFailure(
+                        "TRIAL_APPARMOR_PROFILE_NOT_LOADED: the node kernel does not enforce "
+                        "malm-kubernetes-trial-v1, so the trial never started. "
+                        "Run malm server up to load the profiles again."
+                    )
                 if observed.status.phase in ("Failed", "Succeeded"):
                     raise RuntimeError(
                         "Trial pod exited before execution; retained for inspection."

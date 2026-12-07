@@ -32,45 +32,90 @@ export const buildApparmorNodeImage = async (run: typeof runProcess, source: str
   return image;
 };
 
+const inspectNode = async (run: typeof runProcess, node: string) => {
+  const enabled = await run(['docker', 'exec', node, 'cat', enabledPath]);
+  const value = enabled.stdout.trim();
+  if (
+    enabled.code === 1 &&
+    value === '' &&
+    [
+      `cat: can't open '${enabledPath}': No such file or directory`,
+      `cat: ${enabledPath}: No such file or directory`,
+    ].includes(enabled.stderr.trim())
+  ) {
+    return 'unavailable';
+  }
+  if (enabled.code === 0 && value === 'N') {
+    return 'unavailable';
+  }
+  if (enabled.code === 0 && value === 'Y') {
+    const loaded = await run(['docker', 'exec', node, 'cat', profilesPath]);
+    const profiles = loaded.stdout.split('\n');
+    if (
+      loaded.code === 0 &&
+      profiles.includes(`${profile} (enforce)`) &&
+      profiles.includes(`${defaultProfile} (enforce)`)
+    ) {
+      const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
+      if (parser.code === 0) {
+        return 'loaded';
+      }
+    }
+    return 'enabled';
+  }
+  return 'unverified';
+};
+
+/** Load both profiles into the host kernel through the privileged node. `--replace` is idempotent. */
+const loadProfiles = async (run: typeof runProcess, node: string, source: string) => {
+  for (const name of [profile, defaultProfile]) {
+    const path = join(source, profileDirectory, name);
+    const input = await readFile(path, 'utf8').catch(() => undefined);
+    if (!input) {
+      throw serverError(
+        'SOURCE_NOT_FOUND',
+        `The Malm source checkout is missing ${profileDirectory}/${name}.`,
+        'Update the Malm repository and retry with --source <checkout>.',
+      );
+    }
+    required(
+      await run(
+        ['docker', 'exec', '-i', node, '/sbin/apparmor_parser', '--skip-cache', '--replace'],
+        {
+          input,
+        },
+      ),
+      'APPARMOR_LOAD_FAILED',
+      `Could not load the ${name} AppArmor profile through ${node}.`,
+      'Check that the Docker host kernel allows AppArmor profile loading. A cluster created by an older Malm lacks the parser include files, and k3d cannot change a node image in place: malm server down deletes its database and stored files, so back them up first, then run malm server down and malm server up again.',
+    );
+  }
+};
+
 export const detectTrialApparmor = async (
   run: typeof runProcess,
   nodes: readonly [string, ...string[]],
   source: string,
 ): Promise<'required' | 'local-unavailable'> => {
-  const results = await Promise.all(
-    nodes.map(async (node) => {
-      const enabled = await run(['docker', 'exec', node, 'cat', enabledPath]);
-      const value = enabled.stdout.trim();
-      if (
-        enabled.code === 1 &&
-        value === '' &&
-        [
-          `cat: can't open '${enabledPath}': No such file or directory`,
-          `cat: ${enabledPath}: No such file or directory`,
-        ].includes(enabled.stderr.trim())
-      ) {
-        return 'unavailable';
-      }
-      if (enabled.code === 0 && value === 'N') {
-        return 'unavailable';
-      }
-      if (enabled.code === 0 && value === 'Y') {
-        const loaded = await run(['docker', 'exec', node, 'cat', profilesPath]);
-        const profiles = loaded.stdout.split('\n');
-        if (
-          loaded.code === 0 &&
-          profiles.includes(`${profile} (enforce)`) &&
-          profiles.includes(`${defaultProfile} (enforce)`)
-        ) {
-          const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
-          if (parser.code === 0) {
-            return 'loaded';
-          }
+  // Sequential: every node shares one host kernel, so parallel loads would only race.
+  const results: string[] = [];
+  for (const node of nodes) {
+    results.push(
+      await (async () => {
+        const first = await inspectNode(run, node);
+        if (first !== 'enabled') {
+          return first;
         }
-      }
-      return 'unverified';
-    }),
-  );
+        // Only a node with a working parser can load; a stock k3s node cannot and stays refused.
+        const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
+        if (parser.code !== 0) {
+          return 'unverified';
+        }
+        await loadProfiles(run, node, source);
+        return (await inspectNode(run, node)) === 'loaded' ? 'loaded' : 'unverified';
+      })(),
+    );
+  }
   if (results.every((result) => result === 'loaded')) {
     return 'required';
   }
@@ -78,10 +123,9 @@ export const detectTrialApparmor = async (
     return 'local-unavailable';
   }
   const unverified = nodes.filter((_, index) => results[index] !== 'loaded');
-  const directory = `${source}/${profileDirectory}`.replaceAll("'", "'\"'\"'");
   throw serverError(
     'APPARMOR_FALLBACK_REFUSED',
     `Could not verify enforcing ${profile} and ${defaultProfile} AppArmor profiles and a working parser on: ${unverified.join(', ')}.`,
-    `On the Docker host, run sudo apparmor_parser --skip-cache --replace '${directory}/${profile}'. If ${defaultProfile} is absent, load it with sudo apparmor_parser --skip-cache --add '${directory}/${defaultProfile}'. If a cluster was created with stock k3s, back up its data before recreating it with malm server down and malm server up. To start fresh without trials, omit provider keys and skip the key prompt.`,
+    'Nodes cannot change their image or kernel mounts after creation, so a cluster created with the stock k3s image (no AppArmor parser or host kernel mount) cannot load the profiles in place. If that is the cause, malm server down then malm server up recreates it, and deletes its database and stored files: back them up first. Otherwise check the node AppArmor status named above.',
   );
 };

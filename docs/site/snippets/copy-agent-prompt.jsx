@@ -20,7 +20,7 @@ Part 1: install
    Then build ONE command from my answers and give it to me to run in MY OWN terminal, from any folder, and wait until I say it is done:
    malm server up --admin-email <email> --admin-name "<name>" --admin-org "<company>" [--claude-plan]
    Explain: it takes up to 30 minutes the first time and prints a one-time link where I set my password. Do not run it yourself: its output contains that secret link. If the AppArmor profiles are needed, it loads them itself.
-   If I chose the plan, then run \`malm plan connect claude --container-token\` and paste a token from \`claude setup-token\`; check it with \`malm plan status claude\`.
+   If I chose the plan, then give me \`malm plan connect claude --container-token\` to run in MY OWN terminal (it runs \`claude setup-token\` and asks me to paste the token); check it with \`malm plan status claude\`.
 5. When I confirm, run \`malm server status\` and check the API is reachable.
 
 Part 2: sign in

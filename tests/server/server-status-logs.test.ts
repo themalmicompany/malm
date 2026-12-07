@@ -106,6 +106,19 @@ describe('server status', () => {
         { name: 'malm-postgresql-0', ready: '1/1', phase: 'Running', restarts: 0 },
       ],
       api: { origin: 'http://127.0.0.1:3100', reachable: true },
+      readiness: {
+        admin_created: { ready: true, next: null },
+        trials_enabled: {
+          ready: false,
+          reason: 'MODEL_KEY_MISSING',
+          next: ['malm', 'server', 'up'],
+        },
+        node_image: { image: 'not-ready', apparmor: 'not-ready', next: ['malm', 'server', 'up'] },
+        claude_plan: {
+          connected: false,
+          next: ['malm', 'plan', 'connect', 'claude', '--container-token', '--profile', 'default'],
+        },
+      },
     });
   });
 
@@ -119,6 +132,7 @@ describe('server status', () => {
       release: null,
       pods: [],
       api: { origin: null, reachable: false },
+      readiness: null,
     });
     expect(calls).toStrictEqual([inspectContainer('k3d-malm-server-0')]);
   });
@@ -132,6 +146,7 @@ describe('server status', () => {
       release: null,
       pods: [],
       api: { origin: null, reachable: false },
+      readiness: null,
     });
   });
 
@@ -159,6 +174,19 @@ describe('server status', () => {
         origin: 'http://127.0.0.1:3100',
         reachable: false,
         error: 'API_UNREACHABLE',
+      },
+      readiness: {
+        admin_created: { ready: true, next: null },
+        trials_enabled: {
+          ready: false,
+          reason: 'MODEL_KEY_MISSING',
+          next: ['malm', 'server', 'up'],
+        },
+        node_image: { image: 'not-ready', apparmor: 'not-ready', next: ['malm', 'server', 'up'] },
+        claude_plan: {
+          connected: false,
+          next: ['malm', 'plan', 'connect', 'claude', '--container-token', '--profile', 'default'],
+        },
       },
     });
     expect(serverStatusSchema.parse(result)).toStrictEqual(result);

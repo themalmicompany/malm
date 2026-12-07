@@ -21,14 +21,6 @@ afterEach(async () => {
 
 const tokenPath = (profile = 'default') => join(home, 'agents', 'claude', profile, 'oauth-token');
 
-test('a piped token is read with its trailing newline', async () => {
-  const stdin = Object.assign(new PassThrough(), { isTTY: false });
-  const read = readClaudeContainerToken(stdin);
-  stdin.write(`${token}\n`);
-  stdin.end();
-  expect(await read).toStrictEqual(`${token}\n`);
-});
-
 test('a hidden TTY token handles backspace without echoing the value', async () => {
   const stdin = Object.assign(new PassThrough(), {
     isTTY: true,

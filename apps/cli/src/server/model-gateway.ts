@@ -80,6 +80,9 @@ export const readProviderKeys = async (
     stdinIsTty?: boolean;
     /** Mirrors clack's hidden prompt, including the cancellation it reports. */
     prompt?: (message: string) => Promise<ProviderKeyAnswer>;
+    /** Claude plan runs use the user's plan, so the Anthropic key prompt is skipped. */
+    claudePlan?: boolean;
+    log?: (message: string) => void;
   } = {},
 ): Promise<ModelProviderKeys> => {
   const env = options.env ?? process.env;
@@ -103,9 +106,12 @@ export const readProviderKeys = async (
       const answer = await password({ message });
       return isCancel(answer) ? { cancelled: true } : { value: answer };
     });
-  const anthropicAnswer = providerKeyAnswer(
-    await prompt('Anthropic API key (hidden; leave empty to skip)'),
-  );
+  if (options.claudePlan) {
+    options.log?.('Skipping the Anthropic key prompt: the Claude plan covers Claude Code trials.');
+  }
+  const anthropicAnswer = options.claudePlan
+    ? undefined
+    : providerKeyAnswer(await prompt('Anthropic API key (hidden; leave empty to skip)'));
   const openaiAnswer = providerKeyAnswer(
     await prompt('OpenAI API key (hidden; leave empty to skip)'),
   );

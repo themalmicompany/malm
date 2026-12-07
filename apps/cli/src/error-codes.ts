@@ -18,6 +18,8 @@ export const cliErrorCodes = {
   API_RESPONSE_REJECTED: 'The API rejected the request without a valid error response.',
   APPARMOR_FALLBACK_REFUSED:
     'The local trial AppArmor profiles or the node AppArmor parser could not be verified.',
+  APPARMOR_LOAD_FAILED:
+    'The trial AppArmor profiles could not be loaded into the Docker host kernel.',
   ARTIFACT_INVALID: 'Artifact headers or bytes differ from the frozen manifest.',
   ARTIFACT_REQUEST_INVALID: 'The artifact request origin or path is invalid.',
   ATTEMPT_OPTIONS_INVALID: 'The attempt-list options are invalid.',
@@ -34,9 +36,12 @@ export const cliErrorCodes = {
   CLAUDE_PLAN_SECRET_FAILED:
     'The Claude plan Secret for an accepted execution could not be created.',
   CLAUDE_PLAN_SERVER_UNSUPPORTED: 'Claude plan authentication requires a local Malm server.',
+  CLAUDE_PLAN_SETUP_FAILED: 'claude setup-token did not finish successfully.',
   CLAUDE_PLAN_TOKEN_CANCELLED: 'No Claude container token was saved.',
   CLAUDE_PLAN_TOKEN_INVALID: 'The pasted Claude setup token is invalid.',
   CLAUDE_PLAN_TOKEN_MISSING: 'The Claude plan profile has no container token file.',
+  CLAUDE_PLAN_TOKEN_SOURCE_MISSING:
+    'No Claude setup token source: CLAUDE_CODE_OAUTH_TOKEN is unset and the terminal is not interactive.',
   CLAUDE_PLAN_TOKEN_WRITE_FAILED: 'The Claude container token could not be saved.',
   CLUSTER_CREATE_FAILED: 'The local server k3d cluster could not be created.',
   CLUSTER_DELETE_FAILED: 'The local server cluster could not be deleted.',
