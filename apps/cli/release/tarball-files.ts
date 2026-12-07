@@ -13,7 +13,9 @@ const allowedFiles = new Set([
 const allowedPrefixes = [
   'package/.claude-plugin/',
   'package/.codex-plugin/',
+  'package/charts/malm/',
   'package/dist/',
+  'package/infra/kubernetes/trials/',
   'package/skills/',
 ];
 

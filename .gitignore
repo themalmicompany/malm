@@ -47,3 +47,5 @@ malm-runs/
 
 # Local factory briefs and plans stay local.
 docs/plans/
+/apps/cli/charts/
+/apps/cli/infra/

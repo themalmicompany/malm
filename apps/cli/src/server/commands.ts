@@ -50,7 +50,11 @@ const clusterField = (cluster: { exists: boolean; owned: boolean; running: boole
   return cluster.running ? 'running (owned)' : 'stopped (owned)';
 };
 
-export const registerServerCommands = (program: Command, mode: () => OutputMode): void => {
+export const registerServerCommands = (
+  program: Command,
+  mode: () => OutputMode,
+  packageRoot: string,
+): void => {
   const server = program.command('server').description('Run a local Malm server on Docker/k3d');
   const up = server
     .command('up')
@@ -87,6 +91,7 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
             portExplicit: up.getOptionValueSource('port') === 'cli',
           },
           {
+            packageRoot,
             stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
             progress: (phase) => {
               serverProgress(selectedMode, phaseLines[phase]);
@@ -246,6 +251,7 @@ export const registerServerCommands = (program: Command, mode: () => OutputMode)
       }) => {
         const selectedMode = mode();
         const result = await serverReset(raw, {
+          packageRoot,
           stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
           progress: (phase) => {
             serverProgress(selectedMode, phaseLines[phase]);
