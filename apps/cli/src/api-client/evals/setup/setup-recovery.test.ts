@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, test, vi } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, writeFile, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -90,6 +90,88 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
+});
+
+test('a changed eval.json after an interrupted setup has a way out that discards the receipt', async () => {
+  let uploadFails = true;
+  let creates = 0;
+  let definition: unknown;
+  let plan: unknown = null;
+  api.read.mockImplementation((_origin, _key, path) =>
+    Promise.resolve(path.includes('/uploads') ? plan : definition),
+  );
+  api.write.mockImplementation((_origin, _key, path, _schema, options) => {
+    if (path.endsWith('/evaluations')) {
+      creates++;
+      const body = evaluationWriteSchema.parse(options?.json);
+      definition = {
+        id,
+        org_id: id,
+        name: body.config.name,
+        config: { ...body.config, evaluation_id: id },
+        revision: 1,
+        created_by: { kind: 'api-key', id: 'fixture-key' },
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      };
+      return Promise.resolve(definition);
+    }
+    if (path.endsWith('/uploads')) {
+      plan = {
+        id,
+        revision: 1,
+        files: inputPlanRequestSchema.parse(options?.json).files,
+        state: 'open',
+        completed: [],
+      };
+      return Promise.resolve(plan);
+    }
+    if (uploadFails) {
+      options?.stream?.destroy();
+      throw new Error('private transport details must not escape');
+    }
+    if (path.endsWith('/files/0')) {
+      return Promise.resolve({
+        uploaded: 0,
+        sha256: createHash('sha256').update('original input').digest('hex'),
+      });
+    }
+    return Promise.resolve({
+      key: 'sealed/inputs',
+      bytes: 14,
+      sha256: 'a'.repeat(64),
+      revision: 1,
+    });
+  });
+  const config = join(directory, 'eval.json');
+  const options = { config, inputManifest: join(directory, 'inputs.json') };
+  const account = { profile: 'default', allowLoopbackHttp: false };
+  await expect(setupEvaluation(account, options)).rejects.toMatchObject({
+    code: 'SETUP_INCOMPLETE',
+  });
+  const receipt = evalPendingPath(await realpath(directory), 'eval.json');
+  const original = await readFile(config, 'utf8');
+  await writeFile(config, original.replace('Upstash', 'Upstash Inc.'));
+  await expect(setupEvaluation(account, options)).rejects.toMatchObject({
+    code: 'SETUP_RESUME_REQUIRED',
+  });
+  const stuck = await setupEvaluation(account, { ...options, resume: true }).catch(
+    (error: unknown) => error,
+  );
+  expect(stuck).toBeInstanceOf(CliError);
+  expect(stuck).toMatchObject({
+    code: 'SETUP_SCOPE_INVALID',
+  });
+  expect(JSON.stringify(stuck instanceof CliError && stuck.details?.['next_action'])).not.toContain(
+    '--resume',
+  );
+  expect(stuck instanceof CliError && stuck.hint).toContain(
+    `delete the retained setup receipt at ${receipt}`,
+  );
+  await unlink(receipt);
+  uploadFails = false;
+  const result = await setupEvaluation(account, options);
+  expect({ status: result.status, creates }).toStrictEqual({ status: 'synchronized', creates: 2 });
 });
 
 test('lost upload acknowledgement resumes the original plan and rejects changed bytes', async () => {

@@ -1,0 +1,164 @@
+name: Server images
+
+# Builds the sealed image set `malm server up` builds today, once per
+# architecture on native runners, and merges both into server-images.json.
+# Pull requests only build. Pushing to ghcr.io is package publishing, so it
+# happens only when a caller passes `push: true`.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/server-images.yml
+      - .github/scripts/build-server-images.sh
+      - apps/api/Dockerfile
+      - apps/api/controller.Dockerfile
+      - apps/api/scripts/**
+      - apps/api/src/**
+      - apps/cli/src/server/images.ts
+      - apps/cli/src/server/server-images.schema.ts
+      - apps/cli/tooling/merge-server-images.ts
+      - apps/evals/**
+      - infra/images/**
+      - infra/kubernetes/preparation/**
+      - infra/kubernetes/trials/**
+  workflow_call:
+    inputs:
+      push:
+        description: Push every image to ghcr.io/themalmicompany and attest it.
+        type: boolean
+        default: false
+      ref:
+        description: Full commit SHA to build. Defaults to the caller's commit.
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Push every image to ghcr.io/themalmicompany and attest it.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-images-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # Build only: no registry credentials, no write permission.
+    if: ${{ inputs.push != true }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: Free runner disk
+        run: |
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Build the images
+        run: >-
+          .github/scripts/build-server-images.sh
+          --version "$(node -p "require('./apps/cli/package.json').version")"
+          --output "$RUNNER_TEMP/${{ matrix.arch }}.json"
+          --subjects "$RUNNER_TEMP/subjects.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-images-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    # The only job that can write packages. Never runs for a pull request, and
+    # only from main or a release tag.
+    if: ${{ inputs.push == true && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Free runner disk
+        run: |
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Log in to ghcr.io
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push the images
+        run: >-
+          .github/scripts/build-server-images.sh --push
+          --version "$(node -p "require('./apps/cli/package.json').version")"
+          --output "$RUNNER_TEMP/${{ matrix.arch }}.json"
+          --subjects "$RUNNER_TEMP/subjects.txt"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/subjects.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-images-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  manifest:
+    needs: [build, publish]
+    # Exactly one of the two build jobs runs; the other is skipped.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @malmhq/malm...
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: server-images-*
+          path: ${{ runner.temp }}/builds
+      - name: Merge the architectures into server-images.json
+        env:
+          COMMIT: ${{ inputs.ref || github.sha }}
+        run: >-
+          node --experimental-strip-types apps/cli/tooling/merge-server-images.ts
+          --version "$(node -p "require('./apps/cli/package.json').version")"
+          --commit "$COMMIT"
+          --output "$RUNNER_TEMP/server-images.json"
+          "$RUNNER_TEMP"/builds/server-images-amd64/amd64.json
+          "$RUNNER_TEMP"/builds/server-images-arm64/arm64.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-images
+          path: ${{ runner.temp }}/server-images.json
+          if-no-files-found: error

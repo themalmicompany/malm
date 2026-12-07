@@ -19,6 +19,7 @@ downloaded-files/
 *.sqlite-shm
 *.sqlite-wal
 *.tgz
+/apps/cli/server-images.json
 *.schema.json
 !charts/*/values.schema.json
 !plugins/malm/skills/malm-eval-setup/references/eval-config.schema.json
@@ -46,3 +47,5 @@ malm-runs/
 
 # Local factory briefs and plans stay local.
 docs/plans/
+/apps/cli/charts/
+/apps/cli/infra/

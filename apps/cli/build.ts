@@ -25,6 +25,19 @@ export const buildCliArtifact = async (outputDirectory: string) => {
     join(output, 'skills/malm-eval-setup/references/eval-config.schema.json'),
     await renderEvalSetupSchema(),
   );
+  // Pull mode installs the chart and AppArmor files from the package, so a release needs no checkout.
+  await rm(join(output, 'charts'), { recursive: true, force: true });
+  await cp(join(root, 'charts/malm'), join(output, 'charts/malm'), { recursive: true });
+  const trials = 'infra/kubernetes/trials';
+  await rm(join(output, 'infra'), { recursive: true, force: true });
+  await mkdir(join(output, trials), { recursive: true });
+  for (const file of [
+    'local-k3s-apparmor.Dockerfile',
+    'malm-kubernetes-trial-v1',
+    'cri-containerd.apparmor.d',
+  ]) {
+    await cp(join(root, trials, file), join(output, trials, file));
+  }
   await mkdir(join(output, 'dist'), { recursive: true });
   const result = await build({
     entryPoints: {

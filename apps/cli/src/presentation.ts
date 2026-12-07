@@ -56,7 +56,9 @@ export const printProgress = (mode: OutputMode, message: string): void => {
 };
 
 export const shellArgument = (value: string): string => {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
+  return /^[A-Za-z0-9@%+:,./_-][A-Za-z0-9@%+=:,./_-]*$/.test(value)
+    ? value
+    : `'${value.replaceAll("'", `'\\''`)}'`;
 };
 
 export const printError = (error: Error | RuntimeValue, mode: OutputMode): void => {

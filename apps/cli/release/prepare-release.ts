@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -16,6 +16,7 @@ import {
   releaseResultSchema,
   validatedReleasePackageSchema,
 } from './release.schema.ts';
+import { serverImagesSchema, type ServerImages } from '../src/server/server-images.schema.ts';
 import { assertReleaseTarball } from './tarball-files.ts';
 
 const exec = promisify(execFile);
@@ -50,6 +51,22 @@ export const validateReleaseContract = (
   return validatedReleasePackageSchema.parse(releasePackage);
 };
 
+/** The manifest the CLI bundles must be well-formed and belong to this release. */
+export const checkServerImages = (
+  value: unknown,
+  version: string,
+  commit: string | undefined,
+): ServerImages => {
+  const manifest = serverImagesSchema.parse(value);
+  if (manifest.version !== version) {
+    throw new Error(`server-images.json is for ${manifest.version}; expected ${version}`);
+  }
+  if (commit !== undefined && manifest.commit !== commit) {
+    throw new Error(`server-images.json is for commit ${manifest.commit}; expected ${commit}`);
+  }
+  return manifest;
+};
+
 const sha256 = async (path: string): Promise<string> => {
   const digest = createHash('sha256');
   digest.update(await readFile(path));
@@ -59,10 +76,14 @@ const sha256 = async (path: string): Promise<string> => {
 const runRelease = async ({
   contractPath,
   outputDirectory,
+  serverImagesPath,
+  commit,
   tag,
 }: {
   contractPath: string;
   outputDirectory: string;
+  serverImagesPath: string;
+  commit: string | undefined;
   tag: string | undefined;
 }): Promise<z.infer<typeof releaseResultSchema>> => {
   const root = process.cwd();
@@ -77,17 +98,29 @@ const runRelease = async ({
     throw new Error(`Tag ${tag} does not match package version; expected ${expectedTag}`);
   }
 
+  checkServerImages(
+    JSON.parse(await readFile(serverImagesPath, 'utf8')),
+    packageJson.version ?? '',
+    commit,
+  );
+
   await mkdir(outputDirectory, { recursive: true });
   await rm(outputDirectory, { recursive: true, force: true });
   await mkdir(outputDirectory, { recursive: true });
   await exec('pnpm', ['--filter', `${releasePackage.name}...`, 'build'], { cwd: root });
   // Build the workspace first: a clean checkout has no dependency dist output.
   const { hostedEvalConfigSchema } = await import('@malm/eval-contracts');
+  // `files` in package.json ships this copy; it is gitignored.
+  const bundledServerImages = join(packageDirectory, 'server-images.json');
+  await copyFile(serverImagesPath, bundledServerImages);
   const { stdout } = await exec(
     'npm',
     ['pack', '--json', '--ignore-scripts', '--pack-destination', outputDirectory],
     { cwd: packageDirectory },
-  );
+  ).finally(async () => {
+    await rm(bundledServerImages, { force: true });
+  });
+  await copyFile(serverImagesPath, join(outputDirectory, 'server-images.json'));
   const packed = packedTarballsSchema.safeParse(JSON.parse(stdout));
   if (!packed.success) {
     throw new Error('npm pack did not produce exactly one tarball');
@@ -230,7 +263,17 @@ const main = async (): Promise<void> => {
   const contractPath = resolve(get('--contract', '.github/release-contract.json') ?? '');
   const outputDirectory = resolve(get('--output-dir', join('dist', 'release')) ?? '');
   const tag = get('--tag', process.env['GITHUB_REF_NAME']);
-  const result = await runRelease({ contractPath, outputDirectory, tag });
+  const serverImagesPath = get('--server-images', undefined);
+  if (serverImagesPath === undefined) {
+    throw new Error('Pass --server-images <path to server-images.json>.');
+  }
+  const result = await runRelease({
+    contractPath,
+    outputDirectory,
+    serverImagesPath: resolve(serverImagesPath),
+    commit: get('--commit', undefined),
+    tag,
+  });
   process.stdout.write(`${JSON.stringify(result)}\n`);
 };
 

@@ -78,7 +78,7 @@ test.skipIf(!databaseUrl)(
         CREATE TABLE malm.executions (org_id uuid, id uuid, config jsonb);
         CREATE TABLE malm.model_grants (org_id uuid, execution_id uuid, scope jsonb);
         CREATE TABLE malm.connections (
-          org_id uuid, id uuid, revision integer, status text, kind text, auth jsonb, destinations jsonb, name text
+          org_id uuid, id uuid, revision integer, status text, kind text, auth jsonb, destinations jsonb, name text, check_status text
         );
         INSERT INTO malm.organizations VALUES
           ('40000000-0000-4000-8000-000000000001','active');
@@ -155,6 +155,36 @@ test.skipIf(!databaseUrl)(
             await controllerPreparationCredentialsLive(client, scope.org_id, config, [policy]),
             'unpinned connection does not affect preparation',
           ).toBe(true);
+          // An authorized OAuth Connection is pinned by its access token, not a stored field.
+          const oauthId = '70000000-0000-4000-8000-000000000004';
+          await client.execute(
+            sql`INSERT INTO malm.connections VALUES (${scope.org_id},${oauthId},1,'active','oauth2','{"type":"oauth2"}'::jsonb,${JSON.stringify([destination])}::jsonb,'oauth-target')`,
+          );
+          await client.execute(
+            sql`UPDATE malm.connections SET check_status='authorized' WHERE id=${oauthId}`,
+          );
+          const pin = (extra: { id?: string; revision?: number; field?: string }) => sql`
+            UPDATE malm.executions SET config=jsonb_set(config,'{env,TARGET}',${JSON.stringify({ kind: 'connection', name: 'oauth-target', id: extra.id ?? oauthId, revision: extra.revision ?? 1, field: extra.field ?? 'access_token' })}::jsonb)`;
+          for (const [label, update, live] of [
+            ['authorized oauth access_token', pin({}), true],
+            ['oauth wrong field', pin({ field: 'value' }), false],
+            ['oauth stale revision', pin({ revision: 2 }), false],
+            ['oauth observer alias', pin({ id: observerId }), false],
+          ] as const) {
+            await client.execute(update);
+            expect(await controllerCredentialsLive(client, scope, []), label).toBe(live);
+          }
+          await client.execute(pin({}));
+          await client.execute(
+            sql`UPDATE malm.connections SET status='disabled' WHERE id=${oauthId}`,
+          );
+          expect(await controllerCredentialsLive(client, scope, []), 'disabled oauth').toBe(false);
+          await client.execute(
+            sql`UPDATE malm.connections SET status='active', check_status='reconnect-required' WHERE id=${oauthId}`,
+          );
+          expect(await controllerCredentialsLive(client, scope, []), 'unauthorized oauth').toBe(
+            false,
+          );
         })
         .catch((error: unknown) => {
           if (!(error instanceof TransactionRollbackError)) {

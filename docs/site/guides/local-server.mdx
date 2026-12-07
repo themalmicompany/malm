@@ -14,12 +14,13 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 ## Requirements
 
-| Need        | Details                                                                                         |
-| ----------- | ----------------------------------------------------------------------------------------------- |
-| OS          | macOS or glibc Linux                                                                            |
-| Docker      | Docker Desktop or Docker Engine with Buildx, and at least 6 GiB of memory (8 GiB recommended)   |
-| Malm source | A clone of the Malm repository. `up` builds the images from it. Pass `--source` to point at it. |
-| Free ports  | 3100 (API), 6445 (Kubernetes API), 5001 (image registry), all on loopback                       |
+| Need       | Details                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------- |
+| OS         | macOS or glibc Linux                                                                          |
+| Docker     | Docker Desktop or Docker Engine with Buildx, and at least 6 GiB of memory (8 GiB recommended) |
+| Free ports | 3100 (API), 6445 (Kubernetes API), 5001 (image registry), all on loopback                     |
+
+`malm server up` pulls the prebuilt images instead of building them.
 
 ## Commands
 
