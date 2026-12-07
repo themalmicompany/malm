@@ -1997,7 +1997,7 @@ export const installServer = async (
   }
   // Keyless startup keeps the stock image and needs no host profile setup.
   const nodeImage =
-    sealRuntime && !clusterExists && platform.platform === 'linux' && (await dockerHasApparmor(run))
+    sealRuntime && !clusterExists && (await dockerHasApparmor(run))
       ? await buildApparmorNodeImage(run, source)
       : k3sImage;
   progress('cluster');

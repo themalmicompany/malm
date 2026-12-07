@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { CliError } from '../errors.ts';
 import { detectTrialApparmor } from './apparmor.ts';
@@ -8,7 +10,7 @@ import {
 } from './local-controller.ts';
 
 const nodes = ['k3d-malm-server-0', 'k3d-malm-agent-0'] as const;
-const source = '/fixture/local checkout';
+const source = fileURLToPath(new URL('../../../..', import.meta.url));
 const enabledPath = '/sys/module/apparmor/parameters/enabled';
 const profilesPath = '/sys/kernel/security/apparmor/profiles';
 const trialProfile = 'malm-kubernetes-trial-v1 (enforce)\n';
@@ -32,6 +34,10 @@ const detect = (
 ) =>
   detectTrialApparmor(
     (argv) => {
+      if (argv[2] === '-i') {
+        // A load that leaves the kernel state unchanged.
+        return Promise.resolve(success(''));
+      }
       const index = argv[2] === nodes[0] ? 0 : 1;
       if (argv[3] === '/sbin/apparmor_parser') {
         expect(argv).toStrictEqual([
@@ -57,7 +63,7 @@ const expectedError = (unverified: string) => ({
     'Could not verify enforcing malm-kubernetes-trial-v1 and cri-containerd.apparmor.d AppArmor profiles and a working parser on: ' +
     unverified +
     '.',
-  hint: "On the Docker host, run sudo apparmor_parser --skip-cache --replace '/fixture/local checkout/infra/kubernetes/trials/malm-kubernetes-trial-v1'. If cri-containerd.apparmor.d is absent, load it with sudo apparmor_parser --skip-cache --add '/fixture/local checkout/infra/kubernetes/trials/cri-containerd.apparmor.d'. If a cluster was created with stock k3s, back up its data before recreating it with malm server down and malm server up. To start fresh without trials, omit provider keys and skip the key prompt.",
+  hint: 'If this cluster was created with stock k3s, back up its data before recreating it with malm server down and malm server up. To start fresh without trials, omit provider keys and skip the key prompt.',
 });
 
 const errorFields = (error: unknown) => {
@@ -261,4 +267,78 @@ test('leaves the controller off and warns without a detected AppArmor mode', () 
     values: [],
     warning: 'AppArmor detection is unavailable, so the trial controller stays off.',
   });
+});
+
+const profileDirectory = 'infra/kubernetes/trials/';
+
+/** Kernel stand-in: `apparmor_parser --replace` on stdin adds the named profile in enforce mode. */
+const kernel = (options: { failLoad?: boolean } = {}) => {
+  const profiles = new Set<string>();
+  const loads: string[] = [];
+  const step = (argv: string[], runOptions: { input?: string } = {}) => {
+    if (argv[2] === '-i') {
+      loads.push(argv.slice(4).join(' '));
+      if (options.failLoad) {
+        return { code: 1, stdout: '', stderr: 'permission denied' };
+      }
+      const name = /^profile (\S+)|^\s*(malm-kubernetes-trial-v1)\b/m.exec(runOptions.input ?? '');
+      profiles.add(name?.[1] ?? name?.[2] ?? 'unknown');
+      return success('');
+    }
+    if (argv[4] === enabledPath) {
+      return success('Y\n');
+    }
+    if (argv[4] === profilesPath) {
+      return success([...profiles].map((name) => `${name} (enforce)\n`).join(''));
+    }
+    return success('AppArmor parser');
+  };
+  const run = (argv: string[], runOptions: { input?: string } = {}) =>
+    Promise.resolve(step(argv, runOptions));
+  return { loads, profiles, run };
+};
+
+test('loads both profiles on every node when none are loaded, then requires AppArmor', async () => {
+  const host = kernel();
+  await expect(detectTrialApparmor(host.run, nodes, source)).resolves.toBe('required');
+  expect([...host.profiles].toSorted()).toStrictEqual([
+    'cri-containerd.apparmor.d',
+    'malm-kubernetes-trial-v1',
+  ]);
+  expect(host.loads).toHaveLength(nodes.length * 2);
+  expect(host.loads[0]).toBe('/sbin/apparmor_parser --skip-cache --replace');
+});
+
+test('rerun with the profiles already enforcing loads nothing', async () => {
+  const host = kernel();
+  await detectTrialApparmor(host.run, nodes, source);
+  host.loads.length = 0;
+  await expect(detectTrialApparmor(host.run, nodes, source)).resolves.toBe('required');
+  expect(host.loads).toStrictEqual([]);
+});
+
+test('reports a parser load failure with its own code', async () => {
+  const host = kernel({ failLoad: true });
+  await expect(detectTrialApparmor(host.run, nodes, source)).rejects.toMatchObject({
+    code: 'APPARMOR_LOAD_FAILED',
+  });
+});
+
+test('loads the shipped profile files, not placeholders', async () => {
+  const host = kernel();
+  const inputs: string[] = [];
+  await detectTrialApparmor(
+    (argv, options) => {
+      if (argv[2] === '-i' && options?.input) {
+        inputs.push(options.input);
+      }
+      return host.run(argv, options);
+    },
+    [nodes[0]],
+    source,
+  );
+  expect(inputs).toStrictEqual([
+    await readFile(source + '/' + profileDirectory + 'malm-kubernetes-trial-v1', 'utf8'),
+    await readFile(source + '/' + profileDirectory + 'cri-containerd.apparmor.d', 'utf8'),
+  ]);
 });
