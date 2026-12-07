@@ -80,7 +80,7 @@ import {
   serverUpOptionsSchema,
   type ServerState,
 } from './server.schema.ts';
-import { enginePlatformImages, readServerImages } from './server-images.ts';
+import { enginePlatformImages, readServerImages, releaseSource } from './server-images.ts';
 import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
 import {
   hasServerKubeconfig,
@@ -1909,7 +1909,9 @@ export const installServer = async (
   }
   const admin = selectServerAdmin(options);
   progress('preflight');
-  const source = await requireServerSource(options.source, dependencies.cwd);
+  const source =
+    (await releaseSource(options.source, dependencies.packageRoot)) ??
+    (await requireServerSource(options.source, dependencies.cwd));
   const existing = await readServerState();
   const memory = await dockerMemoryBytes(run);
   if (memory < minimumDockerMemoryBytes) {

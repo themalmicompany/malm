@@ -5,6 +5,8 @@ import { serverError } from './failures.ts';
 import { serverImagesSchema, type ServerImages } from './server-images.schema.ts';
 import type { runProcess } from './process.ts';
 
+declare const MALM_CLI_VERSION: string;
+
 export type PlatformImages = ServerImages['platforms']['linux/amd64'];
 
 /** The release manifest the CLI package bundles; a source checkout has none. */
@@ -18,8 +20,9 @@ export const readServerImages = async (packageRoot: string): Promise<ServerImage
     }
     throw error;
   }
+  let manifest: ServerImages;
   try {
-    return serverImagesSchema.parse(JSON.parse(contents));
+    manifest = serverImagesSchema.parse(JSON.parse(contents));
   } catch {
     throw serverError(
       'SERVER_IMAGES_INVALID',
@@ -27,7 +30,25 @@ export const readServerImages = async (packageRoot: string): Promise<ServerImage
       'Reinstall the CLI (npm install -g @malmhq/malm).',
     );
   }
+  // Images from another release must never pair with this CLI's chart.
+  if (manifest.version !== MALM_CLI_VERSION) {
+    throw serverError(
+      'SERVER_IMAGES_INVALID',
+      `The bundled image manifest is for ${manifest.version} but this CLI is ${MALM_CLI_VERSION}.`,
+      'Reinstall the CLI (npm install -g @malmhq/malm).',
+    );
+  }
+  return manifest;
 };
+
+/** A release carries its chart and AppArmor files, so it needs a checkout only when --source asks for one. */
+export const releaseSource = async (
+  explicit: string | undefined,
+  packageRoot: string | undefined,
+): Promise<string | undefined> =>
+  explicit === undefined && packageRoot !== undefined && (await readServerImages(packageRoot))
+    ? packageRoot
+    : undefined;
 
 /** The image set for the Docker engine's own platform, which may differ from the host's. */
 export const enginePlatformImages = async (

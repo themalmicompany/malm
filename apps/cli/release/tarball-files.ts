@@ -8,7 +8,9 @@ const allowedFiles = new Set(['package/package.json', 'package/README.md', 'pack
 const allowedPrefixes = [
   'package/.claude-plugin/',
   'package/.codex-plugin/',
+  'package/charts/malm/',
   'package/dist/',
+  'package/infra/kubernetes/trials/',
   'package/skills/',
 ];
 

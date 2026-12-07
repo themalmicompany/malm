@@ -107,16 +107,16 @@ const runner = (options: { engine?: string; copyDigest?: (source: string) => str
   return { calls, run };
 };
 
-const up = (dependencies: { run: ReturnType<typeof runner>['run']; packageRoot?: string }) =>
-  serverUp(
-    { source },
-    {
-      ...dependencies,
-      platform: { platform: 'linux' },
-      portInUse: () => Promise.resolve(false),
-      stdinIsTty: false,
-    },
-  );
+const up = (
+  dependencies: { run: ReturnType<typeof runner>['run']; packageRoot?: string },
+  options: { source?: string } = { source },
+) =>
+  serverUp(options, {
+    ...dependencies,
+    platform: { platform: 'linux' },
+    portInUse: () => Promise.resolve(false),
+    stdinIsTty: false,
+  });
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'malm-pull-home-'));
@@ -127,6 +127,7 @@ beforeEach(async () => {
   await mkdir(packageRoot);
   await writeFile(join(source, 'charts/malm/Chart.yaml'), 'apiVersion: v2\nname: malm\n');
   await writeFile(join(source, 'apps/api/Dockerfile'), 'FROM scratch\n');
+  vi.stubGlobal('MALM_CLI_VERSION', '0.1.1');
   vi.stubEnv('MALM_HOME', join(home, 'state'));
   vi.stubEnv('ANTHROPIC_API_KEY', undefined);
   vi.stubEnv('OPENAI_API_KEY', undefined);
@@ -134,6 +135,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const copies = (calls: string[][]) =>
@@ -171,6 +173,25 @@ describe('server up with a bundled release manifest', () => {
         builder: `k3d-malm-registry:5000/malm/preparation-builder@sha256:${hex('3')}`,
         runtime_sha256: hex('6'),
       },
+    });
+  });
+
+  test('uses the bundled chart and AppArmor files when no source is given', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { calls, run } = runner();
+    await up({ run, packageRoot }, {});
+
+    const chart = calls.find((argv) => argv.includes('upgrade'));
+    expect(chart).toContain(`${join(packageRoot, 'charts/malm')}:/chart:ro`);
+  });
+
+  test('a manifest for another release is refused', async () => {
+    await writeFile(
+      join(packageRoot, 'server-images.json'),
+      JSON.stringify({ ...manifest, version: '0.1.2' }),
+    );
+    await expect(readServerImages(packageRoot)).rejects.toMatchObject({
+      code: 'SERVER_IMAGES_INVALID',
     });
   });
 
