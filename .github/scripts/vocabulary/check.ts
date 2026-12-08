@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseJson } from '@malm/contracts';
 import { allowlistSchema, retiredSchema } from './check.schema.ts';
 import type { Allowlist, VocabularyPattern } from './check.schema.ts';
 
@@ -65,7 +66,8 @@ export const isScanned = (path: string): boolean =>
 // A retired plural can also be a verb in prose ("every evaluation runs"), so those patterns
 // match code only.
 const appliesTo = (pattern: VocabularyPattern, path: string): boolean =>
-  pattern.scope === 'all' || !/\.(?:md|mdx)$/u.test(path);
+  (pattern.scope === 'all' || !/\.(?:md|mdx)$/u.test(path)) &&
+  (pattern.paths === undefined || pattern.paths.some((entry) => new RegExp(entry, 'u').test(path)));
 
 const compile = (pattern: VocabularyPattern): RegExp => new RegExp(pattern.pattern, 'gu');
 
@@ -239,6 +241,66 @@ const readTrackedFiles = (): SourceFile[] => {
   });
 };
 
+const reportFailures = (stale: readonly string[], violations: readonly Violation[]): void => {
+  if (stale.length > 0) {
+    console.error(`Found ${String(stale.length)} allowlist path(s) that are no longer scanned:`);
+    console.error(stale.join('\n'));
+    console.error('Run pnpm lint:vocabulary --update to drop them.');
+  }
+  if (violations.length > 0) {
+    const fileCount = new Set(violations.map((violation) => violation.path)).size;
+    const found = violations.reduce((sum, violation) => sum + violation.matches.length, 0);
+    console.error(
+      `Found ${String(found)} retired word(s) in ${String(fileCount)} file(s) across ${String(violations.length)} allowlist entry/entries:`,
+    );
+    for (const violation of violations) {
+      console.error(formatViolation(violation));
+      for (const match of violation.matches) {
+        console.error(`  ${formatOccurrence(match)}`);
+      }
+    }
+    console.error('Rename them, or run pnpm lint:vocabulary --update to lower the allowlist.');
+  }
+};
+
+const updateAllowlist = (
+  {
+    files,
+    patterns,
+    allowlist,
+  }: {
+    files: readonly SourceFile[];
+    patterns: readonly VocabularyPattern[];
+    allowlist: Allowlist;
+  },
+  allowIncrease: boolean,
+): number => {
+  const scannedPaths = new Set(files.map((file) => file.path));
+  const counts = countOccurrences(files, patterns);
+  const blocked = findBlockedIncreases(findIncreases(counts, allowlist), allowlist, scannedPaths);
+  if (blocked.length > 0 && !allowIncrease) {
+    console.error('Refusing to raise these allowlist counts:');
+    for (const increase of blocked) {
+      console.error(
+        `${increase.path}  ${increase.patternId} ${String(increase.allowed)} -> ${String(increase.found)}`,
+      );
+    }
+    console.error('Fix the code, rename the file, or pass --allow-increase if intended.');
+    return 1;
+  }
+  // Write beside the allowlist and rename, so an interrupted run never leaves a half file.
+  const temporaryPath = `${allowlistPath}.tmp`;
+  writeFileSync(temporaryPath, `${JSON.stringify(counts, null, 2)}\n`);
+  renameSync(temporaryPath, allowlistPath);
+  const total = Object.values(counts)
+    .flatMap((byPattern) => Object.values(byPattern))
+    .reduce((sum, count) => sum + count, 0);
+  console.log(
+    `Allowlist updated: ${String(total)} occurrence(s) in ${String(Object.keys(counts).length)} file(s).`,
+  );
+  return 0;
+};
+
 export const main = (argv: readonly string[]): number => {
   const unknown = argv.filter((argument) => !['--update', '--allow-increase'].includes(argument));
   if (unknown.length > 0) {
@@ -252,8 +314,8 @@ export const main = (argv: readonly string[]): number => {
     return 2;
   }
 
-  const patterns = retiredSchema.parse(JSON.parse(readFileSync(patternsPath, 'utf8')));
-  const allowlist = allowlistSchema.parse(JSON.parse(readFileSync(allowlistPath, 'utf8')));
+  const patterns = retiredSchema.parse(parseJson(readFileSync(patternsPath, 'utf8')));
+  const allowlist = allowlistSchema.parse(parseJson(readFileSync(allowlistPath, 'utf8')));
   const files = readTrackedFiles();
   if (files.length === 0) {
     console.error('Vocabulary: no files were scanned. Run from the repository root.');
@@ -268,57 +330,11 @@ export const main = (argv: readonly string[]): number => {
       console.log('Vocabulary: no retired words outside the allowlist.');
       return 0;
     }
-    if (stale.length > 0) {
-      console.error(`Found ${String(stale.length)} allowlist path(s) that are no longer scanned:`);
-      for (const path of stale) {
-        console.error(path);
-      }
-      console.error('Run pnpm lint:vocabulary --update to drop them.');
-    }
-    if (violations.length > 0) {
-      const fileCount = new Set(violations.map((violation) => violation.path)).size;
-      const found = violations.reduce((sum, violation) => sum + violation.matches.length, 0);
-      console.error(
-        `Found ${String(found)} retired word(s) in ${String(fileCount)} file(s) across ${String(violations.length)} allowlist entry/entries:`,
-      );
-      for (const violation of violations) {
-        console.error(formatViolation(violation));
-        for (const match of violation.matches) {
-          console.error(`  ${formatOccurrence(match)}`);
-        }
-      }
-      console.error('Rename them, or run pnpm lint:vocabulary --update to lower the allowlist.');
-    }
+    reportFailures(stale, violations);
     return 1;
   }
 
-  const counts = countOccurrences(files, patterns);
-  const increases = findIncreases(counts, allowlist);
-  const blocked = findBlockedIncreases(increases, allowlist, scannedPaths);
-  if (blocked.length > 0 && !allowIncrease) {
-    console.error('Refusing to raise these allowlist counts:');
-    for (const increase of blocked) {
-      console.error(
-        `${increase.path}  ${increase.patternId} ${String(increase.allowed)} -> ${String(increase.found)}`,
-      );
-    }
-    console.error(
-      'Fix the code, rename the file, or pass --allow-increase when the match is intentional.',
-    );
-    return 1;
-  }
-  // Write beside the allowlist and rename, so an interrupted run never leaves a half file.
-  const temporaryPath = `${allowlistPath}.tmp`;
-  writeFileSync(temporaryPath, `${JSON.stringify(counts, null, 2)}\n`);
-  renameSync(temporaryPath, allowlistPath);
-  const total = Object.values(counts).reduce(
-    (sum, byPattern) => sum + Object.values(byPattern).reduce((inner, count) => inner + count, 0),
-    0,
-  );
-  console.log(
-    `Allowlist updated: ${String(total)} occurrence(s) in ${String(Object.keys(counts).length)} file(s).`,
-  );
-  return 0;
+  return updateAllowlist({ files, patterns, allowlist }, allowIncrease);
 };
 
 if (import.meta.main) {
