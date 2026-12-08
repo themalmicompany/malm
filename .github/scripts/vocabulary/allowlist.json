@@ -318,12 +318,19 @@
     "judge": 1
   },
   "apps/cli/src/error-codes.ts": {
+    "helm": 3,
     "judge": 5,
     "judge-constant": 6,
     "judge-type": 1
   },
   "apps/cli/src/server/image-build.test.ts": {
     "run-id": 6
+  },
+  "apps/cli/src/server/lifecycle.ts": {
+    "helm": 9
+  },
+  "apps/cli/src/server/operations.ts": {
+    "helm": 1
   },
   "apps/evals/build.ts": {
     "judge": 1

@@ -280,3 +280,16 @@ test('the message names the file, line, word, replacement and the glossary', () 
   );
   expect(formatViolation(violation)).toBe('apps/api/src/example.ts  run-id: 0 allowed, 1 found');
 });
+
+test('Helm in a CLI user-facing string fails; comments, tests and other apps do not', () => {
+  const text = "// Helm key\nconst message = 'Helm could not install.';\n";
+  const helm = (path: string) =>
+    findViolations([file(path, text)], patterns, {}).flatMap((violation) =>
+      violation.matches.map((match) => [match.path, match.line, match.patternId]),
+    );
+  expect(helm('apps/cli/src/server/lifecycle.ts')).toStrictEqual([
+    ['apps/cli/src/server/lifecycle.ts', 2, 'helm'],
+  ]);
+  expect(helm('apps/cli/src/server/lifecycle.test.ts')).toStrictEqual([]);
+  expect(helm('infra/images/local-runtime-images.ts')).toStrictEqual([]);
+});
