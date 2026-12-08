@@ -8,7 +8,7 @@ import { controllerKubectl } from '../control.ts';
 import { saveControllerFact } from '../state.ts';
 import { createComputeResource } from './compute-access.ts';
 import { ChildPodError } from './child-access.ts';
-import type { PreparationPodBudget } from './child-pod-manifests.ts';
+import type { PreparationPodBudget } from './preparation-pod-manifests.ts';
 import { preparationPodTarget } from './child-pod-names.ts';
 import type { PreparationPod } from './child-pod-names.ts';
 import { readyPodPlacement, verifyChildNodePids } from './child-pod-placement.ts';

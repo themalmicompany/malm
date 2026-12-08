@@ -1,6 +1,16 @@
 import type { ExecutionControllerConfig } from '../config.schema.ts';
-import { childServiceAccountMount, preparationPodResources } from './child-pod-manifests.ts';
-import type { PreparationPodBudget } from './child-pod-manifests.ts';
+import { childServiceAccountMount } from './child-pod-manifests.ts';
+
+export type PreparationPodBudget = { cpuMillis: number; memoryMiB: number; diskMiB: number };
+
+export const preparationPodResources = (budget: PreparationPodBudget) => {
+  const grant = {
+    cpu: `${String(budget.cpuMillis)}m`,
+    memory: `${String(budget.memoryMiB)}Mi`,
+    'ephemeral-storage': `${String(budget.diskMiB)}Mi`,
+  };
+  return { requests: grant, limits: grant };
+};
 
 type PreparationPodInput = PreparationPodBudget & {
   image: string;

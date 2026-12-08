@@ -8,7 +8,7 @@ import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { createComputeResource } from './compute-access.ts';
 import { ChildPodError, deleteOwnedResource } from './child-access.ts';
 import { observeChildCreate } from './child-host-proof.ts';
-import type { PreparationPodBudget } from './child-pod-manifests.ts';
+import type { PreparationPodBudget } from './preparation-pod-manifests.ts';
 import {
   preparationBuilderImage,
   preparationBuilderJournal,

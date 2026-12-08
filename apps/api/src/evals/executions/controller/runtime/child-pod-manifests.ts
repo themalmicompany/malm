@@ -174,17 +174,6 @@ export const childPodSpec = (input: ChildPodSpecInput) => {
   };
 };
 
-export type PreparationPodBudget = { cpuMillis: number; memoryMiB: number; diskMiB: number };
-
-export const preparationPodResources = (budget: PreparationPodBudget) => {
-  const grant = {
-    cpu: `${String(budget.cpuMillis)}m`,
-    memory: `${String(budget.memoryMiB)}Mi`,
-    'ephemeral-storage': `${String(budget.diskMiB)}Mi`,
-  };
-  return { requests: grant, limits: grant };
-};
-
 export const inspectorEgressRule = (address: string | undefined) => {
   if (!address || isIP(address) !== 4) {
     throw new ChildPodError(
