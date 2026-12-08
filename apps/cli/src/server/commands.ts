@@ -1,9 +1,9 @@
 import type { Command } from 'commander';
 import { CliError } from '../errors.ts';
-import { printProgress, printResult, shellArgument, type OutputMode } from '../presentation.ts';
+import { printProgress, printResult, type OutputMode } from '../presentation.ts';
 import { serverDown, serverUp, type ServerPhase } from './lifecycle.ts';
 import { serverLogs, serverReset, serverStatus } from './operations.ts';
-import type { ServerStatus } from './server.schema.ts';
+import { serverStatusView } from './status-output.ts';
 
 /** Server phases take minutes; a --json run still gets one plain line per phase on stderr. */
 const serverProgress = (mode: OutputMode, message: string): void => {
@@ -41,22 +41,7 @@ const logTarget = (value: string): LogTarget => {
   });
 };
 
-const clusterField = (cluster: { exists: boolean; owned: boolean; running: boolean }): string => {
-  if (!cluster.exists) {
-    return 'not created';
-  }
-  if (!cluster.owned) {
-    return 'exists but not owned by this CLI';
-  }
-  return cluster.running ? 'running (owned)' : 'stopped (owned)';
-};
-
-export const registerServerCommands = (
-  program: Command,
-  mode: () => OutputMode,
-  packageRoot: string,
-): void => {
-  const server = program.command('server').description('Run a local Malm server on Docker/k3d');
+const registerUp = (server: Command, mode: () => OutputMode, packageRoot: string): void => {
   const up = server
     .command('up')
     .description('Build, install and expose a local Malm server on 127.0.0.1')
@@ -119,6 +104,9 @@ export const registerServerCommands = (
         });
       },
     );
+};
+
+const registerDown = (server: Command, mode: () => OutputMode): void => {
   server
     .command('down')
     .description('Delete the local Malm server resources this CLI created')
@@ -146,91 +134,22 @@ export const registerServerCommands = (
             : { next: imagesKeptNote }),
       });
     });
-  const readinessFields = (
-    readiness: NonNullable<ServerStatus['readiness']>,
-  ): Array<readonly [string, string]> => {
-    const next = (argv: string[] | null) =>
-      argv ? `, next: ${argv.map(shellArgument).join(' ')}` : '';
-    const { admin_created: admin, trials_enabled: trials, node_image: node } = readiness;
-    return [
-      ['Admin', `${admin.ready ? 'created' : 'not created'}${next(admin.next)}`],
-      [
-        'Trials',
-        `${trials.ready ? 'enabled' : `off (${trials.reason ?? 'unknown'}: set a provider key or pass --claude-plan)`}${next(trials.next)}`,
-      ],
-      ['Nodes', `image ${node.image}, AppArmor ${node.apparmor}${next(node.next)}`],
-      [
-        'Claude plan',
-        `${readiness.claude_plan.connected ? 'connected' : 'not connected'}${next(readiness.claude_plan.next)}`,
-      ],
-    ];
-  };
+};
+
+const registerStatus = (server: Command, mode: () => OutputMode): void => {
   server
     .command('status')
     .description('Report the local server, release, pods, API reachability and trial readiness')
     .action(async () => {
       const result = await serverStatus();
-      const running = result.cluster.running && result.release !== null;
-      const fields: Array<readonly [string, string]> = [
-        [
-          'State',
-          result.state.exists
-            ? `${result.state.phase} (port ${String(result.state.port)})`
-            : 'no record',
-        ],
-        ['Runtime', result.runtime ?? 'none'],
-        ['Cluster', clusterField(result.cluster)],
-        [
-          'Release',
-          result.release
-            ? `${result.release.status} (revision ${String(result.release.revision)})`
-            : 'not installed',
-        ],
-        [
-          'Pods',
-          result.pods.length
-            ? result.pods
-                .map(
-                  (pod) =>
-                    `${pod.name}  ${pod.ready}  ${pod.phase}  ${String(pod.restarts)} restarts`,
-                )
-                .join('\n')
-            : 'none',
-        ],
-        [
-          'API',
-          result.api.origin
-            ? `${result.api.origin} ${result.api.reachable ? 'reachable' : 'unreachable'}`
-            : 'no recorded origin',
-        ],
-        ...(result.readiness ? readinessFields(result.readiness) : []),
-      ];
-      printResult(result, mode(), {
-        title: running ? 'Local Malm server is running' : 'No local Malm server is running',
-        ...(result.api.error
-          ? {
-              tone: 'warning' as const,
-              next: 'The API did not answer. Check that the malm-api pod is ready, then run malm server status again. If the cluster is unhealthy, run malm server up to resume it.',
-            }
-          : running
-            ? result.warnings
-              ? { tone: 'warning' as const, next: result.warnings.join('\n') }
-              : {}
-            : {
-                tone: 'info' as const,
-                next:
-                  result.cluster.exists && result.cluster.owned && !result.cluster.running
-                    ? 'Run malm server down, then malm server up, to recreate the stopped local cluster.'
-                    : result.state.exists && result.state.phase === 'in_progress'
-                      ? 'Run malm server reset --yes to finish an interrupted reset (it recreates the admin), or malm server up to finish an interrupted install.'
-                      : 'Run malm server up to create a local Malm server.',
-              }),
-        fields,
-      });
+      printResult(result, mode(), serverStatusView(result));
       if (result.api.error) {
         process.exitCode = 1;
       }
     });
+};
+
+const registerLogs = (server: Command): void => {
   server
     .command('logs')
     .description('Stream API, controller or trial pod logs')
@@ -246,6 +165,9 @@ export const registerServerCommands = (
         });
       },
     );
+};
+
+const registerReset = (server: Command, mode: () => OutputMode, packageRoot: string): void => {
   server
     .command('reset')
     .description('Wipe local Malm data and reinstall the server from the current images')
@@ -300,4 +222,17 @@ export const registerServerCommands = (
         });
       },
     );
+};
+
+export const registerServerCommands = (
+  program: Command,
+  mode: () => OutputMode,
+  packageRoot: string,
+): void => {
+  const server = program.command('server').description('Run a local Malm server on Docker/k3d');
+  registerUp(server, mode, packageRoot);
+  registerDown(server, mode);
+  registerStatus(server, mode);
+  registerLogs(server);
+  registerReset(server, mode, packageRoot);
 };

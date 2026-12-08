@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { controllerConfig } from './config.fixture.ts';
 import type * as FileSystem from 'node:fs/promises';
 import { join } from 'node:path';
@@ -72,7 +72,17 @@ const configFor = (runtimeSha256: string) =>
     CONTROLLER_RUNTIME_SHA256: runtimeSha256,
   });
 
+// The controller image runs the pinned Node; these tests run on any local Node 22.
+const localNode = process.versions.node;
+const runOnNode = (value: string) => {
+  Object.defineProperty(process.versions, 'node', { value, configurable: true });
+};
+afterEach(() => {
+  runOnNode(localNode);
+});
+
 beforeEach(() => {
+  runOnNode(manifestFor({}).node);
   vi.clearAllMocks();
   host.files.clear();
   host.directories.clear();
