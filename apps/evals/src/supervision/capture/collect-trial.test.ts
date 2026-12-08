@@ -267,7 +267,7 @@ describe.skipIf(process.platform !== 'linux')('trial checkpoint grades and resul
           basis: {
             task_execution_id: harborTrialId,
             task_outcome: 'failed',
-            evidence: { path: `judgments/${trialId}/evidence`, sha256: 'a'.repeat(64) },
+            evidence: { path: `frozen/${trialId}/evidence`, sha256: 'a'.repeat(64) },
             checks: null,
           },
         }),
