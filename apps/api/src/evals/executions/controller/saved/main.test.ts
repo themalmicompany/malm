@@ -27,6 +27,7 @@ const host = vi.hoisted(() => ({
   planControllerReviewer: vi.fn(),
   reportControllerError: vi.fn(),
   recoverUnstartedReviewer: vi.fn(),
+  discardExhaustedReviewer: vi.fn(),
 }));
 
 vi.mock('node:fs/promises', async () => {
@@ -43,6 +44,7 @@ vi.mock('../reviewers/runtime.ts', () => ({
   planControllerReviewer: host.planControllerReviewer,
   releaseSavedReviewer: vi.fn(),
   recoverUnstartedReviewer: host.recoverUnstartedReviewer,
+  discardExhaustedReviewer: host.discardExhaustedReviewer,
   stopSavedReviewer: vi.fn(),
   recoverSavedReviewer: vi.fn(),
 }));
@@ -492,22 +494,25 @@ test('an automatic review out of attempts closes its trial as failed and finishe
   );
 });
 
-test('an automatic review out of attempts stays open while its launched reviewer is held', async () => {
-  host.readControllerSavedWork.mockResolvedValue(
-    savedWork({
-      trials: [
-        {
-          ...queuedTrial,
-          reviewer: { placement_requested: true, launch_requested: true, release_proof: null },
-        },
-      ],
-    }),
+test('an automatic review out of attempts discards its held reviewer, then closes', async () => {
+  const reviewer = { placement_requested: true, launch_requested: true, release_proof: null };
+  host.readControllerSavedWork
+    .mockResolvedValueOnce(savedWork({ trials: [{ ...queuedTrial, reviewer }] }))
+    .mockResolvedValue(savedWork({ eligible: false }));
+  host.childHostProof.mockResolvedValue(stopProof);
+
+  await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(true);
+
+  expect(host.discardExhaustedReviewer).toHaveBeenCalledWith(
+    config,
+    expect.anything(),
+    scope,
+    queuedTrialId,
+    reviewer,
+    config,
   );
-
-  await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(false);
-
-  expect(host.closeControllerSavedGrade).not.toHaveBeenCalled();
-  expect(host.finishControllerSavedAction).not.toHaveBeenCalled();
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
 });
 
 test('a failed attempt discards a placed reviewer that was never launched', async () => {

@@ -67,6 +67,7 @@ import {
   releaseSavedReviewer,
   captureSavedReviewer,
   recoverUnstartedReviewer,
+  discardExhaustedReviewer,
 } from '../reviewers/runtime.ts';
 import { savedReviewerOwner } from './reviewer-owner.ts';
 import {
@@ -124,13 +125,35 @@ const savedTrialUnit =
 
 /**
  * Close an automatic review whose attempts ran out as failed, so its execution
- * can report. Returns false while a placed reviewer is still held.
+ * can report. Its held reviewer is stopped and discarded first: the review is
+ * abandoned, so there is no output to keep. Returns false if one is still held.
  */
-export const closeExhaustedAutomaticReview = (
+export const closeExhaustedAutomaticReview = async (
   config: ExecutionControllerConfig,
   pool: Database,
   action: z.infer<typeof controllerExecutionActionSchema>,
-) => settleWithoutRuntime(config, pool, action, savedTrialUnit(action));
+) => {
+  const work = await readControllerSavedWork(pool, action.scope, action.automatic_trial_id);
+  const held = work.trials.flatMap((trial) =>
+    trial.reviewer?.placement_requested && !trial.reviewer.release_proof
+      ? [{ trial: trial.trial_id, reviewer: trial.reviewer }]
+      : [],
+  );
+  if (held.length) {
+    const { runtime } = await pinnedControllerRuntime(config, action.artifact_sha256);
+    for (const { trial, reviewer } of held) {
+      await discardExhaustedReviewer(
+        runtime,
+        savedReviewerOwner(pool),
+        action.scope,
+        trial,
+        reviewer,
+        config,
+      );
+    }
+  }
+  return settleWithoutRuntime(config, pool, action, savedTrialUnit(action));
+};
 
 /** Saved actions preserve task evidence; recovery observes the original output without replay. */
 export const runControllerSaved = async (

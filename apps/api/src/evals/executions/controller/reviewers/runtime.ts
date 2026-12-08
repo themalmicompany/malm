@@ -346,6 +346,39 @@ export const recoverUnstartedReviewer = async (
   await owner.release(scope, trial, result);
 };
 
+/**
+ * An exhausted automatic review closes as failed, so its reviewer's output is
+ * abandoned: stop the pod and delete its workspace without an acknowledgement.
+ */
+export const discardExhaustedReviewer = async (
+  config: ExecutionControllerConfig,
+  owner: ReviewerOwner,
+  scope: Scope,
+  trial: string,
+  reviewer: Reviewer,
+  installed: ExecutionControllerConfig,
+) => {
+  if (reviewer.release_proof || !reviewer.placement_requested) {
+    return;
+  }
+  if (!reviewer.launch_requested || !reviewer.identity) {
+    await recoverUnstartedReviewer(config, owner, scope, trial, reviewer, installed);
+    return;
+  }
+  const result = kubernetesReleaseProofSchema.omit({ acknowledgement_sha256: true }).parse({
+    ...controllerNoStartCleanupSchema.parse(
+      await kubernetesControl(config, {
+        ...reviewer.operation,
+        operation: 'discard-unstarted',
+        identity: reviewer.identity,
+      }),
+    ),
+    identity: reviewer.identity,
+    observed_at: new Date().toISOString(),
+  });
+  await owner.release(scope, trial, result);
+};
+
 /** A read-only reader can be retried; the original model execution is never restarted. */
 export const captureSavedReviewer = async (
   config: ExecutionControllerConfig,
