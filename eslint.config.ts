@@ -310,14 +310,20 @@ export default tseslint.config(
   },
   {
     files: typescriptFiles,
-    ignores: [...testFiles, ...toolingTypeScriptFiles],
+    // canonical-json.ts owns parseJson, the one sanctioned JSON.parse call.
+    ignores: [
+      ...testFiles,
+      ...toolingTypeScriptFiles,
+      'packages/contracts/src/serialization/canonical-json.ts',
+    ],
     rules: {
       'no-restricted-properties': [
         'error',
         {
           object: 'JSON',
           property: 'parse',
-          message: 'Do not call JSON.parse directly. Parse JSON text through a Zod schema.',
+          message:
+            "Use parseJson(text) from '@malm/contracts', then parse the result with a domain Zod schema.",
         },
       ],
     },

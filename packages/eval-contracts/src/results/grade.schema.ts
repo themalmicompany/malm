@@ -158,5 +158,3 @@ export const gradeSchema = z
 
 export type CheckFinding = z.infer<typeof checkFindingSchema>;
 export type Grade = z.infer<typeof gradeSchema>;
-
-export default gradeSchema;

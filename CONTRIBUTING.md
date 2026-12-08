@@ -34,7 +34,8 @@ size limits) cannot be disabled inline, and every other `eslint-disable` needs a
 
 Source files keep to complexity 8, nesting depth 3, three parameters, 80 lines
 per function and 300 lines per file; tests may reach 500 lines. Source parses
-JSON through a Zod schema instead of calling `JSON.parse`, and selected
+JSON with `parseJson` from `@malm/contracts` and a domain Zod schema instead
+of calling `JSON.parse`, and selected
 `unicorn` rules prefer platform built-ins. Every rule is an error. `pnpm lint`
 checks the files changed since the merge base with `origin/main` (CI uses the
 pull request's base), so a file you touch must pass every rule, including

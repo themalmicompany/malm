@@ -101,5 +101,3 @@ export const runRecordSchema = z
 
 export type EvalRunRecord = z.infer<typeof runRecordSchema>;
 export type RunError = z.infer<typeof runErrorSchema>;
-
-export default runRecordSchema;

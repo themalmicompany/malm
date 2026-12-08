@@ -12,10 +12,12 @@ import {
   mtestScenarioSchema,
   evalScenarioObservationReadConnectionSchema,
 } from './eval-mtest.schema.ts';
+import { evalConfigIssues } from './eval-config-issues.schema.ts';
 
 export * from './eval-source.schema.ts';
 export * from './eval-requirements.ts';
 export * from './eval-mtest.schema.ts';
+export * from './eval-config-issues.schema.ts';
 
 export const evaluationCompanySchema = z
   .object({
@@ -155,134 +157,6 @@ const evalConfigBaseSchema = z
   })
   .strict();
 
-const evalConfigRefineInputSchema = z.object({
-  agents: z.array(z.object({ auth: z.object({ key_env: z.string() }) })),
-  env: z.record(z.string(), z.object({ kind: z.string() })).optional(),
-  settings: z.object({ repetitions: z.number() }),
-  interface: z.object({ kind: z.string(), commands: z.array(z.string()).optional() }),
-  source: z.object({ kind: z.string(), build: z.unknown().optional() }).optional(),
-  scenarios: z.array(
-    z.object({
-      id: z.string(),
-      requirements: z.array(z.unknown()).optional(),
-    }),
-  ),
-});
-
-const cliRequirementMatchSchema = z.object({
-  kind: z.literal('cli'),
-  match: z.object({ any_of: z.array(z.object({ prefix: z.array(z.string()) })) }),
-});
-
-/** Object-level rules shared by the authored, request and stored configuration. */
-export const evalConfigIssues = (rawConfig: unknown, context: z.RefinementCtx) => {
-  const parsedConfig = evalConfigRefineInputSchema.safeParse(rawConfig);
-  if (!parsedConfig.success) {
-    return;
-  }
-  const config = parsedConfig.data;
-  if (
-    !Number.isSafeInteger(
-      config.scenarios.length * config.agents.length * config.settings.repetitions,
-    )
-  ) {
-    context.addIssue({
-      code: 'custom',
-      path: ['settings', 'repetitions'],
-      message:
-        'Reduce scenarios × agents × settings.repetitions so the trial count fits a safe integer.',
-    });
-  }
-  const sourceRequired = config.interface.kind !== 'mcp-http';
-  if (sourceRequired && config.source === undefined) {
-    context.addIssue({
-      code: 'custom',
-      path: ['source'],
-      message:
-        config.interface.kind === 'cli'
-          ? 'CLI evaluations require source: declare the CLI package or executable.'
-          : config.interface.kind === 'plugin'
-            ? 'Plugin evaluations require source: declare a pinned npm package.'
-            : 'Stdio MCP requires a source so Malm can install its server in the evaluation runtime.',
-    });
-  }
-  if (
-    config.source?.kind === 'git-repository' &&
-    !config.source.build &&
-    config.interface.kind !== 'plugin'
-  ) {
-    context.addIssue({
-      code: 'custom',
-      path: ['source', 'build'],
-      message:
-        'Add source.build for this executable Git source, or declare interface.kind plugin to load packaged files.',
-    });
-  }
-  if (
-    config.interface.kind === 'plugin' &&
-    config.source &&
-    !['npm', 'git-repository'].includes(config.source.kind)
-  ) {
-    context.addIssue({
-      code: 'custom',
-      path: ['source'],
-      message: 'Change source.kind to git-repository or npm for a plugin interface.',
-    });
-  }
-  if (
-    config.interface.kind === 'plugin' &&
-    config.source?.kind === 'git-repository' &&
-    config.source.build
-  ) {
-    context.addIssue({
-      code: 'custom',
-      path: ['source', 'build'],
-      message: 'Remove source.build: plugin Git sources load packaged files without building.',
-    });
-  }
-  const ids = new Set<string>();
-  config.agents.forEach((agent, index) => {
-    const name = agent.auth.key_env;
-    const binding = config.env?.[name];
-    if (binding === undefined || binding.kind !== 'env') {
-      context.addIssue({
-        code: 'custom',
-        path: ['agents', index, 'auth'],
-        message: 'Declare this variable under env as an environment reference.',
-      });
-    }
-  });
-  config.scenarios.forEach((scenario, index) => {
-    if (config.interface.kind === 'plugin') {
-      const commands = config.interface.commands ?? [];
-      scenario.requirements?.forEach((requirement, requirementIndex) => {
-        const match = cliRequirementMatchSchema.safeParse(requirement);
-        if (
-          match.success &&
-          !match.data.match.any_of.some((alternative) =>
-            commands.includes(alternative.prefix[0] ?? ''),
-          )
-        ) {
-          context.addIssue({
-            code: 'custom',
-            path: ['scenarios', index, 'requirements', requirementIndex],
-            message:
-              'Declare plugin CLI requirement executables under interface.commands so their invocations can be recorded.',
-          });
-        }
-      });
-    }
-    if (ids.has(scenario.id)) {
-      context.addIssue({
-        code: 'custom',
-        path: ['scenarios', index, 'id'],
-        message: 'Duplicate scenario id. Give each scenario a unique id.',
-      });
-    }
-    ids.add(scenario.id);
-  });
-};
-
 export const evalConfigSchema = evalConfigBaseSchema.superRefine(evalConfigIssues);
 
 /** Internal Malm MTEST evaluations add observations to the public configuration. */
@@ -380,4 +254,3 @@ export const observationConnectionReference = (config: {
     }
     return [evalScenarioObservationReadConnectionSchema.parse(observation.read_connection)];
   });
-export default evalConfigSchema;

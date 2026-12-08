@@ -199,5 +199,3 @@ export const evaluationResultsArtifactSchema = z
   );
 
 export type EvaluationResultsArtifact = z.infer<typeof evaluationResultsArtifactSchema>;
-
-export default evaluationResultsArtifactSchema;

@@ -334,6 +334,7 @@ test('source parses JSON through Zod while tests may call JSON.parse', async () 
     'no-restricted-properties',
   ]);
   expect(await ruleIds('packages/os-compat/src/errors.test.ts')).toStrictEqual([]);
+  expect(await ruleIds('packages/contracts/src/serialization/canonical-json.ts')).toStrictEqual([]);
 });
 
 test('size limits cannot be disabled inline', async () => {

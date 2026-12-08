@@ -51,7 +51,10 @@ export const pushToolImage =
 export const contentImageTag = (imageId: string): string =>
   `sha-${imageId.slice('sha256:'.length, 19)}`;
 
-/** The API image's content tag; the controller and compute images use the same scheme. */
+/**
+ * The API image's content tag; the controller and compute images use the same scheme.
+ * @alias
+ */
 export const apiContentTag = contentImageTag;
 
 /** Every repository `malm server up` builds; `malm server down --remove-images` deletes their tags. */

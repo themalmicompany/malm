@@ -148,5 +148,3 @@ export const preparedEvalCandidateSchema = z.discriminatedUnion('kind', [
 
 export type PreparedEvalCandidate = z.infer<typeof preparedEvalCandidateSchema>;
 export type PreparedEvalRuntime = z.infer<typeof preparedEvalRuntimeSchema>;
-
-export default preparedEvalCandidateSchema;
