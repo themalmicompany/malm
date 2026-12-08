@@ -179,10 +179,6 @@ const listLocalImages = async (run: typeof runProcess): Promise<string[]> => {
     .filter((line) => localImageTagPattern.test(line));
 };
 
-/**
- * Delete the images `server up` built, by tag. An image Docker still needs
- * stays and is reported; the totals count only what is gone.
- */
 /** Docker's sizes by image ID for the references, which are the bytes a removal can free. */
 const imageSizes = async (run: typeof runProcess, references: string[]) => {
   const sizes = new Map<string, number>();

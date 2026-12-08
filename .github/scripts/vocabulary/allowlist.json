@@ -326,8 +326,14 @@
   "apps/cli/src/server/image-build.test.ts": {
     "run-id": 6
   },
-  "apps/cli/src/server/lifecycle.ts": {
-    "helm": 9
+  "apps/cli/src/server/lifecycle/install/bootstrap.ts": {
+    "helm": 4
+  },
+  "apps/cli/src/server/lifecycle/names.ts": {
+    "helm": 1
+  },
+  "apps/cli/src/server/lifecycle/tools.ts": {
+    "helm": 3
   },
   "apps/cli/src/server/operations.ts": {
     "helm": 1

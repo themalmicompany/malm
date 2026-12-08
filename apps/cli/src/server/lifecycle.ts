@@ -2,11 +2,7 @@ export { modelKeyMissingWarning } from './local-controller.ts';
 export { redactToolOutput, required, serverError } from './failures.ts';
 export { selectServerAdmin } from './lifecycle/admin.ts';
 export { assertRegistryIdentity, clusterOwned, containerStatus } from './lifecycle/docker.ts';
-export {
-  nodeHealthFormat,
-  requirePreparationPool,
-  verifyLocalTrialApparmor,
-} from './lifecycle/node-health.ts';
+export { requirePreparationPool } from './lifecycle/node-health.ts';
 export { chartPvcNames, removeLocalSignIn, serverDown } from './lifecycle/down.ts';
 export {
   localBootstrapPrerequisites,
