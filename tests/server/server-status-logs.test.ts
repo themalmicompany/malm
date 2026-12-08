@@ -263,7 +263,7 @@ describe('server logs', () => {
 
   test('streams api deployment logs with the default tail', async () => {
     const streamed = streamRecorder();
-    await serverLogs('api', undefined, {}, { stream: streamed.stream });
+    await serverLogs('api', {}, { stream: streamed.stream });
     expect(streamed.calls).toStrictEqual([
       [...logsKubectlBase(), 'logs', 'deploy/malm-api', '--tail', '200'],
     ]);
@@ -278,7 +278,6 @@ describe('server logs', () => {
     const streamed = streamRecorder();
     await serverLogs(
       'controller',
-      undefined,
       { tail: '50', follow: true },
       {
         run,
@@ -300,7 +299,7 @@ describe('server logs', () => {
     }));
     const streamed = streamRecorder();
     await expect(
-      serverLogs('controller', undefined, {}, { run, stream: streamed.stream }),
+      serverLogs('controller', {}, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'CONTROLLER_NOT_ENABLED' });
     expect(streamed.calls).toStrictEqual([]);
   });
@@ -309,7 +308,7 @@ describe('server logs', () => {
     const { calls, run } = runner();
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', 'x; rm -rf /', {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id: 'x; rm -rf /' }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'TRIAL_ID_INVALID' });
     expect(calls).toStrictEqual([]);
     expect(streamed.calls).toStrictEqual([]);
@@ -322,7 +321,7 @@ describe('server logs', () => {
     }));
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', id, {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'CONTROLLER_NOT_ENABLED' });
     expect(calls).toStrictEqual([
       [...kubectlBase(), 'get', 'deployment', 'malm-controller', '--output', 'json'],
@@ -333,27 +332,24 @@ describe('server logs', () => {
     const pod = `runtime-${id}`;
     const statusLine = `${pod}   Running\n`;
     const eventLine = '0s Normal Started pod/example\n';
+    const replies: Array<[string, string]> = [
+      ['deployment', controllerDeployment()],
+      ['pods', JSON.stringify({ items: [{ metadata: { name: pod } }] })],
+      ['pod', statusLine],
+      ['events', eventLine],
+    ];
     const { calls, run } = runner((argv) => {
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
-        return { stdout: controllerDeployment() };
-      }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
-        return { stdout: JSON.stringify({ items: [{ metadata: { name: pod } }] }) };
-      }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pod')) {
-        return { stdout: statusLine };
-      }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('events')) {
-        return { stdout: eventLine };
-      }
-      return {};
+      const reply =
+        argv.includes(kubectlImage) && argv.includes('get')
+          ? replies.find(([kind]) => argv.includes(kind))
+          : undefined;
+      return reply ? { stdout: reply[1] } : {};
     });
     const streamed = streamRecorder();
     const written: string[] = [];
     await serverLogs(
       'trial',
-      id,
-      {},
+      { id },
       {
         run,
         stream: streamed.stream,
@@ -404,8 +400,7 @@ describe('server logs', () => {
     const streamed = streamRecorder();
     await serverLogs(
       'trial',
-      pod,
-      {},
+      { id: pod },
       {
         run,
         stream: streamed.stream,
@@ -439,7 +434,7 @@ describe('server logs', () => {
     });
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', id, {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'TRIAL_POD_NOT_FOUND' });
     expect(streamed.calls).toStrictEqual([]);
   });
