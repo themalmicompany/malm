@@ -301,7 +301,6 @@ test('retrying logout removes the profile after a successful revoke and failed l
   expect(boundary.remove.mock.calls).toStrictEqual([[profileName()], [profileName()]]);
 });
 
-/** The origin `malm server up` publishes and records for the `local` profile. */
 test('login checks the credential store before the browser step', async () => {
   vi.stubEnv('MALM_API_KEY', undefined);
   boundary.probe.mockRejectedValue(cliErrors.credentialStoreUnavailable());

@@ -85,6 +85,7 @@ test('offline account continuations preserve resolved environment and explicit l
     ],
   ]);
 });
+/** The origin `malm server up` publishes and records for the `local` profile. */
 const localOrigin = 'http://127.0.0.1:3100';
 /** Write the `local` profile's server record under the test's temporary MALM_HOME. */
 const writeLocalServerRecord = async (): Promise<void> => {

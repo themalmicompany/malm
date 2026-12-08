@@ -77,6 +77,10 @@ export const builtInArgv = [
   '--org',
   id,
 ];
+/**
+ * A loopback API that accepts only unspent CLI access tokens, answering 401
+ * ORG_CLI_TOKEN_INVALID like the server does once a token's hour is over.
+ */
 export const withTokenServer = async (
   spent: Set<string>,
   work: (origin: string, seen: string[]) => Promise<void>,

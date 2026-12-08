@@ -152,10 +152,6 @@ test('an expiring built-in profile refreshes once and saves the new pair', async
   });
 });
 
-/**
- * A loopback API that accepts only unspent CLI access tokens, answering 401
- * ORG_CLI_TOKEN_INVALID like the server does once a token's hour is over.
- */
 test('a 401 ORG_CLI_TOKEN_INVALID on the identity check refreshes once and retries it', async () => {
   vi.stubEnv('MALM_API_KEY', undefined);
   vi.stubEnv('MALM_TRACEPARENT', undefined);
