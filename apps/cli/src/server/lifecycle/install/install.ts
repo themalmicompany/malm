@@ -95,7 +95,7 @@ const createFirstAdmin = async (context: InstallContext) => {
   if (!created.passwordSet) {
     return { admin: null, warnings: [], next: passwordNotShown };
   }
-  const signIn = await signInAsAdmin(serverOrigin(port), {
+  const signIn = await (context.dependencies.signIn ?? signInAsAdmin)(serverOrigin(port), {
     email: identity.email,
     password,
     organizationId: created.organization.id,

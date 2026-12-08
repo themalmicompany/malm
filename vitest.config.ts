@@ -2,7 +2,6 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    setupFiles: ['tests/support/server-sign-in.setup.ts'],
     include: [
       'eslint.config.test.ts',
       'tests/**/*.test.ts',

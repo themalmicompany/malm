@@ -76,8 +76,8 @@ const setPasswordLink = async (
  */
 const setInitialPassword = async (context: AuthContext, state: OwnerState, password: string) => {
   const accounts = await context.internalAdapter.findAccounts(state.user.id);
-  const passwordSet = !accounts.some((account) => account.providerId === 'credential');
-  if (passwordSet) {
+  const created = !accounts.some((account) => account.providerId === 'credential');
+  if (created) {
     await context.internalAdapter.linkAccount({
       userId: state.user.id,
       providerId: 'credential',
@@ -85,7 +85,7 @@ const setInitialPassword = async (context: AuthContext, state: OwnerState, passw
       password: await context.password.hash(password),
     });
   }
-  return { ...ownerOutput(state), passwordSet };
+  return { ...ownerOutput(state), passwordSet: created };
 };
 
 /** Refused before any row is written, so a bad password leaves no owner without a sign-in. */

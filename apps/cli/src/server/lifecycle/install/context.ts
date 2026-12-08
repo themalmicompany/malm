@@ -9,11 +9,14 @@ import type { runProcess } from '../../process.ts';
 import type { ServerState, serverUpOptionsSchema } from '../../server.schema.ts';
 import type { enginePlatformImages } from '../../server-images.ts';
 import type { ServerAdminIdentity } from '../admin.ts';
+import type { signInAsAdmin } from '../sign-in.ts';
 import type { verifyLocalTrialApparmor } from '../node-health.ts';
 import type { ServerPhase, ToolTarget } from '../names.ts';
 
 export type InstallDependencies = {
   run?: typeof runProcess;
+  /** Test-only override for the first admin's sign-in, which needs HTTP and the credential store. */
+  signIn?: typeof signInAsAdmin;
   portInUse?: (port: number) => Promise<boolean>;
   cwd?: string;
   progress?: (phase: ServerPhase) => void;

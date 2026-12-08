@@ -63,8 +63,6 @@ import {
   generatedSlug,
 } from './server.fixture.ts';
 
-vi.unmock('../../apps/cli/src/server/lifecycle/admin.ts');
-
 const boundary = vi.hoisted(() => ({
   remove: vi.fn(),
   list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),

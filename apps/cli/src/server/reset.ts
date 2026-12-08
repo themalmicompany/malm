@@ -19,6 +19,7 @@ import {
 } from './lifecycle.ts';
 import { hasProviderKey, readProviderKeys, type ModelProviderKeys } from './model-gateway.ts';
 import { runProcess } from './process.ts';
+import type { InstallDependencies } from './lifecycle/install/context.ts';
 import { releaseSource } from './server-images.ts';
 import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
 import { serverResetOptionsSchema, type ServerState } from './server.schema.ts';
@@ -29,6 +30,7 @@ const contentTagPattern = /^sha-[a-f0-9]{12}$/u;
 
 type ResetDependencies = {
   run?: typeof runProcess;
+  signIn?: InstallDependencies['signIn'];
   confirm?: () => Promise<boolean>;
   stdinIsTty?: boolean;
   packageRoot?: string;
@@ -185,6 +187,7 @@ const reinstall = (
     },
     {
       run,
+      ...(dependencies.signIn ? { signIn: dependencies.signIn } : {}),
       imageTag: plan.imageTag,
       providerKeys: plan.providerKeys,
       ...(dependencies.packageRoot ? { packageRoot: dependencies.packageRoot } : {}),
