@@ -19,7 +19,12 @@ afterEach(async () => {
 
 test('initialization installs the Skills under .agents/skills', async () => {
   await initializeEvaluation(packageRoot);
-  expect(await readdir(join(directory, '.agents/skills'))).toContain('malm-eval-setup');
+  expect((await readdir(join(directory, '.agents/skills'))).sort()).toStrictEqual([
+    '.malm-managed.json',
+    'malm-cli-management',
+    'malm-eval-setup',
+    'malm-evaluation',
+  ]);
 });
 
 // Project init resolves compatibility roots to [] (skill-lifecycle.ts), so Claude Code, OpenCode

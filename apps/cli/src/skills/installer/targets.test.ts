@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { resolveDestinations } from './targets.ts';
 
+// Pins the resolver only: skill-lifecycle.ts currently passes compatibility: [] for project installs (#66).
 test('project Skills install once under .agents with a compatibility root per agent', () => {
   expect(resolveDestinations({ scope: 'project', projectDir: '/work/app' })).toStrictEqual([
     {
