@@ -60,8 +60,10 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/tracked"
           cd "$RUNNER_TEMP/tracked"
           "$RUNNER_TEMP/gitleaks" dir . --no-banner --redact --exit-code 1
-      # Self-checks for the release guard scripts (fake skopeo and gh, no network).
+      # Every .github/scripts/test-*.sh self-check must run here or in another workflow.
       - run: |
+          .github/scripts/check-test-scripts-wired.sh
+          .github/scripts/test-release-guard.sh
           .github/scripts/test-image-tag-guard.sh
           .github/scripts/test-verify-release-environment.sh
       # rhysd/actionlint 1.7.12 via mirror.gcr.io (Docker Hub rate-limits CI), pinned by digest.
