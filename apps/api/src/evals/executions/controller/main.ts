@@ -31,7 +31,7 @@ import {
 } from './actions/ownership.ts';
 import { runControllerPreparation } from './preparation/main.ts';
 import { runControllerReport } from './report/main.ts';
-import { runControllerSaved } from './saved/main.ts';
+import { closeExhaustedAutomaticReview, runControllerSaved } from './saved/main.ts';
 import {
   automaticJudgeResources,
   claimAutomaticJudge,
@@ -189,6 +189,9 @@ const stop = () => {
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 const retryAfter = new Map<string, number>();
+/** Failed attempts per automatic review; reset by a controller restart. */
+const automaticReviewFailures = new Map<string, number>();
+const automaticReviewAttempts = 3;
 const active = new Map<string, Promise<void>>();
 const control = new Map<string, Promise<void>>();
 const scopes = new Map<
@@ -271,10 +274,19 @@ const metrics = await startMetricsServer(() => {
   return undefined;
 });
 const running = () => !shutdown.signal.aborted;
-const report = async (error: unknown, scope?: Parameters<typeof reportControllerError>[2]) => {
+const report = async (
+  error: unknown,
+  scope?: Parameters<typeof reportControllerError>[2],
+  trial?: string,
+) => {
   // The launch recorder already emitted this failure's one diagnostic.
   if (running() && !controllerLaunchFailureRecorded(error)) {
-    await reportControllerError(config, error, scope);
+    await reportControllerError(
+      config,
+      error,
+      trial && scope ? { ...scope, trial_id: trial } : scope,
+      trial ? 'controller_action_failed' : undefined,
+    );
   }
 };
 const start = (
@@ -595,12 +607,39 @@ const coordinate = async (session: DatabaseSession) => {
                 ? runControllerSaved(config, pool, store, action, shutdown.signal, concurrency)
                 : runControllerReport(config, pool, store, action, shutdown.signal)
           )
+            .then(() => {
+              automaticReviewFailures.delete(key);
+            })
             .catch(async (error: unknown) => {
               retryDelay = 10000;
+              await report(error, action.scope, reviewTrial ?? undefined);
               if (error instanceof ApiError && error.code === 'REVIEW_RECOVERY_REQUIRED') {
                 retryDelay = 3600000;
+              } else if (reviewTrial) {
+                const failures = (automaticReviewFailures.get(key) ?? 0) + 1;
+                automaticReviewFailures.set(key, failures);
+                if (failures >= automaticReviewAttempts) {
+                  // A re-claimed review is never eligible again, so more retries only repeat the failure.
+                  await closeExhaustedAutomaticReview(config, pool, action)
+                    .then((closed) => {
+                      if (closed) {
+                        automaticReviewFailures.delete(key);
+                        console.error(
+                          JSON.stringify({
+                            event: 'controller_automatic_review',
+                            state: 'failed',
+                            code: 'CONTROLLER_REVIEW_ATTEMPTS_EXHAUSTED',
+                            message: `The automatic review failed ${String(failures)} times and was closed as failed.`,
+                            execution_id: action.scope.execution_id,
+                            trial_id: reviewTrial,
+                            controller_id: action.scope.controller_id,
+                          }),
+                        );
+                      }
+                    })
+                    .catch((closeError: unknown) => report(closeError, action.scope, reviewTrial));
+                }
               }
-              await report(error, action.scope);
             })
             .finally(() => {
               parentActions.delete(key);

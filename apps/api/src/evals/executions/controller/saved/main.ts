@@ -93,7 +93,7 @@ const settleWithoutRuntime = async (
       (trial) => trial.reviewer?.placement_requested && !trial.reviewer.release_proof,
     )
   ) {
-    return;
+    return false;
   }
   for (const trial of work.trials) {
     await closeControllerSavedGrade(
@@ -111,7 +111,26 @@ const settleWithoutRuntime = async (
     ]),
   });
   await finishControllerSavedAction(pool, scope, stopped, action.automatic_trial_id);
+  return true;
 };
+
+const savedTrialUnit =
+  (action: z.infer<typeof controllerExecutionActionSchema>) => (trial: string) => {
+    const unit = controllerSavedIdentity(action).unit;
+    return action.resources.concurrency > 1
+      ? unit + '-' + sha256(Buffer.from(trial)).slice(0, 32)
+      : unit;
+  };
+
+/**
+ * Close an automatic review whose attempts ran out as failed, so its execution
+ * can report. Returns false while a placed reviewer is still held.
+ */
+export const closeExhaustedAutomaticReview = (
+  config: ExecutionControllerConfig,
+  pool: Database,
+  action: z.infer<typeof controllerExecutionActionSchema>,
+) => settleWithoutRuntime(config, pool, action, savedTrialUnit(action));
 
 /** Saved actions preserve task evidence; recovery observes the original output without replay. */
 export const runControllerSaved = async (
@@ -127,8 +146,7 @@ export const runControllerSaved = async (
   const root = join(config.CONTROLLER_STATE_DIRECTORY, 'saved', identity.id);
   const parentUnit = identity.unit;
   const parallel = action.resources.concurrency > 1;
-  const trialUnit = (trial: string) =>
-    parallel ? parentUnit + '-' + sha256(Buffer.from(trial)).slice(0, 32) : parentUnit;
+  const trialUnit = savedTrialUnit(action);
   let pinned: Awaited<ReturnType<typeof pinnedControllerRuntime>>;
   try {
     pinned = await pinnedControllerRuntime(config, action.artifact_sha256);
@@ -885,6 +903,29 @@ export const runControllerSaved = async (
           trial.trial_id,
           trial.reviewer,
         );
+      } else if (trial.reviewer?.placement_requested && !trial.reviewer.release_proof) {
+        // A placed reviewer that was never launched holds no evidence: discard it
+        // now instead of leaving it to its staging timeout.
+        try {
+          await recoverUnstartedReviewer(
+            runtime,
+            savedReviewerOwner(pool),
+            scope,
+            trial.trial_id,
+            trial.reviewer,
+            config,
+          );
+        } catch (cleanup) {
+          // Keep the attempt's own error; the next attempt retries this discard.
+          console.error(
+            JSON.stringify({
+              event: 'controller_reviewer_discard_failed',
+              execution_id: scope.execution_id,
+              trial_id: trial.trial_id,
+              ...(cleanup instanceof ApiError ? { code: cleanup.code } : {}),
+            }),
+          );
+        }
       }
     }
     throw error;
