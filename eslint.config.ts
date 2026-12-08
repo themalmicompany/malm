@@ -368,6 +368,9 @@ export default tseslint.config(
     rules: {
       ...vitest.configs.recommended.rules,
       'vitest/prefer-strict-equal': 'error',
+      // A skipped or unfinished test passes CI without checking anything: open a GitHub issue instead.
+      'vitest/no-disabled-tests': 'error',
+      'vitest/warn-todo': 'error',
       // Vitest accepts a failure message as the second expect argument.
       'vitest/valid-expect': ['error', { maxArgs: 2 }],
       // Request mocks and fake servers assert inside their handlers, outside test blocks.

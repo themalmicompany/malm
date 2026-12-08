@@ -347,3 +347,31 @@ test('size limits cannot be disabled inline', async () => {
     '@eslint-community/eslint-comments/no-restricted-disable',
   ]);
 });
+
+test('tests cannot be skipped, focused, left unfinished or run without an assertion', async () => {
+  const eslint = new ESLint({ flags: ['unstable_native_nodejs_ts_config'] });
+  const sources = [
+    "import { test } from 'vitest'; test.todo('later');",
+    "import { expect, test } from 'vitest'; test.skip('off', () => { expect(1).toBe(1); });",
+    "import { describe, expect, test } from 'vitest'; describe.skip('off', () => { test('a', () => { expect(1).toBe(1); }); });",
+    "import { expect, test } from 'vitest'; test.only('focus', () => { expect(1).toBe(1); });",
+    "import { test } from 'vitest'; test('nothing checked', () => { console.log('ran'); });",
+    "import { expect, test } from 'vitest'; test('checked', () => { expect(1).toBe(1); });",
+  ];
+  const violations = await Promise.all(
+    sources.map(async (source) => {
+      const [result] = await eslint.lintText(source, {
+        filePath: 'packages/os-compat/src/errors.test.ts',
+      });
+      return result.messages.map((message) => message.ruleId);
+    }),
+  );
+  expect(violations).toStrictEqual([
+    ['vitest/warn-todo'],
+    ['vitest/no-disabled-tests'],
+    ['vitest/no-disabled-tests'],
+    ['vitest/no-focused-tests'],
+    ['vitest/expect-expect'],
+    [],
+  ]);
+});
