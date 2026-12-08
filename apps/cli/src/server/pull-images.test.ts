@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { pullControllerImages } from './controller-images.ts';
-import { k3dImage, pushToolImage } from './images.ts';
-import { nodeImageListing, registryCreateBinds } from './registry.fixture.ts';
+import { pushToolImage } from './images.ts';
+import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';
 import type { ServerImages } from './server-images.schema.ts';
 import { readServerImages } from './server-images.ts';
@@ -46,68 +46,31 @@ const manifest: ServerImages = {
   commit: 'a'.repeat(40),
   platforms: { 'linux/amd64': platformImages('8'), 'linux/arm64': platformImages('9') },
 };
-const k3dKubeconfig = [
-  'apiVersion: v1',
-  'clusters:',
-  '- cluster:',
-  '    server: https://0.0.0.0:6445',
-  '  name: k3d-malm',
-  'contexts:',
-  '- context:',
-  '    cluster: k3d-malm',
-  '    user: admin@k3d-malm',
-  '  name: k3d-malm',
-  'current-context: k3d-malm',
-  'kind: Config',
-  'users:',
-  '- name: admin@k3d-malm',
-  '  user: {}',
-  '',
-].join('\n');
-const imageId = `sha256:${hex('a')}`;
-
 let home: string;
 let source: string;
 let packageRoot: string;
 
-const runner = (options: { engine?: string; copyDigest?: (source: string) => string } = {}) => {
-  const calls: string[][] = [];
-  const run = (argv: string[]) => {
-    calls.push(argv);
-    const command = argv.join(' ');
-    let stdout = '';
-    if (command === 'docker info --format {{.MemTotal}}') {
-      stdout = `${String(8 * 1024 ** 3)}\n`;
-    } else if (command === 'docker info --format {{.OSType}}/{{.Architecture}}') {
-      stdout = `${options.engine ?? 'linux/aarch64'}\n`;
-    } else if (argv.slice(0, 3).join(' ') === 'docker image inspect') {
-      stdout = `${imageId}\n`;
-    } else if (argv.includes(pushToolImage)) {
-      const origin = argv.find((argument) => argument.startsWith('docker://ghcr.io/')) ?? '';
-      stdout = `${(options.copyDigest ?? ((from) => from.slice(from.indexOf('@') + 1)))(origin)}\n`;
-    } else if (argv[0] === 'docker' && argv[1] === 'inspect') {
-      return Promise.resolve(
-        argv[3] === '{"id":{{json .Id}},"binds":{{json .HostConfig.Binds}}}'
-          ? {
-              code: 0,
-              stdout: JSON.stringify({ id: 'c'.repeat(64), binds: registryCreateBinds(calls) }),
-              stderr: '',
-            }
-          : {
-              code: 1,
-              stdout: '',
-              stderr: `Error response from daemon: No such container: ${argv.at(-1) ?? ''}`,
-            },
-      );
-    } else if (nodeImageListing(argv) !== undefined) {
-      stdout = nodeImageListing(argv) ?? '';
-    } else if (argv.includes(k3dImage) && argv.includes('kubeconfig')) {
-      stdout = k3dKubeconfig;
-    }
-    return Promise.resolve({ code: 0, stdout, stderr: '' });
-  };
-  return { calls, run };
+const osReply = (engine: string) => (argv: string[]) =>
+  argv.join(' ') === 'docker info --format {{.OSType}}/{{.Architecture}}'
+    ? { stdout: `${engine}\n` }
+    : undefined;
+
+const copyReply = (copyDigest: (source: string) => string) => (argv: string[]) => {
+  if (!argv.includes(pushToolImage)) {
+    return undefined;
+  }
+  const origin = argv.find((argument) => argument.startsWith('docker://ghcr.io/')) ?? '';
+  return { stdout: `${copyDigest(origin)}\n` };
 };
+
+const runner = (options: { engine?: string; copyDigest?: (source: string) => string } = {}) =>
+  serverRunner(
+    firstReply([
+      osReply(options.engine ?? 'linux/aarch64'),
+      copyReply(options.copyDigest ?? ((from) => from.slice(from.indexOf('@') + 1))),
+      engineReply(),
+    ]),
+  );
 
 const up = (
   dependencies: { run: ReturnType<typeof runner>['run']; packageRoot?: string },
