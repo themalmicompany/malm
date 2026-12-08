@@ -213,7 +213,7 @@ const inventory = Object.fromEntries(
 );
 const manifestText = `${JSON.stringify(
   {
-    // The image's Node, not the build machine's: esbuild targets node22 and bundles no packages.
+    // The image's Node, not the build machine's: esbuild targets node22.
     node: evaluationRuntimeNode,
     controller_stdio: true,
     analysis_sources: ['finalized', 'ready'],
