@@ -16,8 +16,9 @@ export const aiProvider = (value: string): AiProvider => {
   if (provider === undefined) {
     throw new CliError({
       code: 'INVALID_ARGUMENTS',
-      message: `Unknown AI provider "${value}".`,
-      hint: `Use one of: ${aiProviders.join(', ')}.`,
+      // The value is never echoed: it may be a key passed in place of the name.
+      message: `The AI provider must be one of: ${aiProviders.join(', ')}.`,
+      hint: 'Pass the provider name, such as malm ai-providers add anthropic, not the key.',
       exitCode: 2,
     });
   }
@@ -45,9 +46,11 @@ const readKeyFromEnv = (provider: AiProvider, fromEnv: string | true): string =>
   }
   const value = process.env[name]?.trim();
   if (!value) {
+    // Only the default name is shown: a passed name may itself be a key.
+    const variable = fromEnv === true ? `The ${name}` : 'The --from-env';
     throw invalidArguments(
-      `The ${name} environment variable is unset or empty.`,
-      `Export the ${providerLabels[provider]} API key as ${name}, then run this command again.`,
+      `${variable} environment variable is unset or empty.`,
+      `Export the ${providerLabels[provider]} API key as ${keyVariables[provider]}, then run malm ai-providers add ${provider} --from-env.`,
     );
   }
   return value;

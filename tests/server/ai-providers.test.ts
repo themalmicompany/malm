@@ -252,6 +252,21 @@ describe('malm ai-providers on a running local server', () => {
     expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
   });
 
+  test('never echoes a key passed in place of the provider or variable name', async () => {
+    await seedServer();
+    const { calls } = cluster();
+    const pastedKey = 'sk_fixture_pasted_key';
+
+    expect(await cli(['ai-providers', 'add', pastedKey])).toMatchObject({
+      error: { code: 'INVALID_ARGUMENTS' },
+    });
+    expect(await cli(['ai-providers', 'add', 'openai', '--from-env', pastedKey])).toMatchObject({
+      error: { code: 'INVALID_ARGUMENTS' },
+    });
+    expect(output.length).toBeGreaterThan(0);
+    expect([...calls.flat(), ...output].join('\n')).not.toContain(pastedKey);
+  });
+
   test('refuses another server origin without touching the cluster', async () => {
     await seedServer();
     const { calls } = cluster();
