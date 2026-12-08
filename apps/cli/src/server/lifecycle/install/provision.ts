@@ -65,17 +65,33 @@ const needsRuntimeSource = ({ released, existing, dependencies }: InstallContext
   (dependencies.imageTag === undefined ||
     existing?.controller_images?.runtime_catalog_sha256 === undefined);
 
+/** What the trial controller needs before any build: the preparation pool and the runtime source. */
+export const requireControllerPrerequisites = async (context: InstallContext) => {
+  if (context.clusterExists) {
+    await requirePreparationPool(context.run);
+  }
+  if (needsRuntimeSource(context)) {
+    await requireLocalRuntimeSource(context.source);
+  }
+};
+
 /** The model gateway this run installs, or undefined for a keyless install. */
 export const resolveGateway = async (context: InstallContext) => {
   const gatewayConfig = await readGatewayConfig(context);
-  if (context.clusterExists && gatewayConfig) {
-    await requirePreparationPool(context.run);
-  }
   assertControllerKeepsKey(context, gatewayConfig);
-  if (gatewayConfig !== undefined && needsRuntimeSource(context)) {
-    await requireLocalRuntimeSource(context.source);
+  if (gatewayConfig !== undefined) {
+    await requireControllerPrerequisites(context);
   }
   return gatewayConfig;
+};
+
+/** The AppArmor mode trial pods run with; an unavailable mode is logged, not fatal. */
+export const checkTrialApparmor = async ({ run, source, log }: InstallContext) => {
+  const apparmor = await verifyLocalTrialApparmor(run, source);
+  if (apparmor.mode === 'local-unavailable') {
+    log(apparmor.warning);
+  }
+  return apparmor;
 };
 
 /** Create or resume the cluster and registry, and check the trial AppArmor mode when keyed. */
@@ -107,10 +123,7 @@ export const provisionCluster = async (
     admin: context.admin,
     pki: pki.directory,
   });
-  const apparmor = gatewayConfig ? await verifyLocalTrialApparmor(run, source) : undefined;
-  if (apparmor?.mode === 'local-unavailable') {
-    context.log(apparmor.warning);
-  }
+  const apparmor = gatewayConfig ? await checkTrialApparmor(context) : undefined;
   return { record, apparmor };
 };
 

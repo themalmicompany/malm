@@ -6,7 +6,7 @@ import { serverLogs, serverReset, serverStatus } from './operations.ts';
 import { serverStatusView } from './status-output.ts';
 
 /** Server phases take minutes; a --json run still gets one plain line per phase on stderr. */
-const serverProgress = (mode: OutputMode, message: string): void => {
+export const serverProgress = (mode: OutputMode, message: string): void => {
   if (mode === 'json') {
     process.stderr.write(`${message}\n`);
   } else {
@@ -14,7 +14,7 @@ const serverProgress = (mode: OutputMode, message: string): void => {
   }
 };
 
-const phaseLines: Record<ServerPhase, string> = {
+export const phaseLines: Record<ServerPhase, string> = {
   preflight: 'Preflight: Docker, checkout and ports',
   build: 'Build: local images',
   cluster: 'Cluster: prepare the runtime',
