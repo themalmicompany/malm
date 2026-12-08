@@ -11,7 +11,7 @@ refuse_existing_tag() {
     exit 1
   fi
   # shortcut: matches skopeo's registry error text, revisit if it changes wording.
-  [[ $err == *'manifest unknown'* || $err == *'name unknown'* || $err == *'not found'* ]] || {
+  [[ $err == *'manifest unknown'* || $err == *'name unknown'* ]] || {
     echo "error: IMAGE_TAG_CHECK_FAILED: cannot confirm $ref is unpublished: $err" >&2
     exit 1
   }
