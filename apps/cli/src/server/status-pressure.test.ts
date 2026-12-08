@@ -74,4 +74,15 @@ describe('server status node pressure', () => {
     });
     expect(serverStatusView(status).next).toContain('DiskPressure');
   });
+
+  test('shows the warning when the cluster runs but the release is missing', async () => {
+    const status = await serverStatus({
+      run: (argv) =>
+        argv.includes('list')
+          ? Promise.resolve({ code: 0, stdout: '[]', stderr: '' })
+          : respond(nodes([['DiskPressure', 'True']]))(argv),
+      probe: () => Promise.resolve(200),
+    });
+    expect(serverStatusView(status).next).toContain('DiskPressure');
+  });
 });

@@ -64,8 +64,9 @@ describe('server status', () => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: releaseList };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
-        return { stdout: pods };
+      const kind = argv.includes(kubectlImage) && argv.includes('get') ? argv.at(-3) : undefined;
+      if (kind === 'pods' || kind === 'nodes') {
+        return { stdout: kind === 'pods' ? pods : JSON.stringify({ items: [] }) };
       }
       return runningServer(argv);
     };
@@ -88,6 +89,7 @@ describe('server status', () => {
       inspectContainer('k3d-malm-server-0', '{{index .Config.Labels "malm.io/owner"}}'),
       [...helmBase(), 'list', '--namespace', 'malm', '--output', 'json', '--all'],
       [...kubectlBase(), 'get', 'pods', '--output', 'json'],
+      [...kubectlBase(), 'get', 'nodes', '--output', 'json'],
     ]);
     expect(serverStatusSchema.parse(result)).toStrictEqual(result);
     expect(result).toStrictEqual({
@@ -216,8 +218,8 @@ describe('server status', () => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: pending };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
-        return { stdout: podJson([]) };
+      if (argv.includes(kubectlImage) && argv.includes('get')) {
+        return { stdout: argv.includes('nodes') ? JSON.stringify({ items: [] }) : podJson([]) };
       }
       return runningServer(argv);
     });

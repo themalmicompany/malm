@@ -79,7 +79,9 @@ const statusNext = (result: ServerStatus, running: boolean): Pick<HumanResult, '
       ].join('\n'),
     };
   }
-  return running ? runningNext(result) : { tone: 'info', next: notRunningNext(result) };
+  return running
+    ? runningNext(result)
+    : { tone: 'info', next: [notRunningNext(result), ...(result.warnings ?? [])].join('\n') };
 };
 
 /** The human view of `malm server status`. */
