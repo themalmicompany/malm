@@ -121,9 +121,11 @@ describe.skipIf(!dbUrl)(
 
     const recordedPreparationFacts = (
       fixture: Awaited<ReturnType<typeof preparationCommitFixture>>,
-      exit: { code: number | null } | null,
-      preparedImage = false,
-      transferred = false,
+      {
+        exit,
+        preparedImage = false,
+        transferred = false,
+      }: { exit: { code: number | null } | null; preparedImage?: boolean; transferred?: boolean },
     ) => {
       const facts = new Map<string, unknown>();
       facts.set('launch-requested.json', {
@@ -186,7 +188,11 @@ describe.skipIf(!dbUrl)(
       const fixture = await preparationCommitFixture();
       const state = await mkdtemp(join('/tmp', 'malm-rc-'));
       const controllerConfig = preparationRecoveryConfig(state);
-      const facts = recordedPreparationFacts(fixture, { code: 0 }, true, true);
+      const facts = recordedPreparationFacts(fixture, {
+        exit: { code: 0 },
+        preparedImage: true,
+        transferred: true,
+      });
       preparationBoundaries.pinnedRuntime.mockResolvedValue({
         runtime: controllerConfig,
         manifest: { files: {} },
@@ -203,18 +209,18 @@ describe.skipIf(!dbUrl)(
         return Promise.resolve({ code: 0, stdout: JSON.stringify(fixture.registry), stderr: '' });
       });
 
-      await runControllerPreparation(
-        controllerConfig,
-        controller,
-        createObjectStore({
+      await runControllerPreparation({
+        config: controllerConfig,
+        pool: controller,
+        store: createObjectStore({
           endpoint: 'http://127.0.0.1:8333',
           region: 'test',
           accessKeyId: 'fixture-access-key',
           secretAccessKey: 'fixture-storage-password',
         }),
-        preparationRecoveryAction(fixture),
-        new AbortController().signal,
-      );
+        action: preparationRecoveryAction(fixture),
+        signal: new AbortController().signal,
+      });
 
       // A crash after the image was published leaves an identical fact in place.
       const reSave = preparationBoundaries.saveFact.mock.calls.filter(
@@ -252,18 +258,18 @@ describe.skipIf(!dbUrl)(
       preparationBoundaries.recoverPod.mockClear();
       preparationBoundaries.runChild.mockClear();
       preparationBoundaries.saveFact.mockClear();
-      await runControllerPreparation(
-        controllerConfig,
-        controller,
-        createObjectStore({
+      await runControllerPreparation({
+        config: controllerConfig,
+        pool: controller,
+        store: createObjectStore({
           endpoint: 'http://127.0.0.1:8333',
           region: 'test',
           accessKeyId: 'fixture-access-key',
           secretAccessKey: 'fixture-storage-password',
         }),
-        preparationRecoveryAction(fixture),
-        new AbortController().signal,
-      );
+        action: preparationRecoveryAction(fixture),
+        signal: new AbortController().signal,
+      });
       expect(preparationBoundaries.pinnedRuntime).not.toHaveBeenCalled();
       expect(preparationBoundaries.recoverPod).not.toHaveBeenCalled();
       expect(preparationBoundaries.runChild).not.toHaveBeenCalled();
@@ -274,7 +280,7 @@ describe.skipIf(!dbUrl)(
       const fixture = await preparationCommitFixture();
       const state = await mkdtemp(join('/tmp', 'malm-rc-'));
       const controllerConfig = preparationRecoveryConfig(state);
-      const facts = recordedPreparationFacts(fixture, { code: 0 });
+      const facts = recordedPreparationFacts(fixture, { exit: { code: 0 } });
       const action = preparationRecoveryAction(fixture);
       // The finished action must retain the stored grant, not the action a
       // restart builds from its own clock.
@@ -317,18 +323,18 @@ describe.skipIf(!dbUrl)(
         stderr: '',
       });
 
-      await runControllerPreparation(
-        controllerConfig,
-        controller,
-        createObjectStore({
+      await runControllerPreparation({
+        config: controllerConfig,
+        pool: controller,
+        store: createObjectStore({
           endpoint: 'http://127.0.0.1:8333',
           region: 'test',
           accessKeyId: 'fixture-access-key',
           secretAccessKey: 'fixture-storage-password',
         }),
         action,
-        new AbortController().signal,
-      );
+        signal: new AbortController().signal,
+      });
 
       // The recorded UID closes as cancelled without verifying or publishing.
       expect(preparationBoundaries.runChild).not.toHaveBeenCalled();
@@ -370,7 +376,7 @@ describe.skipIf(!dbUrl)(
       const fixture = await preparationCommitFixture();
       const state = await mkdtemp(join('/tmp', 'malm-rc-'));
       const controllerConfig = preparationRecoveryConfig(state);
-      recordedPreparationFacts(fixture, null, false);
+      recordedPreparationFacts(fixture, { exit: null, preparedImage: false });
       preparationBoundaries.pinnedRuntime.mockResolvedValue({
         runtime: controllerConfig,
         manifest: { files: {} },
@@ -381,18 +387,18 @@ describe.skipIf(!dbUrl)(
       });
       preparationBoundaries.runChild.mockClear();
 
-      await runControllerPreparation(
-        controllerConfig,
-        controller,
-        createObjectStore({
+      await runControllerPreparation({
+        config: controllerConfig,
+        pool: controller,
+        store: createObjectStore({
           endpoint: 'http://127.0.0.1:8333',
           region: 'test',
           accessKeyId: 'fixture-access-key',
           secretAccessKey: 'fixture-storage-password',
         }),
-        preparationRecoveryAction(fixture),
-        new AbortController().signal,
-      );
+        action: preparationRecoveryAction(fixture),
+        signal: new AbortController().signal,
+      });
 
       const row = (
         await admin.execute(
