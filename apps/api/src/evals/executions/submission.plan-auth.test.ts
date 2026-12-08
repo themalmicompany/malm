@@ -34,17 +34,34 @@ const served = ['claude-sonnet-5-5'];
 
 test('a plan submission is refused while the local setting is off', () => {
   expect(
-    rejection(() => assertPlanAuthSubmission(plan, false, { agents: claude, scenarios }, served)),
+    rejection(() =>
+      assertPlanAuthSubmission({
+        body: plan,
+        localPlanSecrets: false,
+        config: { agents: claude, scenarios },
+        reviewModels: served,
+      }),
+    ),
   ).toStrictEqual('TRIAL_PLAN_UNSUPPORTED');
 });
 
 test('a plan submission is accepted on a local server with a Claude agent', () => {
-  expect(assertPlanAuthSubmission(plan, true, { agents: claude, scenarios }, [])).toStrictEqual(
-    true,
-  );
-  expect(assertPlanAuthSubmission({}, true, { agents: claude, scenarios }, [])).toStrictEqual(
-    false,
-  );
+  expect(
+    assertPlanAuthSubmission({
+      body: plan,
+      localPlanSecrets: true,
+      config: { agents: claude, scenarios },
+      reviewModels: [],
+    }),
+  ).toStrictEqual(true);
+  expect(
+    assertPlanAuthSubmission({
+      body: {},
+      localPlanSecrets: true,
+      config: { agents: claude, scenarios },
+      reviewModels: [],
+    }),
+  ).toStrictEqual(false);
 });
 
 test('the stored row carries only a plan flag, never a credential', () => {
@@ -64,11 +81,25 @@ test('plan auth needs a Claude agent but allows others beside it, repeated or no
     [codex, agent],
   ]) {
     // Concurrency 30 per agent: no cap may depend on a plan run.
-    expect(assertPlanAuthSubmission(plan, true, mixed(agents), served)).toStrictEqual(true);
+    expect(
+      assertPlanAuthSubmission({
+        body: plan,
+        localPlanSecrets: true,
+        config: mixed(agents),
+        reviewModels: served,
+      }),
+    ).toStrictEqual(true);
   }
   for (const agents of [[codex], [codex, opencode]]) {
     expect(
-      rejection(() => assertPlanAuthSubmission(plan, true, { agents, scenarios }, served)),
+      rejection(() =>
+        assertPlanAuthSubmission({
+          body: plan,
+          localPlanSecrets: true,
+          config: { agents, scenarios },
+          reviewModels: served,
+        }),
+      ),
     ).toStrictEqual('TRIAL_PLAN_UNSUPPORTED');
   }
 });
@@ -76,20 +107,46 @@ test('plan auth needs a Claude agent but allows others beside it, repeated or no
 test('reviewed expectations on plan auth run on any served review model', () => {
   const reviewed = [{ expectations: [{ id: 'a', text: 'b' }] }];
   const config = { agents: claude, scenarios: reviewed };
-  expect(rejection(() => assertPlanAuthSubmission(plan, true, config, []))).toStrictEqual(
-    'TRIAL_PLAN_REVIEW_UNSUPPORTED',
-  );
+  expect(
+    rejection(() =>
+      assertPlanAuthSubmission({
+        body: plan,
+        localPlanSecrets: true,
+        config: config,
+        reviewModels: [],
+      }),
+    ),
+  ).toStrictEqual('TRIAL_PLAN_REVIEW_UNSUPPORTED');
   for (const models of [['gpt-5.5'], ['deepseek-flash'], served, undefined]) {
-    expect(assertPlanAuthSubmission(plan, true, config, models)).toStrictEqual(true);
+    expect(
+      assertPlanAuthSubmission({
+        body: plan,
+        localPlanSecrets: true,
+        config: config,
+        reviewModels: models,
+      }),
+    ).toStrictEqual(true);
   }
-  expect(assertPlanAuthSubmission({}, true, config, [])).toStrictEqual(false);
+  expect(
+    assertPlanAuthSubmission({
+      body: {},
+      localPlanSecrets: true,
+      config: config,
+      reviewModels: [],
+    }),
+  ).toStrictEqual(false);
 });
 
 test('the refusal names the keys that add a review model', () => {
   const config = { agents: claude, scenarios: [{ expectations: [{ id: 'a', text: 'b' }] }] };
-  expect(() => assertPlanAuthSubmission(plan, true, config, [])).toThrow(
-    'malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set',
-  );
+  expect(() =>
+    assertPlanAuthSubmission({
+      body: plan,
+      localPlanSecrets: true,
+      config: config,
+      reviewModels: [],
+    }),
+  ).toThrow('malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set');
 });
 
 test('the stored row carries the reviewer resolved at submission', () => {

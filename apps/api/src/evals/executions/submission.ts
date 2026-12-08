@@ -26,16 +26,25 @@ import type { ObjectStore } from '@malm/object-storage';
 import type { z } from 'zod';
 import type { TenantTransaction } from '../database/client.ts';
 
+type SubmissionBody = z.infer<typeof executionSubmissionSchema>;
+type Definition = z.infer<typeof definitionRowSchema>;
+type InputRef = NonNullable<Definition['input_manifest']>;
+
 /** Accept plan auth only on a local server; it applies to the evaluation's Claude Code agents. */
-export const assertPlanAuthSubmission = (
-  body: Pick<z.infer<typeof executionSubmissionSchema>, 'auth'>,
-  localPlanSecrets: boolean,
+export const assertPlanAuthSubmission = ({
+  body,
+  localPlanSecrets,
+  config,
+  reviewModels,
+}: {
+  body: Pick<SubmissionBody, 'auth'>;
+  localPlanSecrets: boolean;
   config: {
     agents: readonly EvalAgent[];
     scenarios: readonly { expectations?: readonly unknown[] | undefined }[];
-  },
-  reviewModels: readonly string[] | undefined,
-): boolean => {
+  };
+  reviewModels: readonly string[] | undefined;
+}): boolean => {
   const planAuth = body.auth?.method === 'claude-plan';
   if (!planAuth) {
     return false;
@@ -65,34 +74,33 @@ export const assertPlanAuthSubmission = (
   return true;
 };
 
-/** Accept once in SQL before the transport sends a best-effort queue notice. */
-export const submitExecution = async (
-  tenant: TenantTransaction,
-  store: Pick<ObjectStore, 'verify' | 'readJson'>,
-  bucket: string,
-  orgId: string,
-  evaluationId: string,
-  body: z.infer<typeof executionSubmissionSchema>,
-  acceptedTrace?: string,
-  options: {
+export type SubmissionRequest = {
+  tenant: TenantTransaction;
+  store: Pick<ObjectStore, 'verify' | 'readJson'>;
+  bucket: string;
+  orgId: string;
+  evaluationId: string;
+  body: SubmissionBody;
+  acceptedTrace?: string | undefined;
+  options?: {
     localPlanSecrets?: boolean;
     executionModels?: readonly string[];
     reviewModels?: readonly string[];
-  } = {},
-) => {
-  const hash = canonicalJson(
+  };
+};
+
+const staleInputs = (message: string) => new ApiError(409, 'EVALUATION_INPUTS_STALE', message);
+
+const submissionHash = (body: SubmissionBody) =>
+  canonicalJson(
     toJsonValue({
       ...body,
       ...(body.trials ? { trials: [...body.trials].sort() } : {}),
     }),
   ).hash;
-  const replay = async () =>
-    tenant((client, org) => readInitialSubmissionReplay(client, org.id, body.request_id, hash));
-  const previous = await replay();
-  if (previous) {
-    return previous;
-  }
-  const definition = await tenant(async (client, org) => {
+
+const readDefinition = (tenant: TenantTransaction, evaluationId: string) =>
+  tenant(async (client, org) => {
     const result = await client
       .select({
         config: evaluations.config,
@@ -106,6 +114,8 @@ export const submitExecution = async (
     }
     return definitionRowSchema.parse(result[0]);
   });
+
+const requireSealedInputs = (definition: Definition, body: SubmissionBody): InputRef => {
   const ref = definition.input_manifest;
   if (
     !ref ||
@@ -113,29 +123,39 @@ export const submitExecution = async (
     definition.revision !== body.expected_revision ||
     ref.sha256 !== body.input_sha256
   ) {
-    throw new ApiError(
-      409,
-      'EVALUATION_INPUTS_STALE',
-      'Seal the current evaluation inputs before submission.',
-    );
+    throw staleInputs('Seal the current evaluation inputs before submission.');
   }
+  return ref;
+};
+
+const requireAdmissible = async (request: SubmissionRequest, definition: Definition) => {
+  const { tenant, body, options } = request;
   requireSupportedProfile(definition.config);
-  const planAuth = assertPlanAuthSubmission(
+  const planAuth = assertPlanAuthSubmission({
     body,
-    options.localPlanSecrets === true,
-    definition.config,
-    options.reviewModels,
-  );
+    localPlanSecrets: options?.localPlanSecrets === true,
+    config: definition.config,
+    reviewModels: options?.reviewModels,
+  });
   const { blockers: credentialBlockers } = await tenant((client) =>
     executionCredentialReadiness(client, definition.config),
   );
   const blockers = [
-    ...modelAccessBlockers(options.executionModels, definition.config),
+    ...modelAccessBlockers(options?.executionModels, definition.config),
     ...credentialBlockers,
   ];
   if (blockers[0]) {
     throw new ApiError(409, blockers[0].code, blockers[0].message);
   }
+  return planAuth;
+};
+
+const requireVerifiedManifest = async (
+  request: SubmissionRequest,
+  definition: Definition,
+  ref: InputRef,
+) => {
+  const { store, bucket, orgId, evaluationId, body } = request;
   await store.verify({ bucket, ...ref });
   const manifest = await store.readJson({ bucket, key: ref.key }, inputManifestSchema);
   if (
@@ -143,17 +163,19 @@ export const submitExecution = async (
     manifest.evaluation_id !== evaluationId ||
     manifest.revision !== body.expected_revision
   ) {
-    throw new ApiError(
-      409,
-      'EVALUATION_INPUTS_STALE',
-      'Input manifest does not match the evaluation.',
-    );
+    throw staleInputs('Input manifest does not match the evaluation.');
   }
   requireDeclaredSource(definition.config, manifest);
-  const id = randomUUID();
+};
+
+const selectTrials = (
+  id: string,
+  config: Definition['config'],
+  requested: SubmissionBody['trials'],
+) => {
   let selection: ReturnType<typeof sealTrialSelection>;
   try {
-    selection = sealTrialSelection(definition.config, body.trials);
+    selection = sealTrialSelection(config, requested);
   } catch {
     throw new ApiError(
       400,
@@ -164,7 +186,7 @@ export const submitExecution = async (
   const trials =
     selection.count > 64
       ? []
-      : trialSelectionBatch(id, definition.config, selection, 0, 64).map(
+      : trialSelectionBatch(id, config, selection, 0, 64).map(
           ({ trial_id, scenario_id, coding_agent_index, repetition, attempt }) => ({
             trial_id,
             scenario_id,
@@ -173,12 +195,24 @@ export const submitExecution = async (
             attempt,
           }),
         );
-  const trialCount = selection.count;
-  const reviewAgents = definition.config.agents.map(
-    (agent) =>
-      resolveReviewAgent(agent, options.reviewModels, planAuth && agent.kind === 'claude') ?? null,
-  );
-  const execution = await tenant(async (client, org, actor) => {
+  return { selection, trials };
+};
+
+type Admission = {
+  id: string;
+  hash: string;
+  definition: Definition;
+  ref: InputRef;
+  planAuth: boolean;
+  reviewAgents: (ReturnType<typeof resolveReviewAgent> | null)[];
+  selection: ReturnType<typeof sealTrialSelection>;
+  trials: ReturnType<typeof selectTrials>['trials'];
+};
+
+const insertAdmission = (request: SubmissionRequest, admission: Admission) => {
+  const { tenant, evaluationId, body, acceptedTrace } = request;
+  const { id, hash, definition, ref, planAuth, reviewAgents, selection, trials } = admission;
+  return tenant(async (client, org, actor) => {
     const result = await client
       .select({ revision: evaluations.revision, input_manifest: evaluations.inputs })
       .from(evaluations)
@@ -195,7 +229,7 @@ export const submitExecution = async (
       version.revision !== body.expected_revision ||
       version.input_manifest?.sha256 !== ref.sha256
     ) {
-      throw new ApiError(409, 'EVALUATION_INPUTS_STALE', 'Evaluation changed during verification.');
+      throw staleInputs('Evaluation changed during verification.');
     }
     const { blockers: changedCredentials } = await executionCredentialReadiness(
       client,
@@ -205,7 +239,7 @@ export const submitExecution = async (
       throw new ApiError(409, changedCredentials[0].code, changedCredentials[0].message);
     }
     const resources = executionResourcesSchema.parse(
-      executionResourcesFor(definition.config, trialCount),
+      executionResourcesFor(definition.config, selection.count),
     );
     const work = {
       request_id: body.request_id,
@@ -232,5 +266,36 @@ export const submitExecution = async (
         ${JSON.stringify(work)}::jsonb, ${JSON.stringify(resources)}::jsonb, ${hash})`);
     return recordAdmittedExecution(client, org.id, evaluationId, id);
   });
-  return execution;
+};
+
+/** Accept once in SQL before the transport sends a best-effort queue notice. */
+export const submitExecution = async (request: SubmissionRequest) => {
+  const { tenant, evaluationId, body, options } = request;
+  const hash = submissionHash(body);
+  const previous = await tenant((client, org) =>
+    readInitialSubmissionReplay(client, org.id, body.request_id, hash),
+  );
+  if (previous) {
+    return previous;
+  }
+  const definition = await readDefinition(tenant, evaluationId);
+  const ref = requireSealedInputs(definition, body);
+  const planAuth = await requireAdmissible(request, definition);
+  await requireVerifiedManifest(request, definition, ref);
+  const id = randomUUID();
+  const { selection, trials } = selectTrials(id, definition.config, body.trials);
+  const reviewAgents = definition.config.agents.map(
+    (agent) =>
+      resolveReviewAgent(agent, options?.reviewModels, planAuth && agent.kind === 'claude') ?? null,
+  );
+  return insertAdmission(request, {
+    id,
+    hash,
+    definition,
+    ref,
+    planAuth,
+    reviewAgents,
+    selection,
+    trials,
+  });
 };
