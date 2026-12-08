@@ -14,7 +14,8 @@ const source = fileURLToPath(new URL('../../../..', import.meta.url));
 const enabledPath = '/sys/module/apparmor/parameters/enabled';
 const profilesPath = '/sys/kernel/security/apparmor/profiles';
 const trialProfile = 'malm-kubernetes-trial-v1 (enforce)\n';
-const loaded = trialProfile + 'cri-containerd.apparmor.d (enforce)\n';
+const defaults = trialProfile + 'cri-containerd.apparmor.d (enforce)\n';
+const loaded = defaults + 'malm-buildkit-userns-v1 (unconfined)\n';
 const partial = 'malm-kubernetes-trial-v1-other (enforce)\n';
 const missing = {
   code: 1,
@@ -34,8 +35,8 @@ const detect = (
 ) =>
   detectTrialApparmor(
     (argv) => {
-      if (argv[1] === 'run') {
-        // A load that leaves the kernel state unchanged.
+      if (argv[1] === 'run' || argv[1] === 'build') {
+        // A loader build, or a load that leaves the kernel state unchanged.
         return Promise.resolve(success(''));
       }
       const index = argv[2] === nodes[0] ? 0 : 1;
@@ -60,7 +61,7 @@ const detect = (
 const expectedError = (unverified: string) => ({
   code: 'APPARMOR_FALLBACK_REFUSED',
   message:
-    'Could not verify enforcing malm-kubernetes-trial-v1 and cri-containerd.apparmor.d AppArmor profiles and a working parser on: ' +
+    'Could not verify enforcing malm-kubernetes-trial-v1 and cri-containerd.apparmor.d, loaded malm-buildkit-userns-v1 AppArmor profiles and a working parser on: ' +
     unverified +
     '.',
   hint: 'Nodes cannot change their image or kernel mounts after creation, so a cluster created with the stock k3s image (no AppArmor parser or host kernel mount) cannot load the profiles in place. If that is the cause, malm server down then malm server up recreates it, and deletes its database and stored files: back them up first. Otherwise check the node AppArmor status named above.',
@@ -98,6 +99,16 @@ test('refuses an enabled node without the enforcing default profile or parser', 
   ];
   expect(
     await detect(enabled, [success(trialProfile), success(loaded)]).catch(errorFields),
+  ).toStrictEqual(expectedError(nodes[0]));
+  // The builder profile must be loaded as unconfined; enforce would confine BuildKit to nothing.
+  expect(
+    await detect(enabled, [
+      success(loaded),
+      success(defaults + 'malm-buildkit-userns-v1 (enforce)\n'),
+    ]).catch(errorFields),
+  ).toStrictEqual(expectedError(nodes[1]));
+  expect(
+    await detect(enabled, [success(defaults), success(loaded)]).catch(errorFields),
   ).toStrictEqual(expectedError(nodes[0]));
   expect(
     await detect(
@@ -271,25 +282,33 @@ test('leaves the controller off and warns without a detected AppArmor mode', () 
 
 const profileDirectory = 'infra/kubernetes/trials/';
 
-/** Kernel stand-in: `apparmor_parser --replace` on stdin adds the named profile in enforce mode. */
+/** Kernel stand-in: `apparmor_parser --replace` on stdin adds the named profile in its flagged mode. */
 const kernel = (options: { failLoad?: boolean } = {}) => {
-  const profiles = new Set<string>();
+  const profiles = new Map<string, string>();
   const loads: string[] = [];
   const step = (argv: string[], runOptions: { input?: string } = {}) => {
+    if (argv[1] === 'build') {
+      loads.push('build');
+      return success('');
+    }
     if (argv[1] === 'run') {
       loads.push(argv.slice(1).join(' '));
       if (options.failLoad) {
         return { code: 1, stdout: '', stderr: 'permission denied' };
       }
-      const name = /^profile (\S+)|^\s*(malm-kubernetes-trial-v1)\b/m.exec(runOptions.input ?? '');
-      profiles.add(name?.[1] ?? name?.[2] ?? 'unknown');
+      const input = runOptions.input ?? '';
+      const name = /^profile (\S+)|^\s*(malm-kubernetes-trial-v1)\b/m.exec(input);
+      profiles.set(
+        name?.[1] ?? name?.[2] ?? 'unknown',
+        input.includes('flags=(unconfined)') ? 'unconfined' : 'enforce',
+      );
       return success('');
     }
     if (argv[4] === enabledPath) {
       return success('Y\n');
     }
     if (argv[4] === profilesPath) {
-      return success([...profiles].map((name) => `${name} (enforce)\n`).join(''));
+      return success([...profiles].map(([name, mode]) => `${name} (${mode})\n`).join(''));
     }
     return success('AppArmor parser');
   };
@@ -298,18 +317,19 @@ const kernel = (options: { failLoad?: boolean } = {}) => {
   return { loads, profiles, run };
 };
 
-test('loads both profiles on every node when none are loaded, then requires AppArmor', async () => {
+test('loads every profile on every node when none are loaded, then requires AppArmor', async () => {
   const host = kernel();
   await expect(detectTrialApparmor(host.run, nodes, source)).resolves.toBe('required');
   expect([...host.profiles].toSorted()).toStrictEqual([
-    'cri-containerd.apparmor.d',
-    'malm-kubernetes-trial-v1',
+    ['cri-containerd.apparmor.d', 'enforce'],
+    ['malm-buildkit-userns-v1', 'unconfined'],
+    ['malm-kubernetes-trial-v1', 'enforce'],
   ]);
-  // The nodes share one kernel, so only the first node loads.
-  expect(host.loads).toHaveLength(2);
-  expect(host.loads[0]).toBe(
-    'run --rm -i --privileged --volume /sys/kernel/security:/sys/kernel/security --entrypoint /sbin/apparmor_parser malm-local/k3s:apparmor --skip-cache --replace',
-  );
+  // The nodes share one kernel, so only the first node loads, after rebuilding the loader
+  // image so a cluster from an older Malm gets the AppArmor 4 parser.
+  const load =
+    'run --rm -i --privileged --volume /sys/kernel/security:/sys/kernel/security --entrypoint /sbin/apparmor_parser malm-local/k3s:apparmor --skip-cache --replace';
+  expect(host.loads).toStrictEqual(['build', load, load, load]);
 });
 
 test('rerun with the profiles already enforcing loads nothing', async () => {
@@ -343,5 +363,6 @@ test('loads the shipped profile files, not placeholders', async () => {
   expect(inputs).toStrictEqual([
     await readFile(source + '/' + profileDirectory + 'malm-kubernetes-trial-v1', 'utf8'),
     await readFile(source + '/' + profileDirectory + 'cri-containerd.apparmor.d', 'utf8'),
+    await readFile(source + '/' + profileDirectory + 'malm-buildkit-userns-v1', 'utf8'),
   ]);
 });

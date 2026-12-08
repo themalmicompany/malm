@@ -1,0 +1,9 @@
+# Preparation builder profile. The builder pod was Unconfined; this keeps it
+# unconfined and adds only user namespace creation, which Ubuntu 24.04 denies to
+# unconfined processes (kernel.apparmor_restrict_unprivileged_userns=1) and
+# rootless BuildKit (rootlesskit) needs. The userns rule needs AppArmor 4.
+abi <abi/4.0>,
+
+profile malm-buildkit-userns-v1 flags=(unconfined) {
+  userns,
+}

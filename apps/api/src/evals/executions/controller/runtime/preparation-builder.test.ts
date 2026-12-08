@@ -259,96 +259,103 @@ beforeEach(() => {
 });
 
 /** The builder manifest has no Secret, no token and only the pinned image. */
-test('the builder pod spec carries no credential and only the pinned rootless image', () => {
-  const intent = randomUUID();
-  expect(
-    preparationBuilderPodManifest({
-      image: builderImage,
-      preparationId: id,
-      intent,
-      name: builderName,
-      namespace: builderNamespace,
-      serviceAccountName: 'malm-preparation-builder',
-      diskMiB: 8192,
-      ...budget,
-    }),
-  ).toStrictEqual({
-    apiVersion: 'v1',
-    kind: 'Pod',
-    metadata: {
-      namespace: builderNamespace,
-      name: builderName,
-      labels: {
-        'malm.io/runtime-intent': intent,
-        'malm.io/runtime-name': builderName,
-        'malm.io/preparation-id': id,
-        'app.kubernetes.io/component': 'preparation-builder',
-      },
-    },
-    spec: {
-      restartPolicy: 'Never',
-      automountServiceAccountToken: false,
-      enableServiceLinks: false,
-      terminationGracePeriodSeconds: 5,
-      serviceAccountName: 'malm-preparation-builder',
-      securityContext: {
-        runAsNonRoot: true,
-        runAsUser: 1000,
-        runAsGroup: 1000,
-        fsGroup: 1000,
-        seccompProfile: { type: 'Unconfined' },
-        appArmorProfile: { type: 'Unconfined' },
-      },
-      containers: [
-        {
-          name: 'buildkitd',
-          image: builderImage,
-          args: [
-            '--oci-worker-no-process-sandbox',
-            '--addr',
-            'unix:///home/user/.local/share/buildkit/malm.sock',
-          ],
-          env: [
-            {
-              name: 'MALM_RUNTIME_POD_UID',
-              valueFrom: { fieldRef: { fieldPath: 'metadata.uid' } },
-            },
-            {
-              name: 'MALM_PREPARATION_BUILDER_ADDRESS',
-              value: 'unix:///home/user/.local/share/buildkit/malm.sock',
-            },
-          ],
-          readinessProbe: {
-            exec: {
-              command: [
-                '/usr/bin/buildctl',
-                '--addr',
-                'unix:///home/user/.local/share/buildkit/malm.sock',
-                'debug',
-                'workers',
-              ],
-            },
-            initialDelaySeconds: 5,
-            periodSeconds: 10,
-            timeoutSeconds: 5,
-          },
-          resources: {
-            requests: { cpu: '1750m', memory: '1536Mi', 'ephemeral-storage': '8192Mi' },
-            limits: { cpu: '1750m', memory: '1536Mi', 'ephemeral-storage': '8192Mi' },
-          },
-          volumeMounts: [
-            { name: 'buildkit', mountPath: '/home/user/.local/share/buildkit' },
-            { name: 'workspace', mountPath: '/builder' },
-          ],
+test.each([
+  ['required', { type: 'Localhost', localhostProfile: 'malm-buildkit-userns-v1' }],
+  ['local-unavailable', { type: 'Unconfined' }],
+] as const)(
+  'the %s builder pod spec carries no credential and only the pinned rootless image',
+  (apparmor, appArmorProfile) => {
+    const intent = randomUUID();
+    expect(
+      preparationBuilderPodManifest({
+        image: builderImage,
+        preparationId: id,
+        intent,
+        name: builderName,
+        namespace: builderNamespace,
+        serviceAccountName: 'malm-preparation-builder',
+        apparmor,
+        diskMiB: 8192,
+        ...budget,
+      }),
+    ).toStrictEqual({
+      apiVersion: 'v1',
+      kind: 'Pod',
+      metadata: {
+        namespace: builderNamespace,
+        name: builderName,
+        labels: {
+          'malm.io/runtime-intent': intent,
+          'malm.io/runtime-name': builderName,
+          'malm.io/preparation-id': id,
+          'app.kubernetes.io/component': 'preparation-builder',
         },
-      ],
-      volumes: [
-        { name: 'buildkit', emptyDir: { sizeLimit: '8192Mi' } },
-        { name: 'workspace', emptyDir: { sizeLimit: '8192Mi' } },
-      ],
-    },
-  });
-});
+      },
+      spec: {
+        restartPolicy: 'Never',
+        automountServiceAccountToken: false,
+        enableServiceLinks: false,
+        terminationGracePeriodSeconds: 5,
+        serviceAccountName: 'malm-preparation-builder',
+        securityContext: {
+          runAsNonRoot: true,
+          runAsUser: 1000,
+          runAsGroup: 1000,
+          fsGroup: 1000,
+          seccompProfile: { type: 'Unconfined' },
+          appArmorProfile,
+        },
+        containers: [
+          {
+            name: 'buildkitd',
+            image: builderImage,
+            args: [
+              '--oci-worker-no-process-sandbox',
+              '--addr',
+              'unix:///home/user/.local/share/buildkit/malm.sock',
+            ],
+            env: [
+              {
+                name: 'MALM_RUNTIME_POD_UID',
+                valueFrom: { fieldRef: { fieldPath: 'metadata.uid' } },
+              },
+              {
+                name: 'MALM_PREPARATION_BUILDER_ADDRESS',
+                value: 'unix:///home/user/.local/share/buildkit/malm.sock',
+              },
+            ],
+            readinessProbe: {
+              exec: {
+                command: [
+                  '/usr/bin/buildctl',
+                  '--addr',
+                  'unix:///home/user/.local/share/buildkit/malm.sock',
+                  'debug',
+                  'workers',
+                ],
+              },
+              initialDelaySeconds: 5,
+              periodSeconds: 10,
+              timeoutSeconds: 5,
+            },
+            resources: {
+              requests: { cpu: '1750m', memory: '1536Mi', 'ephemeral-storage': '8192Mi' },
+              limits: { cpu: '1750m', memory: '1536Mi', 'ephemeral-storage': '8192Mi' },
+            },
+            volumeMounts: [
+              { name: 'buildkit', mountPath: '/home/user/.local/share/buildkit' },
+              { name: 'workspace', mountPath: '/builder' },
+            ],
+          },
+        ],
+        volumes: [
+          { name: 'buildkit', emptyDir: { sizeLimit: '8192Mi' } },
+          { name: 'workspace', emptyDir: { sizeLimit: '8192Mi' } },
+        ],
+      },
+    });
+  },
+);
 
 test('the isolated builder pod exists before the coordinator pod is created', async () => {
   const pod = await prepare();

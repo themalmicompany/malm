@@ -35,6 +35,7 @@ export const buildCliArtifact = async (outputDirectory: string) => {
     'local-k3s-apparmor.Dockerfile',
     'malm-kubernetes-trial-v1',
     'cri-containerd.apparmor.d',
+    'malm-buildkit-userns-v1',
   ]) {
     await cp(join(root, trials, file), join(output, trials, file));
   }
