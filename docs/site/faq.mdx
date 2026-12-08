@@ -24,8 +24,8 @@ sidebarTitle: 'FAQ'
 
 <AccordionGroup>
   <Accordion title="What do I need to run Malm?">
-    macOS or glibc Linux, Node.js 22.14+, Git, Docker with Buildx and 6 GiB of memory, and a model
-    key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`). See the
+    macOS or glibc Linux, Node.js 22.14+, Git, Docker with 6 GiB of memory, and a model key
+    (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`). See the
     [Quickstart](/getting-started).
   </Accordion>
   <Accordion title="Which agents can I test with?">
@@ -41,8 +41,8 @@ sidebarTitle: 'FAQ'
     Anthropic, OpenAI or DeepSeek key), never on the plan. See [Run an eval](/guides/run-an-eval).
   </Accordion>
   <Accordion title="How long does an eval take?">
-    The first `malm server up` takes the longest because it builds images. After that, a small eval
-    with a few trials usually finishes in minutes.
+    The first `malm server up` takes the longest because it downloads images. After that, a small
+    eval with a few trials usually finishes in minutes.
   </Accordion>
   <Accordion title="What does an eval cost?">
     Malm is free. You pay your model provider for the tokens the agents use. The preview

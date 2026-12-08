@@ -3,5 +3,42 @@ title: 'Changelog'
 description: 'Release notes for Malm.'
 ---
 
-Malm is pre-1.0 and has not made a public release yet. There are no public
-release notes to list.
+Malm is pre-1.0.
+
+## 0.1.1
+
+Makes the local server reliable: release images install by digest, the server survives reboots, and automatic reviews work.
+
+Before you upgrade:
+
+- Finish or cancel running executions first. `malm server up` refuses to change the controller while executions are active.
+- A cluster created before 0.1.1 needs `malm server down` and `malm server up` once if it doesn't come back after a host reboot. Clusters created with 0.1.1 keep their node address across reboots.
+
+**Server install**
+
+- `malm server up` pulls the release's server images by digest instead of building them.
+- If the host can't use AppArmor, the server starts anyway and prints a warning that explains what this means.
+- The API image import is verified on every node, and install fails fast with a clear error.
+- `malm server status` reports trial readiness.
+
+**Reliability**
+
+- The server node keeps its address across reboots. A restarting node is waited for, and deleting data is suggested only when the node can't recover.
+- Automatic reviews (scenarios with `expectations`) work on a local server again. They had failed since 0.1.0.
+- An automatic review that fails three times is closed as failed and releases its reviewer, so the execution can't hang.
+- The preparation builder has disk headroom, and a disk eviction is reported by name.
+- The reviewer's staging wait is bounded.
+
+**Setup**
+
+- `malm plan connect claude` runs `setup-token`, and `--claude-plan` skips the Anthropic key prompt.
+- Authorized OAuth connections pass the trial credential check.
+- `eval setup` can resume, and shell arguments are quoted only when needed.
+
+**Known limit**
+
+- At high concurrency on one machine, a run can hang. It was seen at concurrency 9 on 8 cores and 15 GB. Start with concurrency 3 or lower on a laptop.
+
+## 0.1.0
+
+The first public release: evaluations that show how AI agents use your CLI, MCP server, plugin or docs, with the evidence to prove it.
