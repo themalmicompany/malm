@@ -204,3 +204,18 @@ a documentation file. Reviewers should require this explanation and resolve stal
 instructions before approving the PR.
 
 Malm is maintained by Malm Wealth Oy. Contributions are accepted under the Apache License 2.0 (documentation under CC-BY-4.0); see the [README](README.md#license).
+
+## Releasing the CLI
+
+Only the release owner publishes. Release Please opens a release PR that bumps the version and changelog; the steps below run after it merges. `.github/workflows/release.yml` is the only publish path.
+
+1. **Before the release PR merges:** the `Release dry run` workflow (`release-dry-run.yml`) must be green. It packs and smoke-installs the tarball without publishing. The keyless real-server pre-release job (#78) is also a required step before the approval gate. Until #78 merges, `release.yml` has no such job.
+2. **Tag by hand.** After the release PR merges, create the `vX.Y.Z` tag on the Release Please commit on `main` and push it. The workflow only accepts an existing `v*.*.*` tag whose commit is on `main`.
+3. **Dispatch** `Release CLI` from `main` with the tag and the full 40-character commit SHA. It runs only on the canonical repository with `MALM_RELEASE_ENABLED=true`.
+4. **What the workflow does, in order:** resolve the tag to the commit and run `pnpm check`; confirm the `release` environment has exactly one required reviewer, `main` as its only deployment branch and no admin bypass; build and push the server images (it refuses to overwrite an existing `<version>-<arch>` tag, `IMAGE_TAG_EXISTS`); pack the CLI with `server-images.json`; then wait in the `release` environment for approval.
+5. **Approve** the `publish` job as the required reviewer. It re-checks that the tag still points at the approved commit, publishes to npm, verifies the published package and publishes the GitHub release.
+6. **Verify** with `npm view @malmhq/malm@X.Y.Z` and the GitHub release assets.
+
+**If a release fails or is rejected:** published image tags and npm versions are never overwritten or reused. If anything fails after the images are pushed, including a failed pre-release test, fix it on `main` and release the next patch version with a new tag. Do not delete or move the tag or re-run for the same version. Images pushed for an abandoned version stay unreferenced; nothing points at them until a package is published.
+
+npm publishing needs a trusted publisher configured for `@malmhq/malm` (repository `themalmicompany/malm`, workflow `release.yml`, environment `release`) in the npm package settings.
