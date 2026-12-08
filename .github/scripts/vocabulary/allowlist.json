@@ -85,8 +85,7 @@
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/main.ts": {
-    "judge": 2,
-    "judge-type": 6
+    "judge": 1
   },
   "apps/api/src/evals/executions/controller/materialization.ts": {
     "coding-agent": 1
@@ -114,6 +113,10 @@
   "apps/api/src/evals/executions/controller/observation.test.ts": {
     "coding-agent": 1,
     "runs-path": 1
+  },
+  "apps/api/src/evals/executions/controller/parent-claims.ts": {
+    "judge": 1,
+    "judge-type": 6
   },
   "apps/api/src/evals/executions/controller/preparation/builder.ts": {
     "coding-agent": 2
@@ -153,6 +156,10 @@
   "apps/api/src/evals/executions/controller/runtime/capacity.test.ts": {
     "coding-agent": 2
   },
+  "apps/api/src/evals/executions/controller/runtime/child-input.ts": {
+    "judge": 3,
+    "judge-type": 2
+  },
   "apps/api/src/evals/executions/controller/runtime/child-pod.test.ts": {
     "judge": 5
   },
@@ -166,8 +173,7 @@
     "judge": 2
   },
   "apps/api/src/evals/executions/controller/runtime/child.ts": {
-    "judge": 9,
-    "judge-type": 2
+    "judge": 4
   },
   "apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts": {
     "runs-path": 1
@@ -211,12 +217,21 @@
     "judge": 3,
     "judge-type": 3
   },
+  "apps/api/src/evals/executions/saved/accept.guards.ts": {
+    "judge": 1
+  },
+  "apps/api/src/evals/executions/saved/accept.plan.ts": {
+    "coding-agent": 1,
+    "judge": 6
+  },
+  "apps/api/src/evals/executions/saved/accept.reads.ts": {
+    "judge": 4
+  },
   "apps/api/src/evals/executions/saved/accept.test.ts": {
     "coding-agent": 6
   },
-  "apps/api/src/evals/executions/saved/accept.ts": {
-    "coding-agent": 1,
-    "judge": 12
+  "apps/api/src/evals/executions/saved/accept.types.ts": {
+    "judge": 1
   },
   "apps/api/src/evals/executions/saved/admission.ts": {
     "judge": 1
@@ -1003,9 +1018,14 @@
   "tests/flows/publication/flow.integration.test.ts": {
     "coding-agent": 3
   },
+  "tests/kubernetes/controller-capture.constants.fixture.ts": {
+    "coding-agent": 1
+  },
   "tests/kubernetes/controller-capture.integration.test.ts": {
-    "coding-agent": 4,
     "runs-path": 2
+  },
+  "tests/kubernetes/controller-capture.seed.fixture.ts": {
+    "coding-agent": 3
   },
   "tests/kubernetes/controller-observation-grading.integration.test.ts": {
     "coding-agent": 5,
