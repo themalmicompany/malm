@@ -7,25 +7,28 @@ import { evaluationParamsSchema } from '../../definitions/definitions.schema.ts'
 import { listExecutions } from '../history/list.ts';
 import { executionOnlyParamsSchema, readExecutionEvaluationId } from '../records.ts';
 import { cancelExecution, previewExecution, readExecution } from '../service.ts';
-import { submitExecution } from '../submission.ts';
+import { submitExecution, type SubmissionRequest } from '../submission.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { createObjectStore } from '@malm/object-storage';
 import type { evaluationRoutes } from '../../definitions/routes.ts';
 import { orgParamsSchema } from '../../../request-handling/request.schema.ts';
 
-export const executionRoutes = (
+type WithTenant = Parameters<typeof evaluationRoutes>[1];
+
+export type ExecutionRoutesContext = {
+  withTenant: WithTenant;
+  store: ReturnType<typeof createObjectStore>;
+  bucket: string;
+  traceparent?: (request: FastifyRequest) => string | undefined;
+  options?: SubmissionRequest['options'];
+};
+
+const root = '/v1/orgs/:orgId';
+
+const collectionRoutes = (
   api: FastifyInstance,
-  withTenant: Parameters<typeof evaluationRoutes>[1],
-  store: ReturnType<typeof createObjectStore>,
-  bucket: string,
-  traceparent?: (request: FastifyRequest) => string | undefined,
-  options: {
-    localPlanSecrets?: boolean;
-    executionModels?: readonly string[];
-    reviewModels?: readonly string[];
-  } = {},
+  { withTenant, store, bucket, traceparent, options = {} }: ExecutionRoutesContext,
 ) => {
-  const root = '/v1/orgs/:orgId';
   api.post(
     `${root}/evaluations/:evaluationId/executions/preview`,
     { config: { access: 'organization' } },
@@ -43,16 +46,16 @@ export const executionRoutes = (
   );
   api.post(`${root}/executions`, { config: { access: 'organization' } }, async (request, reply) => {
     const body = executionSubmissionSchema.parse(request.body);
-    const execution = await submitExecution(
-      (work) => withTenant(request, work),
+    const execution = await submitExecution({
+      tenant: (work) => withTenant(request, work),
       store,
       bucket,
-      orgParamsSchema.parse(request.params).orgId,
-      body.evaluation_id,
+      orgId: orgParamsSchema.parse(request.params).orgId,
+      evaluationId: body.evaluation_id,
       body,
-      traceparent?.(request),
+      acceptedTrace: traceparent?.(request),
       options,
-    );
+    });
     reply.code(202);
     return execution;
   });
@@ -62,6 +65,9 @@ export const executionRoutes = (
       listExecutions(client, org.id, query.evaluation_id, query),
     );
   });
+};
+
+const readRoutes = (api: FastifyInstance, withTenant: WithTenant) => {
   const executionParams = async (
     request: Parameters<typeof withTenant>[0],
   ): Promise<{ orgId: string; evaluationId: string; executionId: string }> => {
@@ -97,4 +103,9 @@ export const executionRoutes = (
       );
     },
   );
+};
+
+export const executionRoutes = (api: FastifyInstance, context: ExecutionRoutesContext) => {
+  collectionRoutes(api, context);
+  readRoutes(api, context.withTenant);
 };

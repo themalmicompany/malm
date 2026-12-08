@@ -59,14 +59,13 @@ test('a submission carries only the plan flag and rejects a credential field', (
 
 test('the submission route forwards the plan Secret setting', async () => {
   const api = Fastify();
-  executionRoutes(
-    api,
-    (_request, work) => work(tenantClient(), organization, { kind: 'api-key', id: 'fixture-key' }),
+  executionRoutes(api, {
+    withTenant: (_request, work) =>
+      work(tenantClient(), organization, { kind: 'api-key', id: 'fixture-key' }),
     store,
-    'fixture-bucket',
-    undefined,
-    { localPlanSecrets: true },
-  );
+    bucket: 'fixture-bucket',
+    options: { localPlanSecrets: true },
+  });
   await api.ready();
   service.submitExecution.mockResolvedValue({});
   try {
@@ -82,9 +81,9 @@ test('the submission route forwards the plan Secret setting', async () => {
       },
     });
     expect(response.statusCode).toBe(202);
-    expect(service.submitExecution.mock.calls.at(-1)?.[7]).toStrictEqual({
-      localPlanSecrets: true,
-    });
+    expect(service.submitExecution).toHaveBeenLastCalledWith(
+      expect.objectContaining({ options: { localPlanSecrets: true } }),
+    );
   } finally {
     await api.close();
   }
@@ -92,12 +91,12 @@ test('the submission route forwards the plan Secret setting', async () => {
 test('the single-execution route forwards each opt-in header independently', async () => {
   records.readExecutionEvaluationId.mockResolvedValue(evaluation);
   const api = Fastify();
-  executionRoutes(
-    api,
-    (_request, work) => work(tenantClient(), organization, { kind: 'api-key', id: 'fixture-key' }),
+  executionRoutes(api, {
+    withTenant: (_request, work) =>
+      work(tenantClient(), organization, { kind: 'api-key', id: 'fixture-key' }),
     store,
-    'fixture-bucket',
-  );
+    bucket: 'fixture-bucket',
+  });
   await api.ready();
   service.readExecution.mockResolvedValue({});
   try {

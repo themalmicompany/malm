@@ -11,7 +11,10 @@ import { connections } from '../../../apps/api/src/evals/database/tables/connect
 import { config } from '../../../apps/evals/src/execution/rerun.fixture.ts';
 import { executionPreviewSchema } from '@malm/eval-contracts';
 import { previewExecution } from '../../../apps/api/src/evals/executions/service.ts';
-import { submitExecution } from '../../../apps/api/src/evals/executions/submission.ts';
+import {
+  submitExecution,
+  type SubmissionRequest,
+} from '../../../apps/api/src/evals/executions/submission.ts';
 import { readTrialProgress } from '../../../apps/api/src/evals/executions/history/trials.ts';
 import {
   ApiError,
@@ -33,6 +36,13 @@ import { unusedBuiltIn } from '../../../apps/api/src/auth/built-in/unused.fixtur
 const id = (number: number) => `50000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 const org = id(1),
   evaluation = id(2);
+
+const submit = (
+  tenant: SubmissionRequest['tenant'],
+  store: SubmissionRequest['store'],
+  body: SubmissionRequest['body'],
+) =>
+  submitExecution({ tenant, store, bucket: 'private', orgId: org, evaluationId: evaluation, body });
 
 const expectedApiError = (status: number) => ({
   apiCode: status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMITED' : 'SERVICE_UNAVAILABLE',
@@ -73,7 +83,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       created_by_id: 'key_test',
     });
   });
-  const tenant: Parameters<typeof submitExecution>[0] = (work) =>
+  const tenant: SubmissionRequest['tenant'] = (work) =>
     inOrganization(
       api,
       { actor: { kind: 'api-key', id: 'key_test' }, org_id: org },
@@ -107,7 +117,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         savedConfig({ repetitions: 1, concurrency: 1 }),
       )}::jsonb WHERE id=${evaluation}::uuid`,
     );
-    const store: Parameters<typeof submitExecution>[1] = {
+    const store: SubmissionRequest['store'] = {
       verify: (input) => Promise.resolve(input),
       readJson: (_ref, schema) =>
         Promise.resolve(
@@ -131,7 +141,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       previewExecution(client, organization, { body: {}, evaluationId: evaluation }),
     );
     expect(preview.blockers).toStrictEqual([]);
-    const accepted = await submitExecution(tenant, store, 'private', org, evaluation, request);
+    const accepted = await submit(tenant, store, request);
     await admin.execute(
       sql`UPDATE malm.execution_states SET reserved_bytes=190000000,reserved_operations=1900 WHERE execution_id=${accepted.id}::uuid`,
     );
@@ -144,9 +154,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       readTrialProgress(client, org, evaluation, accepted.id),
     );
     expect(exhausted.admission_blocker).toBeUndefined();
-    expect(await submitExecution(tenant, store, 'private', org, evaluation, request)).toStrictEqual(
-      accepted,
-    );
+    expect(await submit(tenant, store, request)).toStrictEqual(accepted);
   });
 
   test('two concurrent resubmissions of one request return the same execution', async () => {
@@ -161,7 +169,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         savedConfig({ repetitions: 1, concurrency: 1 }),
       )}::jsonb WHERE id=${evaluation}::uuid`,
     );
-    const store: Parameters<typeof submitExecution>[1] = {
+    const store: SubmissionRequest['store'] = {
       verify: (input) => Promise.resolve(input),
       readJson: (_ref, schema) =>
         Promise.resolve(
@@ -182,8 +190,8 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       input_sha256: reference.sha256,
     };
     const [first, second] = await Promise.all([
-      submitExecution(tenant, store, 'private', org, evaluation, request),
-      submitExecution(tenant, store, 'private', org, evaluation, request),
+      submit(tenant, store, request),
+      submit(tenant, store, request),
     ]);
     expect(second).toStrictEqual(first);
     expect(
@@ -266,7 +274,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       profile: 1,
       resources: concurrency,
     });
-    const store: Parameters<typeof submitExecution>[1] = {
+    const store: SubmissionRequest['store'] = {
       verify: (input) => Promise.resolve(input),
       readJson: (_reference, schema) =>
         Promise.resolve(
@@ -280,7 +288,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
           }),
         ),
     };
-    const response = await submitExecution(tenant, store, 'private', org, evaluation, {
+    const response = await submit(tenant, store, {
       evaluation_id: evaluation,
       request_id: id(4),
       expected_revision: 1,
