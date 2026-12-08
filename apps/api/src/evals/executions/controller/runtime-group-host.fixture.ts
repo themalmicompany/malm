@@ -43,9 +43,7 @@ export const host: {
   controllerTargetCredentials: Mock<
     (config: unknown, pool: unknown, scope: ControllerScope) => Promise<unknown>
   >;
-  controllerModelCredential: Mock<
-    (config: unknown, pool: unknown, scope: ControllerScope) => Promise<unknown>
-  >;
+  controllerModelCredential: Mock<(request: { owner: ControllerScope }) => Promise<unknown>>;
   holdTrialFinalization: Mock<(...args: unknown[]) => Promise<void>>;
   markTrialUncertain: Mock<(...args: unknown[]) => Promise<void>>;
   renewTrialLease: Mock<(pool: unknown, scope: ControllerScope) => Promise<boolean>>;
