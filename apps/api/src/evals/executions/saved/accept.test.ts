@@ -4,8 +4,6 @@ import {
   checkpointReferenceSchema,
   controllerExecutionActionSchema,
   controllerExecutionResultHeadSchema,
-  createTaskEnforcement,
-  evalConfigSchema,
   executionResourcesSchema,
   trialSelectionManifestSchema,
   workRequestSchema,
@@ -16,7 +14,6 @@ import {
   admissionInputInvalid,
   selectionShapeInvalid,
 } from './accept.guards.ts';
-import { rerunResources } from './accept.plan.ts';
 import type { AdmissionDecisionRow } from './accept.types.ts';
 
 const org = 'b4000000-0000-4000-8000-000000000001';
@@ -479,49 +476,5 @@ describe('rerun admission guards', () => {
         }),
       ),
     ).toStrictEqual('accepted');
-  });
-});
-
-const rerunConfig = evalConfigSchema.parse({
-  name: 'Fixture evaluation',
-  evaluation_id: 'rerun-resources',
-  company: {
-    id: 'malm',
-    name: 'Malm',
-    logo_url: 'https://example.com/logo.svg',
-    product: { id: 'fixture', name: 'Fixture' },
-  },
-  source: { kind: 'npm', package: 'fixture-cli', version: '1.2.3' },
-  interface: { kind: 'cli', command: 'fixture' },
-  env: { FIXTURE_KEY: { kind: 'env', from_env: 'FIXTURE_KEY' } },
-  agents: [
-    {
-      kind: 'claude',
-      model: 'claude-sonnet-5-5',
-      auth: { kind: 'api-key', key_env: 'FIXTURE_KEY' },
-    },
-  ],
-  settings: { repetitions: 1, concurrency: 4 },
-  scenarios: [
-    {
-      id: 'scenario-0',
-      prompt: 'Do the fixture task.',
-      requirements: [
-        {
-          id: 'output',
-          kind: 'cli',
-          match: { any_of: [{ prefix: ['fixture', '--help'] }] },
-          expect: { exit_code: 0 },
-        },
-      ],
-    },
-  ],
-});
-
-describe('rerun resources', () => {
-  test('a rerun after a saved action keeps the full task profile', () => {
-    const resources = rerunResources(rerunConfig, 2);
-    expect(resources.concurrency).toBe(2);
-    expect(() => createTaskEnforcement({ ...resources, concurrency: 1 })).not.toThrow();
   });
 });

@@ -23,11 +23,6 @@ const savedResources = (action: SavedAction, selected: number) =>
     model_tokens: 0,
   });
 
-// A rerun launches task pods, so it takes the submit profile, not the saved-action profile
-// the current request may carry after grade, review or render.
-export const rerunResources = (config: AdmissionContext['row']['config'], selected: number) =>
-  executionResourcesSchema.parse(executionResourcesFor(config, selected));
-
 /** The next attempt of every selected trial, from the locked attempt it follows. */
 export const planRerun = (ctx: AdmissionContext): AdmissionPlan => {
   const { row, body, locked } = ctx;
@@ -48,7 +43,11 @@ export const planRerun = (ctx: AdmissionContext): AdmissionPlan => {
       repetition: attempt.repetition,
     };
   });
-  const resources = rerunResources(row.config, body.trials.length);
+  // A rerun launches task pods, so it takes the submit profile, not the saved-action profile
+  // the current request may carry after grade, review or render.
+  const resources = executionResourcesSchema.parse(
+    executionResourcesFor(row.config, body.trials.length),
+  );
   const work = workRequestSchema.parse({
     request_id: body.request_id,
     request_hash: ctx.hash,
