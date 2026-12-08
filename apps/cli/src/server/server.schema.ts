@@ -209,6 +209,8 @@ export const serverStatusSchema = z.strictObject({
 export type ServerStatus = z.infer<typeof serverStatusSchema>;
 
 export const serverLogsOptionsSchema = z.object({
+  /** The trial runtime id; `trialPodNameSchema` validates it for the trial target. */
+  id: z.string().optional(),
   tail: z.coerce.number().int().min(1).max(100000).default(200),
   follow: z.boolean().default(false),
 });
