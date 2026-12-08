@@ -1,6 +1,6 @@
 name: Real server
 
-# Pre-release check (FOUND-418): a fresh `malm server up` on a hosted runner, then setup, dry run
+# Pre-release check: a fresh `malm server up` on a hosted runner, then setup, dry run
 # and preparation for every canary interface kind, with no secrets and no model key. It never runs
 # on a pull request. `Release CLI` calls it before its approval gate; run it by hand to check a branch.
 # Add a test by adding a file to tests/acceptance/real-server/checks/, not by editing this workflow.

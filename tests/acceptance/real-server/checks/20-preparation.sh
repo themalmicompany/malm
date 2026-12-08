@@ -25,7 +25,7 @@ for name in $kinds; do
     stage=${seen%% *}
     case $stage in
       # The trials were requested or started, so preparation finished. A trial may already have
-      # failed on the placeholder key; only a recorded preparation failure counts against us.
+      # failed on the fake model's reply; only a recorded preparation failure counts against us.
       requested | running | stopping | finalizing | completed | failed)
         if [ "${seen#* }" = null ]; then actual=ready; else actual="$seen"; fi
         break ;;
