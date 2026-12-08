@@ -51,7 +51,7 @@ const devicePage: HtmlPage = {
           />
           <button type="submit" id="sign-in-button">Sign in</button>
         </form>
-        <p class="hint">Use the admin account's email and password. On a new local server, set the password through the one-time link malm server up printed.</p>
+        <p class="hint">Use your account's email and password. On a new local server, the admin sets the password through the one-time link malm server up printed.</p>
         <p class="hint">No account yet? Ask your organization admin for an invitation.</p>
       </section>
 

@@ -10,7 +10,7 @@ test.skipIf(!dbUrl)(
     const device = await fetchPage('/device');
     expect(device.html).toContain('id="sign-in-form"');
     expect(device.html).toContain(
-      "Use the admin account's email and password. On a new local server, set the password through the one-time link malm server up printed.",
+      "Use your account's email and password. On a new local server, the admin sets the password through the one-time link malm server up printed.",
     );
 
     const signIn = await fetchPage('/sign-in');
