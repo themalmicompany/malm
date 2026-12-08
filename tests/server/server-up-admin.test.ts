@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { printAdminPassword } from '../../apps/cli/src/server/commands.ts';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
@@ -115,19 +115,28 @@ describe('server up admin', () => {
     expect(await readServerApiKey()).toBe('malm_fixture-saved-key');
   });
 
-  test('a ready install that lost its key file gets a new key without a new password', async () => {
-    await seedState({
-      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
-    });
-    const { run } = runner((argv, calls) =>
-      isAdminExec(argv)
-        ? { stdout: `${JSON.stringify({ ...JSON.parse(adminLine), passwordSet: false })}\n` }
-        : defaultRespond(argv, calls),
-    );
-    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
-    expect(result.admin).toBeNull();
-    expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
-  });
+  test.each([
+    ['lost', undefined],
+    ['emptied', ''],
+  ])(
+    'a ready install that %s its key file gets a new key without a new password',
+    async (_, file) => {
+      await seedState({
+        admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+      });
+      if (file !== undefined) {
+        await writeFile(serverApiKeyPath(), file);
+      }
+      const { run } = runner((argv, calls) =>
+        isAdminExec(argv)
+          ? { stdout: `${JSON.stringify({ ...JSON.parse(adminLine), passwordSet: false })}\n` }
+          : defaultRespond(argv, calls),
+      );
+      const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+      expect(result.admin).toBeNull();
+      expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
+    },
+  );
 
   test('resumes an interrupted admin step without printing a password the admin already holds', async () => {
     await seedState({

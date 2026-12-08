@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
+import { apiKeySchema } from '../../../api-client/account.schema.ts';
 import { ApiHttpError, readIdentity } from '../../../api-client/client.ts';
 import { readServerApiKey, writeServerApiKey } from '../../api-key-file.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
@@ -82,10 +83,10 @@ const passwordNotShown = [
   'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
 ];
 
-/** False when there is no saved key or the server refuses it (expired, deleted, or a rebuilt database). */
+/** False when the saved key is missing, malformed, or refused (expired, deleted, or a rebuilt database). */
 const savedKeyAccepted = async (port: number) => {
   const key = await readServerApiKey();
-  if (key === undefined) {
+  if (key === undefined || !apiKeySchema.safeParse(key).success) {
     return false;
   }
   try {
