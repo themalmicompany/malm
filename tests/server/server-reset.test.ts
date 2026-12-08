@@ -44,10 +44,28 @@ useServerEnvironment();
 describe('server reset', () => {
   const imageTag = contentTag;
 
-  const resetRespond = (argv: string[]) => {
-    if (argv.includes(kubectlImage) && argv.some((arg) => arg.startsWith('jsonpath='))) {
+  const pvcList = [
+    'persistentvolumeclaim/malm-postgresql',
+    'persistentvolumeclaim/malm-redis',
+    'persistentvolumeclaim/malm-object-store',
+    '',
+  ].join('\n');
+
+  const resetKubectlReply = (argv: string[]) => {
+    if (argv.some((arg) => arg.startsWith('jsonpath='))) {
       return { stdout: `${apiImageRepository}:${imageTag}` };
     }
+    if (argv.includes('get') && argv.includes('pvc')) {
+      return { stdout: pvcList };
+    }
+    // Reset removes the namespace, so no namespace or connection keys Secret survives it.
+    if (argv.includes('get') && (argv.includes('namespace') || argv.includes('secret'))) {
+      return { stdout: '' };
+    }
+    return { stdout: `${adminLine}\n` };
+  };
+
+  const resetRespond = (argv: string[]) => {
     if (argv.includes(helmImage) && argv.includes('list')) {
       return {
         stdout: JSON.stringify([
@@ -55,27 +73,7 @@ describe('server reset', () => {
         ]),
       };
     }
-    if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pvc')) {
-      return {
-        stdout: [
-          'persistentvolumeclaim/malm-postgresql',
-          'persistentvolumeclaim/malm-redis',
-          'persistentvolumeclaim/malm-object-store',
-          '',
-        ].join('\n'),
-      };
-    }
-    if (argv.includes(kubectlImage)) {
-      if (argv.includes('get') && argv.includes('namespace')) {
-        return { stdout: '' };
-      }
-      // Reset removes the namespace, so no connection keys Secret survives it.
-      if (argv.includes('get') && argv.includes('secret')) {
-        return { stdout: '' };
-      }
-      return { stdout: `${adminLine}\n` };
-    }
-    return runningServer(argv);
+    return argv.includes(kubectlImage) ? resetKubectlReply(argv) : runningServer(argv);
   };
 
   const adminCommand = (admin: {
@@ -149,7 +147,7 @@ describe('server reset', () => {
   });
 
   test('refuses before confirming when no admin identity is recorded or given', async () => {
-    await seedState(3100, 'ready', null);
+    await seedState({ admin: null });
     const { calls, run } = runner(resetRespond);
     const confirm = vi.fn(() => Promise.resolve(true));
     await expect(serverReset({}, { run, stdinIsTty: true, confirm })).rejects.toMatchObject({
@@ -312,12 +310,7 @@ describe('server reset', () => {
   });
 
   test('falls back to the Deployment image tag for a record from an older CLI', async () => {
-    await seedState(
-      3100,
-      'ready',
-      { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
-      null,
-    );
+    await seedState({ imageTag: null });
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
     await serverReset({ source, yes: true }, { run });
@@ -331,11 +324,13 @@ describe('server reset', () => {
   });
 
   test('reuses the identity recorded by up when reset has no admin flags', async () => {
-    await seedState(3100, 'ready', {
-      email: 'reuse@example.com',
-      name: 'Rae User',
-      org: 'Reuse Org',
-      slug: 'reuse-org',
+    await seedState({
+      admin: {
+        email: 'reuse@example.com',
+        name: 'Rae User',
+        org: 'Reuse Org',
+        slug: 'reuse-org',
+      },
     });
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
@@ -361,10 +356,8 @@ describe('server reset', () => {
   });
 
   test('explicit admin flags override the recorded identity', async () => {
-    await seedState(3100, 'ready', {
-      email: 'old@example.com',
-      name: 'Old Admin',
-      org: 'Old Org',
+    await seedState({
+      admin: { email: 'old@example.com', name: 'Old Admin', org: 'Old Org' },
     });
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
