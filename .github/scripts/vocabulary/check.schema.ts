@@ -10,6 +10,8 @@ export const vocabularyPatternSchema = z.object({
   scope: z.enum(['all', 'code']).default('all'),
   // A dropped lowercase vendor prefix keeps the retained word lowercase (`clerkUserId` -> `userId`).
   lowercaseFirst: z.boolean().default(false),
+  // A pattern with `paths` applies only to files whose path matches one of these regular expressions.
+  paths: z.array(z.string()).optional(),
 });
 
 export const retiredSchema = z.array(vocabularyPatternSchema);

@@ -1,0 +1,11 @@
+# Core pods outrank trial and builder pods (default priority 0), so
+# node pressure evicts those first and the scheduler places core pods first.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ include "malm.fullname" . }}-core
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+value: 100000
+globalDefault: false
+description: Malm core pods (database, API, model gateway, controller).

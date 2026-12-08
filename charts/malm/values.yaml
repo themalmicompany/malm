@@ -54,6 +54,7 @@ postgresql:
     requests:
       cpu: 250m
       memory: 256Mi
+      ephemeral-storage: 512Mi
     limits:
       cpu: '1'
       memory: 768Mi
@@ -174,6 +175,7 @@ api:
     requests:
       cpu: 250m
       memory: 192Mi
+      ephemeral-storage: 128Mi
     limits:
       cpu: '1'
       memory: 384Mi
@@ -228,6 +230,7 @@ modelGateway:
     requests:
       cpu: 100m
       memory: 128Mi
+      ephemeral-storage: 128Mi
     limits:
       cpu: '1'
       memory: 512Mi
@@ -336,6 +339,7 @@ controller:
     requests:
       cpu: 250m
       memory: 512Mi
+      ephemeral-storage: 256Mi
     limits:
       cpu: '1'
       memory: 1Gi
