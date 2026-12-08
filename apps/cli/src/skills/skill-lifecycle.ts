@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { parseJson } from '@malm/contracts';
 import { homedir } from 'node:os';
@@ -22,6 +23,9 @@ import type { lifecycleResultSchema } from './skill-lifecycle.schema.ts';
 export type LifecycleResult = z.infer<typeof lifecycleResultSchema>;
 
 const sharedAgents = ['codex', 'claude', 'opencode', 'cursor'];
+export const hasManagedSkills = (projectDir: string): boolean =>
+  existsSync(join(projectDir, '.agents/skills/.malm-managed.json'));
+
 export const packageIdentity = async (
   packageRoot: string,
 ): Promise<z.infer<typeof packageIdentitySchema>> => {
