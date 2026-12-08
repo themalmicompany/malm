@@ -183,3 +183,20 @@ test.each([
     next: 'Set a valid model key and run malm server down and malm server up, or reconnect the Claude plan with malm plan connect claude --container-token. Retrying will not help.',
   });
 });
+
+test.each([
+  ['402', 'API Error: 402 Payment required'],
+  ['400', 'API Error: 400 Your credit balance is too low to access the Anthropic API.'],
+])('a Claude %s no-credit result keeps the provider text and stops retries', (status, text) => {
+  const cause = trialExecutionFailureCause({
+    exception: {
+      exception_type: 'UnknownApiError',
+      exception_message: `"is_error":true,"api_error_status":${status},"result":"${text}"`,
+    },
+  });
+  expect(cause).toStrictEqual({
+    code: 'MODEL_PROVIDER_CREDIT_EXHAUSTED',
+    message: `The model provider account has no credit left: "is_error":true,"api_error_status":${status},"result":"${text}"`,
+    next: 'Add credit to the provider account or use another key, then run the execution again. Retrying will not help.',
+  });
+});
