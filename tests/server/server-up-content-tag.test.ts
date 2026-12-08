@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
+import { fixtureAdminApiKey, localApi } from '../../apps/cli/src/server/registry.fixture.ts';
 import { apiBuildImage, helmImage, k3dImage } from '../../apps/cli/src/server/images.ts';
 
 import {
@@ -80,7 +81,8 @@ describe('server up', () => {
   test('passes a different content tag when the build output changes', async () => {
     const { host, respond } = rebuildingHost();
     const { calls, run } = runner(respond);
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    const { port } = await localApi(fixtureAdminApiKey);
+    await serverUp({ source, port }, { run, portInUse: () => Promise.resolve(false) });
     await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
     expect(host.apiBuilds).toBe(2);
     const tags = calls

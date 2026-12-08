@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import { serverStatePath, writeServerState } from '../../apps/cli/src/server/state.ts';
+import { localApi } from '../../apps/cli/src/server/registry.fixture.ts';
 
 import {
   useServerEnvironment,
@@ -22,14 +23,15 @@ useServerEnvironment();
 
 describe('server up', () => {
   test('a re-run upgrades without recreating the cluster or registry', async () => {
-    await seedState();
+    const { port } = await localApi('malm_fixture-saved-key');
+    await seedState({ port });
     await seedApiKey();
     const { calls, run } = runner(runningServer);
     const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(true) });
-    expect(result.port).toBe(3100);
+    expect(result.port).toBe(port);
     expect(calls.some((argv) => argv.includes('create'))).toBe(false);
     expect(calls.some((argv) => argv.includes('image') && argv.includes('import'))).toBe(true);
-    expect(calls.at(-1)).toStrictEqual(helmCommand());
+    expect(calls.at(-1)).toStrictEqual(helmCommand(port));
   });
 
   test.each([true, false])(
