@@ -69,8 +69,18 @@ jobs:
           pnpm rebuild @asamarts/alint
       - run: pnpm check
 
-  verify-approval-gate:
+  # Starts a real local server from the release commit and prepares every canary
+  # interface kind. Nothing reaches the approval gate, the image push or publish unless it passes.
+  real-server:
     needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/real-server.yml
+    with:
+      ref: ${{ needs.release.outputs.release_sha }}
+
+  verify-approval-gate:
+    needs: [release, real-server]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

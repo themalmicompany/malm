@@ -5,8 +5,13 @@ the manual 0.1.0 dogfood runs so a regression in the server, the runtime or an a
 before a release.
 
 **It needs Docker (6 GiB or more), takes 30+ minutes, spends model tokens and rebuilds the local
-`malm` k3d cluster. It must never run in CI.** Do not start it while another `malm server` run uses
-the cluster: it runs `server down` and `up` itself.
+`malm` k3d cluster.** No workflow runs it yet, and no pull request may: it needs provider keys, which
+a fork must never see. A job that runs it belongs on `main` only, with the keys from repository
+secrets. Do not start it while another `malm server` run uses the cluster: it runs `server down` and
+`up` itself.
+
+The keyless half, with no model and no secret, runs before every release as the
+[real-server job](../real-server/README.md) over the same `evals/` folders.
 
 For one eval that runs all three agents on Malm itself, see [Malm on Malm](../malm-on-malm/README.md).
 
