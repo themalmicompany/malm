@@ -169,8 +169,11 @@ const holdLaunchedAnalysis = async (
  * A shutdown before the analyst launched is not an analysis failure: leave the claimed
  * preparation resumable for the next controller and launch no model.
  */
-const resumableAfterShutdown = (job: AnalysisJob, observed: ObservedAnalysis, launched: unknown) =>
-  job.shutdown.aborted && !observed.reviewer?.launch_requested && !launched;
+const resumableAfterShutdown = (
+  job: AnalysisJob,
+  observed: ObservedAnalysis,
+  launched: z.infer<typeof analysisLaunchSchema> | null,
+) => job.shutdown.aborted && !observed.reviewer?.launch_requested && !launched;
 
 /** Settle a failed job: hold a launched analyst, release an unlaunched one. */
 export const settleAnalysisFailure = async (job: AnalysisJob, error: unknown) => {
