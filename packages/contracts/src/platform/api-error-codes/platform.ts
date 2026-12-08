@@ -1,8 +1,4 @@
 export const platformErrorCodes = {
-  AI_PROVIDER_MISSING: {
-    status: 409,
-    meaning: 'No AI provider credential is set for the models this evaluation needs.',
-  },
   GRADE_HISTORY_UNAVAILABLE: { status: 409, meaning: 'The stored grade history is inconsistent.' },
   GRADE_SCOPE_INVALID: {
     status: 409,
