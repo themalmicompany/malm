@@ -23,7 +23,6 @@ export const dockerAddresses: Record<string, string> = {
   'k3d-malm-registry': '172.18.0.4',
 };
 export const dockerIpFormat = '{{(index .NetworkSettings.Networks "k3d-malm").IPAddress}}';
-export const memory = 8 * 1024 ** 3;
 export const registryId = 'c'.repeat(64);
 export const imageId = `sha256:${'a'.repeat(64)}`;
 export const contentTag = `sha-${'a'.repeat(12)}`;
