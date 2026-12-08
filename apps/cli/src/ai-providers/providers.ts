@@ -3,6 +3,7 @@ import { confirm } from '@clack/prompts';
 import { parseJson } from '@malm/contracts';
 import { apiOrigin } from '../api-client/client.ts';
 import { resolveApiOrigin, type OriginSelection } from '../api-client/origin.ts';
+import type { z } from 'zod';
 import { releaseValuesSchema } from './ai-providers.schema.ts';
 import { aiProviders, providerLabels, readProviderKey, type AiProvider } from './provider-key.ts';
 import { listActiveExecutions } from '../server/active-executions.ts';
@@ -13,7 +14,7 @@ import {
   readModelConfigSecret,
   replaceModelConfigSecret,
 } from '../server/lifecycle/secrets/model-config.ts';
-import { helmContainer, kubectlContainer } from '../server/lifecycle/tools.ts';
+import { helmContainer, kubectlContainer, listHelmReleases } from '../server/lifecycle/tools.ts';
 import {
   buildModelGatewayConfig,
   modelConfigRevision,
@@ -120,16 +121,27 @@ const readReleaseValues = async (run: Run) => {
   return parsed.data;
 };
 
+/** The newest release is deployed and already carries this revision. */
+const releaseCurrent = async (
+  run: Run,
+  values: z.infer<typeof releaseValuesSchema>,
+  revision: string,
+) =>
+  values.modelGateway?.podAnnotations?.[revisionAnnotation] === revision &&
+  (await listHelmReleases(run, k3dTarget())).some(
+    (release) => release.name === serverRelease && release.status === 'deployed',
+  );
+
 /**
  * Roll the gateway (it reads the Secret only at startup) and tell the API the
- * served models, with one `helm upgrade --reuse-values` on the staged chart. The
- * deployed revision, not the Secret, decides, so a rerun after a failed upgrade
- * still reloads.
+ * served models, with one `helm upgrade --reuse-values` on the staged chart.
+ * Only a deployed release with this revision is current: `helm get values` also
+ * returns a failed upgrade's values, so a rerun after a failed reload reloads.
  */
 const reloadGateway = async (run: Run, config: ModelGatewayConfig) => {
   const values = await readReleaseValues(run);
   const revision = modelConfigRevision(config);
-  if (values.modelGateway?.podAnnotations?.[revisionAnnotation] === revision) {
+  if (await releaseCurrent(run, values, revision)) {
     return 'unchanged' as const;
   }
   const served = config.providers.flatMap((route) => route.allowedModels);
@@ -247,8 +259,10 @@ export const removeAiProvider = (
   withServerMutationLock(async () => {
     const { run } = selection;
     await prepareChange(selection);
-    await confirmRemoval(provider, confirmation);
     const stored = await readModelConfigSecret(run, k3dTarget());
+    if (stored.providers.some((route) => route.provider === provider)) {
+      await confirmRemoval(provider, confirmation);
+    }
     const effective = {
       ...stored,
       providers: stored.providers.filter((route) => route.provider !== provider),

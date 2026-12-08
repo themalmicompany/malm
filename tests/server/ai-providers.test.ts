@@ -33,6 +33,8 @@ type ClusterState = {
     modelGateway: { podAnnotations: Record<string, string> };
   };
   secretInputs: string[];
+  release: 'deployed' | 'failed';
+  failNextUpgrade: boolean;
 };
 
 const replaceSecret = (state: ClusterState, input: string) => {
@@ -58,14 +60,22 @@ const upgradeRelease = (state: ClusterState, argv: string[]) => {
     executionModels: api?.executionModels ?? [],
     reviewModels: api?.reviewModels ?? [],
   };
+  // A failed upgrade still records its values as the newest release.
+  state.release = state.failNextUpgrade ? 'failed' : 'deployed';
+  state.failNextUpgrade = false;
+  return state.release === 'failed'
+    ? { code: 1, stderr: 'timed out waiting for the condition' }
+    : {};
 };
 
 const helmReply = (state: ClusterState, argv: string[]) => {
   if (argv.includes('values')) {
     return { stdout: JSON.stringify(state.values) };
   }
-  upgradeRelease(state, argv);
-  return {};
+  if (argv.includes('list')) {
+    return { stdout: JSON.stringify([{ name: 'malm', status: state.release, revision: 2 }]) };
+  }
+  return upgradeRelease(state, argv);
 };
 
 /**
@@ -80,6 +90,8 @@ const cluster = (active = '') => {
       modelGateway: { podAnnotations: {} },
     },
     secretInputs: [],
+    release: 'deployed',
+    failNextUpgrade: false,
   };
   const tools = runner((argv, calls) => {
     const input = tools.inputs[calls.length - 1];
@@ -194,6 +206,10 @@ describe('malm ai-providers on a running local server', () => {
     });
     expect(upgrades()).toBe(2);
 
+    expect(await cli(['ai-providers', 'remove', 'openai'])).toMatchObject({
+      error: { code: 'AI_PROVIDER_CONFIRMATION_REQUIRED' },
+    });
+    expect(state.config.providers).toHaveLength(1);
     expect(await cli(['ai-providers', 'remove', 'openai', '--yes'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
@@ -203,10 +219,26 @@ describe('malm ai-providers on a running local server', () => {
     expect(state.values.api).toStrictEqual({ executionModels: [sonnet], reviewModels: [] });
 
     const visible = [...calls.flat(), ...output].join('\n');
-    expect(output.join('')).toContain('openai key replaced');
+    expect(output.join('')).toContain('OpenAI key replaced');
     for (const key of [firstKey, rotatedKey, signingKey]) {
       expect(visible).not.toContain(key);
     }
+  });
+
+  test('a rerun after a failed reload reloads instead of reporting it unchanged', async () => {
+    await seedServer();
+    const { state, calls } = cluster();
+    state.failNextUpgrade = true;
+    vi.stubEnv('OPENAI_API_KEY', firstKey);
+
+    expect(await cli(['ai-providers', 'add', 'openai', '--from-env'])).toMatchObject({
+      error: { code: 'INSTALL_FAILED' },
+    });
+    expect(await cli(['ai-providers', 'add', 'openai', '--from-env'])).toMatchObject({
+      data: { action: 'replaced', gateway: 'reloaded' },
+    });
+    expect(state.release).toBe('deployed');
+    expect(calls.filter((argv) => argv.includes('upgrade'))).toHaveLength(2);
   });
 
   test('refuses while an execution is active, before reading the key', async () => {

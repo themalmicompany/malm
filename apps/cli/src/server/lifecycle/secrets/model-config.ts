@@ -91,7 +91,7 @@ export const readModelConfigSecret = async (
     ]),
     'MODEL_CONFIG_QUERY_FAILED',
     'kubectl could not read the model gateway Secret.',
-    'Check the cluster connection, then run malm server up again.',
+    'Check the cluster connection, then run the same command again.',
   );
   const text = Buffer.from(result.stdout.trim(), 'base64').toString('utf8');
   const parsed = modelConfigSchema.safeParse(

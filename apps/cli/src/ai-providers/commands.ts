@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { printResult, type OutputMode } from '../presentation.ts';
 import { runProcess } from '../server/process.ts';
-import { aiProvider, aiProviders } from './provider-key.ts';
+import { aiProvider, aiProviders, providerLabels } from './provider-key.ts';
 import {
   addAiProvider,
   listAiProviders,
@@ -15,7 +15,9 @@ const gatewayLine = { reloaded: 'Reloaded', unchanged: 'Unchanged' };
 export const registerAiProviderCommands = (program: Command, mode: () => OutputMode): void => {
   const providers = program
     .command('ai-providers')
-    .description('Manage the AI provider API keys of the local server without restarting it');
+    .description(
+      'Manage the AI provider API keys of the local server without running malm server up',
+    );
   const selection = (): AiProviderSelection => {
     const options = program.opts<{ apiOrigin?: string; allowLoopbackHttp?: boolean }>();
     return {
@@ -55,7 +57,7 @@ export const registerAiProviderCommands = (program: Command, mode: () => OutputM
         interactive: interactive(),
       });
       printResult(result, mode(), {
-        title: `${result.provider} key ${result.action}`,
+        title: `${providerLabels[result.provider]} key ${result.action}`,
         fields: [
           ['Models', result.models.join(', ')],
           ['Gateway', gatewayLine[result.gateway]],
@@ -74,7 +76,7 @@ export const registerAiProviderCommands = (program: Command, mode: () => OutputM
         interactive: interactive(),
       });
       printResult(result, mode(), {
-        title: result.removed ? `${result.provider} key removed` : `${result.provider} had no key`,
+        title: `${providerLabels[result.provider]} ${result.removed ? 'key removed' : 'had no key'}`,
         fields: [['Gateway', gatewayLine[result.gateway]]],
       });
     });
