@@ -25,7 +25,7 @@ export type ExecutionRoutesContext = {
 
 const root = '/v1/orgs/:orgId';
 
-const submissionRoutes = (
+const collectionRoutes = (
   api: FastifyInstance,
   { withTenant, store, bucket, traceparent, options = {} }: ExecutionRoutesContext,
 ) => {
@@ -106,6 +106,6 @@ const readRoutes = (api: FastifyInstance, withTenant: WithTenant) => {
 };
 
 export const executionRoutes = (api: FastifyInstance, context: ExecutionRoutesContext) => {
-  submissionRoutes(api, context);
+  collectionRoutes(api, context);
   readRoutes(api, context.withTenant);
 };
