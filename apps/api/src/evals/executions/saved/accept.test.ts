@@ -13,8 +13,8 @@ import {
   admissionDecision,
   admissionInputInvalid,
   selectionShapeInvalid,
-  type AdmissionDecisionRow,
-} from './accept.ts';
+} from './accept.guards.ts';
+import type { AdmissionDecisionRow } from './accept.types.ts';
 
 const org = 'b4000000-0000-4000-8000-000000000001';
 const evaluation = 'b4000000-0000-4000-8000-000000000003';
