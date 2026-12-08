@@ -59,20 +59,7 @@ const claudePlanConnected = async (): Promise<boolean> => {
 };
 
 const adminReadiness = (state: ServerState): Readiness['admin_created'] =>
-  state.admin
-    ? { ready: true, next: null }
-    : {
-        ready: false,
-        next: [
-          ...upArgv,
-          '--admin-email',
-          '<email>',
-          '--admin-name',
-          '<name>',
-          '--admin-org',
-          '<org>',
-        ],
-      };
+  state.admin ? { ready: true, next: null } : { ready: false, next: upArgv };
 
 const nodeImageReadiness = (state: ServerState): Readiness['node_image'] => {
   const trials = state.trial_apparmor !== undefined;

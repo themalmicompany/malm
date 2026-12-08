@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { k3dImage } from '../../apps/cli/src/server/images.ts';
 import {
@@ -8,13 +8,6 @@ import {
   source,
   useServerEnvironment,
 } from './server.fixture.ts';
-
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: vi.fn(),
-  listCredentialProfiles: vi.fn(() => Promise.resolve([])),
-}));
 
 useServerEnvironment();
 

@@ -4,6 +4,9 @@ import { parseJson } from '@malm/contracts';
 import { apiKeySchema, savedAccountSchema } from './account.schema.ts';
 import { apiClientError, readIdentity, registerKeyRefresh } from './client.ts';
 import { refreshDeviceTokens } from './device-login.ts';
+import { readServerApiKey } from '../server/api-key-file.ts';
+import { CliError } from '../errors.ts';
+import { localServerProfile } from './origin.ts';
 import {
   credentialError,
   notSignedIn,
@@ -148,7 +151,26 @@ const savedAccountKey = async (
   return { key, organization, deviceProfile: true };
 };
 
-/** The key a command runs with: MALM_API_KEY when set, else the saved profile. */
+/**
+ * The local server never uses the keychain: `malm server up` saved its organization
+ * API key in a user-only file. Undefined when `origin` is some other server.
+ */
+const localServerKey = async (origin: string) => {
+  if ((await localServerProfile(origin)) === undefined) {
+    return undefined;
+  }
+  const key = await readServerApiKey();
+  if (key === undefined) {
+    throw new CliError({
+      code: 'CREDENTIAL_UNAVAILABLE',
+      message: 'The local server API key file is missing.',
+      hint: 'Run malm server up to create a new one.',
+    });
+  }
+  return { key, organization: undefined, deviceProfile: false };
+};
+
+/** The key a command runs with: MALM_API_KEY when set, else the local server's key file, else the saved profile. */
 const accountKey = async (options: AccountOptions, signal?: AbortSignal) => {
   const envKey = process.env['MALM_API_KEY'];
   const origin = await (envKey === undefined
@@ -163,7 +185,8 @@ const accountKey = async (options: AccountOptions, signal?: AbortSignal) => {
   }
   const chosen =
     envKey === undefined
-      ? await savedAccountKey(options, { origin, profile }, signal)
+      ? ((await localServerKey(origin)) ??
+        (await savedAccountKey(options, { origin, profile }, signal)))
       : { key: envKey, organization: options.org, deviceProfile: false };
   return { profile, origin, ...chosen };
 };

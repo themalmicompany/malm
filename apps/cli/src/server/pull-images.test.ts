@@ -10,13 +10,6 @@ import type { ServerImages } from './server-images.schema.ts';
 import { readServerImages } from './server-images.ts';
 import { readServerState, serverDirectory } from './state.ts';
 
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: vi.fn(),
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 const hex = (character: string) => character.repeat(64);
 const ghcr = (name: string, character: string) =>
   `ghcr.io/themalmicompany/malm-${name}@sha256:${hex(character)}`;

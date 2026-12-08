@@ -24,6 +24,18 @@ const phaseLines: Record<ServerPhase, string> = {
   profile: 'Profile: save the local profile',
 };
 
+/** The password is shown once, on stderr, so stdout stays the result; --json carries it in the result. */
+export const printAdminPassword = (
+  mode: OutputMode,
+  admin: { email: string; password: string } | null,
+): void => {
+  if (admin && mode === 'human') {
+    process.stderr.write(
+      `Admin email: ${admin.email}\nAdmin password: ${admin.password}\nSave the password now. It is not shown again.\n`,
+    );
+  }
+};
+
 const imagesKeptNote =
   'The Docker images from malm server up stay on disk and can take several GB. Run malm server down --remove-images to delete them.';
 
@@ -55,21 +67,8 @@ const registerUp = (server: Command, mode: () => OutputMode, packageRoot: string
       '--claude-plan',
       'Install the trial controller for Claude plan runs without a provider key',
     )
-    .option('--admin-email <email>', 'Create the first admin with this email')
-    .option('--admin-name <name>', 'First admin display name')
-    .option('--admin-org <organization>', 'First admin organization name')
-    .option('--admin-slug <slug>', 'First admin organization slug')
     .action(
-      async (raw: {
-        source?: string;
-        port?: string;
-        runtime?: string;
-        claudePlan?: boolean;
-        adminEmail?: string;
-        adminName?: string;
-        adminOrg?: string;
-        adminSlug?: string;
-      }) => {
+      async (raw: { source?: string; port?: string; runtime?: string; claudePlan?: boolean }) => {
         const selectedMode = mode();
         const result = await serverUp(
           {
@@ -93,9 +92,7 @@ const registerUp = (server: Command, mode: () => OutputMode, packageRoot: string
           ['Cluster', `${result.cluster} (${result.context})`],
           ['Profile', result.profile],
         ];
-        if (result.admin) {
-          fields.push(['Set password', result.admin.set_password_url]);
-        }
+        printAdminPassword(selectedMode, result.admin);
         printResult(result, selectedMode, {
           title: 'Local Malm server is running',
           fields,
@@ -181,48 +178,32 @@ const registerReset = (server: Command, mode: () => OutputMode, packageRoot: str
       '--claude-plan',
       'Reinstall the trial controller for Claude plan runs without a provider key',
     )
-    .option('--admin-email <email>', 'Recreate the first admin with this email')
-    .option('--admin-name <name>', 'Recreated admin display name')
-    .option('--admin-org <organization>', 'Recreated admin organization name')
-    .option('--admin-slug <slug>', 'Recreated admin organization slug')
-    .action(
-      async (raw: {
-        source?: string;
-        yes?: boolean;
-        claudePlan?: boolean;
-        adminEmail?: string;
-        adminName?: string;
-        adminOrg?: string;
-        adminSlug?: string;
-      }) => {
-        const selectedMode = mode();
-        const result = await serverReset(raw, {
-          packageRoot,
-          stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
-          progress: (phase) => {
-            serverProgress(selectedMode, phaseLines[phase]);
-          },
-          log: (message) => {
-            serverProgress(selectedMode, message);
-          },
-        });
-        const fields: Array<readonly [string, string]> = [
-          ['API', result.origin],
-          ['Runtime', result.runtime],
-          ['Cluster', `${result.cluster} (${result.runtime})`],
-          ['Profile', result.profile],
-        ];
-        if (result.admin) {
-          fields.push(['Set password', result.admin.set_password_url]);
-        }
-        printResult(result, selectedMode, {
-          title: 'Local Malm server was reset',
-          fields,
-          next: [...result.next, ...result.warnings].join('\n'),
-          ...(result.warnings.length ? { tone: 'warning' as const } : {}),
-        });
-      },
-    );
+    .action(async (raw: { source?: string; yes?: boolean; claudePlan?: boolean }) => {
+      const selectedMode = mode();
+      const result = await serverReset(raw, {
+        packageRoot,
+        stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
+        progress: (phase) => {
+          serverProgress(selectedMode, phaseLines[phase]);
+        },
+        log: (message) => {
+          serverProgress(selectedMode, message);
+        },
+      });
+      const fields: Array<readonly [string, string]> = [
+        ['API', result.origin],
+        ['Runtime', result.runtime],
+        ['Cluster', `${result.cluster} (${result.runtime})`],
+        ['Profile', result.profile],
+      ];
+      printAdminPassword(selectedMode, result.admin);
+      printResult(result, selectedMode, {
+        title: 'Local Malm server was reset',
+        fields,
+        next: [...result.next, ...result.warnings].join('\n'),
+        ...(result.warnings.length ? { tone: 'warning' as const } : {}),
+      });
+    });
 };
 
 export const registerServerCommands = (

@@ -23,15 +23,9 @@ import {
   gatewayRespond,
 } from './model-gateway.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
+
+const anyString: unknown = expect.any(String);
 
 describe('model gateway without a key', () => {
   test('finishes up with one warning and no gateway values', async () => {
@@ -80,6 +74,13 @@ describe('model gateway without a key', () => {
       origin: 'http://127.0.0.1:3100',
       profile: 'local',
       image_tag: contentTag,
+      admin: {
+        email: 'admin@malm.local',
+        name: 'Malm Admin',
+        org: anyString,
+        slug: anyString,
+      },
+
       model_config_secret: modelConfigSecretName,
       model_config_secret_created: true,
       pki_created: true,

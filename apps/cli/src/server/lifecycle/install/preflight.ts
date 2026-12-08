@@ -15,7 +15,7 @@ import { serverUpOptionsSchema } from '../../server.schema.ts';
 import { enginePlatformImages, readServerImages, releaseSource } from '../../server-images.ts';
 import { requireServerSource } from '../../source.ts';
 import { readServerState } from '../../state.ts';
-import { selectServerAdmin } from '../admin.ts';
+import { serverAdminFor } from '../admin.ts';
 import { assertPortFree } from '../cluster.ts';
 import {
   assertRegistryIdentity,
@@ -173,10 +173,10 @@ export const preflight = async (
   const progress = dependencies.progress ?? (() => undefined);
   const platform = dependencies.platform ?? hostPlatform();
   const options = parseOptions(raw);
-  const admin = selectServerAdmin(options);
   progress('preflight');
   const source = await resolveSource(options, dependencies);
   const existing = await readServerState();
+  const admin = serverAdminFor(existing);
   await assertDockerMemory(run, platform);
   const released = await releasedImages(run, dependencies.packageRoot);
   // A recorded port wins unless the user names a new one; checks use the same port.

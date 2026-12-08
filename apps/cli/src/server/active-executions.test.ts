@@ -18,13 +18,6 @@ import {
   useGatewayEnvironment,
 } from './model-gateway.fixture.ts';
 
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: vi.fn(),
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
 
 const newRelease = { ...controllerImages, runtime_sha256: 'e'.repeat(64) };

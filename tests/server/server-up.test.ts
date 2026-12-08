@@ -27,7 +27,6 @@ import { localRegistryAddress } from '../../apps/cli/src/server/pki.ts';
 
 import {
   useServerEnvironment,
-  adminLink,
   registryId,
   registrySnapshotFormat,
   contentTag,
@@ -60,31 +59,19 @@ import {
   kubectlBase,
   kubectlStdinBase,
   kubectlCommand,
+  generatedOrg,
+  generatedSlug,
 } from './server.fixture.ts';
 
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
-
 useServerEnvironment();
+
+const anyString: unknown = expect.any(String);
 
 describe('server up', () => {
   test('runs the documented sequence, writes the kubeconfig and records the local profile', async () => {
     const { calls, run } = runner(defaultRespond);
     const result = await serverUp(
-      {
-        source,
-        adminEmail: 'admin@example.com',
-        adminName: 'Ada Admin',
-        adminOrg: 'Acme',
-      },
+      { source },
       { run, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
     );
 
@@ -197,7 +184,12 @@ describe('server up', () => {
       origin: 'http://127.0.0.1:3100',
       profile: 'local',
       image_tag: contentTag,
-      admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
+      admin: {
+        email: 'admin@malm.local',
+        name: 'Malm Admin',
+        org: generatedOrg,
+        slug: generatedSlug,
+      },
       pki_created: true,
       registry_secrets_created: true,
       controller_images: {
@@ -214,9 +206,9 @@ describe('server up', () => {
       origin: 'http://127.0.0.1:3100',
       port: 3100,
       profile: 'local',
-      admin: { email: 'admin@example.com', set_password_url: adminLink },
+      admin: { email: 'admin@malm.local', password: anyString },
       warnings: [modelKeyMissingWarning],
-      next: ['Open the set-password link once, then sign in with malm login.'],
+      next: [],
     });
   });
 
@@ -465,15 +457,7 @@ describe('server up', () => {
 
   test('passes the kubeconfig and context to every Helm and kubectl call', async () => {
     const { calls, run } = runner(defaultRespond);
-    await serverUp(
-      {
-        source,
-        adminEmail: 'admin@example.com',
-        adminName: 'Ada Admin',
-        adminOrg: 'Acme',
-      },
-      { run, portInUse: () => Promise.resolve(false) },
-    );
+    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
     const tools = calls.filter((argv) => argv.includes(helmImage) || argv.includes(kubectlImage));
     expect(tools).toHaveLength(7);
     for (const argv of tools) {
