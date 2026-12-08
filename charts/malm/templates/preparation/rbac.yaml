@@ -71,7 +71,7 @@ rules:
     resources: [pods]
     verbs: [create, delete, get, list, watch]
   # create: the controller's kubectl exec into the coordinator pod it created
-  # (apps/api/src/evals/executions/controller/runtime/child.ts); the pod UID is
+  # (apps/api/src/evals/executions/controller/runtime/child-exec-args.ts); the pod UID is
   # checked before every exec. The coordinator ServiceAccount is unchanged.
   - apiGroups: ['']
     resources: [pods/exec]

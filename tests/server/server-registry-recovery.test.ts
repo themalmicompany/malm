@@ -1,6 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, test, vi } from 'vitest';
 import { serverDown, serverUp } from '../../apps/cli/src/server/lifecycle.ts';
@@ -11,7 +11,12 @@ import {
 import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
 import { keyFileSchema } from '../../apps/api/src/connections/connections.schema.ts';
 import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
-import { helmImage, k3dImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
+import {
+  helmImage,
+  k3dImage,
+  kubectlImage,
+  pushToolImage,
+} from '../../apps/cli/src/server/images.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
 import { serverPkiDirectory } from '../../apps/cli/src/server/pki.ts';
 import { accountOptionArguments } from '../../apps/cli/src/api-client/account.ts';
@@ -29,6 +34,7 @@ import {
   defaultRespond,
   runningServer,
   source,
+  contentImage,
   seedState,
   seedKubeconfig,
   k3dCommand,
@@ -258,6 +264,66 @@ describe('server recovery', () => {
     expect(calls.filter((argv) => argv.includes('import'))).toHaveLength(3);
   });
 
+  test('a released image is pulled and tagged on every node, never saved or imported', async () => {
+    const hex = (character: string) => character.repeat(64);
+    const ghcr = (name: string, character: string) =>
+      `ghcr.io/themalmicompany/malm-${name}@sha256:${hex(character)}`;
+    const api = ghcr('api', '8');
+    const images = {
+      api,
+      controller: ghcr('controller', '1'),
+      compute: ghcr('compute', '2'),
+      builder: ghcr('preparation-builder', '3'),
+      runtime_images: [
+        { kind: 'agent', reference: ghcr('runtime', '4'), digest: `sha256:${hex('4')}` },
+        { kind: 'reviewer', reference: ghcr('runtime', '5'), digest: `sha256:${hex('5')}` },
+      ],
+      runtime_sha256: hex('6'),
+      runtime_catalog_sha256: hex('7'),
+    };
+    const packageRoot = join(source, 'package');
+    await mkdir(packageRoot);
+    await writeFile(
+      join(packageRoot, 'server-images.json'),
+      JSON.stringify({
+        schema_version: 1,
+        version: '0.1.1',
+        commit: 'a'.repeat(40),
+        platforms: { 'linux/amd64': images, 'linux/arm64': images },
+      }),
+    );
+    vi.stubGlobal('MALM_CLI_VERSION', '0.1.1');
+    try {
+      const { calls, run } = runner((argv, history) => {
+        if (argv.join(' ') === 'docker info --format {{.OSType}}/{{.Architecture}}') {
+          return { stdout: 'linux/aarch64\n' };
+        }
+        const origin = argv.find((argument) => argument.startsWith('docker://ghcr.io/'));
+        if (argv.includes(pushToolImage) && origin !== undefined) {
+          return { stdout: `${origin.slice(origin.indexOf('@') + 1)}\n` };
+        }
+        return defaultRespond(argv, history);
+      });
+      await serverUp(
+        { source },
+        { run, packageRoot, portInUse: () => Promise.resolve(false), importRetryDelayMs: 0 },
+      );
+
+      const nodes = ['k3d-malm-server-0', 'k3d-malm-agent-0', 'k3d-malm-agent-1'];
+      for (const node of nodes) {
+        const ctr = ['docker', 'exec', node, 'ctr', '-n', 'k8s.io', 'images'];
+        expect(calls).toContainEqual([...ctr, 'pull', api]);
+        expect(calls).toContainEqual([...ctr, 'tag', '--force', api, `docker.io/${contentImage}`]);
+      }
+      expect(calls.some((argv) => argv.includes('save') && argv.at(-1) === contentImage)).toBe(
+        false,
+      );
+      expect(calls.some((argv) => argv.includes(k3dImage) && argv.includes('import'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('an image missing on one node after the first import is accepted once a retry loads it', async () => {
     let imports = 0;
     const { calls, run } = runner((argv, history) => {
@@ -308,7 +374,7 @@ describe('server recovery', () => {
 
 describe('local origin resolution', () => {
   test('the recorded local server is the default origin with loopback allowed', async () => {
-    await seedState(3100);
+    await seedState();
     expect(await resolveApiOrigin({ allowLoopbackHttp: false })).toBe('http://127.0.0.1:3100');
     expect(await accountOptionArguments()).toStrictEqual([
       '--api-origin',
@@ -320,7 +386,7 @@ describe('local origin resolution', () => {
   });
 
   test('the explicit flag and the environment still win', async () => {
-    await seedState(3100);
+    await seedState();
     expect(
       await resolveApiOrigin({
         apiOrigin: 'https://explicit.invalid',
