@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { parseJson } from '@malm/contracts';
@@ -240,6 +240,53 @@ describe.skipIf(process.platform !== 'linux')('trial checkpoint grades and resul
       failure: 'TRIAL_TASK_EXECUTION_FAILED',
       files: [`${harbor}/kubernetes-launch.json`, `${harbor}/steps/task/malm-outcome.json`],
     });
+  });
+
+  test('unknown redaction values keep every harbor diagnostic out', async () => {
+    const attempt = await fixture();
+    await attempt.write('execution.json', json(runRecord({ redaction_sha256: ['f'.repeat(64)] })));
+    await attempt.write(
+      recordPath,
+      json(trialRecord({ harbor_directory: join(attempt.directory, harbor) })),
+    );
+    await attempt.write(`${harbor}/kubernetes-launch.json`, '{}');
+    const captured = await collectTrialCheckpoint(attempt.collection);
+    expect({ raw: captured.raw_diagnostics, files: paths(captured) }).toStrictEqual({
+      raw: 'omitted_missing_redaction_values',
+      files: ['execution.json', recordPath],
+    });
+  });
+
+  test('a grade citing frozen evidence without its review state fails during grading', async () => {
+    const attempt = await fixture();
+    await attempt.write(recordPath, json(trialRecord({ harbor_trial_id: harborTrialId })));
+    await attempt.write(
+      `grades/${trialId}/${newerGrade}.json`,
+      json(
+        grade(newerGrade, '2026-12-01T10:02:00.000Z', {
+          basis: {
+            task_execution_id: harborTrialId,
+            task_outcome: 'failed',
+            evidence: { path: `judgments/${trialId}/evidence`, sha256: 'a'.repeat(64) },
+            checks: null,
+          },
+        }),
+      ),
+    );
+    await expect(collectTrialCheckpoint(attempt.collection)).rejects.toStrictEqual(
+      failure('TRIAL_CHECKPOINT_INCOMPLETE', 'grading'),
+    );
+  });
+
+  test('an unreadable task handoff fails during recovery', async () => {
+    const attempt = await fixture();
+    await attempt.write(recordPath, json(trialRecord()));
+    await mkdir(join(attempt.directory, harbor, 'steps/task/malm-outcome.json'), {
+      recursive: true,
+    });
+    await expect(collectTrialCheckpoint(attempt.collection)).rejects.toStrictEqual(
+      failure('TRIAL_CHECKPOINT_INCOMPLETE', 'recovery'),
+    );
   });
 
   test('a published result keeps its report files and pins the grade it names', async () => {
