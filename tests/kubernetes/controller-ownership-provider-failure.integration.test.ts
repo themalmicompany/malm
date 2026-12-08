@@ -4,7 +4,6 @@ import { sql } from 'drizzle-orm';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerTrialCheckpointSchema,
-  trialRecordSchema,
   type ControllerFailureCause,
   type ControllerScope,
 } from '@malm/eval-contracts';
@@ -14,6 +13,7 @@ import {
   config,
 } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { readTrialExecutionFailure } from '../../apps/evals/src/supervision/capture/trial-failure.ts';
+import { trialRecord } from '../../apps/evals/src/supervision/capture/collect.fixture.ts';
 import { readExecution } from '../../apps/api/src/evals/executions/service.ts';
 import {
   grantTrialStart,
@@ -67,17 +67,7 @@ const capturedCause = async (scope: ControllerScope, message: string) => {
       exception_info: { exception_type: 'NonZeroAgentExitCodeError', exception_message: message },
     },
   };
-  const trial = trialRecordSchema.parse({
-    execution_id: scope.execution_id,
-    trial_id: scope.trial_id,
-    attempt: scope.attempt,
-    scenario_id: 'scenario-0',
-    coding_agent_index: 0,
-    repetition: 1,
-    status: 'failed',
-    started_at: new Date().toISOString(),
-    finished_at: new Date().toISOString(),
-  });
+  const trial = trialRecord({ execution_id: scope.execution_id, trial_id: scope.trial_id });
   const files = new Map([
     [`${harbor}/steps/task/malm-outcome.json`, Buffer.from(JSON.stringify(handoff))],
   ]);
