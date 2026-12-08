@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -66,4 +67,27 @@ test('initialization leaves a .claude/skills that already links to .agents/skill
     'malm-eval-setup',
     'malm-evaluation',
   ]);
+});
+
+test('initialization leaves the Skills intact when .claude itself links to .agents, on every run', async () => {
+  await mkdir(join(directory, '.agents/skills'), { recursive: true });
+  await symlink('.agents', join(directory, '.claude'), 'dir');
+  await initializeEvaluation(packageRoot);
+  await rm(join(directory, 'eval.json'), { force: true });
+  await initializeEvaluation(packageRoot);
+  expect((await readdir(join(directory, '.agents/skills'))).sort()).toStrictEqual([
+    '.malm-managed.json',
+    'malm-cli-management',
+    'malm-eval-setup',
+    'malm-evaluation',
+  ]);
+  expect((await lstat(join(directory, '.agents/skills/malm-evaluation'))).isDirectory()).toBe(true);
+});
+
+test('initialization recognises an absolute link from .claude/skills to .agents/skills', async () => {
+  await mkdir(join(directory, '.agents/skills'), { recursive: true });
+  await mkdir(join(directory, '.claude'));
+  await symlink(join(directory, '.agents/skills'), join(directory, '.claude/skills'), 'dir');
+  await initializeEvaluation(packageRoot);
+  expect((await lstat(join(directory, '.agents/skills/malm-evaluation'))).isDirectory()).toBe(true);
 });

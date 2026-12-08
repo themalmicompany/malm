@@ -1,4 +1,4 @@
-import { readFile, readlink } from 'node:fs/promises';
+import { lstat, readFile, realpath } from 'node:fs/promises';
 import { parseJson } from '@malm/contracts';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -68,16 +68,28 @@ const installerError = (error: SkillInstallerError): CliError => {
   });
 };
 
-const linksTo = async (path: string, target: string): Promise<boolean> => {
+const realPath = async (path: string): Promise<string | undefined> => {
   try {
-    return resolve(dirname(path), await readlink(path)) === target;
+    return await realpath(path);
   } catch (error) {
-    // ENOENT: nothing there yet. EINVAL: a real directory, not a link.
-    if (['ENOENT', 'EINVAL'].includes(errorCode(error) ?? '')) {
-      return false;
+    if (['ENOENT', 'ENOTDIR'].includes(errorCode(error) ?? '')) {
+      return undefined;
     }
     throw error;
   }
+};
+
+const isLink = async (path: string): Promise<boolean> =>
+  (await lstat(path).catch(() => undefined))?.isSymbolicLink() ?? false;
+
+// True when `path` (or its parent) already links to `target`. A link that does not resolve yet
+// counts too: planning it as a separate directory would later delete the Skills it points to.
+const linksTo = async (path: string, target: string): Promise<boolean> => {
+  const actual = await realPath(path);
+  if (actual === undefined) {
+    return (await isLink(path)) || (await isLink(dirname(path)));
+  }
+  return actual === (await realPath(target));
 };
 
 // Claude Code reads only .claude/skills at project scope; Codex, Cursor and OpenCode read
