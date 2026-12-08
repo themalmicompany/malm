@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readlink } from 'node:fs/promises';
 import { parseJson } from '@malm/contracts';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { errorCode } from '@malm/os-compat';
 import type { z } from 'zod';
 import {
   aggregateDiscoveryStatus,
@@ -13,6 +14,7 @@ import {
   resolveDestinations,
   SkillInstallerError,
   synchronizeSkillSuite,
+  type SkillDestination,
 } from './installer/index.ts';
 
 import { CliError, cliErrors, type ErrorDetails } from '../errors.ts';
@@ -66,6 +68,26 @@ const installerError = (error: SkillInstallerError): CliError => {
   });
 };
 
+const linksTo = async (path: string, target: string): Promise<boolean> => {
+  try {
+    return resolve(dirname(path), await readlink(path)) === target;
+  } catch (error) {
+    // ENOENT: nothing there yet. EINVAL: a real directory, not a link.
+    if (['ENOENT', 'EINVAL'].includes(errorCode(error) ?? '')) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+// Claude Code reads only .claude/skills at project scope; Codex, Cursor and OpenCode read
+// .agents/skills. A .claude/skills that already links to .agents/skills needs no per-Skill links.
+const projectCompatibility = async (destination: SkillDestination) => {
+  const claude = (destination.compatibility ?? []).filter((link) => link.agents.includes('claude'));
+  const aliased = await Promise.all(claude.map((link) => linksTo(link.root, destination.root)));
+  return claude.filter((_, index) => !aliased[index]);
+};
+
 const planSkillInstallation = async (projectDir: string, packageRoot: string) => {
   const suite = await bundledSuite(packageRoot);
   const copies = (
@@ -94,11 +116,14 @@ const planSkillInstallation = async (projectDir: string, packageRoot: string) =>
       },
     });
   }
-  const resolved = resolveDestinations({
-    scope: 'project',
-    projectDir,
-    homeDir: homedir(),
-  }).map((destination) => ({ ...destination, compatibility: [] }));
+  const resolved = await Promise.all(
+    resolveDestinations({ scope: 'project', projectDir, homeDir: homedir() }).map(
+      async (destination) => ({
+        ...destination,
+        compatibility: await projectCompatibility(destination),
+      }),
+    ),
+  );
   try {
     const compatibility = await inspectCompatibilityLinks(suite, resolved);
     return { suite, destinations: resolved, copies, compatibility };
