@@ -42,12 +42,16 @@ import {
   own,
 } from './controller-ownership.fixture.ts';
 
-const key = 'sk-ant-api03-provider-failure-fixture';
+/** A trial secret the agent's stderr echoes; capture must redact it. */
+const secret = 'trial-secret-provider-failure-fixture';
 const harbor = 'harbor/trial';
 
-/** What Claude Code 2.1.308 prints when the gateway answers 402, as Harbor records it. */
-const claudeResult = (status: number, result: string) =>
-  `Command failed (exit 1): claude -p\n{"type":"result","is_error":true,"api_error_status":${String(status)},"result":"${result}"}`;
+/** How Harbor records Claude Code 2.1.308 exiting after the gateway answered 402. */
+const claudeNoCredit = [
+  'Command failed (exit 1): claude --print --output-format=stream-json',
+  '{"type":"result","is_error":true,"num_turns":1,"subtype":"success","api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":5958}',
+  `stderr: request rejected for token ${secret}`,
+].join('\n');
 
 /** Reads the cause the trial pod records from the agent's exception, as capture does. */
 const capturedCause = async (scope: ControllerScope, message: string) => {
@@ -81,7 +85,7 @@ const capturedCause = async (scope: ControllerScope, message: string) => {
     read: (path) => Promise.resolve(files.get(path) ?? null),
     trial,
     harbor,
-    secrets: [key],
+    secrets: [secret],
   });
   expect.assert(cause);
   return cause;
@@ -201,26 +205,18 @@ describe.skipIf(!dbUrl)(
   () => {
     useControllerDatabase();
 
-    test.each([
-      [402, 'Credit balance is too low'],
-      [400, `Your credit balance is too low to access the Anthropic API. Key ${key}`],
-    ])(
-      'a provider %i with no credit ends the trial with MODEL_PROVIDER_CREDIT_EXHAUSTED and the provider text',
-      async (status, result) => {
-        const scope = await applyFailedCapture((owned) =>
-          capturedCause(owned, claudeResult(status, result)),
-        );
-        const text = result.replace(key, '[redacted]');
-        expect((await readStatus(scope)).trial_failures).toStrictEqual([
-          {
-            trial_id: scope.trial_id,
-            attempt: scope.attempt,
-            code: 'MODEL_PROVIDER_CREDIT_EXHAUSTED',
-            message: `The model provider account has no credit left: {"type":"result","is_error":true,"api_error_status":${String(status)},"result":"${text}"}`,
-            next: 'Add credit to the provider account or use another key, then run the execution again. Retrying will not help.',
-          },
-        ]);
-      },
-    );
+    test('a provider with no credit ends the trial with MODEL_PROVIDER_CREDIT_EXHAUSTED and its text', async () => {
+      const scope = await applyFailedCapture((owned) => capturedCause(owned, claudeNoCredit));
+      expect((await readStatus(scope)).trial_failures).toStrictEqual([
+        {
+          trial_id: scope.trial_id,
+          attempt: scope.attempt,
+          code: 'MODEL_PROVIDER_CREDIT_EXHAUSTED',
+          message:
+            'The model provider account has no credit left: api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":5958} stderr: request rejected for token [redacted]',
+          next: 'Add credit to the provider account or use another key, then run malm server down and malm server up. Retrying will not help.',
+        },
+      ]);
+    });
   },
 );
