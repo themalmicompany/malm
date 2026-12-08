@@ -5,6 +5,8 @@ name: Real server
 # on a pull request. `Release CLI` calls it before its approval gate; run it by hand to check a branch.
 # Add a test by adding a file to tests/acceptance/real-server/checks/, not by editing this workflow.
 on:
+  push:
+    branches: [codex/found-418-keyless-pr-job]
   workflow_dispatch:
   workflow_call:
     inputs:
