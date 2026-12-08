@@ -313,6 +313,54 @@ test('a builder killed with exit 137 surfaces a stable out-of-memory code and a 
   });
 });
 
+test('a builder exit 137 from a disk eviction surfaces a stable disk code, not out of memory', async () => {
+  const pod = { namespace: 'malm-builder', name: 'builder-abc', uid: 'uid-123' };
+  const evicted = {
+    metadata: { uid: 'uid-123' },
+    status: {
+      phase: 'Failed',
+      reason: 'Evicted',
+      message: 'Pod ephemeral local storage usage exceeds the total limit of containers 4Gi. ',
+    },
+  };
+  const calls: string[][] = [];
+  host.execFile.mockImplementation(
+    (
+      _file: unknown,
+      args: string[],
+      _options: unknown,
+      callback: (error: unknown, stdout: unknown, stderr?: string) => void,
+    ) => {
+      calls.push(args.slice(0, 4));
+      if (args.includes('get')) {
+        // Mocked execFile has no promisify.custom, so promisify resolves this second argument.
+        callback(null, { stdout: JSON.stringify(evicted), stderr: '' });
+      } else {
+        callback(Object.assign(new Error('command failed'), { code: 137 }), '');
+      }
+      return { stdin: { end: vi.fn(), once: vi.fn() }, kill: vi.fn() };
+    },
+  );
+  const error = await runBuilderCommand(
+    config,
+    pod,
+    builderRuntimeCommand(config.CONTROLLER_RUNTIME_SHA256, 2),
+    JSON.stringify({}),
+    30000,
+    new AbortController().signal,
+  ).catch((reason: unknown) => reason);
+  expect(error).toMatchObject({
+    name: 'ChildPodError',
+    code: 'PREPARATION_DISK_EXHAUSTED',
+    message:
+      'The preparation builder was evicted for using more than its disk allowance while building the image. Retry setup; if it repeats, the package needs more disk than the builder is given, so ask the Malm operator to raise the preparation disk.',
+  });
+  expect(calls).toStrictEqual([
+    ['-n', 'malm-builder', 'exec', '-i'],
+    ['-n', 'malm-builder', 'get', 'pod'],
+  ]);
+});
+
 test('any other builder exit keeps its exit and bounded stderr detail', async () => {
   const pod = { namespace: 'malm-builder', name: 'builder-abc', uid: 'uid-123' };
   host.execFile.mockImplementation(

@@ -38,7 +38,13 @@ import { preparationBuilderSchema } from '../runtime/child.schema.ts';
 import { runControllerRegistry } from '../runtime/child.ts';
 import { exportTimeout } from '../runtime/child-staging.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
-import { builderKilledMessage, transferBuilderOutputs } from './builder-transfer.ts';
+import {
+  builderDiskEvicted,
+  builderDiskMessage,
+  builderKilledMessage,
+  readBuilderPod,
+  transferBuilderOutputs,
+} from './builder-transfer.ts';
 import { BUILDER_INTERFACE_KINDS } from './interface-kinds.ts';
 import {
   archiveReceiptSchema,
@@ -64,6 +70,27 @@ const builderEntrypoint = '/opt/malm/eval/dist/preparation-builder.js';
 const builderRuntimeMissingExit = 125;
 /** 128 + SIGKILL: in practice the memory cgroup, though an eviction looks the same. */
 const builderKilledExit = 137;
+const builderEvictionPollMs = 1000;
+
+/** Name a builder exit 137: a disk eviction when kubelet recorded one, else the memory kill. */
+const builderKilledCause = async (
+  config: ExecutionControllerConfig,
+  pod: { namespace: string; name: string },
+  signal: AbortSignal,
+) => {
+  // Kubelet kills the containers before it records the eviction, so look a few times.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const state = await readBuilderPod(config, pod, signal);
+    if (typeof state !== 'string' && builderDiskEvicted(state)) {
+      return new ChildPodError('PREPARATION_DISK_EXHAUSTED', builderDiskMessage);
+    }
+    if (typeof state === 'string' || state.status.phase !== 'Running' || signal.aborted) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, builderEvictionPollMs));
+  }
+  return new ChildPodError('PREPARATION_OUT_OF_MEMORY', builderKilledMessage);
+};
 
 /**
  * The sealed runtime base receiver. `cat` is forked so the shell waits for it:
@@ -428,7 +455,7 @@ export const runBuilderCommand = (
               ),
             );
           } else if (exit === builderKilledExit) {
-            reject(new ChildPodError('PREPARATION_OUT_OF_MEMORY', builderKilledMessage));
+            void builderKilledCause(config, pod, signal).then(reject);
           } else if (truncated && exit === truncated.exit) {
             const stderr =
               typeof error.stderr === 'string'

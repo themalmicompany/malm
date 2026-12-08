@@ -190,6 +190,20 @@ test.each([
     message: 'evicted, most likely for node disk or memory pressure',
   },
   {
+    name: 'evicted for its disk limit',
+    code: 'PREPARATION_DISK_EXHAUSTED',
+    pod: {
+      metadata: { uid: 'original' },
+      status: {
+        phase: 'Failed',
+        reason: 'Evicted',
+        message: 'Pod ephemeral local storage usage exceeds the total limit of containers 4Gi. ',
+        containerStatuses: [{ state: { terminated: { reason: 'Error', exitCode: 137 } } }],
+      },
+    },
+    message: 'evicted for using more than its disk allowance',
+  },
+  {
     name: 'OOM killed',
     code: 'PREPARATION_OUT_OF_MEMORY',
     pod: {
