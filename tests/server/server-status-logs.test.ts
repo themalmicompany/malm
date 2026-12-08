@@ -264,7 +264,7 @@ describe('server logs', () => {
 
   test('streams api deployment logs with the default tail', async () => {
     const streamed = streamRecorder();
-    await serverLogs('api', undefined, {}, { stream: streamed.stream });
+    await serverLogs('api', {}, { stream: streamed.stream });
     expect(streamed.calls).toStrictEqual([
       [...logsKubectlBase(), 'logs', 'deploy/malm-api', '--tail', '200'],
     ]);
@@ -277,7 +277,6 @@ describe('server logs', () => {
     const streamed = streamRecorder();
     await serverLogs(
       'controller',
-      undefined,
       { tail: '50', follow: true },
       {
         run,
@@ -299,7 +298,7 @@ describe('server logs', () => {
     }));
     const streamed = streamRecorder();
     await expect(
-      serverLogs('controller', undefined, {}, { run, stream: streamed.stream }),
+      serverLogs('controller', {}, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'CONTROLLER_NOT_ENABLED' });
     expect(streamed.calls).toStrictEqual([]);
   });
@@ -308,7 +307,7 @@ describe('server logs', () => {
     const { calls, run } = runner();
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', 'x; rm -rf /', {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id: 'x; rm -rf /' }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'TRIAL_ID_INVALID' });
     expect(calls).toStrictEqual([]);
     expect(streamed.calls).toStrictEqual([]);
@@ -321,7 +320,7 @@ describe('server logs', () => {
     }));
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', id, {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'CONTROLLER_NOT_ENABLED' });
     expect(calls).toStrictEqual([
       [...kubectlBase(), 'get', 'deployment', 'malm-controller', '--output', 'json'],
@@ -351,8 +350,7 @@ describe('server logs', () => {
     const written: string[] = [];
     await serverLogs(
       'trial',
-      id,
-      {},
+      { id },
       {
         run,
         stream: streamed.stream,
@@ -403,8 +401,7 @@ describe('server logs', () => {
     const streamed = streamRecorder();
     await serverLogs(
       'trial',
-      pod,
-      {},
+      { id: pod },
       {
         run,
         stream: streamed.stream,
@@ -438,7 +435,7 @@ describe('server logs', () => {
     });
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', id, {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'TRIAL_POD_NOT_FOUND' });
     expect(streamed.calls).toStrictEqual([]);
   });

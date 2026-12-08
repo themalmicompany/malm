@@ -5,9 +5,8 @@ import { dirname, relative, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { supervisorPackageSchema } from './build.schema.ts';
 import { buildRuntimeProgram } from './build-runtime-program.ts';
-import { runtimeImagesSchema } from '@malm/eval-contracts';
+import { evaluationRuntimeNode, runtimeImagesSchema } from '@malm/eval-contracts';
 
-assert.deepStrictEqual(process.versions.node, '22.23.5', 'Build with the pinned Node runtime.');
 const root = resolve(import.meta.dirname, '../..');
 const output = resolve(root, '.local/eval-artifact');
 const evaluationRunnerSource = resolve(root, 'apps/evals/src');
@@ -214,7 +213,8 @@ const inventory = Object.fromEntries(
 );
 const manifestText = `${JSON.stringify(
   {
-    node: process.versions.node,
+    // The image's Node, not the build machine's: esbuild targets node22.
+    node: evaluationRuntimeNode,
     controller_stdio: true,
     analysis_sources: ['finalized', 'ready'],
     packages: packages.map(({ name, version }) => ({ name, version })),
