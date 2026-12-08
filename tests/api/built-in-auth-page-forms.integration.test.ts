@@ -7,6 +7,12 @@ useBuiltInAuthServer();
 test.skipIf(!dbUrl)(
   'each page renders its own forms and the invitation-only sign-up rule',
   async () => {
+    const device = await fetchPage('/device');
+    expect(device.html).toContain('id="sign-in-form"');
+    expect(device.html).toContain(
+      "Use the admin account's email and password. On a new local server, set the password through the one-time link malm server up printed.",
+    );
+
     const signIn = await fetchPage('/sign-in');
     expect(signIn.html).toContain('id="sign-in-form"');
     expect(signIn.html).toContain('id="sign-out-button"');
