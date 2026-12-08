@@ -74,7 +74,9 @@ const runningServer = (argv: string[], calls: string[][]) => {
     if (argv[3] === '{{.Id}}') {
       return { stdout: registryId };
     }
-    return argv[3] === '{{.State.Status}}' ? { stdout: 'running' } : { stdout: 'malm-cli' };
+    return argv[3]?.startsWith('{{.State.Status}}')
+      ? { stdout: 'running' }
+      : { stdout: 'malm-cli' };
   }
   return defaultRespond(argv, calls);
 };
@@ -85,7 +87,9 @@ const registryOnly = (argv: string[], calls: string[][]) => {
     if (argv[3] === '{{.Id}}') {
       return { stdout: registryId };
     }
-    return argv[3] === '{{.State.Status}}' ? { stdout: 'running' } : { stdout: 'malm-cli' };
+    return argv[3]?.startsWith('{{.State.Status}}')
+      ? { stdout: 'running' }
+      : { stdout: 'malm-cli' };
   }
   return defaultRespond(argv, calls);
 };

@@ -123,7 +123,7 @@ describe('model gateway without a key', () => {
         return respond(argv, calls);
       }
       const absent = { code: 1, stderr: `No such container: ${argv.at(-1) ?? ''}` };
-      if (argv[3] === '{{.State.Status}}') {
+      if (argv[3]?.startsWith('{{.State.Status}}')) {
         return argv.at(-1) === 'k3d-malm-server-0' ? { code: 0, stdout: 'running\n' } : absent;
       }
       // The server container carries this CLI's ownership label.

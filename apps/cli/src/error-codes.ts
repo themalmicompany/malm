@@ -48,6 +48,8 @@ export const cliErrorCodes = {
   CLUSTER_CREATE_FAILED: 'The local server k3d cluster could not be created.',
   CLUSTER_DELETE_FAILED: 'The local server cluster could not be deleted.',
   CLUSTER_EXISTS: 'A k3d cluster named malm exists that this CLI did not create.',
+  CLUSTER_NODE_UNHEALTHY:
+    'A local cluster node is stopped or restarting, so the server cannot start.',
   COMPUTE_IMAGE_BUILD_FAILED: 'Building the local server compute image failed.',
   COMPUTE_IMAGE_PUSH_FAILED: 'The local server compute image could not be pushed to the registry.',
   CONNECTION_DISABLED: 'The selected connection is disabled.',
