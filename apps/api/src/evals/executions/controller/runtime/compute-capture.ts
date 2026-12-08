@@ -43,11 +43,13 @@ const kubectlJson = async (config: ExecutionControllerConfig, args: string[]) =>
 
 const assertCaptureMatchesTrial = (
   config: ExecutionControllerConfig,
-  invocation: ReturnType<typeof controllerCaptureInvocationSchema.parse>,
+  capture: {
+    collection: ReturnType<typeof controllerCaptureInvocationSchema.parse>['collection'];
+    scope: Scope;
+  },
   intent: Awaited<ReturnType<typeof readControllerFact<typeof computePlacementIntentSchema>>>,
 ) => {
-  const { collection } = invocation;
-  const scope = controllerScopeSchema.strip().parse(collection.identity);
+  const { collection, scope } = capture;
   if (
     !collection.compute_workspace ||
     collection.identity.release_hash !== config.CONTROLLER_RUNTIME_SHA256 ||
@@ -58,7 +60,7 @@ const assertCaptureMatchesTrial = (
   }
 };
 
-const isReadyNode = (worker: ReturnType<typeof nodeSchema.parse>, nodeUid: string) =>
+const isPlacedReadyNode = (worker: ReturnType<typeof nodeSchema.parse>, nodeUid: string) =>
   worker.metadata.uid === nodeUid &&
   worker.status.conditions.some(
     (condition) => condition.type === 'Ready' && condition.status === 'True',
@@ -88,7 +90,7 @@ const assertRetainedVolume = async (
     disk.spec.claimRef.uid === placement.claim_uid &&
     disk.spec.claimRef.namespace === namespace &&
     disk.spec.claimRef.name === allocation.name;
-  const nodeReady = isReadyNode(worker, placement.node_uid);
+  const nodeReady = isPlacedReadyNode(worker, placement.node_uid);
   if (!claimMatches || !volumeMatches || !nodeReady) {
     throw new Error('Capture requires the original retained volume and ready compute node.');
   }
@@ -220,7 +222,7 @@ export const prepareComputeCapture = async (
     join(root, 'placement-intent.json'),
     computePlacementIntentSchema,
   );
-  assertCaptureMatchesTrial(config, invocation, intent);
+  assertCaptureMatchesTrial(config, { collection: invocation.collection, scope }, intent);
   await stopComputeRuntime(config, allocation);
   signal.throwIfAborted();
   await assertRetainedVolume(config, allocation);
