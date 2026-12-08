@@ -74,8 +74,6 @@ export const cliErrorCodes = {
   CONTROLLER_NOT_ENABLED: 'The local server did not enable the trial controller.',
   CONTROLLER_QUERY_FAILED: 'kubectl could not read the local server controller deployment.',
   CONTROLLER_QUERY_INVALID: 'kubectl returned local server controller data the CLI cannot read.',
-  CONTROLLER_RETRY_REQUIRES_MODEL_KEY:
-    'A re-run without a provider key would remove the local trial controller and its trials namespace.',
   CREDENTIAL_BUSY: 'Another malm process is already updating this sign-in.',
   CREDENTIAL_CHANGED: 'The saved sign-in changed while this command ran.',
   CREDENTIAL_INVALID: 'The selected secure credential is invalid.',
@@ -172,8 +170,6 @@ export const cliErrorCodes = {
   MODEL_GATEWAY_TLS_QUERY_FAILED:
     'kubectl could not check the local server model gateway TLS Secret.',
   MODEL_ID_INVALID: 'The model ID is not in provider/model form.',
-  MODEL_KEY_CANCELLED: 'The model key prompt was cancelled, so nothing was installed.',
-  MODEL_KEY_MISSING: 'No provider key, so the model gateway and trial controller stay off.',
   MODEL_PRICE_UNAVAILABLE: 'No stored price exists for this exact model.',
   NAMESPACE_CREATE_FAILED: 'The local server malm namespace could not be created.',
   NAMESPACE_QUERY_FAILED: 'kubectl could not check the local server malm namespace.',

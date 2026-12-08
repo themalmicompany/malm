@@ -41,6 +41,7 @@ const podSummary = (pod: PodList['items'][number]) => {
 };
 
 const upArgv = ['malm', 'server', 'up'];
+const addProviderArgv = ['malm', 'ai-providers', 'add', '<provider>'];
 
 const claudePlanConnectArgv = [
   'malm',
@@ -68,7 +69,8 @@ const nodeImageReadiness = (state: ServerState): Readiness['node_image'] => {
   return {
     image: image ? 'ready' : 'not-ready',
     apparmor,
-    next: image && apparmor !== 'not-ready' ? null : upArgv,
+    // `up` builds the image; AppArmor is checked with the trial controller, which an AI provider enables.
+    next: !image ? upArgv : apparmor === 'not-ready' ? addProviderArgv : null,
   };
 };
 
@@ -79,7 +81,7 @@ const readinessOf = async (state: ServerState): Promise<Readiness> => {
     trials_enabled:
       state.trial_apparmor !== undefined
         ? { ready: true, reason: null, next: null }
-        : { ready: false, reason: 'MODEL_KEY_MISSING', next: upArgv },
+        : { ready: false, reason: 'AI_PROVIDER_MISSING', next: addProviderArgv },
     node_image: nodeImageReadiness(state),
     claude_plan: planConnected
       ? { connected: true, next: null }

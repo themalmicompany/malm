@@ -63,44 +63,37 @@ const registerUp = (server: Command, mode: () => OutputMode, packageRoot: string
     )
     .option('--port <port>', 'Loopback port for the API', '3100')
     .option('--runtime <runtime>', 'Local runtime (k3d)')
-    .option(
-      '--claude-plan',
-      'Install the trial controller for Claude plan runs without a provider key',
-    )
-    .action(
-      async (raw: { source?: string; port?: string; runtime?: string; claudePlan?: boolean }) => {
-        const selectedMode = mode();
-        const result = await serverUp(
-          {
-            ...raw,
-            portExplicit: up.getOptionValueSource('port') === 'cli',
+    .action(async (raw: { source?: string; port?: string; runtime?: string }) => {
+      const selectedMode = mode();
+      const result = await serverUp(
+        {
+          ...raw,
+          portExplicit: up.getOptionValueSource('port') === 'cli',
+        },
+        {
+          packageRoot,
+          progress: (phase) => {
+            serverProgress(selectedMode, phaseLines[phase]);
           },
-          {
-            packageRoot,
-            stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
-            progress: (phase) => {
-              serverProgress(selectedMode, phaseLines[phase]);
-            },
-            log: (message) => {
-              serverProgress(selectedMode, message);
-            },
+          log: (message) => {
+            serverProgress(selectedMode, message);
           },
-        );
-        const fields: Array<readonly [string, string]> = [
-          ['API', result.origin],
-          ['Runtime', result.runtime],
-          ['Cluster', `${result.cluster} (${result.context})`],
-          ['Profile', result.profile],
-        ];
-        printAdminPassword(selectedMode, result.admin);
-        printResult(result, selectedMode, {
-          title: 'Local Malm server is running',
-          fields,
-          next: [...result.next, ...result.warnings].join('\n'),
-          ...(result.warnings.length ? { tone: 'warning' as const } : {}),
-        });
-      },
-    );
+        },
+      );
+      const fields: Array<readonly [string, string]> = [
+        ['API', result.origin],
+        ['Runtime', result.runtime],
+        ['Cluster', `${result.cluster} (${result.context})`],
+        ['Profile', result.profile],
+      ];
+      printAdminPassword(selectedMode, result.admin);
+      printResult(result, selectedMode, {
+        title: 'Local Malm server is running',
+        fields,
+        next: [...result.next, ...result.warnings].join('\n'),
+        ...(result.warnings.length ? { tone: 'warning' as const } : {}),
+      });
+    });
 };
 
 const registerDown = (server: Command, mode: () => OutputMode): void => {
@@ -174,11 +167,7 @@ const registerReset = (server: Command, mode: () => OutputMode, packageRoot: str
       'Malm source checkout with the chart (default: nearest parent containing charts/malm)',
     )
     .option('--yes', 'Skip the confirmation prompt')
-    .option(
-      '--claude-plan',
-      'Reinstall the trial controller for Claude plan runs without a provider key',
-    )
-    .action(async (raw: { source?: string; yes?: boolean; claudePlan?: boolean }) => {
+    .action(async (raw: { source?: string; yes?: boolean }) => {
       const selectedMode = mode();
       const result = await serverReset(raw, {
         packageRoot,

@@ -3,11 +3,6 @@ import { serverError } from './failures.ts';
 import { localRegistryAddress, registryCaSecretName, registryPushSecretName } from './pki.ts';
 import type { ServerState } from './server.schema.ts';
 
-export const modelKeyRecoveryHint =
-  'Export ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY (or enter one at the prompt), or pass --claude-plan to run on a Claude plan, then run malm server up again.';
-
-export const modelKeyMissingWarning = `MODEL_KEY_MISSING: No provider key, so the model gateway and trial controller stay off. ${modelKeyRecoveryHint}`;
-
 export const trialAddress = (code: number, stdout: string, label: string): string => {
   const address = stdout.trim();
   if (code !== 0 || !isIPv4(address)) {
@@ -76,8 +71,9 @@ export const localControllerValues = (options: {
   };
 }): { values: string[]; warning?: string } => {
   const { images, gatewayAddress, models, reviewModels, controller } = options;
+  // No AI provider yet: a keyless server installs no controller and warns about nothing.
   if (!gatewayAddress) {
-    return { values: [], warning: modelKeyMissingWarning };
+    return { values: [] };
   }
   if (!images) {
     return {

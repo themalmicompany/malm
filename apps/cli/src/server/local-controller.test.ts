@@ -3,11 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { CliError } from '../errors.ts';
 import { detectTrialApparmor } from './apparmor.ts';
-import {
-  localControllerValues,
-  modelKeyMissingWarning,
-  preparationDnsCidrs,
-} from './local-controller.ts';
+import { localControllerValues, preparationDnsCidrs } from './local-controller.ts';
 
 const nodes = ['k3d-malm-server-0', 'k3d-malm-agent-0'] as const;
 const source = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -168,10 +164,9 @@ const ready = {
   },
 } as const;
 
-test('leaves the controller off and warns when there is no model gateway', () => {
+test('leaves the controller off without a warning when there is no model gateway', () => {
   expect(localControllerValues({ ...ready, gatewayAddress: undefined })).toStrictEqual({
     values: [],
-    warning: modelKeyMissingWarning,
   });
 });
 

@@ -2,13 +2,10 @@ import { buildApparmorNodeImage } from '../../apparmor.ts';
 import { refuseActiveExecutionsOnReleaseChange } from '../../active-executions.ts';
 import { trackBuild } from '../../build-progress.ts';
 import { buildAndPushControllerImages, pullControllerImages } from '../../controller-images.ts';
-import { serverError } from '../../failures.ts';
 import { k3sImage } from '../../images.ts';
-import { modelKeyRecoveryHint } from '../../local-controller.ts';
 import {
   buildModelGatewayConfig,
   hasProviderKey,
-  readProviderKeys,
   type ModelGatewayConfig,
 } from '../../model-gateway.ts';
 import { ensureServerPki } from '../../pki.ts';
@@ -26,38 +23,16 @@ import type { InstallContext, TrialApparmor } from './context.ts';
 type ControllerImages = Awaited<ReturnType<typeof pullControllerImages>>;
 type BuildRequest = { tag: string | undefined; sealRuntime: boolean };
 
-// Read provider keys after preflight, before the long build, so a terminal
-// prompts early and an invalid invocation never prompts at all.
-const readGatewayConfig = async ({ dependencies, options, log }: InstallContext) => {
-  const providerKeys =
-    dependencies.providerKeys ??
-    (await readProviderKeys({
-      ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
-      ...(dependencies.providerPrompt === undefined ? {} : { prompt: dependencies.providerPrompt }),
-      claudePlan: options.claudePlan,
-      log,
-    }));
-  return hasProviderKey(providerKeys) || options.claudePlan
+// `server up` reads no provider key. A cluster whose trial controller is already
+// enabled keeps it: the empty config merges with the stored gateway routes, so the
+// upgrade never falls back to chart defaults that would remove the trials Namespace.
+// `trial_apparmor` is the durable activation marker; `controller_id` alone never
+// enables the controller.
+const readGatewayConfig = ({ dependencies, clusterExists, existing }: InstallContext) => {
+  const providerKeys = dependencies.providerKeys ?? {};
+  return hasProviderKey(providerKeys) || (clusterExists && existing?.trial_apparmor !== undefined)
     ? buildModelGatewayConfig(providerKeys)
     : undefined;
-};
-
-// A keyed install put the trial controller in the release. Reinstalling
-// without a key would fall back to chart defaults, which remove the trials
-// Namespace, so refuse before the build or any Helm call. `trial_apparmor` is
-// the durable activation marker; `controller_id` alone is only identity and
-// never enables the controller.
-const assertControllerKeepsKey = (
-  { clusterExists, existing }: InstallContext,
-  gatewayConfig: ModelGatewayConfig | undefined,
-) => {
-  if (clusterExists && gatewayConfig === undefined && existing?.trial_apparmor !== undefined) {
-    throw serverError(
-      'CONTROLLER_RETRY_REQUIRES_MODEL_KEY',
-      'The running local cluster already has the trial controller enabled, and no provider key is set.',
-      modelKeyRecoveryHint,
-    );
-  }
 };
 
 const needsRuntimeSource = ({ released, existing, dependencies }: InstallContext) =>
@@ -65,13 +40,12 @@ const needsRuntimeSource = ({ released, existing, dependencies }: InstallContext
   (dependencies.imageTag === undefined ||
     existing?.controller_images?.runtime_catalog_sha256 === undefined);
 
-/** The model gateway this run installs, or undefined for a keyless install. */
+/** The model gateway this run installs or keeps, or undefined for a keyless install. */
 export const resolveGateway = async (context: InstallContext) => {
-  const gatewayConfig = await readGatewayConfig(context);
+  const gatewayConfig = readGatewayConfig(context);
   if (context.clusterExists && gatewayConfig) {
     await requirePreparationPool(context.run);
   }
-  assertControllerKeepsKey(context, gatewayConfig);
   if (gatewayConfig !== undefined && needsRuntimeSource(context)) {
     await requireLocalRuntimeSource(context.source);
   }

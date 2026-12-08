@@ -43,9 +43,6 @@ const anyString: unknown = expect.any(String);
 
 describe('model gateway secret', () => {
   test('writes the whole manifest on stdin, and the key appears only there', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
-    vi.stubEnv('OPENAI_API_KEY', openaiKey);
-    vi.stubEnv('DEEPSEEK_API_KEY', deepseekKey);
     const { calls, inputs, run } = runner(gatewayRespond());
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -54,7 +51,11 @@ describe('model gateway secret', () => {
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      {
+        providerKeys: { anthropic: anthropicKey, openai: openaiKey, deepseek: deepseekKey },
+        run,
+        portInUse: () => Promise.resolve(false),
+      },
     );
 
     const createIndex = inputs.findIndex((input) => input !== undefined);
@@ -188,12 +189,11 @@ describe('model gateway secret', () => {
   });
 
   test('a DeepSeek-only key installs the gateway with one route and no warning', async () => {
-    vi.stubEnv('DEEPSEEK_API_KEY', deepseekKey);
     const { calls, inputs, run } = runner(gatewayRespond());
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { providerKeys: { deepseek: deepseekKey }, run, portInUse: () => Promise.resolve(false) },
     );
 
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
@@ -214,12 +214,11 @@ describe('model gateway secret', () => {
   });
 
   test('redacts a key echoed by a failing kubectl call', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const { run } = runner(gatewayRespond({ createFailure: `invalid: ${anthropicKey}` }));
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_CONFIG_WRITE_FAILED' });
@@ -251,7 +250,6 @@ describe('model gateway secret', () => {
   });
 
   test('reuses a Secret this CLI recorded, so a re-run keeps its configuration', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     await seedState({
       model_config_secret: modelConfigSecretName,
       model_config_secret_created: true,
@@ -261,7 +259,10 @@ describe('model gateway secret', () => {
       gatewayRespond({ namespaceExists: true, secretExists: true }),
     );
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp(
+      { source },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
+    );
 
     // Only the connection keys Secret is written; the gateway Secret is reused.
     expect(inputs.some((input) => input?.includes('gateway.json'))).toBe(false);
@@ -275,8 +276,6 @@ describe('model gateway secret', () => {
   });
 
   test('a re-run with new provider keys updates the Secret, keeps its signing key and restarts the gateway', async () => {
-    vi.stubEnv('OPENAI_API_KEY', openaiKey);
-    vi.stubEnv('DEEPSEEK_API_KEY', deepseekKey);
     await seedState({
       model_config_secret: modelConfigSecretName,
       model_config_secret_created: true,
@@ -286,7 +285,14 @@ describe('model gateway secret', () => {
       gatewayRespond({ namespaceExists: true, secretExists: true }),
     );
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp(
+      { source },
+      {
+        providerKeys: { openai: openaiKey, deepseek: deepseekKey },
+        run,
+        portInUse: () => Promise.resolve(false),
+      },
+    );
 
     const replaceIndex = calls.findIndex((argv) => argv.at(-3) === 'replace');
     const manifest = modelConfigManifestSchema.parse(JSON.parse(inputs[replaceIndex] ?? '{}'));
@@ -336,7 +342,6 @@ describe('model gateway secret', () => {
   });
 
   test('a re-run with the recorded address keeps the certificate and sends the same values', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     await seedKubeconfig();
     await seedState({
       model_config_secret: modelConfigSecretName,
@@ -350,7 +355,10 @@ describe('model gateway secret', () => {
         : respond(argv, calls),
     );
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp(
+      { source },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
+    );
 
     expect(calls.some((argv) => argv.includes(kubectlImage) && argv.includes('delete'))).toBe(
       false,
@@ -371,12 +379,11 @@ describe('model gateway secret', () => {
   });
 
   test('refuses a TLS Secret labelled for another release and does not delete it', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const { calls, run } = runner(gatewayRespond({ tlsSecretOwned: false }));
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_GATEWAY_TLS_NOT_OWNED' });
@@ -390,12 +397,11 @@ describe('model gateway secret', () => {
   });
 
   test('refuses a Secret this CLI did not create and installs nothing', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const { calls, run } = runner(gatewayRespond({ namespaceExists: true, secretExists: true }));
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_CONFIG_SECRET_EXISTS' });
@@ -408,7 +414,6 @@ describe('model gateway secret', () => {
   });
 
   test('refuses a Secret that appears before create and never claims it', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const { calls, run } = runner(
       gatewayRespond({
         createFailure:
@@ -418,7 +423,7 @@ describe('model gateway secret', () => {
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_CONFIG_SECRET_EXISTS' });

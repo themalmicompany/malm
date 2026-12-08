@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
@@ -291,7 +291,6 @@ describe('model gateway interrupted reset', () => {
   test.each(teardowns)(
     'a keyed up after an interrupted reset handles %s release evidence',
     async (teardown) => {
-      vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
       await seedKubeconfig();
       await seedState({
         model_config_secret: modelConfigSecretName,
@@ -307,7 +306,12 @@ describe('model gateway interrupted reset', () => {
       const retry = () =>
         serverUp(
           { source },
-          { run, imageTag: contentTag, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+          {
+            providerKeys: { anthropic: anthropicKey },
+            run,
+            imageTag: contentTag,
+            portInUse: () => Promise.resolve(false),
+          },
         );
       const scenario = { teardown, release, calls, run, retry };
 
