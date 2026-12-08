@@ -174,8 +174,8 @@ const localIdentity = {
   organization: { id: '20000000-0000-4000-8000-000000000001', name: 'Malm', status: 'active' },
 };
 
-/** A loopback local API that answers /v1/me for `accepted` and 401 for any other key. */
-export const localApi = async (accepted: string) => {
+/** A loopback local API that answers /v1/me for `accepted` and `refusedStatus` (401 by default) for any other key. */
+export const localApi = async (accepted: string, refusedStatus = 401) => {
   const authorizations: Array<string | undefined> = [];
   const api = createServer((request, response) => {
     authorizations.push(request.headers.authorization);
@@ -184,7 +184,7 @@ export const localApi = async (accepted: string) => {
       response.end(JSON.stringify(localIdentity));
       return;
     }
-    response.statusCode = 401;
+    response.statusCode = refusedStatus;
     response.end(
       JSON.stringify({
         error: {

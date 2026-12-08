@@ -94,6 +94,22 @@ describe('server up admin', () => {
     expect((await loadAccount(localOptions)).key).toBe(fixtureAdminApiKey);
   });
 
+  test('up fails without minting a key when the local API answers 500', async () => {
+    const { port } = await localApi(fixtureAdminApiKey, 500);
+    await seedApiKey();
+    await seedState({
+      port,
+      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+    });
+    const before = await readFile(serverApiKeyPath());
+    const { calls, run } = runner(defaultRespond);
+    await expect(
+      serverUp({ source }, { run, portInUse: () => Promise.resolve(false) }),
+    ).rejects.toThrow();
+    expect(calls.some(isAdminExec)).toBe(false);
+    expect(await readFile(serverApiKeyPath())).toStrictEqual(before);
+  });
+
   test('a lost key file is reported, not replaced by a keychain sign-in', async () => {
     await seedState();
     await expect(loadAccount(localOptions)).rejects.toMatchObject({
