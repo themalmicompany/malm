@@ -181,6 +181,22 @@ const workloadSnapshot = async (
 
 const pressureTypes = new Set(['DiskPressure', 'MemoryPressure']);
 
+/** The free disk the node sees under the kubelet's data, or undefined when `df` cannot be read. */
+const freeDockerDisk = async (run: typeof runProcess): Promise<string | undefined> => {
+  const df = await run([
+    'docker',
+    'exec',
+    `k3d-${serverCluster}-server-0`,
+    'df',
+    '-Pk',
+    '/var/lib/kubelet',
+  ]);
+  const freeKiB = Number(df.stdout.trim().split('\n').at(-1)?.split(/\s+/u)[3]);
+  return df.code === 0 && Number.isFinite(freeKiB)
+    ? `${(freeKiB / 1024 / 1024).toFixed(1)} GiB`
+    : undefined;
+};
+
 /** One warning per node condition that makes Kubernetes evict pods. */
 const nodePressureWarnings = async (
   run: typeof runProcess,
@@ -202,16 +218,24 @@ const nodePressureWarnings = async (
     'Check the cluster connection, then run malm server status again.',
   );
   try {
-    return nodeListSchema
+    const pressured = nodeListSchema
       .parse(parseJson(listed.stdout))
       .items.flatMap((node) =>
         (node.status?.conditions ?? [])
           .filter(({ type, status }) => pressureTypes.has(type) && status === 'True')
-          .map(
-            ({ type }) =>
-              `Node ${node.metadata.name} reports ${type}, so Kubernetes may evict Malm pods. Free disk or memory on the Docker host, then run malm server up to restore any evicted pod.`,
-          ),
+          .map(({ type }) => ({ node: node.metadata.name, type })),
       );
+    const free = pressured.some(({ type }) => type === 'DiskPressure')
+      ? await freeDockerDisk(run)
+      : undefined;
+    return pressured.map(({ node, type }) => {
+      const head = `Node ${node} reports ${type}, so Kubernetes may evict Malm pods.`;
+      const advice =
+        type === 'DiskPressure'
+          ? `${free ? ` Free Docker disk: ${free}.` : ''} Free space with docker image prune and docker builder prune (neither deletes Malm data)`
+          : ' Free memory on the Docker host';
+      return `${head}${advice}, then run malm server up to restore any evicted pod.`;
+    });
   } catch {
     throw serverError(
       'NODES_STATUS_INVALID',

@@ -17,19 +17,29 @@ const nodes = (conditions: Array<[string, string]>) =>
     ],
   });
 
-const respond = (nodeList: string) => (argv: string[]) => {
-  const result = { code: 0, stdout: '', stderr: '' };
-  if (argv.includes('list')) {
-    return Promise.resolve({ ...result, ...helmReleaseList('deployed') });
-  }
-  if (argv.includes('get') && argv.includes('pods')) {
-    return Promise.resolve({ ...result, stdout: JSON.stringify({ items: [] }) });
-  }
-  if (argv.includes('get') && argv.includes('nodes')) {
-    return Promise.resolve({ ...result, stdout: nodeList });
-  }
-  return Promise.resolve({ ...result, ...runningServer(argv) });
-};
+const df =
+  'Filesystem 1024-blocks Used Available Capacity Mounted on\noverlay 100000000 98000000 2097152 98% /\n';
+
+const respond =
+  (nodeList: string, dfOutput: string | null = df) =>
+  (argv: string[]) => {
+    const result = { code: 0, stdout: '', stderr: '' };
+    if (argv.includes('df')) {
+      return Promise.resolve(
+        dfOutput === null ? { ...result, code: 1 } : { ...result, stdout: dfOutput },
+      );
+    }
+    if (argv.includes('list')) {
+      return Promise.resolve({ ...result, ...helmReleaseList('deployed') });
+    }
+    if (argv.includes('get') && argv.includes('pods')) {
+      return Promise.resolve({ ...result, stdout: JSON.stringify({ items: [] }) });
+    }
+    if (argv.includes('get') && argv.includes('nodes')) {
+      return Promise.resolve({ ...result, stdout: nodeList });
+    }
+    return Promise.resolve({ ...result, ...runningServer(argv) });
+  };
 
 describe('server status node pressure', () => {
   beforeEach(async () => {
@@ -41,18 +51,43 @@ describe('server status node pressure', () => {
     vi.unstubAllEnvs();
   });
 
-  test.each(['DiskPressure', 'MemoryPressure'])(
-    'warns in the JSON and the human output on %s',
-    async (condition) => {
-      const status = await serverStatus({
-        run: respond(nodes([[condition, 'True']])),
-        probe: () => Promise.resolve(200),
-      });
-      const warning = `Node k3d-malm-server-0 reports ${condition}, so Kubernetes may evict Malm pods. Free disk or memory on the Docker host, then run malm server up to restore any evicted pod.`;
-      expect(status.warnings).toStrictEqual([warning]);
-      expect(serverStatusView(status)).toMatchObject({ tone: 'warning', next: warning });
-    },
-  );
+  test('DiskPressure names the free Docker disk and the safe commands to free it', async () => {
+    const status = await serverStatus({
+      run: respond(nodes([['DiskPressure', 'True']])),
+      probe: () => Promise.resolve(200),
+    });
+    const warning =
+      'Node k3d-malm-server-0 reports DiskPressure, so Kubernetes may evict Malm pods. Free Docker disk: 2.0 GiB. ' +
+      'Free space with docker image prune and docker builder prune (neither deletes Malm data), then run malm server up to restore any evicted pod.';
+    expect(status.warnings).toStrictEqual([warning]);
+    expect(serverStatusView(status)).toStrictEqual({
+      title: 'Local Malm server is running',
+      tone: 'warning',
+      next: warning,
+      fields: serverStatusView(status).fields,
+    });
+  });
+
+  test('DiskPressure still warns, without the number, when free disk cannot be read', async () => {
+    const status = await serverStatus({
+      run: respond(nodes([['DiskPressure', 'True']]), null),
+      probe: () => Promise.resolve(200),
+    });
+    expect(status.warnings).toStrictEqual([
+      'Node k3d-malm-server-0 reports DiskPressure, so Kubernetes may evict Malm pods. ' +
+        'Free space with docker image prune and docker builder prune (neither deletes Malm data), then run malm server up to restore any evicted pod.',
+    ]);
+  });
+
+  test('MemoryPressure warns without disk advice', async () => {
+    const status = await serverStatus({
+      run: respond(nodes([['MemoryPressure', 'True']])),
+      probe: () => Promise.resolve(200),
+    });
+    expect(status.warnings).toStrictEqual([
+      'Node k3d-malm-server-0 reports MemoryPressure, so Kubernetes may evict Malm pods. Free memory on the Docker host, then run malm server up to restore any evicted pod.',
+    ]);
+  });
 
   test('stays silent when no pressure condition is true', async () => {
     const status = await serverStatus({
