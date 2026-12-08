@@ -347,7 +347,7 @@
   "apps/cli/src/server/lifecycle.ts": {
     "helm": 8
   },
-  "apps/cli/src/server/operations.ts": {
+  "apps/cli/src/server/reset-teardown.ts": {
     "helm": 1
   },
   "apps/evals/build.ts": {
