@@ -207,15 +207,14 @@ Malm is maintained by Malm Wealth Oy. Contributions are accepted under the Apach
 
 ## Releasing the CLI
 
-Only the release owner publishes. Release Please opens a release PR that bumps the version and changelog; the steps below run after it merges. `.github/workflows/release.yml` is the only publish path.
+Only the release owner publishes, and only through `.github/workflows/release.yml`.
 
-1. **Before the release PR merges:** run `Release dry run` (`release-dry-run.yml`) on the release PR's branch with `workflow_dispatch` and confirm it is green; Release Please opens the PR with the default token, so the `pull_request` trigger does not start it. It packs and smoke-installs the tarball without publishing. No other dry run is needed.
-2. **Tag by hand.** After the release PR merges, create the `vX.Y.Z` tag on the Release Please commit on `main` and push it. The workflow only accepts an existing `v*.*.*` tag whose commit is on `main`.
-3. **Dispatch** `Release CLI` from `main` with the tag and the full lowercase 40-character commit SHA. It needs the canonical repository, `main` and `MALM_RELEASE_ENABLED=true`; otherwise every job is skipped and nothing fails.
-4. **What the workflow does, in order:** resolve the tag to the commit and run `pnpm check`; confirm the `release` environment has exactly one required reviewer (the user in `MALM_RELEASE_REVIEWER_ID`), `main` as its only deployment branch and no admin bypass; build and push the server images for the version in `apps/cli/package.json` (it refuses to overwrite an existing image tag with `IMAGE_TAG_EXISTS`, and fails with `IMAGE_TAG_CHECK_FAILED` when the registry cannot be queried); pack the CLI with `server-images.json`; then wait in the `release` environment for approval. The keyless real-server pre-release job (#78) is a required step between packing and approval, so the approval prompt only appears for a package that passed it. It is not in `release.yml` yet; until #78 merges, run no release.
-5. **Approve** the `publish` job as the required reviewer. It re-checks that the tag still points at the approved commit, creates a draft GitHub release with the assets, publishes to npm, verifies the published package and then publishes the release.
-6. **Verify** with `npm view @malmhq/malm@X.Y.Z` and the GitHub release assets.
+1. On the Release Please PR's branch, run **Release dry run** by hand and wait for green.
+   (Release Please PRs don't trigger it automatically.)
+2. Merge the release PR, then tag its commit on `main` as `vX.Y.Z` and push the tag.
+3. Run **Release CLI** from `main` with the tag and the full commit SHA.
+4. Approve the `publish` job when it asks.
+5. Check `npm view @malmhq/malm@X.Y.Z` and the GitHub release assets.
 
-**If a release fails or is rejected before `publish`:** image tags and npm versions are never overwritten or reused. This includes a failed pre-release test after the images are pushed. Fix it on `main` and release the next patch version with a new tag. Do not delete or move the tag. Images pushed for an abandoned version stay unreferenced; nothing points at them until a package is published. If only `publish` fails after the npm version is live, re-run that job as it is (it skips the npm publish and finishes the release) within a day, before the `malm-cli-release` artifact expires.
-
-npm publishing needs a trusted publisher configured for `@malmhq/malm` (repository `themalmicompany/malm`, workflow `release.yml`, environment `release`) in the npm package settings.
+If a release fails before `publish`, don't reuse or move the tag: fix `main` and release
+the next patch version. If only `publish` fails, re-run that job within a day.
