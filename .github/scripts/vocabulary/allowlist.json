@@ -153,6 +153,10 @@
   "apps/api/src/evals/executions/controller/runtime/capacity.test.ts": {
     "coding-agent": 2
   },
+  "apps/api/src/evals/executions/controller/runtime/child-input.ts": {
+    "judge": 3,
+    "judge-type": 2
+  },
   "apps/api/src/evals/executions/controller/runtime/child-pod.test.ts": {
     "judge": 5
   },
@@ -166,8 +170,7 @@
     "judge": 2
   },
   "apps/api/src/evals/executions/controller/runtime/child.ts": {
-    "judge": 9,
-    "judge-type": 2
+    "judge": 4
   },
   "apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts": {
     "runs-path": 1
@@ -1012,9 +1015,14 @@
   "tests/flows/publication/flow.integration.test.ts": {
     "coding-agent": 3
   },
+  "tests/kubernetes/controller-capture.constants.fixture.ts": {
+    "coding-agent": 1
+  },
   "tests/kubernetes/controller-capture.integration.test.ts": {
-    "coding-agent": 4,
     "runs-path": 2
+  },
+  "tests/kubernetes/controller-capture.seed.fixture.ts": {
+    "coding-agent": 3
   },
   "tests/kubernetes/controller-observation-grading.integration.test.ts": {
     "coding-agent": 5,
