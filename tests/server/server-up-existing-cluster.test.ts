@@ -17,17 +17,6 @@ import {
   helmCommand,
 } from './server.fixture.ts';
 
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
-
 useServerEnvironment();
 
 describe('server up', () => {

@@ -8,7 +8,6 @@ import {
   k3dTarget,
   kubectlContainer,
   listHelmReleases,
-  removeLocalSignIn,
   requirePreparationPool,
   serverCluster,
   serverError,
@@ -19,10 +18,10 @@ import {
 } from './lifecycle.ts';
 import { hasProviderKey, readProviderKeys, type ModelProviderKeys } from './model-gateway.ts';
 import { runProcess } from './process.ts';
-import type { InstallDependencies } from './lifecycle/install/context.ts';
 import { releaseSource } from './server-images.ts';
 import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
 import { serverResetOptionsSchema, type ServerState } from './server.schema.ts';
+import { removeServerApiKey } from './api-key-file.ts';
 import { readServerState, withServerMutationLock } from './state.ts';
 import { wipeServer, type HelmRelease, type ResetContext } from './reset-teardown.ts';
 
@@ -30,7 +29,6 @@ const contentTagPattern = /^sha-[a-f0-9]{12}$/u;
 
 type ResetDependencies = {
   run?: typeof runProcess;
-  signIn?: InstallDependencies['signIn'];
   confirm?: () => Promise<boolean>;
   stdinIsTty?: boolean;
   packageRoot?: string;
@@ -187,7 +185,6 @@ const reinstall = (
     },
     {
       run,
-      ...(dependencies.signIn ? { signIn: dependencies.signIn } : {}),
       imageTag: plan.imageTag,
       providerKeys: plan.providerKeys,
       ...(dependencies.packageRoot ? { packageRoot: dependencies.packageRoot } : {}),
@@ -201,7 +198,7 @@ const reinstall = (
 const resetResult = (
   installed: Awaited<ReturnType<typeof installServer>>,
   warnings: string[],
-  signIn: Awaited<ReturnType<typeof removeLocalSignIn>>,
+  signInRemoved: boolean,
 ) => ({
   reset: true,
   cluster: installed.cluster,
@@ -209,8 +206,8 @@ const resetResult = (
   origin: installed.origin,
   profile: installed.profile,
   admin: installed.admin,
-  sign_in_removed: signIn.removed,
-  warnings: [...warnings, ...installed.warnings, ...(signIn.warning ? [signIn.warning] : [])],
+  sign_in_removed: signInRemoved,
+  warnings: [...warnings, ...installed.warnings],
   next: installed.next,
 });
 
@@ -237,9 +234,8 @@ const resetServer = async (
   // `up` records the tag once it builds; an interrupted first run has none, so read the Deployment.
   const imageTag = state.image_tag ?? (await currentImageTag(run, context.target));
   const warnings = await wipeServer(context, release, imageTag);
-  // The old tokens now point at data that no longer exists; remove the stored
-  // local sign-in the same way `down` does, before the reinstall saves a new one.
-  const signIn = await removeLocalSignIn(state);
+  // The old key points at data that no longer exists; remove the key file before the reinstall saves a new one.
+  const signInRemoved = await removeServerApiKey();
   const installed = await reinstall(run, { options, imageTag, providerKeys }, dependencies);
-  return resetResult(installed, warnings, signIn);
+  return resetResult(installed, warnings, signInRemoved);
 };

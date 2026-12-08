@@ -127,6 +127,9 @@ const nodeListingReply: Responder = (argv) => {
   return listing === undefined ? undefined : { stdout: listing };
 };
 
+/** The organization API key the fixture's `create-admin` returns. */
+export const fixtureAdminApiKey = 'malm_fixture-admin-key';
+
 /** What the API pod's `create-admin` exec prints for a new admin with a password. */
 export const createAdminReply: Responder = (argv) =>
   argv.includes('create-admin')
@@ -135,6 +138,7 @@ export const createAdminReply: Responder = (argv) =>
           command: 'create-admin',
           organization: { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' },
           passwordSet: true,
+          apiKey: fixtureAdminApiKey,
         })}\n`,
       }
     : undefined;

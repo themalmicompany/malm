@@ -24,12 +24,12 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 ## Commands
 
-| Command                         | What it does                                                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `malm server up`                | Pull the images, install and start the server. On the first run it creates the admin and signs the CLI in.   |
-| `malm server status`            | Show the server, its pods, whether the API answers, and trial readiness (admin, trials, nodes, Claude plan). |
-| `malm server logs api --follow` | Stream API logs. Also `logs controller` and `logs trial <id>`.                                               |
-| `malm server down`              | Delete the cluster, the registry and all data. Add `--remove-images` to delete the Docker images too.        |
+| Command                         | What it does                                                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `malm server up`                | Pull the images, install and start the server. On the first run it creates the admin and an API key for the CLI. |
+| `malm server status`            | Show the server, its pods, whether the API answers, and trial readiness (admin, trials, nodes, Claude plan).     |
+| `malm server logs api --follow` | Stream API logs. Also `logs controller` and `logs trial <id>`.                                                   |
+| `malm server down`              | Delete the cluster, the registry and all data. Add `--remove-images` to delete the Docker images too.            |
 
 Run `up` again at any time: it upgrades in place and keeps your data.
 
@@ -41,9 +41,9 @@ The API listens on `http://127.0.0.1:3100`.
 
 ## Admin account
 
-The first `up` creates an organization and the admin `admin@malm.local` with a generated password. It prints the password once. Save it: Malm can't show it again, and a new one needs `malm server reset`, which deletes all data. The CLI that ran `up` is already signed in; check with `malm whoami`.
+The first `up` creates an organization and the admin `admin@malm.local` with a generated password. It prints the password once. Save it for the web UI: Malm can't show it again, and a new one needs `malm server reset`, which deletes all data.
 
-If the machine has no credential store, `up` finishes without signing in and says so. Run `malm login` once a credential store is available, or use an [API key](#sign-in-with-an-api-key).
+The CLI never signs in to this server. `up` saves an organization API key in a file only you can read, under `~/.malm/server/`, and the CLI reads it for the local server. `down` and `reset` remove it. Other servers use `malm login`.
 
 ## Model keys
 

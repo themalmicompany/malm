@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathExists } from '../files.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { signInAsAdmin } from './lifecycle/sign-in.ts';
 import { serverDown, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { ensureServerPki, serverPkiDirectory } from './pki.ts';
@@ -12,15 +11,6 @@ import { serverKubeconfigPath, serverStatePath, writeServerState } from './state
 import type { ServerState } from './server.schema.ts';
 import { createAdminReply, engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
-const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
 const registryId = 'c'.repeat(64);
 const contentTag = `sha-${'a'.repeat(12)}`;
 const kubeconfig = [
@@ -128,8 +118,6 @@ const seed = async (extra: Partial<ServerState> = {}): Promise<void> => {
 };
 
 beforeEach(async () => {
-  boundary.remove.mockReset();
-  boundary.remove.mockResolvedValue(false);
   home = await mkdtemp(join(tmpdir(), 'malm-registry-pki-home-'));
   source = await createSource(home);
   vi.stubEnv('MALM_HOME', join(home, 'state'));
@@ -301,7 +289,7 @@ describe('registry PKI on k3d', () => {
       return runningServer(argv, calls);
     });
 
-    await serverReset({ yes: true, source }, { run, signIn, stdinIsTty: false });
+    await serverReset({ yes: true, source }, { run, stdinIsTty: false });
 
     const deleted = calls.find(
       (argv) =>

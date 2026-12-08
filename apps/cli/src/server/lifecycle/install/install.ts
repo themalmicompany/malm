@@ -1,8 +1,8 @@
 import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
+import { writeServerApiKey } from '../../api-key-file.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
 import { createAdmin, generateAdminPassword } from '../admin.ts';
-import { signInAsAdmin } from '../sign-in.ts';
 import { installChart, type ModelGatewayChartValues } from '../chart.ts';
 import { serverCluster, serverOrigin } from '../names.ts';
 import { clearFailedInstallMigration } from './bootstrap.ts';
@@ -77,31 +77,27 @@ const installRelease = async (context: InstallContext, state: InstallState) => {
   });
 };
 
-type FirstAdmin = { email: string; password: string; signed_in: boolean };
-
 const passwordNotShown = [
   'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
 ];
 
-/** The admin and its one printed password, or nothing when the admin already has a sign-in. */
+/**
+ * The admin and its one printed password, or nothing when the admin already has a
+ * sign-in. The organization API key the CLI signs in with is saved before the
+ * install is marked ready, so an interrupted run saves a fresh one on the retry.
+ */
 const createFirstAdmin = async (context: InstallContext) => {
-  const { admin: identity, target, port, run, existing } = context;
+  const { admin: identity, target, run, existing } = context;
   // A finished install already has its admin; its password is never shown again.
   if (existing?.status === 'ready' && existing.admin) {
-    return { admin: null, warnings: [], next: [] };
+    return { admin: null, next: [] };
   }
   const password = generateAdminPassword();
   const created = await createAdmin(run, target, { identity, password });
-  if (!created.passwordSet) {
-    return { admin: null, warnings: [], next: passwordNotShown };
-  }
-  const signIn = await (context.dependencies.signIn ?? signInAsAdmin)(serverOrigin(port), {
-    email: identity.email,
-    password,
-    organizationId: created.organization.id,
-  });
-  const admin: FirstAdmin = { email: identity.email, password, signed_in: signIn.signed_in };
-  return { admin, warnings: 'warning' in signIn ? [signIn.warning] : [], next: [] };
+  await writeServerApiKey(created.apiKey);
+  return created.passwordSet
+    ? { admin: { email: identity.email, password }, next: [] }
+    : { admin: null, next: passwordNotShown };
 };
 
 const finishInstall = async (
@@ -124,7 +120,6 @@ const finishInstall = async (
     admin: first.admin,
     warnings: [
       ...(warning ? [warning] : []),
-      ...first.warnings,
       ...(record.trial_apparmor_warning ? [record.trial_apparmor_warning] : []),
     ],
     next: first.next,

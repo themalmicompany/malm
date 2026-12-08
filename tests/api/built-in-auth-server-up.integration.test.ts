@@ -1,15 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { runAuthAdmin } from '../../apps/api/src/auth/built-in/admin.ts';
 import { createBuiltInAuth } from '../../apps/api/src/auth/built-in/index.ts';
 import { unusedBuiltIn } from '../../apps/api/src/auth/built-in/unused.fixture.ts';
 import { openDatabase } from '../../apps/api/src/database/connection.ts';
 import { migrate } from '../../apps/api/src/database/migrate.ts';
 import { buildServers } from '../../apps/api/src/server.ts';
-import { whoAmI } from '../../apps/cli/src/api-client/account.ts';
 import {
   generateAdminPassword,
   generateServerAdmin,
@@ -22,35 +18,12 @@ import {
   ensureApiRole,
 } from '../support/disposable-postgres.fixture.ts';
 
-const saved = vi.hoisted(() => new Map<string, string>());
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  assertCredentialStoreUsable: () => Promise.resolve(),
-  readCredentialProfile: (name: string) => {
-    const value = saved.get(name);
-    return Promise.resolve(
-      value ? { status: 'available', source: 'credential_store', value } : { status: 'missing' },
-    );
-  },
-  writeCredentialProfile: (name: string, value: string) => {
-    saved.set(name, value);
-    return Promise.resolve();
-  },
-}));
-
 const origin = 'http://127.0.0.1:18427';
 const secret = 'server-up-admin-integration-secret-32';
 
 test.skipIf(!dbUrl)(
-  'the generated admin is created with its password, rerun keeps it, and the CLI signs in with it',
+  'create-admin sets the generated password, returns an organization API key that works, and a rerun keeps the password',
   async ({ onTestFinished }) => {
-    const { signInAsAdmin } = await import('../../apps/cli/src/server/lifecycle/sign-in.ts');
-    const home = await mkdtemp(join(tmpdir(), 'malm-server-up-admin-'));
-    onTestFinished(() => rm(home, { recursive: true, force: true }));
-    vi.stubEnv('MALM_HOME', home);
-    onTestFinished(() => {
-      vi.unstubAllEnvs();
-    });
-
     const suite = await createSuiteDatabase('server-up-admin');
     onTestFinished(suite.drop);
     const database = new URL(suite.url);
@@ -78,6 +51,7 @@ test.skipIf(!dbUrl)(
       ...unusedBuiltIn,
       pool: runtime,
       builtInAuth: { handler: auth.handler, signInOrigins: [origin] },
+      verifyBuiltInApiKey: auth.verifyApiKey,
       builtInCli: {
         verify: auth.verifyCliAccessToken,
         userIdentity: auth.cliIdentity,
@@ -136,44 +110,35 @@ test.skipIf(!dbUrl)(
       organization: { id: created.organization.id, name: identity.org, slug: identity.slug },
       membership: { role: 'owner' },
       passwordSet: true,
+      apiKey: created.apiKey,
+    });
+    expect(created.apiKey).toMatch(/^malm_/u);
+    const me = (key: string) =>
+      fetch(`${origin}/v1/me`, { headers: { authorization: `Bearer ${key}` } });
+    const response = await me(created.apiKey);
+    expect(response.status).toBe(200);
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({
+      actor: { kind: 'api-key' },
+      organization: { id: created.organization.id },
     });
 
-    // A rerun adds no second admin and never replaces the password it already holds.
+    // A rerun adds no second admin, never replaces the password and still returns a working key.
     const rerun = adminOutput(adminPasswordOutputSchema, await createAdmin('another-password-123'));
     expect({ id: rerun.organization.id, passwordSet: rerun.passwordSet }).toStrictEqual({
       id: created.organization.id,
       passwordSet: false,
     });
+    expect((await me(rerun.apiKey)).status).toBe(200);
 
-    expect(
-      await signInAsAdmin(origin, {
-        email: identity.email,
-        password: 'another-password-123',
-        organizationId: created.organization.id,
-      }),
-    ).toMatchObject({ signed_in: false });
-    expect(saved.size).toBe(0);
-
-    expect(
-      await signInAsAdmin(origin, {
-        email: identity.email,
-        password,
-        organizationId: created.organization.id,
-      }),
-    ).toStrictEqual({ signed_in: true });
-    const account = await whoAmI({
-      apiOrigin: origin,
-      profile: 'default',
-      allowLoopbackHttp: true,
-    });
-    expect({
-      email: account.email,
-      role: account.role,
-      organization: account.organization.id,
-    }).toStrictEqual({
-      email: identity.email,
-      role: 'org:admin',
-      organization: created.organization.id,
-    });
+    // The generated password is for the web UI: only the first one signs in.
+    const signIn = (candidate: string) =>
+      fetch(`${origin}/api/auth/sign-in/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin },
+        body: JSON.stringify({ email: identity.email, password: candidate }),
+      });
+    expect((await signIn(password)).status).toBe(200);
+    expect((await signIn('another-password-123')).status).toBe(401);
   },
 );

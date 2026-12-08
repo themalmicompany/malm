@@ -512,8 +512,8 @@ if ! up_json="$(timeout --signal=TERM --kill-after=30 "$UP_TIMEOUT" malm --json 
   fail SERVER_UP_FAILED '`malm server up` failed.'
 fi
 printf '%s\n' "$up_json" | redact >>"$LOG"
-[[ "$(json_field "$up_json" data.admin.signed_in)" == 'true' ]] ||
-  fail AUTH_BOOTSTRAP_FAILED '`malm server up` did not sign this CLI in as the new local admin.'
+[[ -s "$MALM_HOME/server/api-key" ]] ||
+  fail AUTH_BOOTSTRAP_FAILED '`malm server up` did not save an API key for this CLI.'
 unset up_json
 
 status_json=''

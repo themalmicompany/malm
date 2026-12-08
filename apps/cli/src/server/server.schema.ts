@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { apiKeySchema } from '../api-client/account.schema.ts';
 
 /** Result of one spawned process; stdout and stderr are captured, never echoed. */
 export const processResultSchema = z.object({
@@ -125,6 +126,7 @@ export const adminCreateResultSchema = z.looseObject({
   command: z.literal('create-admin'),
   organization: z.looseObject({ id: z.uuid() }),
   passwordSet: z.boolean(),
+  apiKey: apiKeySchema,
 });
 
 /** The one JSON line `create-admin` prints on stderr when it fails. Never contains the link. */

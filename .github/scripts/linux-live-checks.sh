@@ -55,36 +55,9 @@ up() { # up <label>
   return $rc
 }
 
-# Sign in with the admin password `up` printed, then mint an API key the way the CLI's device
-# login does (the same steps as tests/acceptance/canary/run.sh).
+# `up` saved an organization API key under MALM_HOME; checks that run `malm` with MALM_API_KEY read this copy.
 bootstrap_auth() {
-  sed -n 's/^Admin password: //p' "$WORK/up-1.err" >"$WORK/password"
-  PW_FILE="$WORK/password" KEY_FILE="$WORK/api-key" ORIGIN="$ORIGIN" EMAIL="$EMAIL" node --input-type=module - <<'JS'
-import { readFileSync, writeFileSync } from 'node:fs';
-const { PW_FILE, KEY_FILE, ORIGIN, EMAIL } = process.env;
-const password = readFileSync(PW_FILE, 'utf8').trim();
-let cookies = [];
-const call = async (path, body, headers = {}) => {
-  const res = await fetch(ORIGIN + path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: cookies.join('; '), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  cookies = [...cookies, ...res.headers.getSetCookie().map((c) => c.split(';')[0])];
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
-};
-const start = (await call('/api/auth/device/code', { client_id: 'malm-cli' })).body;
-await call('/api/auth/sign-in/email', { email: EMAIL, password });
-const org = (await call('/api/auth/organization/list')).body[0].id;
-r = await call('/api/auth/cli/device/approve', { userCode: start.user_code, organizationId: org });
-if (r.status !== 200) throw new Error(`device approve ${r.status}`);
-await new Promise((done) => setTimeout(done, ((start.interval ?? 5) + 1) * 1000));
-const tok = (await call('/api/auth/cli/token', { device_code: start.device_code, client_id: 'malm-cli' })).body;
-r = await call(`/v1/orgs/${org}/api-keys`, { name: 'live-checks' }, { authorization: `Bearer ${tok.access_token}`, 'malm-credential-type': 'oauth' });
-if (r.status >= 300) throw new Error(`api-key ${r.status}`);
-writeFileSync(KEY_FILE, r.body.key ?? r.body.api_key ?? r.body.secret, { mode: 0o600 });
-JS
+  (umask 077; cp "$MALM_HOME/server/api-key" "$WORK/api-key")
 }
 
 # Kubelet's own words: pods that carry a status reason and AppArmor events, from the node.

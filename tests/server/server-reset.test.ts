@@ -4,9 +4,9 @@ import { modelKeyMissingWarning } from '../../apps/cli/src/server/lifecycle.ts';
 import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
 import { resetConfirmationMessage, serverReset } from '../../apps/cli/src/server/operations.ts';
 import { apiImageRepository, helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
+import { readServerApiKey, writeServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
-import { profileEntryName } from '../../apps/cli/src/api-client/account.ts';
-import type { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
+import { fixtureAdminApiKey } from '../../apps/cli/src/server/registry.fixture.ts';
 
 import {
   useServerEnvironment,
@@ -28,20 +28,7 @@ import {
   helmBase,
 } from './server.fixture.ts';
 
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
-
 useServerEnvironment();
-
-const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
 
 const anyString: unknown = expect.any(String);
 
@@ -199,7 +186,7 @@ describe('server reset', () => {
         ? { stdout: replacementRegistryId }
         : resetRespond(argv),
     );
-    await expect(serverReset({ source, yes: true }, { run, signIn })).rejects.toMatchObject({
+    await expect(serverReset({ source, yes: true }, { run })).rejects.toMatchObject({
       code: 'REGISTRY_EXISTS',
     });
     expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
@@ -215,7 +202,7 @@ describe('server reset', () => {
     await seedState();
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run, signIn });
+    const result = await serverReset({ source, yes: true }, { run });
 
     expect(calls).toStrictEqual([
       inspectContainer('k3d-malm-server-0'),
@@ -292,7 +279,6 @@ describe('server reset', () => {
       admin: {
         email: 'admin@example.com',
         password: anyString,
-        signed_in: true,
       },
       sign_in_removed: false,
       warnings: [modelKeyMissingWarning],
@@ -304,7 +290,7 @@ describe('server reset', () => {
     await seedState({ imageTag: null });
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
-    await serverReset({ source, yes: true }, { run, signIn });
+    await serverReset({ source, yes: true }, { run });
     expect(calls.some((argv) => argv.some((argument) => argument.startsWith('jsonpath=')))).toBe(
       true,
     );
@@ -325,7 +311,7 @@ describe('server reset', () => {
     });
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run, signIn });
+    const result = await serverReset({ source, yes: true }, { run });
     expect(calls.at(-1)).toStrictEqual(
       adminCommand({
         email: 'reuse@example.com',
@@ -346,19 +332,14 @@ describe('server reset', () => {
     });
   });
 
-  test('removes the old local sign-in before the reinstall signs in again, and never stores the password', async () => {
+  test('removes the old API key file, saves the new one and never stores the password', async () => {
     await seedState();
     await seedKubeconfig();
-    boundary.remove.mockResolvedValue(true);
+    await writeServerApiKey('malm_old-key-from-the-wiped-server');
     const { run } = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run, signIn });
-    expect(boundary.remove).toHaveBeenCalledWith(
-      profileEntryName('http://127.0.0.1:3100', 'local'),
-    );
-    expect(boundary.remove.mock.invocationCallOrder.at(-1)).toBeLessThan(
-      signIn.mock.invocationCallOrder.at(-1) ?? 0,
-    );
+    const result = await serverReset({ source, yes: true }, { run });
     expect(result.sign_in_removed).toBe(true);
+    expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
     expect(await readFile(serverStatePath(), 'utf8')).not.toContain(result.admin?.password ?? '');
   });
 
@@ -374,7 +355,7 @@ describe('server reset', () => {
       return resetRespond(argv);
     });
     await expect(
-      serverReset({ source, yes: true }, { run: interrupted.run, signIn }),
+      serverReset({ source, yes: true }, { run: interrupted.run }),
     ).rejects.toMatchObject({ code: 'RESET_UNINSTALL_FAILED' });
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({
       status: 'in_progress',
@@ -383,7 +364,7 @@ describe('server reset', () => {
     });
 
     const resumed = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run: resumed.run, signIn });
+    const result = await serverReset({ source, yes: true }, { run: resumed.run });
     expect(result.reset).toBe(true);
     expect(resumed.calls.some((argv) => argv.includes('uninstall'))).toBe(true);
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({

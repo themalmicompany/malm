@@ -59,36 +59,10 @@ gateway_providers() {
   echo "${out:-unreadable}"
 }
 
-# Sign in with the admin password the first `up` printed on stderr, then mint an organization API key
-# the way the CLI device login does (a fresh MALM_HOME has no credential store).
+# `up` saved an organization API key under MALM_HOME; scripts that run `malm` with MALM_API_KEY read this copy.
 bootstrap_auth() {
   umask 077
-  PW_FILE="$WORK/password" KEY_FILE="$WORK/api-key" ORIGIN="$ORIGIN" EMAIL="$ADMIN_EMAIL" node --input-type=module - <<'JS'
-import { readFileSync, writeFileSync } from 'node:fs';
-const { PW_FILE, KEY_FILE, ORIGIN, EMAIL } = process.env;
-const password = readFileSync(PW_FILE, 'utf8').trim();
-let cookies = [];
-const call = async (path, body, headers = {}) => {
-  const res = await fetch(ORIGIN + path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: cookies.join('; '), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  cookies = [...cookies, ...res.headers.getSetCookie().map((c) => c.split(';')[0])];
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
-};
-const start = (await call('/api/auth/device/code', { client_id: 'malm-cli' })).body;
-await call('/api/auth/sign-in/email', { email: EMAIL, password });
-const org = (await call('/api/auth/organization/list')).body[0].id;
-r = await call('/api/auth/cli/device/approve', { userCode: start.user_code, organizationId: org });
-if (r.status !== 200) throw new Error(`device approve ${r.status}`);
-await new Promise((done) => setTimeout(done, ((start.interval ?? 5) + 1) * 1000));
-const tok = (await call('/api/auth/cli/token', { device_code: start.device_code, client_id: 'malm-cli' })).body;
-r = await call(`/v1/orgs/${org}/api-keys`, { name: 'canary' }, { authorization: `Bearer ${tok.access_token}`, 'malm-credential-type': 'oauth' });
-if (r.status >= 300) throw new Error(`api-key ${r.status}`);
-writeFileSync(KEY_FILE, r.body.key ?? r.body.api_key ?? r.body.secret, { mode: 0o600 });
-JS
+  cp "$MALM_HOME/server/api-key" "$WORK/api-key"
 }
 
 server_up() { # server_up <label> <env-prefix...> -- <up args...>; output kept private (admin password)
@@ -98,8 +72,6 @@ server_up() { # server_up <label> <env-prefix...> -- <up args...>; output kept p
   shift
   ( umask 077; "${prefix[@]}" "$MALM_BIN" server up "$@" </dev/null >"$WORK/$label.out" 2>"$WORK/$label.err" )
   local rc=$?
-  # Only an `up` that creates the admin prints its password; `down` then `up` makes a new one.
-  grep -q '^Admin password: ' "$WORK/$label.err" && ( umask 077; sed -n 's/^Admin password: //p' "$WORK/$label.err" >"$WORK/password" )
   if [ $rc -eq 0 ]; then
     check "server up ($label)" ok ok
   else
@@ -147,7 +119,7 @@ keys=()
 if [ ${#keys[@]} -eq 0 ]; then echo "set at least one provider key"; exit 1; fi
 server_up keyed env -- || exit 1
 check "gateway routes added" "$(IFS=,; echo "${keys[*]}")" "$(gateway_providers)"
-if bootstrap_auth; then check "admin password and API key" ok ok; else check "admin password and API key" ok failed; exit 1; fi
+if bootstrap_auth; then check "API key" ok ok; else check "API key" ok failed; exit 1; fi
 
 echo "== Phase 3: every eval, one trial each"
 for dir in "$HERE"/evals/*/; do
@@ -193,7 +165,7 @@ echo "== Phase 6: Claude plan only (down, then up --claude-plan without keys)"
 if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   M server down >/dev/null 2>&1; check "server down" 0 $?
   server_up plan "${NOKEYS[@]}" -- --claude-plan && {
-    bootstrap_auth || row "admin password and API key (plan)" ok failed bad
+    bootstrap_auth || row "API key (plan)" ok failed bad
     M plan connect claude --container-token >/dev/null 2>&1; check "plan connect" 0 $?
     run_eval claude-cli-npm pass --claude-plan
   }
@@ -204,7 +176,7 @@ fi
 echo "== Phase 7: down, then up again"
 M server down >/dev/null 2>&1; check "server down" 0 $?
 server_up final env -- && {
-  if bootstrap_auth; then run_eval claude-cli-npm pass; else row "admin password and API key (final)" ok failed bad; fi
+  if bootstrap_auth; then run_eval claude-cli-npm pass; else row "API key (final)" ok failed bad; fi
 }
 
 echo

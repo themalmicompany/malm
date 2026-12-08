@@ -24,14 +24,6 @@ import {
 } from './model-gateway.fixture.ts';
 import type { Reply } from './registry.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
 
 type Survivor = 'missing' | 'failed' | 'deleting' | 'active' | 'foreign' | 'changed';

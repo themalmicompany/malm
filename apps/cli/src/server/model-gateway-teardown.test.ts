@@ -1,4 +1,3 @@
-import type { signInAsAdmin } from './lifecycle/sign-in.ts';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
@@ -35,17 +34,7 @@ import {
 } from './model-gateway.fixture.ts';
 import { createAdminReply, firstReply, memoryReply } from './registry.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
-
-const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
 
 const deployedReleaseReply = (argv: string[]) =>
   argv.includes(helmImage) && argv.includes('list') ? helmReleaseList('deployed') : undefined;
@@ -140,7 +129,7 @@ describe('model gateway teardown', () => {
         command === 'up'
           ? serverUp(
               { source },
-              { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+              { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
             )
           : serverReset({ yes: true, source }, { run });
       await expect(result).rejects.toMatchObject({
@@ -221,7 +210,7 @@ describe('model gateway teardown', () => {
       ]),
     );
 
-    const result = await serverReset({ yes: true, source }, { run, signIn, stdinIsTty: false });
+    const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
     const publish = calls.findIndex((argv) =>
       argv.includes('infra/images/publish-local-runtime-images.py'),
@@ -280,7 +269,7 @@ describe('model gateway teardown', () => {
       ]),
     );
 
-    const result = await serverReset({ yes: true, source }, { run, signIn, stdinIsTty: false });
+    const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade'));

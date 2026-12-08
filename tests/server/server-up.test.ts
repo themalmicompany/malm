@@ -2,7 +2,6 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathExists } from '../../apps/cli/src/files.ts';
 import { describe, expect, test, vi } from 'vitest';
-import type { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
 import { modelKeyMissingWarning, serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
 import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
@@ -64,20 +63,7 @@ import {
   generatedSlug,
 } from './server.fixture.ts';
 
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
-
 useServerEnvironment();
-
-const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
 
 const anyString: unknown = expect.any(String);
 
@@ -86,7 +72,7 @@ describe('server up', () => {
     const { calls, run } = runner(defaultRespond);
     const result = await serverUp(
       { source },
-      { run, signIn, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
+      { run, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
     );
 
     const apiArtifacts =
@@ -220,7 +206,7 @@ describe('server up', () => {
       origin: 'http://127.0.0.1:3100',
       port: 3100,
       profile: 'local',
-      admin: { email: 'admin@malm.local', password: anyString, signed_in: true },
+      admin: { email: 'admin@malm.local', password: anyString },
       warnings: [modelKeyMissingWarning],
       next: [],
     });

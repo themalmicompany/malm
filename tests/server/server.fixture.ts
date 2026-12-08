@@ -19,17 +19,14 @@ import {
   serverKubeconfigPath,
   serverStatePath,
 } from '../../apps/cli/src/server/state.ts';
+import { writeServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
 import { localRegistryAddress } from '../../apps/cli/src/server/pki.ts';
 import {
+  fixtureAdminApiKey,
   nodeImageListing,
   registryCreateBinds,
 } from '../../apps/cli/src/server/registry.fixture.ts';
 import { inspectContainer } from './server-commands.fixture.ts';
-
-import {
-  listCredentialProfiles,
-  removeCredentialProfile,
-} from '../../apps/cli/src/credentials/credentials.ts';
 
 export * from './server-commands.fixture.ts';
 
@@ -59,6 +56,7 @@ export const adminLine = JSON.stringify({
   organization: { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', name: 'Malm', slug: 'malm' },
   membership: { role: 'owner' },
   passwordSet: true,
+  apiKey: fixtureAdminApiKey,
 });
 export const memory = 8 * 1024 ** 3;
 export const registryId = 'c'.repeat(64);
@@ -280,6 +278,8 @@ const createSource = async (root: string): Promise<string> => {
 
 type SeedAdmin = { email: string; name: string; org: string; slug?: string };
 
+export const seedApiKey = () => writeServerApiKey('malm_fixture-saved-key');
+
 export const seedState = async ({
   port = 3100,
   status = 'ready',
@@ -397,10 +397,6 @@ export const helmCommand = () => [
 /** Registers the per-test home, environment and mock reset the server suites share. */
 export const useServerEnvironment = () => {
   beforeEach(async () => {
-    vi.mocked(removeCredentialProfile).mockReset();
-    vi.mocked(removeCredentialProfile).mockResolvedValue(false);
-    vi.mocked(listCredentialProfiles).mockReset();
-    vi.mocked(listCredentialProfiles).mockResolvedValue([]);
     home = await mkdtemp(join(tmpdir(), 'malm-server-home-'));
     source = await createSource(home);
     vi.stubEnv('MALM_HOME', join(home, 'state'));

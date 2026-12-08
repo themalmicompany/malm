@@ -1,4 +1,3 @@
-import type { signInAsAdmin } from './lifecycle/sign-in.ts';
 import { describe, expect, test, vi } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
@@ -31,17 +30,7 @@ import {
   disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
-
-const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
 
 describe('model gateway install', () => {
   test.each(['name=apparmor', 'name=apparmor,profile=custom-profile'])(
@@ -131,10 +120,7 @@ describe('model gateway install', () => {
         : respond(argv, calls),
     );
     await expect(
-      serverUp(
-        { source },
-        { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-      ),
+      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false }),
     ).rejects.toMatchObject({ code: 'CONTROLLER_IMAGE_PUSH_FAILED' });
     expect(calls.some((argv) => argv.includes('--runtime-images'))).toBe(false);
     expect((await readServerState())?.controller_images).toBeUndefined();
@@ -147,10 +133,7 @@ describe('model gateway install', () => {
       argv.includes('endpointslices.discovery.k8s.io') ? { stdout: '' } : respond(argv, calls),
     );
     await expect(
-      serverUp(
-        { source },
-        { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-      ),
+      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false }),
     ).rejects.toMatchObject({ code: 'LOCAL_TRIAL_ADDRESS_INVALID' });
     expect(calls.some((argv) => argv.includes('controller.enabled=true'))).toBe(false);
     expect((await readServerState())?.controller_id).toBeUndefined();
@@ -163,7 +146,7 @@ describe('model gateway install', () => {
 
     const result = await serverUp(
       { source },
-      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
@@ -252,7 +235,7 @@ describe('model gateway install', () => {
 
     const result = await serverUp(
       { source, claudePlan: true },
-      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);

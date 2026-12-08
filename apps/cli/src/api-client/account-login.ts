@@ -80,19 +80,30 @@ const deviceLoginWithNotices = async (
   }
 };
 
-export type DeviceLogin = {
-  origin: string;
-  device: NonNullable<Awaited<ReturnType<typeof builtInDeviceLogin>>>;
-};
-
-/** Verifies a device-grant pair, saves it as the profile's sign-in and ends the sign-in it replaces. */
-export const saveDeviceLogin = async (
+export const loginAccount = async (
   options: AccountOptions,
-  { origin, device }: DeviceLogin,
+  showCode: (url: string, code: string) => void,
   signal?: AbortSignal,
 ) => {
+  const origin = await selectedOrigin(options);
   const profile = await originProfile(origin, options.profile);
   const name = profileEntryName(origin, profile);
+  const { assertCredentialStoreUsable } = await import('../credentials/credentials.ts');
+  await assertCredentialStoreUsable();
+  const device = await deviceLoginWithNotices(origin, showCode, signal);
+  if (device === undefined) {
+    const guidance = await accountGuidance({
+      ...options,
+      apiOrigin: origin,
+      allowLoopbackHttp: origin.startsWith('http:'),
+    });
+    throw new CliError({
+      code: 'DEVICE_LOGIN_UNAVAILABLE',
+      message: 'This API does not offer built-in browser login.',
+      hint: 'Update the server to a version with built-in login, or use an organization API key with MALM_API_KEY or malm login --api-key-env MALM_API_KEY.',
+      details: { next_action: guidance.credential_action },
+    });
+  }
   let replaced: SavedAccount | undefined;
   let identity: AccountIdentity;
   try {
@@ -139,31 +150,6 @@ export const saveDeviceLogin = async (
     await revokeDeviceTokens(origin, replaced.refresh_token);
   }
   return { profile, origin, ...identity };
-};
-
-export const loginAccount = async (
-  options: AccountOptions,
-  showCode: (url: string, code: string) => void,
-  signal?: AbortSignal,
-) => {
-  const origin = await selectedOrigin(options);
-  const { assertCredentialStoreUsable } = await import('../credentials/credentials.ts');
-  await assertCredentialStoreUsable();
-  const device = await deviceLoginWithNotices(origin, showCode, signal);
-  if (device === undefined) {
-    const guidance = await accountGuidance({
-      ...options,
-      apiOrigin: origin,
-      allowLoopbackHttp: origin.startsWith('http:'),
-    });
-    throw new CliError({
-      code: 'DEVICE_LOGIN_UNAVAILABLE',
-      message: 'This API does not offer built-in browser login.',
-      hint: 'Update the server to a version with built-in login, or use an organization API key with MALM_API_KEY or malm login --api-key-env MALM_API_KEY.',
-      details: { next_action: guidance.credential_action },
-    });
-  }
-  return saveDeviceLogin(options, { origin, device }, signal);
 };
 
 type LogoutResult = {

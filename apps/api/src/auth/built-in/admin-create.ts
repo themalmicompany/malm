@@ -72,9 +72,15 @@ const setPasswordLink = async (
 
 /**
  * Gives the owner the supplied password only while no sign-in exists, so a rerun
- * never replaces a password the operator already holds.
+ * never replaces a password the operator already holds. Every run with a password
+ * also mints the organization API key the local CLI signs in with.
  */
-const setInitialPassword = async (context: AuthContext, state: OwnerState, password: string) => {
+const setInitialPassword = async (
+  { instance }: CommandContext,
+  state: OwnerState,
+  password: string,
+) => {
+  const context = await instance.auth.$context;
   const accounts = await context.internalAdapter.findAccounts(state.user.id);
   const created = !accounts.some((account) => account.providerId === 'credential');
   if (created) {
@@ -85,7 +91,12 @@ const setInitialPassword = async (context: AuthContext, state: OwnerState, passw
       password: await context.password.hash(password),
     });
   }
-  return { ...ownerOutput(state), passwordSet: created };
+  const key = await instance.createOrganizationApiKey(
+    state.organization.id,
+    state.user.id,
+    'Malm local CLI',
+  );
+  return { ...ownerOutput(state), passwordSet: created, apiKey: key.key };
 };
 
 /** Refused before any row is written, so a bad password leaves no owner without a sign-in. */
@@ -102,11 +113,11 @@ const assertPasswordLength = ({ password }: AuthContext, supplied: string | unde
   }
 };
 
-/** The operator sees a link, or with a password on stdin the identity and whether it was set. */
-const ownerResult = async (commandContext: CommandContext, state: OwnerState, password?: string) =>
+/** The operator sees a link, or with a password on stdin the identity, whether it was set and an API key. */
+const ownerResult = (commandContext: CommandContext, state: OwnerState, password?: string) =>
   password === undefined
     ? setPasswordLink(commandContext, state)
-    : setInitialPassword(await commandContext.instance.auth.$context, state, password);
+    : setInitialPassword(commandContext, state, password);
 
 /** The link state for a user who already owns the organization, if they do. */
 const existingOwner = async (
