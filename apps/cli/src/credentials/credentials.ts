@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { z } from 'zod';
 import { parseJson } from '@malm/contracts';
+import { errorCode } from '@malm/os-compat';
 
 import { cliErrors } from '../errors.ts';
 import { writeFileAtomic } from '../files.ts';
@@ -51,6 +52,14 @@ const boundedStore = async <T>(operation: (signal: AbortSignal) => Promise<T>): 
   }
 };
 
+/** The native error's code or name only; its message could carry secret data. */
+const causeOf = (error: unknown): string => {
+  if (!(error instanceof Error)) {
+    return 'UnknownError';
+  }
+  return errorCode(error) ?? error.name;
+};
+
 /** Read one explicitly named profile with a finite native-store deadline. */
 export const readCredentialProfile = async (profile: string): Promise<CodingClientCredential> => {
   try {
@@ -60,8 +69,8 @@ export const readCredentialProfile = async (profile: string): Promise<CodingClie
     return value
       ? { status: 'available', source: 'credential_store', value }
       : { status: 'missing' };
-  } catch {
-    return { status: 'unavailable' };
+  } catch (error) {
+    return { status: 'unavailable', cause: causeOf(error) };
   }
 };
 
@@ -84,8 +93,8 @@ export const writeCredentialProfile = async (profile: string, value: string): Pr
       }
       throw error;
     }
-  } catch {
-    throw cliErrors.credentialStoreUnavailable();
+  } catch (error) {
+    throw cliErrors.credentialStoreUnavailable(causeOf(error));
   }
 };
 
@@ -96,8 +105,8 @@ export const assertCredentialStoreUsable = async (): Promise<void> => {
     const entry = await profileEntry(`login-probe-${randomUUID()}`);
     await boundedStore((signal) => entry.setPassword('probe', signal));
     await boundedStore((signal) => entry.deletePassword(signal));
-  } catch {
-    throw cliErrors.credentialStoreUnavailable();
+  } catch (error) {
+    throw cliErrors.credentialStoreUnavailable(causeOf(error));
   }
 };
 
@@ -109,8 +118,8 @@ export const removeCredentialProfile = async (profile: string): Promise<boolean>
     );
     await saveProfileNames((await profileNames()).filter((name) => name !== profile));
     return removed;
-  } catch {
-    throw cliErrors.credentialStoreUnavailable();
+  } catch (error) {
+    throw cliErrors.credentialStoreUnavailable(causeOf(error));
   }
 };
 

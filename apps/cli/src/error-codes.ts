@@ -177,6 +177,7 @@ export const cliErrorCodes = {
   NAMESPACE_CREATE_FAILED: 'The local server malm namespace could not be created.',
   NAMESPACE_QUERY_FAILED: 'kubectl could not check the local server malm namespace.',
   NETWORK_DELETE_FAILED: 'The local server k3d Docker network could not be deleted.',
+  NOT_SIGNED_IN: 'No saved sign-in exists for this server and profile.',
   OAUTH_IDENTITY_INVALID: 'The API did not verify a signed-in user.',
   OPTIONS_INVALID: 'The account options are invalid.',
   ORGANIZATION_MISMATCH: 'The selected credential belongs to a different organization.',

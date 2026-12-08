@@ -80,9 +80,9 @@ export const accountGuidance = async (
 };
 export const credentialError = async (
   options: AccountOptions,
-  failure: { code: CliErrorCode; message: string; agentCredentialEnv?: string },
+  failure: { code: CliErrorCode; message: string; agentCredentialEnv?: string; cause?: string },
 ) => {
-  const { code, message, agentCredentialEnv } = failure;
+  const { code, message, agentCredentialEnv, cause } = failure;
   const guidance = await accountGuidance(options, process.cwd(), agentCredentialEnv);
   return new CliError({
     code,
@@ -93,6 +93,16 @@ export const credentialError = async (
       next_action: guidance.credential_action,
       verification_action: guidance.verification_action,
       agent_credential_env: guidance.agent_credential_env,
+      ...(cause === undefined ? {} : { cause }),
     },
+  });
+};
+export const notSignedIn = async (options: AccountOptions) => {
+  const login = loginAction(['malm', ...(await accountOptionArguments(options))], process.cwd());
+  return new CliError({
+    code: 'NOT_SIGNED_IN',
+    message: 'You are not signed in.',
+    hint: `Sign in with: ${login.argv.map(shellArgument).join(' ')}`,
+    details: { next_action: login },
   });
 };

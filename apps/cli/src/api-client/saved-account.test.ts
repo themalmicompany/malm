@@ -74,7 +74,7 @@ test('missing and invalid credentials explain administrator access without readi
     allowLoopbackHttp: false,
   };
   vi.stubEnv('MALM_API_KEY', undefined);
-  boundary.credential.mockResolvedValue({ status: 'unavailable' });
+  boundary.credential.mockResolvedValue({ status: 'unavailable', cause: 'GenericFailure' });
   const guidance = await accountGuidance(options);
   await expect(loadAccount(options)).rejects.toMatchObject({
     code: 'CREDENTIAL_UNAVAILABLE',
@@ -84,6 +84,7 @@ test('missing and invalid credentials explain administrator access without readi
       next_action: guidance.credential_action,
       verification_action: guidance.verification_action,
       agent_credential_env: 'MALM_API_KEY',
+      cause: 'GenericFailure',
     },
   });
   vi.stubEnv('MALM_API_KEY', '');
