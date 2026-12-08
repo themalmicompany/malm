@@ -2,7 +2,6 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { errorCode } from '@malm/os-compat';
-import { boundCaptureFailures } from './capture/failure.ts';
 import { captureControllerAttempt } from './capture/main.ts';
 import { releaseControllerCapture, resumeControllerRelease } from './capture/release.ts';
 import { startControllerJob } from './jobs.ts';
@@ -44,12 +43,7 @@ const finalizeControllerAttempt = async (loop: ControllerLoop, scope: Controller
   if (outcomeAt !== null) {
     observeControllerPhase('capture_queue', Math.max(0, Date.now() - outcomeAt) / 1000, scope);
   }
-  const captured = await boundCaptureFailures(loop, scope, () =>
-    captureControllerAttempt(retained, pool, store, scope, shutdown.signal),
-  );
-  if (!captured) {
-    return;
-  }
+  await captureControllerAttempt(retained, pool, store, scope, shutdown.signal);
   await measureControllerPhase(
     'release',
     () => releaseControllerCapture(retained, pool, store, scope, shutdown.signal),
