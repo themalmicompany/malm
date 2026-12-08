@@ -24,14 +24,14 @@ export const noProviderSubmissionTests = (server: SubmissionServer) => {
         code: 'AI_PROVIDER_MISSING',
         message,
         retryable: false,
-        hint: 'Add the AI provider, then run the dry run again.',
+        hint: 'Run malm ai-providers to add an API key or a Claude plan, then retry.',
       },
     });
 
     const executed = await cli(['eval', 'execute', '--evaluation', evaluation]);
     expect({ code: executed.code, stderr: executed.stderr }).toStrictEqual({ code: 1, stderr: '' });
     const { output, correlation } = failureOf(executed.stdout);
-    const hint =
+    const apiHint =
       'Read the current resource and revision, then reconcile the same request before changing it.';
     expect(output).toStrictEqual({
       schema_version: '2.0.0',
@@ -40,7 +40,7 @@ export const noProviderSubmissionTests = (server: SubmissionServer) => {
         code: 'AI_PROVIDER_MISSING',
         message,
         retryable: false,
-        hint,
+        hint: 'Run malm ai-providers to add an API key or a Claude plan, then retry.',
         details: {
           request_id: anyString,
           receipt_path: anyString,
@@ -49,7 +49,7 @@ export const noProviderSubmissionTests = (server: SubmissionServer) => {
           api_error: {
             code: 'AI_PROVIDER_MISSING',
             message,
-            hint,
+            hint: apiHint,
             status: 409,
             request_id: correlation,
           },

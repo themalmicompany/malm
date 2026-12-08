@@ -1,4 +1,5 @@
 import { CliError } from '../../../errors.ts';
+import { aiProviderMissingHint } from './execute-failure.ts';
 import { accountArguments } from '../../account.ts';
 import type { Execution } from './execute-response.ts';
 import type { Submission, Target, requestPreview } from './execute-request.ts';
@@ -21,7 +22,7 @@ export const dryRunOutput = (
     throw new CliError({
       code: 'AI_PROVIDER_MISSING',
       message: missing.message,
-      hint: 'Add the AI provider, then run the dry run again.',
+      hint: aiProviderMissingHint,
     });
   }
   return {

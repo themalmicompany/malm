@@ -23,12 +23,19 @@ const resumeHint = ({ account, id, receiptPath }: Submission): string =>
     .map(shellArgument)
     .join(' ')}.`;
 
+/** The API's generic conflict hint does not say how to add a provider, so the CLI owns this one. */
+export const aiProviderMissingHint =
+  'Run malm ai-providers to add an API key or a Claude plan, then retry.';
+
 const failureHint = (error: unknown, uncertain: boolean, submission: Submission): string => {
   if (uncertain) {
     return resumeHint(submission);
   }
   if (!(error instanceof ApiHttpError)) {
     return '';
+  }
+  if (error.code === 'AI_PROVIDER_MISSING') {
+    return aiProviderMissingHint;
   }
   return error.status === 429 ? `${error.hint} ${resumeHint(submission)}` : error.hint;
 };
