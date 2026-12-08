@@ -190,11 +190,12 @@ const freeDockerDisk = async (run: typeof runProcess): Promise<string | undefine
     'df',
     '-Pk',
     '/var/lib/kubelet',
-  ]);
+  ]).catch(() => undefined);
+  if (df?.code !== 0) {
+    return undefined;
+  }
   const freeKiB = Number(df.stdout.trim().split('\n').at(-1)?.split(/\s+/u)[3]);
-  return df.code === 0 && Number.isFinite(freeKiB)
-    ? `${(freeKiB / 1024 / 1024).toFixed(1)} GiB`
-    : undefined;
+  return Number.isFinite(freeKiB) ? `${(freeKiB / 1024 / 1024).toFixed(1)} GiB` : undefined;
 };
 
 /** One warning per node condition that makes Kubernetes evict pods. */

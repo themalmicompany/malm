@@ -79,6 +79,17 @@ describe('server status node pressure', () => {
     ]);
   });
 
+  test('DiskPressure still warns when docker cannot be started for df', async () => {
+    const run = respond(nodes([['DiskPressure', 'True']]));
+    const status = await serverStatus({
+      run: (argv) =>
+        argv.includes('df') ? Promise.reject(new Error('spawn docker ENOENT')) : run(argv),
+      probe: () => Promise.resolve(200),
+    });
+    expect(status.warnings?.[0]).not.toContain('Free Docker disk');
+    expect(status.warnings).toHaveLength(1);
+  });
+
   test('MemoryPressure warns without disk advice', async () => {
     const status = await serverStatus({
       run: respond(nodes([['MemoryPressure', 'True']])),
