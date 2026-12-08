@@ -316,25 +316,84 @@ describe('server up', () => {
     ]);
   });
 
-  test('keyless startup on an AppArmor host builds the AppArmor-ready node image but loads no profiles', async () => {
-    await mkdir(join(source, 'infra/kubernetes/trials'), { recursive: true });
+  const trials = 'infra/kubernetes/trials';
+  /** A keyless `up` on an AppArmor host whose host-side parser run answers `parser`. */
+  const upOnApparmorHost = async (parser: { code?: number; stderr?: string }) => {
+    const defaultProfile = await readFile(
+      new URL(`../../${trials}/cri-containerd.apparmor.d`, import.meta.url),
+      'utf8',
+    );
+    await mkdir(join(source, trials), { recursive: true });
     await writeFile(
-      join(source, 'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile'),
+      join(source, trials, 'local-k3s-apparmor.Dockerfile'),
       'ARG K3S_IMAGE\nFROM ${K3S_IMAGE}\n',
     );
-    const { calls, run } = runner((argv, seen) =>
-      argv.join(' ') === 'docker info --format {{range .SecurityOptions}}{{println .}}{{end}}'
-        ? { stdout: 'name=apparmor\nname=seccomp,profile=builtin\n' }
-        : defaultRespond(argv, seen),
-    );
-    await serverUp(
+    await writeFile(join(source, trials, 'cri-containerd.apparmor.d'), defaultProfile);
+    const { calls, inputs, run } = runner((argv, seen) => {
+      if (
+        argv.join(' ') === 'docker info --format {{range .SecurityOptions}}{{println .}}{{end}}'
+      ) {
+        return { stdout: 'name=apparmor\nname=seccomp,profile=builtin\n' };
+      }
+      return argv.includes('/sbin/apparmor_parser') ? parser : defaultRespond(argv, seen);
+    });
+    const failure = await serverUp(
       { source },
       { run, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
     );
+    const clusterCreate = calls.findIndex(
+      (argv) => argv.includes('cluster') && argv.includes('create'),
+    );
+    return { calls, inputs, failure, clusterCreate, defaultProfile };
+  };
+
+  test("keyless startup on an AppArmor host loads containerd's default profile before the cluster starts", async () => {
+    const { calls, inputs, failure, clusterCreate, defaultProfile } = await upOnApparmorHost({});
+    expect(failure).toBeUndefined();
     // Nodes are fixed at creation, so the image is right from the first keyless `up` (FOUND-446).
-    expect(calls.some((argv) => argv.includes('malm-local/k3s:apparmor'))).toBe(true);
-    // Profiles are only needed once the trial controller exists, which needs a key.
-    expect(calls.some((argv) => argv.some((arg) => arg.includes('apparmor_parser')))).toBe(false);
+    expect(calls[clusterCreate]).toContain('malm-local/k3s:apparmor');
+    // The image's parser makes containerd confine every pod with this profile, and the
+    // node's securityfs is read-only, so only this host-side load lets any pod start.
+    const loads = calls.flatMap((argv, index) =>
+      argv.includes('/sbin/apparmor_parser') ? [{ argv, input: inputs[index], index }] : [],
+    );
+    expect(loads.map(({ argv, input }) => ({ argv, input }))).toStrictEqual([
+      {
+        argv: [
+          'docker',
+          'run',
+          '--rm',
+          '-i',
+          '--privileged',
+          '--volume',
+          '/sys/kernel/security:/sys/kernel/security',
+          '--entrypoint',
+          '/sbin/apparmor_parser',
+          'malm-local/k3s:apparmor',
+          '--skip-cache',
+          '--replace',
+        ],
+        input: defaultProfile,
+      },
+    ]);
+    expect(loads[0]?.index).toBeLessThan(clusterCreate);
+  });
+
+  test('keyless startup stops before creating the cluster when the kernel refuses that profile', async () => {
+    const { failure, clusterCreate } = await upOnApparmorHost({
+      code: 1,
+      stderr: 'apparmor_parser: Access denied. You need policy admin privileges',
+    });
+    expect(failure).toMatchObject({
+      code: 'CLUSTER_CREATE_FAILED',
+      message:
+        'Malm did not create the local cluster because its pods could not start: the Docker host kernel refused to load the cri-containerd.apparmor.d profile (apparmor_parser: Access denied. You need policy admin privileges).',
+      hint: 'Check that the host allows loading AppArmor profiles from a privileged container (for example read sudo dmesg | grep -i apparmor), then run malm server up again.',
+    });
+    expect(clusterCreate).toBe(-1);
   });
 
   test('mounts a rootless DOCKER_HOST socket at the standard container path', async () => {

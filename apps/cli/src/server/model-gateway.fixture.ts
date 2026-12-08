@@ -88,6 +88,7 @@ const createSource = async (root: string): Promise<string> => {
   const nodeDockerfile = join(directory, 'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile');
   await mkdir(dirname(nodeDockerfile), { recursive: true });
   await writeFile(nodeDockerfile, 'FROM scratch\n');
+  await writeFile(join(dirname(nodeDockerfile), 'cri-containerd.apparmor.d'), 'profile x {}\n');
   return directory;
 };
 

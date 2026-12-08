@@ -1076,7 +1076,7 @@
   "tests/flows/execution/startup-failure.test.ts": {
     "coding-agent": 3
   },
-  "tests/flows/execution/submission.integration.test.ts": {
+  "tests/flows/execution/submission-acceptance.fixture.ts": {
     "coding-agent": 1
   },
   "tests/flows/publication/credential-provenance.test.ts": {
