@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
-import { writeServerApiKey } from '../../api-key-file.ts';
+import { readServerApiKey, writeServerApiKey } from '../../api-key-file.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
 import { createAdmin, generateAdminPassword } from '../admin.ts';
 import { installChart, type ModelGatewayChartValues } from '../chart.ts';
@@ -88,8 +88,8 @@ const passwordNotShown = [
  */
 const createFirstAdmin = async (context: InstallContext) => {
   const { admin: identity, target, run, existing } = context;
-  // A finished install already has its admin; its password is never shown again.
-  if (existing?.status === 'ready' && existing.admin) {
+  // A finished install already has its admin and key; its password is never shown again.
+  if (existing?.status === 'ready' && existing.admin && (await readServerApiKey())) {
     return { admin: null, next: [] };
   }
   const password = generateAdminPassword();

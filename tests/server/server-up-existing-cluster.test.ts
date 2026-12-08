@@ -13,6 +13,7 @@ import {
   nodeHealthChecks,
   runningServer,
   source,
+  seedApiKey,
   seedState,
   helmCommand,
 } from './server.fixture.ts';
@@ -22,6 +23,7 @@ useServerEnvironment();
 describe('server up', () => {
   test('a re-run upgrades without recreating the cluster or registry', async () => {
     await seedState();
+    await seedApiKey();
     const { calls, run } = runner(runningServer);
     const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(true) });
     expect(result.port).toBe(3100);

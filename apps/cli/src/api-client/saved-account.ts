@@ -164,7 +164,7 @@ const localServerKey = async (origin: string) => {
     throw new CliError({
       code: 'CREDENTIAL_UNAVAILABLE',
       message: 'The local server API key file is missing.',
-      hint: 'Run malm server reset to create a new one.',
+      hint: 'Run malm server up to create a new one.',
     });
   }
   return { key, organization: undefined, deviceProfile: false };
