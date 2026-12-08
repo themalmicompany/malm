@@ -8,11 +8,8 @@ import {
 } from '@malm/eval-contracts';
 import type { portablePreparationResultSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
-import {
-  commitControllerPreparation,
-  failControllerPreparation,
-  readControllerActionWork,
-} from '../actions/ownership.ts';
+import { readControllerActionWork } from '../actions/ownership.ts';
+import { commitControllerPreparation, failControllerPreparation } from '../actions/preparation.ts';
 import { recoverPreparationPod } from '../runtime/child-pod.ts';
 import { runControllerRegistry } from '../runtime/child.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
@@ -91,12 +88,10 @@ const publishOnce = async (context: PreparationContext, input: PublishInput) => 
     return 'closed' as const;
   }
   if (latest.cancelled) {
-    await failControllerPreparation(
-      context.pool,
-      scope,
-      await refreshPodProof(context, input),
-      preparationExpectation(context),
-    );
+    await failControllerPreparation(context.pool, scope, {
+      stopped: await refreshPodProof(context, input),
+      expected: preparationExpectation(context),
+    });
     return 'closed' as const;
   }
   if (!latest.organization_live) {
@@ -114,12 +109,10 @@ const publishUnverified = async (context: PreparationContext, input: PublishInpu
     return 'closed' as const;
   }
   if (current.cancelled) {
-    await failControllerPreparation(
-      context.pool,
-      context.action.scope,
-      await refreshPodProof(context, input),
-      preparationExpectation(context),
-    );
+    await failControllerPreparation(context.pool, context.action.scope, {
+      stopped: await refreshPodProof(context, input),
+      expected: preparationExpectation(context),
+    });
     return 'closed' as const;
   }
   if (!current.organization_live) {
@@ -146,22 +139,18 @@ const commitPublished = async (
     return;
   }
   if (latest.cancelled) {
-    await failControllerPreparation(
-      context.pool,
-      scope,
-      commitProof,
-      preparationExpectation(context),
-    );
+    await failControllerPreparation(context.pool, scope, {
+      stopped: commitProof,
+      expected: preparationExpectation(context),
+    });
     return;
   }
   await saveControllerFact(join(context.directory, 'prepared-image.json'), saved);
-  const committed = await commitControllerPreparation(
-    context.pool,
-    scope,
-    saved,
-    commitProof,
-    preparationExpectation(context),
-  );
+  const committed = await commitControllerPreparation(context.pool, scope, {
+    image: saved,
+    stopped: commitProof,
+    expected: preparationExpectation(context),
+  });
   if (committed === 'cancelled') {
     return;
   }
@@ -181,12 +170,10 @@ export const publishAndCommit = async (context: PreparationContext, input: Publi
     return;
   }
   if (current.cancelled) {
-    await failControllerPreparation(
-      context.pool,
-      context.action.scope,
-      input.proof,
-      preparationExpectation(context),
-    );
+    await failControllerPreparation(context.pool, context.action.scope, {
+      stopped: input.proof,
+      expected: preparationExpectation(context),
+    });
     return;
   }
   await validateBuilderArchive(

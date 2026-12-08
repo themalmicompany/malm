@@ -78,7 +78,7 @@
   "apps/api/src/evals/executions/controller/credential-gates.test.ts": {
     "coding-agent": 1
   },
-  "apps/api/src/evals/executions/controller/credentials.test.ts": {
+  "apps/api/src/evals/executions/controller/credentials.fixture.ts": {
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/diagnostics.test.ts": {
@@ -1046,8 +1046,11 @@
   "tests/api/model-usage.integration.test.ts": {
     "run-id": 1
   },
-  "tests/connections/workflow.integration.test.ts": {
-    "coding-agent": 3
+  "tests/connections/connection-readiness.integration.test.ts": {
+    "coding-agent": 2
+  },
+  "tests/connections/static-connections.integration.test.ts": {
+    "coding-agent": 1
   },
   "tests/flows/analysis/analysis.fixture.ts": {
     "coding-agent": 3,

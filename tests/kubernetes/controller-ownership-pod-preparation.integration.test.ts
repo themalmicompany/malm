@@ -3,16 +3,18 @@ import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { controllerPreparationStopSchema } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
-import { commitControllerPreparation } from '../../apps/api/src/evals/executions/controller/actions/ownership.ts';
+import { commitControllerPreparation } from '../../apps/api/src/evals/executions/controller/actions/preparation.ts';
 
 import {
   useControllerDatabase,
   admin,
   controller,
   cancel,
-  preparationCommitFixture,
-  committedCandidate,
 } from './controller-ownership.fixture.ts';
+import {
+  committedCandidate,
+  preparationCommitFixture,
+} from './controller-ownership-preparation.fixture.ts';
 
 describe.skipIf(!dbUrl)(
   'controller ownership on actual isolated PostgreSQL: pod preparation',
@@ -21,13 +23,11 @@ describe.skipIf(!dbUrl)(
 
     test('a pod preparation commits only against its UID-checked pod proof', async () => {
       const fixture = await preparationCommitFixture();
-      const committed = await commitControllerPreparation(
-        controller,
-        fixture.scope,
-        fixture.saved,
-        fixture.podProof(),
-        fixture.expected,
-      );
+      const committed = await commitControllerPreparation(controller, fixture.scope, {
+        image: fixture.saved,
+        stopped: fixture.podProof(),
+        expected: fixture.expected,
+      });
       expect(committed).toStrictEqual(committedCandidate(fixture));
       await cancel(fixture.scope);
       const staleProof = controllerPreparationStopSchema.parse({
@@ -35,13 +35,11 @@ describe.skipIf(!dbUrl)(
         host: { ...fixture.podHost, observed_at: new Date(Date.now() - 120000).toISOString() },
       });
       await expect(
-        commitControllerPreparation(
-          controller,
-          fixture.scope,
-          fixture.saved,
-          staleProof,
-          fixture.expected,
-        ),
+        commitControllerPreparation(controller, fixture.scope, {
+          image: fixture.saved,
+          stopped: staleProof,
+          expected: fixture.expected,
+        }),
       ).resolves.toStrictEqual(committed);
     });
 
@@ -63,13 +61,11 @@ describe.skipIf(!dbUrl)(
     test('a pod preparation commit settles a cancellation already on the locked row', async () => {
       const { fixture, proof, snapshot } = await cancelledPreparationCommitFixture();
       await expect(
-        commitControllerPreparation(
-          controller,
-          fixture.scope,
-          fixture.saved,
-          proof,
-          fixture.expected,
-        ),
+        commitControllerPreparation(controller, fixture.scope, {
+          image: fixture.saved,
+          stopped: proof,
+          expected: fixture.expected,
+        }),
       ).resolves.toBe('cancelled');
       expect((await snapshot()).rows).toStrictEqual([
         {
@@ -95,13 +91,11 @@ describe.skipIf(!dbUrl)(
         { ...fixture.podHost, replacement_uid: randomUUID() },
       ]) {
         await expect(
-          commitControllerPreparation(
-            controller,
-            fixture.scope,
-            fixture.saved,
-            controllerPreparationStopSchema.parse({ ...proof, host }),
-            fixture.expected,
-          ),
+          commitControllerPreparation(controller, fixture.scope, {
+            image: fixture.saved,
+            stopped: controllerPreparationStopSchema.parse({ ...proof, host }),
+            expected: fixture.expected,
+          }),
         ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
         expect((await snapshot()).rows).toStrictEqual(before.rows);
       }
@@ -110,9 +104,13 @@ describe.skipIf(!dbUrl)(
     test('a pod proof is refused when the controller ran systemd mode', async () => {
       const fixture = await preparationCommitFixture();
       await expect(
-        commitControllerPreparation(controller, fixture.scope, fixture.saved, fixture.podProof(), {
-          ...fixture.expected,
-          preparation_pod_mode: false,
+        commitControllerPreparation(controller, fixture.scope, {
+          image: fixture.saved,
+          stopped: fixture.podProof(),
+          expected: {
+            ...fixture.expected,
+            preparation_pod_mode: false,
+          },
         }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
     });
@@ -139,13 +137,11 @@ describe.skipIf(!dbUrl)(
         },
       });
       await expect(
-        commitControllerPreparation(
-          controller,
-          fixture.scope,
-          fixture.saved,
-          systemd,
-          fixture.expected,
-        ),
+        commitControllerPreparation(controller, fixture.scope, {
+          image: fixture.saved,
+          stopped: systemd,
+          expected: fixture.expected,
+        }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
     });
 
@@ -158,13 +154,11 @@ describe.skipIf(!dbUrl)(
         preparation: fixture.stopped,
       });
       await expect(
-        commitControllerPreparation(
-          controller,
-          fixture.scope,
-          fixture.saved,
-          wrongName,
-          fixture.expected,
-        ),
+        commitControllerPreparation(controller, fixture.scope, {
+          image: fixture.saved,
+          stopped: wrongName,
+          expected: fixture.expected,
+        }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
 
       const wrongNamespace = controllerPreparationStopSchema.parse({
@@ -174,19 +168,21 @@ describe.skipIf(!dbUrl)(
         preparation: fixture.stopped,
       });
       await expect(
-        commitControllerPreparation(
-          controller,
-          fixture.scope,
-          fixture.saved,
-          wrongNamespace,
-          fixture.expected,
-        ),
+        commitControllerPreparation(controller, fixture.scope, {
+          image: fixture.saved,
+          stopped: wrongNamespace,
+          expected: fixture.expected,
+        }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
 
       await expect(
-        commitControllerPreparation(controller, fixture.scope, fixture.saved, fixture.podProof(), {
-          preparation_pod_mode: fixture.expected.preparation_pod_mode,
-          preparation_exit_code: fixture.expected.preparation_exit_code,
+        commitControllerPreparation(controller, fixture.scope, {
+          image: fixture.saved,
+          stopped: fixture.podProof(),
+          expected: {
+            preparation_pod_mode: fixture.expected.preparation_pod_mode,
+            preparation_exit_code: fixture.expected.preparation_exit_code,
+          },
         }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
     });
@@ -200,13 +196,11 @@ describe.skipIf(!dbUrl)(
         preparation: wrongScope.stopped,
       });
       await expect(
-        commitControllerPreparation(
-          controller,
-          wrongScope.scope,
-          wrongScope.saved,
-          otherScope,
-          wrongScope.expected,
-        ),
+        commitControllerPreparation(controller, wrongScope.scope, {
+          image: wrongScope.saved,
+          stopped: otherScope,
+          expected: wrongScope.expected,
+        }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
 
       const mismatch = controllerPreparationStopSchema.parse({
@@ -216,26 +210,22 @@ describe.skipIf(!dbUrl)(
         preparation: { ...wrongScope.stopped, exit_code: 1 },
       });
       await expect(
-        commitControllerPreparation(
-          controller,
-          wrongScope.scope,
-          wrongScope.saved,
-          mismatch,
-          wrongScope.expected,
-        ),
+        commitControllerPreparation(controller, wrongScope.scope, {
+          image: wrongScope.saved,
+          stopped: mismatch,
+          expected: wrongScope.expected,
+        }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
 
       await expect(
-        commitControllerPreparation(
-          controller,
-          wrongScope.scope,
-          wrongScope.saved,
-          wrongScope.podProof(),
-          {
+        commitControllerPreparation(controller, wrongScope.scope, {
+          image: wrongScope.saved,
+          stopped: wrongScope.podProof(),
+          expected: {
             ...wrongScope.expected,
             preparation_exit_code: 1,
           },
-        ),
+        }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
 
       const staleFixture = await preparationCommitFixture();
@@ -249,13 +239,11 @@ describe.skipIf(!dbUrl)(
         preparation: staleFixture.stopped,
       });
       await expect(
-        commitControllerPreparation(
-          controller,
-          staleFixture.scope,
-          staleFixture.saved,
-          stale,
-          staleFixture.expected,
-        ),
+        commitControllerPreparation(controller, staleFixture.scope, {
+          image: staleFixture.saved,
+          stopped: stale,
+          expected: staleFixture.expected,
+        }),
       ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_CONFLICT' });
     });
   },

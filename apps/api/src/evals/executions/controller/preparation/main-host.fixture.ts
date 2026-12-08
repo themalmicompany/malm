@@ -1,16 +1,18 @@
 import { vi, type Mock } from 'vitest';
 import type { reportControllerError } from '../diagnostics.ts';
+import type {
+  commitControllerPreparation,
+  failControllerPreparation,
+  requestControllerPreparation,
+} from '../actions/preparation.ts';
 
 type Result = { code: number | null; stdout: string; stderr: string };
 
 /** The preparation's host boundaries; each test file mocks these modules with these doubles. */
 export const host: Record<
   | 'readWork'
-  | 'requestPreparation'
   | 'renew'
   | 'uncertain'
-  | 'fail'
-  | 'commit'
   | 'findReusable'
   | 'reuse'
   | 'pinnedRuntime'
@@ -27,13 +29,16 @@ export const host: Record<
   runChild: Mock<(...args: unknown[]) => Promise<Result>>;
   optionalFact: Mock<(path: string) => Promise<unknown>>;
   reportError: Mock<typeof reportControllerError>;
+  requestPreparation: Mock<typeof requestControllerPreparation>;
+  fail: Mock<typeof failControllerPreparation>;
+  commit: Mock<typeof commitControllerPreparation>;
 } = {
   readWork: vi.fn(),
-  requestPreparation: vi.fn(),
+  requestPreparation: vi.fn<typeof requestControllerPreparation>(),
   renew: vi.fn(),
   uncertain: vi.fn(),
-  fail: vi.fn(),
-  commit: vi.fn(),
+  fail: vi.fn<typeof failControllerPreparation>(),
+  commit: vi.fn<typeof commitControllerPreparation>(),
   findReusable: vi.fn(),
   reuse: vi.fn(),
   pinnedRuntime: vi.fn(),
@@ -52,11 +57,17 @@ export const host: Record<
 
 export const ownershipDouble = () => ({
   readControllerActionWork: host.readWork,
-  requestControllerPreparation: host.requestPreparation,
   renewControllerAction: host.renew,
   markControllerActionUncertain: host.uncertain,
+});
+
+export const preparationDouble = () => ({
+  requestControllerPreparation: host.requestPreparation,
   failControllerPreparation: host.fail,
   commitControllerPreparation: host.commit,
+});
+
+export const reuseDouble = () => ({
   findReusableControllerPreparation: host.findReusable,
   reuseControllerPreparation: host.reuse,
 });

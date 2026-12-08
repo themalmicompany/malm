@@ -127,7 +127,7 @@ test('a stale renewal stops only that member immediately', async () => {
 test('the claim deadline stops a running member during its pending first renewal', async () => {
   const setup = deferred();
   const renewal = deferred();
-  host.controllerTargetCredentials.mockImplementationOnce(async (_config, _pool, scope) => {
+  host.controllerTargetCredentials.mockImplementationOnce(async (_config, { scope }) => {
     await setup.promise;
     return { scope, environment: {}, candidate_env: [], secrets: [], policy: [], egress: [] };
   });
