@@ -37,15 +37,69 @@ const nodesMissingImage = async (run: typeof runProcess, image: string) => {
   return missing;
 };
 
+const imageIncomplete = (missing: string[], attempts: number, hint: string) =>
+  serverError(
+    'IMAGE_IMPORT_INCOMPLETE',
+    `The API image is missing on ${missing.join(', ')} after ${String(attempts)} ${attempts === 1 ? 'pull' : 'imports'}.`,
+    hint,
+    { nodes: missing.join(',') },
+  );
+
+/**
+ * A released image is pulled by digest on every node. `docker save` of a pulled image can write a
+ * tar without layers on Docker's containerd image store, so there is nothing to import.
+ */
+const pullApiImageOnNodes = async (
+  run: typeof runProcess,
+  options: { image: string; reference: string },
+) => {
+  const { image, reference } = options;
+  for (const node of nodeHosts) {
+    const ctr = ['docker', 'exec', node, 'ctr', '-n', 'k8s.io', 'images'];
+    required(
+      await run([...ctr, 'pull', reference]),
+      'IMAGE_IMPORT_FAILED',
+      `The API image could not be pulled on ${node}.`,
+      'Check that the cluster can reach ghcr.io, then run malm server up again.',
+      { node },
+    );
+    required(
+      await run([...ctr, 'tag', '--force', reference, `docker.io/${image}`]),
+      'IMAGE_IMPORT_FAILED',
+      `The API image could not be tagged on ${node}.`,
+      'Run malm server down, then malm server up again.',
+      { node },
+    );
+  }
+  const missing = await nodesMissingImage(run, image);
+  if (missing.length > 0) {
+    throw imageIncomplete(
+      missing,
+      1,
+      'Check that the cluster can reach ghcr.io, then run malm server up again.',
+    );
+  }
+};
+
 /**
  * `k3d image import` can exit 0 without loading the image (seen with Docker's containerd
  * snapshotter), which later stalls the install in ImagePullBackOff. Verify every node and retry.
+ * A released image (`pulled` is its digest reference) is pulled on each node instead.
  */
 export const importApiImage = async (
   run: typeof runProcess,
-  options: { image: string; socket: string; delayMs?: number | undefined },
+  options: {
+    image: string;
+    socket: string;
+    pulled?: string | undefined;
+    delayMs?: number | undefined;
+  },
 ) => {
-  const { image, socket, delayMs = 2000 } = options;
+  const { image, socket, pulled, delayMs = 2000 } = options;
+  if (pulled !== undefined) {
+    await pullApiImageOnNodes(run, { image, reference: pulled });
+    return;
+  }
   let missing: string[] = [];
   for (let attempt = 1; attempt <= importAttempts; attempt += 1) {
     required(
@@ -62,11 +116,10 @@ export const importApiImage = async (
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
-  throw serverError(
-    'IMAGE_IMPORT_INCOMPLETE',
-    `The API image is missing on ${missing.join(', ')} after ${String(importAttempts)} imports.`,
-    'Run malm server up again. On Docker with the containerd image store, the import can silently skip nodes.',
-    { nodes: missing.join(',') },
+  throw imageIncomplete(
+    missing,
+    importAttempts,
+    "Running malm server up again cannot fix this. Switch Docker to its classic image store (Docker Desktop: turn off 'Use containerd for pulling and storing images'), then run malm server up again.",
   );
 };
 
