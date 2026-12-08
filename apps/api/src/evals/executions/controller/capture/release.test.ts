@@ -52,7 +52,7 @@ vi.mock('../observation-lifecycle.ts', () => ({ observeAfterRelease: () => Promi
 const scope = {
   org_id: '10000000-0000-4000-8000-000000000001',
   execution_id: '20000000-0000-4000-8000-000000000001',
-  trial_id: 'scenario-0-coding-agent-0-repeat-1',
+  trial_id: 'scenario-0-agent-0-repeat-1',
   attempt: 1,
   request_id: '30000000-0000-4000-8000-000000000001',
   controller_id: '40000000-0000-4000-8000-000000000001',
