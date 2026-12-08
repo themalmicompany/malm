@@ -13,6 +13,9 @@ const authRejection =
   /(?:api_error_status"?\s*[:=]\s*|Failed to authenticate\. API Error: )(401|403)\b/u;
 const authNext =
   'Set a valid model key and run malm server down and malm server up, or reconnect the Claude plan with malm plan connect claude --container-token. Retrying will not help.';
+const creditExhaustion = /"?api_error_status"?\s*[:=]\s*402\b/u;
+const creditNext =
+  'Add credit to the provider account and run the execution again, or export another key and run malm server up.';
 const commandEcho = /^Command failed \(exit \d+\): /u;
 
 /** Keep one bounded, control-free line so recorded driver text cannot forge a log line. */
@@ -59,6 +62,27 @@ const authRejectionCause = (
   };
 };
 
+/**
+ * The gateway answers every no-credit provider error with 402, which Claude reports as a status
+ * in its result. Show the text from that status on, since stderr may follow it.
+ */
+const creditExhaustionCause = (
+  exception: HarborException,
+  redact: Redact,
+): ControllerFailureCause | undefined => {
+  const detail = controlStripped(redact(exception.exception_message ?? ''));
+  const found = creditExhaustion.exec(detail);
+  if (!found) {
+    return undefined;
+  }
+  const prefix = 'The model provider account has no credit left: ';
+  return {
+    code: 'MODEL_PROVIDER_CREDIT_EXHAUSTED',
+    message: `${prefix}${detail.slice(found.index, found.index + maximumMessage - prefix.length)}`,
+    next: creditNext,
+  };
+};
+
 const taskExceptionCause = (exception: HarborException, redact: Redact): ControllerFailureCause => {
   const type = controlStripped(redact(exception.exception_type));
   const detail = boundedDiagnostic(exception.exception_message ?? '', redact);
@@ -86,7 +110,11 @@ export const trialExecutionFailureCause = (input: {
   const redact: Redact = (value) => redactSecrets(value, input.secrets ?? []);
   const exception = harborExceptionSchema.safeParse(input.exception);
   if (exception.success) {
-    return authRejectionCause(exception.data, redact) ?? taskExceptionCause(exception.data, redact);
+    return (
+      authRejectionCause(exception.data, redact) ??
+      creditExhaustionCause(exception.data, redact) ??
+      taskExceptionCause(exception.data, redact)
+    );
   }
   const reason = boundedDiagnostic(input.reason ?? '', redact);
   return {
