@@ -49,6 +49,7 @@ const kubectlGetReplies: Array<[string, string]> = [
     }),
   ],
   ['pods', JSON.stringify({ items: [{ metadata: { name: `runtime-${'a'.repeat(32)}` } }] })],
+  ['nodes', JSON.stringify({ items: [] })],
   ['secret', ''],
 ];
 
