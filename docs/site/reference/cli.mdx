@@ -26,6 +26,50 @@ These options apply to every command.
 | `--org <id>`            | No       | Require this organization ID                                                                                      |             |
 | `--allow-loopback-http` | No       | Allow synthetic HTTP on a literal loopback origin only                                                            |             |
 
+## `malm ai-providers`
+
+Manage the AI provider API keys of the local server without running malm server up
+
+Subcommands: `malm ai-providers add`, `malm ai-providers list`, `malm ai-providers remove`.
+
+### `malm ai-providers add`
+
+Add or replace an AI provider API key; the key is never printed
+
+Arguments:
+
+| Argument     | Required | Description                 |
+| ------------ | -------- | --------------------------- |
+| `<provider>` | Yes      | anthropic, openai, deepseek |
+
+Options:
+
+| Option                  | Required | Description                                                                                                 | Default |
+| ----------------------- | -------- | ----------------------------------------------------------------------------------------------------------- | ------- |
+| `--from-env [variable]` | No       | Read the key from this environment variable (default: &lt;PROVIDER&gt;\_API_KEY) instead of a hidden prompt |         |
+
+### `malm ai-providers list`
+
+List each AI provider, whether it has a key and the models it serves
+
+No arguments or options.
+
+### `malm ai-providers remove`
+
+Remove an AI provider API key from the local server
+
+Arguments:
+
+| Argument     | Required | Description                 |
+| ------------ | -------- | --------------------------- |
+| `<provider>` | Yes      | anthropic, openai, deepseek |
+
+Options:
+
+| Option  | Required | Description                  | Default |
+| ------- | -------- | ---------------------------- | ------- |
+| `--yes` | No       | Skip the confirmation prompt |         |
+
 ## `malm analysis`
 
 Start, read and cancel advisory analyses
