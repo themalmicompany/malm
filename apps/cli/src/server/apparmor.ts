@@ -156,7 +156,7 @@ export const buildApparmorNodeImage = async (run: typeof runProcess, source: str
   if (refused) {
     throw serverError(
       'CLUSTER_CREATE_FAILED',
-      `The local cluster could not run any pod because ${refused.reason}.`,
+      `Malm did not create the local cluster because its pods could not start: ${refused.reason}.`,
       refused.fix,
     );
   }

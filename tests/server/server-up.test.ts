@@ -398,7 +398,8 @@ describe('server up', () => {
     expect(failure).toMatchObject({
       code: 'CLUSTER_CREATE_FAILED',
       message:
-        'The local cluster could not run any pod because the Docker host kernel refused to load the cri-containerd.apparmor.d profile (apparmor_parser: Access denied. You need policy admin privileges).',
+        'Malm did not create the local cluster because its pods could not start: the Docker host kernel refused to load the cri-containerd.apparmor.d profile (apparmor_parser: Access denied. You need policy admin privileges).',
+      hint: 'Check that the host allows loading AppArmor profiles from a privileged container (for example read sudo dmesg | grep -i apparmor), then run malm server up again.',
     });
     expect(clusterCreate).toBe(-1);
   });
