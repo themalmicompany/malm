@@ -69,6 +69,7 @@ export const builderPodStateSchema = z.object({
   status: z.object({
     phase: z.string().optional(),
     reason: z.string().optional(),
+    message: z.string().optional(),
     containerStatuses: z
       .array(
         z.object({

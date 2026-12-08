@@ -18,6 +18,13 @@ import { builderPodStateSchema, builderTransferInventorySchema } from './prepara
 export const builderKilledMessage =
   'The preparation builder was killed (exit 137), most likely for running out of memory while installing the package. Retry setup; if it repeats, the package needs more memory than the builder is given, so ask the Malm operator to raise the preparation memory.';
 
+export const builderDiskMessage =
+  'The preparation builder was evicted for using more than its disk allowance while building the image. Retry setup; if it repeats, the package needs more disk than the builder is given, so ask the Malm operator to raise the preparation disk.';
+
+/** Kubelet's eviction for the pod's ephemeral-storage limit; it also kills the builder with exit 137. */
+export const builderDiskEvicted = (state: z.infer<typeof builderPodStateSchema>) =>
+  state.status.reason === 'Evicted' && /ephemeral/iu.test(state.status.message ?? '');
+
 const maxTransferRetries = 2;
 const stderrTailBytes = 2048;
 
@@ -224,9 +231,9 @@ const receiveOnce = async (
 };
 
 /** Read the builder pod once: it is only worth another stream while the same pod is running. */
-const readBuilderPod = async (
+export const readBuilderPod = async (
   config: ChildTransport,
-  pod: BuilderTransfer,
+  pod: Pick<BuilderTransfer, 'namespace' | 'name'>,
   signal: AbortSignal,
 ) => {
   try {
@@ -284,6 +291,17 @@ const transferCause = async (
       undefined,
       undefined,
       { cause },
+    );
+  }
+  if (builderDiskEvicted(state)) {
+    return new ChildPodError(
+      'PREPARATION_DISK_EXHAUSTED',
+      builderDiskMessage,
+      undefined,
+      undefined,
+      {
+        cause,
+      },
     );
   }
   const terminated = state.status.containerStatuses?.find((c) => c.state?.terminated)?.state
