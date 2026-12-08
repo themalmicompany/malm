@@ -9,6 +9,7 @@ import {
   inspectContainer,
   defaultRespond,
   runningServer,
+  kubectlGets,
   seedState,
   seedKubeconfig,
   kubectlBase,
@@ -193,7 +194,7 @@ describe('server status', () => {
   });
 
   test('shows an in-progress record as in progress', async () => {
-    await seedState(3100, 'in_progress');
+    await seedState({ status: 'in_progress' });
     await seedKubeconfig();
     const { run } = runner(statusRespond(podJson([])));
     const result = await serverStatus({ run, probe: () => Promise.resolve(200) });
@@ -263,7 +264,7 @@ describe('server logs', () => {
 
   test('streams api deployment logs with the default tail', async () => {
     const streamed = streamRecorder();
-    await serverLogs('api', undefined, {}, { stream: streamed.stream });
+    await serverLogs('api', {}, { stream: streamed.stream });
     expect(streamed.calls).toStrictEqual([
       [...logsKubectlBase(), 'logs', 'deploy/malm-api', '--tail', '200'],
     ]);
@@ -271,14 +272,11 @@ describe('server logs', () => {
 
   test('checks the controller Deployment, then passes a custom tail and follow', async () => {
     const { calls, run } = runner((argv) =>
-      argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')
-        ? { stdout: controllerDeployment() }
-        : {},
+      kubectlGets(argv, 'deployment') ? { stdout: controllerDeployment() } : {},
     );
     const streamed = streamRecorder();
     await serverLogs(
       'controller',
-      undefined,
       { tail: '50', follow: true },
       {
         run,
@@ -300,7 +298,7 @@ describe('server logs', () => {
     }));
     const streamed = streamRecorder();
     await expect(
-      serverLogs('controller', undefined, {}, { run, stream: streamed.stream }),
+      serverLogs('controller', {}, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'CONTROLLER_NOT_ENABLED' });
     expect(streamed.calls).toStrictEqual([]);
   });
@@ -309,7 +307,7 @@ describe('server logs', () => {
     const { calls, run } = runner();
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', 'x; rm -rf /', {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id: 'x; rm -rf /' }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'TRIAL_ID_INVALID' });
     expect(calls).toStrictEqual([]);
     expect(streamed.calls).toStrictEqual([]);
@@ -322,7 +320,7 @@ describe('server logs', () => {
     }));
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', id, {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'CONTROLLER_NOT_ENABLED' });
     expect(calls).toStrictEqual([
       [...kubectlBase(), 'get', 'deployment', 'malm-controller', '--output', 'json'],
@@ -334,16 +332,16 @@ describe('server logs', () => {
     const statusLine = `${pod}   Running\n`;
     const eventLine = '0s Normal Started pod/example\n';
     const { calls, run } = runner((argv) => {
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
+      if (kubectlGets(argv, 'deployment')) {
         return { stdout: controllerDeployment() };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
+      if (kubectlGets(argv, 'pods')) {
         return { stdout: JSON.stringify({ items: [{ metadata: { name: pod } }] }) };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pod')) {
+      if (kubectlGets(argv, 'pod')) {
         return { stdout: statusLine };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('events')) {
+      if (kubectlGets(argv, 'events')) {
         return { stdout: eventLine };
       }
       return {};
@@ -352,8 +350,7 @@ describe('server logs', () => {
     const written: string[] = [];
     await serverLogs(
       'trial',
-      id,
-      {},
+      { id },
       {
         run,
         stream: streamed.stream,
@@ -393,10 +390,10 @@ describe('server logs', () => {
   test('accepts a child pod id and looks it up exactly', async () => {
     const pod = `child-${'b'.repeat(32)}`;
     const { calls, run } = runner((argv) => {
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
+      if (kubectlGets(argv, 'deployment')) {
         return { stdout: controllerDeployment() };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
+      if (kubectlGets(argv, 'pods')) {
         return { stdout: JSON.stringify({ items: [{ metadata: { name: pod } }] }) };
       }
       return {};
@@ -404,8 +401,7 @@ describe('server logs', () => {
     const streamed = streamRecorder();
     await serverLogs(
       'trial',
-      pod,
-      {},
+      { id: pod },
       {
         run,
         stream: streamed.stream,
@@ -429,17 +425,17 @@ describe('server logs', () => {
 
   test('reports a missing trial pod with a next step', async () => {
     const { run } = runner((argv) => {
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
+      if (kubectlGets(argv, 'deployment')) {
         return { stdout: controllerDeployment() };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
+      if (kubectlGets(argv, 'pods')) {
         return { stdout: JSON.stringify({ items: [] }) };
       }
       return {};
     });
     const streamed = streamRecorder();
     await expect(
-      serverLogs('trial', id, {}, { run, stream: streamed.stream }),
+      serverLogs('trial', { id }, { run, stream: streamed.stream }),
     ).rejects.toMatchObject({ code: 'TRIAL_POD_NOT_FOUND' });
     expect(streamed.calls).toStrictEqual([]);
   });

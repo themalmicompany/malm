@@ -47,40 +47,47 @@ export const kernelDisabled: Unavailable = {
   fix: 'Turn AppArmor on in the host kernel (for example add apparmor=1 security=apparmor to its boot command line) and reboot, then run malm server up again.',
 };
 
+type ProcessResult = Awaited<ReturnType<typeof runProcess>>;
+
+const missingEnabledErrors = new Set([
+  `cat: can't open '${enabledPath}': No such file or directory`,
+  `cat: ${enabledPath}: No such file or directory`,
+]);
+
+const enabledFileMissing = (enabled: ProcessResult): boolean =>
+  enabled.code === 1 &&
+  enabled.stdout.trim() === '' &&
+  missingEnabledErrors.has(enabled.stderr.trim());
+
+const profilesLoaded = async (run: typeof runProcess, node: string): Promise<boolean> => {
+  const loaded = await run(['docker', 'exec', node, 'cat', profilesPath]);
+  const profiles = new Set(loaded.stdout.split('\n'));
+  if (
+    loaded.code !== 0 ||
+    !profiles.has(`${profile} (enforce)`) ||
+    !profiles.has(`${defaultProfile} (enforce)`) ||
+    !profiles.has(`${builderProfile} (unconfined)`)
+  ) {
+    return false;
+  }
+  const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
+  return parser.code === 0;
+};
+
 const inspectNode = async (
   run: typeof runProcess,
   node: string,
 ): Promise<'loaded' | 'enabled' | Unavailable> => {
   const enabled = await run(['docker', 'exec', node, 'cat', enabledPath]);
   const value = enabled.stdout.trim();
-  if (
-    enabled.code === 1 &&
-    value === '' &&
-    [
-      `cat: can't open '${enabledPath}': No such file or directory`,
-      `cat: ${enabledPath}: No such file or directory`,
-    ].includes(enabled.stderr.trim())
-  ) {
+  if (enabledFileMissing(enabled)) {
     return kernelOff;
   }
   if (enabled.code === 0 && value === 'N') {
     return kernelDisabled;
   }
   if (enabled.code === 0 && value === 'Y') {
-    const loaded = await run(['docker', 'exec', node, 'cat', profilesPath]);
-    const profiles = loaded.stdout.split('\n');
-    if (
-      loaded.code === 0 &&
-      profiles.includes(`${profile} (enforce)`) &&
-      profiles.includes(`${defaultProfile} (enforce)`) &&
-      profiles.includes(`${builderProfile} (unconfined)`)
-    ) {
-      const parser = await run(['docker', 'exec', node, '/sbin/apparmor_parser', '--version']);
-      if (parser.code === 0) {
-        return 'loaded';
-      }
-    }
-    return 'enabled';
+    return (await profilesLoaded(run, node)) ? 'loaded' : 'enabled';
   }
   return {
     reason: `Malm could not read the AppArmor status inside the cluster node ${node}`,

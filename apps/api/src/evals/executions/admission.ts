@@ -1,5 +1,4 @@
 import {
-  connectionMatches,
   connectionReferences,
   observationConnectionMatches,
   observationConnectionReference,
@@ -14,12 +13,15 @@ import {
   type EvalConfig,
 } from '@malm/eval-contracts';
 import type { z } from 'zod';
-import { ApiError, type ApiErrorCode } from '@malm/contracts';
+import { ApiError } from '@malm/contracts';
+import {
+  connectionCredentials,
+  environmentCredentials,
+  type CredentialBlocker,
+} from './credentials.ts';
 import { BUILDER_INTERFACE_KINDS } from './controller/preparation/interface-kinds.ts';
 
-type CredentialBlocker = { code: ApiErrorCode; message: string };
-
-export const requireSupportedProfile = (config: EvalConfig) => {
+const requireSupportedInterface = (config: EvalConfig) => {
   if (!BUILDER_INTERFACE_KINDS.includes(config.interface.kind)) {
     throw new ApiError(
       400,
@@ -27,15 +29,21 @@ export const requireSupportedProfile = (config: EvalConfig) => {
       `This server cannot run ${config.interface.kind} evals yet. Set interface.kind to "cli" with a published package or an uploaded Linux executable, "mcp-stdio" with a published package, "mcp-http" for a remote server, or "plugin" with an npm package.`,
     );
   }
+};
+
+const anAgentUsesConnection = (config: EvalConfig) =>
+  config.agents.some((agent) => {
+    const binding = config.env?.[evalAgentCredentialEnv(agent)];
+    return binding !== undefined && binding.kind === 'connection';
+  });
+
+const requireSupportedConnections = (config: EvalConfig) => {
   const references = connectionReferences(config);
   if (
     config.connection_check ||
     (references.length > 0 &&
       ((config.interface.kind !== 'mcp-stdio' && config.interface.kind !== 'mcp-http') ||
-        config.agents.some((agent) => {
-          const binding = config.env?.[evalAgentCredentialEnv(agent)];
-          return binding !== undefined && binding.kind === 'connection';
-        })))
+        anAgentUsesConnection(config)))
   ) {
     throw new ApiError(
       400,
@@ -43,6 +51,9 @@ export const requireSupportedProfile = (config: EvalConfig) => {
       'Kubernetes Connections support static environment fields for stdio and HTTP MCP.',
     );
   }
+};
+
+const requireMcpHttpAuth = (config: EvalConfig) => {
   if (
     config.interface.kind === 'mcp-http' &&
     config.interface.auth &&
@@ -54,6 +65,9 @@ export const requireSupportedProfile = (config: EvalConfig) => {
       `MCP header authentication needs ${config.interface.auth.key_env} to reference a Connection for the MCP server's origin. Run malm eval setup to select one.`,
     );
   }
+};
+
+const requireCodexMcpAuth = (config: EvalConfig) => {
   if (config.interface.kind === 'mcp-http' && config.interface.auth) {
     const { header, prefix = '' } = config.interface.auth;
     // Codex sends an environment variable only as a Bearer token or a whole header value.
@@ -66,6 +80,9 @@ export const requireSupportedProfile = (config: EvalConfig) => {
       );
     }
   }
+};
+
+const requireSupportedSource = (config: EvalConfig) => {
   if (config.source?.kind === 'git-repository') {
     throw new ApiError(
       400,
@@ -80,6 +97,9 @@ export const requireSupportedProfile = (config: EvalConfig) => {
       "Go and Cargo sources aren't supported on the local server yet; use npm, PyPI or an uploaded local executable.",
     );
   }
+};
+
+const requireStdioPackageSource = (config: EvalConfig) => {
   if (
     config.interface.kind === 'mcp-stdio' &&
     config.source?.kind !== 'npm' &&
@@ -91,6 +111,9 @@ export const requireSupportedProfile = (config: EvalConfig) => {
       'A stdio MCP server needs a published npm or PyPI package as its source on this server.',
     );
   }
+};
+
+const requireSupportedAgents = (config: EvalConfig) => {
   try {
     for (const agent of config.agents) {
       modelRouteForAgent(agent);
@@ -102,6 +125,16 @@ export const requireSupportedProfile = (config: EvalConfig) => {
       'Hosted agents require a supported provider and API-key authentication.',
     );
   }
+};
+
+export const requireSupportedProfile = (config: EvalConfig) => {
+  requireSupportedInterface(config);
+  requireSupportedConnections(config);
+  requireMcpHttpAuth(config);
+  requireCodexMcpAuth(config);
+  requireSupportedSource(config);
+  requireStdioPackageSource(config);
+  requireSupportedAgents(config);
 };
 export const requireDeclaredSource = (
   config: EvalConfig,
@@ -200,87 +233,8 @@ export const noReviewModelMessage = (subject: 'expectations' | 'analysis') =>
   `Claude plan authentication cannot run AI-reviewed ${subject} on a server with no review model. ${subject === 'expectations' ? 'Remove the expectations, or run' : 'Run'} malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set.`;
 
 export const executionCredentialReadiness = async (client: Transaction, config: EvalConfig) => {
-  const modelReferences = new Set(
-    config.agents.map((agent) => {
-      const key = evalAgentCredentialEnv(agent);
-      const reference = config.env?.[key];
-      return reference !== undefined && reference.kind === 'env' ? reference.from_env : key;
-    }),
-  );
-  const references = [
-    ...new Set(
-      Object.values(config.env ?? {}).flatMap((value) =>
-        value.kind === 'env' ? [value.from_env] : [],
-      ),
-    ),
-  ].sort();
-  const connected = [];
-  const unsupported: CredentialBlocker[] = [];
-  for (const reference of connectionReferences(config)) {
-    const [row] =
-      reference.id && reference.revision
-        ? await client
-            .select({
-              status: connections.status,
-              check_status: connections.check_status,
-              name: connections.name,
-              auth: connections.auth,
-              destinations: connections.destinations,
-            })
-            .from(connections)
-            .where(
-              and(eq(connections.id, reference.id), eq(connections.revision, reference.revision)),
-            )
-            .for('share')
-        : [];
-    const matches = Boolean(row && connectionMatches(row, reference, config));
-    // An OAuth Connection can supply an HTTP MCP bearer token; connectionMatches pinned its origin.
-    if (matches && row?.auth.type !== 'static' && config.interface.kind !== 'mcp-http') {
-      unsupported.push({
-        code: 'EXECUTION_PROFILE_UNAVAILABLE',
-        message: `Connection ${reference.name} uses OAuth. Use a static Connection, or an OAuth Connection for an HTTP MCP server.`,
-      });
-    }
-    connected.push({
-      reference: reference.name,
-      source: 'customer_connection' as const,
-      configured: matches,
-      enabled:
-        matches &&
-        row?.status === 'active' &&
-        (row.auth.type === 'static' || row.check_status === 'authorized'),
-      purpose: 'product-test',
-      configured_destination: row?.destinations.join(', ') ?? null,
-      destination_authorization: 'not_checked' as const,
-      live_access: 'not_checked' as const,
-      delivery: 'not_checked' as const,
-      connection: {
-        name: reference.name,
-        version: reference.revision ?? null,
-        field: reference.field,
-        check_status: row?.check_status ?? 'not_checked',
-      },
-    });
-  }
-  const credentials = [
-    ...connected,
-    ...references.map((reference) => {
-      const model = modelReferences.has(reference);
-      // A stored credential is a Connection now; a named environment reference
-      // has no organization-wide binding record to resolve against.
-      return {
-        reference,
-        source: model ? ('operator_model_gateway' as const) : ('organization_binding' as const),
-        configured: model ? null : false,
-        enabled: model ? null : false,
-        purpose: model ? 'model-provider' : null,
-        configured_destination: null,
-        destination_authorization: 'not_checked' as const,
-        live_access: 'not_checked' as const,
-        delivery: 'not_checked' as const,
-      };
-    }),
-  ];
+  const { connected, unsupported } = await connectionCredentials(client, config);
+  const credentials = [...connected, ...environmentCredentials(config)];
   return {
     credentials,
     blockers: [

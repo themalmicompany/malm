@@ -6,7 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@11.21.0",
   "engines": {
-    "node": ">=22.23.5",
+    "node": ">=22.18",
     "pnpm": "11.21.0"
   },
   "scripts": {
@@ -14,7 +14,7 @@
     "docs:reference": "tsx apps/cli/tooling/generate-reference.ts",
     "plugin:sync": "tsx apps/cli/tooling/sync-plugin.ts",
     "build": "pnpm --recursive --if-present build",
-    "check": "pnpm typecheck && pnpm lint && pnpm lint:architecture && pnpm lint:structure && pnpm lint:unused && pnpm lint:vocabulary && pnpm format:check",
+    "check": "pnpm typecheck && pnpm lint && pnpm lint:architecture && pnpm lint:structure && pnpm lint:unused && pnpm lint:vocabulary && pnpm lint:eval-fields && pnpm format:check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "vitest run eslint.config.test.ts && base=$(git merge-base HEAD \"${LINT_BASE:-origin/main}\") && git diff --name-only --diff-filter=ACMR -z \"$base\" -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' | xargs -0 -r pnpm lint:eslint --no-warn-ignored",
@@ -23,6 +23,7 @@
     "lint:structure": "alint check",
     "lint:unused": "knip",
     "lint:vocabulary": "node --experimental-strip-types .github/scripts/vocabulary/check.ts",
+    "lint:eval-fields": "node --experimental-strip-types .github/scripts/eval-fields/check.ts",
     "prepare": "git config core.hooksPath .githooks",
     "typecheck": "pnpm build && pnpm --recursive --if-present typecheck && tsc --project tests/tsconfig.json && tsc --project apps/evals/tsconfig.browser.json && tsc --project .github/tsconfig.json && tsc --project infra/images/tsconfig.json",
     "test": "vitest run --exclude '**/*.browser.ts'",
