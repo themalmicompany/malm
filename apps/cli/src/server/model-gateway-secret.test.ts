@@ -1,7 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { serverUp } from './lifecycle.ts';
-import { buildModelGatewayConfig, modelConfigSecretName } from './model-gateway.ts';
+import {
+  buildModelGatewayConfig,
+  modelConfigSecretName,
+  modelGatewayOrigin,
+} from './model-gateway.ts';
 import { modelConfigSchema } from '@malm/eval-contracts';
 import { modelConfigManifestSchema } from './model-gateway.fixture.schema.ts';
 import { helmImage, kubectlImage } from './images.ts';
@@ -134,6 +138,39 @@ describe('model gateway secret', () => {
       trial_apparmor: 'local-unavailable',
       trial_apparmor_warning: disabledApparmorWarning,
     });
+  });
+
+  test('the gateway origin accepts only a private IPv4 address', () => {
+    const accepted = [
+      '10.0.0.1',
+      ' 10.43.0.8\n',
+      '172.16.0.1',
+      '172.31.255.255',
+      '192.168.1.1',
+      '010.1.2.3',
+    ];
+    const refused = [
+      '172.15.0.1',
+      '172.32.0.1',
+      '192.169.0.1',
+      '11.0.0.1',
+      '10.0.0',
+      '10.0.0.1.2',
+      '10.0.0.256',
+      '10.0.0.-1',
+      '10.0.0.1a',
+      '1000.0.0.1',
+      '',
+      'fd00::1',
+    ];
+    expect(accepted.map(modelGatewayOrigin)).toStrictEqual(
+      accepted.map((value) => `https://${value.trim()}:3110`),
+    );
+    for (const value of refused) {
+      expect(() => modelGatewayOrigin(value)).toThrow(
+        expect.objectContaining({ code: 'MODEL_GATEWAY_ADDRESS_INVALID' }),
+      );
+    }
   });
 
   test('a DeepSeek-only key pins one route to the DeepSeek origin and models', () => {

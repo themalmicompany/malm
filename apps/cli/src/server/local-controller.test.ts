@@ -255,31 +255,36 @@ const profileDirectory = 'infra/kubernetes/trials/';
 const kernel = (options: { failLoad?: boolean } = {}) => {
   const profiles = new Map<string, string>();
   const loads: string[] = [];
+  const load = (input: string) => {
+    const name = /^profile (\S+)|^\s*(malm-kubernetes-trial-v1)\b/m.exec(input);
+    profiles.set(
+      name?.[1] ?? name?.[2] ?? 'unknown',
+      input.includes('flags=(unconfined)') ? 'unconfined' : 'enforce',
+    );
+  };
+  const parse = (argv: string[], input: string) => {
+    loads.push(argv.slice(1).join(' '));
+    if (options.failLoad) {
+      return { code: 1, stdout: '', stderr: 'permission denied' };
+    }
+    load(input);
+    return success('');
+  };
+  const read = (path: string | undefined) => {
+    if (path === enabledPath) {
+      return success('Y\n');
+    }
+    if (path === profilesPath) {
+      return success([...profiles].map(([name, mode]) => `${name} (${mode})\n`).join(''));
+    }
+    return success('AppArmor parser');
+  };
   const step = (argv: string[], runOptions: { input?: string } = {}) => {
     if (argv[1] === 'build') {
       loads.push('build');
       return success('');
     }
-    if (argv[1] === 'run') {
-      loads.push(argv.slice(1).join(' '));
-      if (options.failLoad) {
-        return { code: 1, stdout: '', stderr: 'permission denied' };
-      }
-      const input = runOptions.input ?? '';
-      const name = /^profile (\S+)|^\s*(malm-kubernetes-trial-v1)\b/m.exec(input);
-      profiles.set(
-        name?.[1] ?? name?.[2] ?? 'unknown',
-        input.includes('flags=(unconfined)') ? 'unconfined' : 'enforce',
-      );
-      return success('');
-    }
-    if (argv[4] === enabledPath) {
-      return success('Y\n');
-    }
-    if (argv[4] === profilesPath) {
-      return success([...profiles].map(([name, mode]) => `${name} (${mode})\n`).join(''));
-    }
-    return success('AppArmor parser');
+    return argv[1] === 'run' ? parse(argv, runOptions.input ?? '') : read(argv[4]);
   };
   const run = (argv: string[], runOptions: { input?: string } = {}) =>
     Promise.resolve(step(argv, runOptions));
