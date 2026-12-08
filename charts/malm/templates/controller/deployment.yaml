@@ -34,6 +34,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ $controller }}
+      priorityClassName: {{ include "malm.fullname" . }}-core
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

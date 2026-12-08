@@ -26,6 +26,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "malm.serviceAccountName" . }}
+      priorityClassName: {{ include "malm.fullname" . }}-core
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

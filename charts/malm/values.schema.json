@@ -74,7 +74,8 @@
       "additionalProperties": false,
       "properties": {
         "cpu": { "type": "string" },
-        "memory": { "type": "string" }
+        "memory": { "type": "string" },
+        "ephemeral-storage": { "type": "string" }
       }
     },
     "placement": {
