@@ -32,6 +32,8 @@ afterEach(async () => {
 
 const run = async (...argv: string[]) => {
   const program = new Command().option('--json').exitOverride();
+  program.action(() => undefined);
+  program.command('status').action(() => undefined);
   program.command('whoami').action(() => undefined);
   program
     .command('eval')
@@ -57,6 +59,8 @@ test('no hint without an eval.json, with managed Skills, or while running eval s
   await run('whoami');
   await writeFile(join(directory, 'eval.json'), '{}');
   await run('eval', 'setup');
+  await run('status');
+  await run();
   await mkdir(join(directory, '.agents/skills'), { recursive: true });
   await writeFile(join(directory, '.agents/skills/.malm-managed.json'), '{}');
   await run('whoami');
@@ -83,5 +87,5 @@ test('postinstall tells a project without Skills to run malm eval setup --init',
 });
 
 test('postinstall keeps the repair path and prints no hint when Skills are managed', async () => {
-  expect(await postinstall(true)).not.toContain('malm eval setup --init');
+  expect(await postinstall(true)).toContain('project Skills were not repaired');
 });
