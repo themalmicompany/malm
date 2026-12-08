@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { parseJson } from '@malm/contracts';
 import type { z } from 'zod';
 import { redactToolOutput, serverError } from '../failures.ts';
@@ -10,33 +11,28 @@ export type ServerAdminIdentity = {
   email: string;
   name: string;
   org: string;
-  slug?: string;
+  slug?: string | undefined;
 };
 
-export const selectServerAdmin = (options: {
-  adminEmail?: string | undefined;
-  adminName?: string | undefined;
-  adminOrg?: string | undefined;
-  adminSlug?: string | undefined;
-}): ServerAdminIdentity | undefined => {
-  const { adminEmail, adminName, adminOrg, adminSlug } = options;
-  if ([adminEmail, adminName, adminOrg, adminSlug].every((value) => value === undefined)) {
-    return undefined;
-  }
-  if (!adminEmail || !adminName || !adminOrg) {
-    throw serverError(
-      'INVALID_ARGUMENTS',
-      'Creating the first admin needs an email, a name and an organization together.',
-      'Run malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Organization".',
-    );
-  }
+const adminSuffixBytes = 3;
+
+/** A fresh organization name and slug for the install; the email is the same on every server. */
+export const generateServerAdmin = (): ServerAdminIdentity => {
+  const suffix = randomBytes(adminSuffixBytes).toString('hex');
   return {
-    email: adminEmail,
-    name: adminName,
-    org: adminOrg,
-    ...(adminSlug ? { slug: adminSlug } : {}),
+    email: 'admin@malm.local',
+    name: 'Malm Admin',
+    org: `Malm ${suffix}`,
+    slug: `malm-${suffix}`,
   };
 };
+
+/** The identity a first install generates, or the one the record already holds. */
+export const serverAdminFor = (existing: { admin?: ServerAdminIdentity | undefined } | undefined) =>
+  existing?.admin ?? generateServerAdmin();
+
+/** 144 bits of randomness from node:crypto; it only ever travels over stdin and one terminal print. */
+export const generateAdminPassword = (): string => randomBytes(18).toString('base64url');
 
 /** The admin command prints one JSON line on stderr when it fails. */
 const adminErrorFrom = (stderr: string) => {
@@ -73,7 +69,7 @@ const adminCreateFailure = (result: Awaited<ReturnType<typeof runProcess>>) => {
   return serverError(
     'ADMIN_CREATE_FAILED',
     failure?.message ?? 'Creating the first admin failed.',
-    'Inspect the reported admin error, then run malm server up with the same admin options again.',
+    'Inspect the reported admin error, then run malm server up again.',
     {
       ...(failure ? { admin_code: failure.code, admin_message: failure.message } : {}),
       ...(stderr ? { stderr } : {}),
@@ -81,27 +77,35 @@ const adminCreateFailure = (result: Awaited<ReturnType<typeof runProcess>>) => {
   );
 };
 
+/** The password goes to the admin command on stdin, so it never reaches an argv or a log. */
 export const createAdmin = async (
   run: typeof runProcess,
   target: ToolTarget,
-  selected: ServerAdminIdentity,
+  admin: { identity: ServerAdminIdentity; password: string },
 ): Promise<z.infer<typeof adminCreateResultSchema>> => {
-  const result = await run([
-    ...kubectlContainer(serverNamespace, { target }),
-    'exec',
-    `deploy/${serverRelease}-api`,
-    '--',
-    'node',
-    'dist/auth/built-in/admin.js',
-    'create-admin',
-    '--email',
-    selected.email,
-    '--name',
-    selected.name,
-    '--org',
-    selected.org,
-    ...(selected.slug ? ['--slug', selected.slug] : []),
-  ]);
+  const { identity: selected, password } = admin;
+  const result = await run(
+    [
+      ...kubectlContainer(serverNamespace, { target, stdin: true }),
+      'exec',
+      '--stdin',
+      `deploy/${serverRelease}-api`,
+      '--',
+      'node',
+      'dist/auth/built-in/admin.js',
+      'create-admin',
+      '--email',
+      selected.email,
+      '--name',
+      selected.name,
+      '--org',
+      selected.org,
+      ...(selected.slug ? ['--slug', selected.slug] : []),
+      '--password-source',
+      'stdin',
+    ],
+    { input: `${password}\n` },
+  );
   if (result.code !== 0) {
     throw adminCreateFailure(result);
   }
@@ -111,7 +115,7 @@ export const createAdmin = async (
   }
   throw serverError(
     'ADMIN_RESPONSE_INVALID',
-    'The admin command did not print a set-password link.',
-    'Run the admin command again in the API pod; the cluster was left running.',
+    'The admin command did not report the created admin.',
+    'Run malm server up again; the cluster was left running.',
   );
 };

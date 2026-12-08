@@ -1,7 +1,8 @@
 import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
-import { createAdmin } from '../admin.ts';
+import { createAdmin, generateAdminPassword } from '../admin.ts';
+import { signInAsAdmin } from '../sign-in.ts';
 import { installChart, type ModelGatewayChartValues } from '../chart.ts';
 import { serverCluster, serverOrigin } from '../names.ts';
 import { clearFailedInstallMigration } from './bootstrap.ts';
@@ -76,27 +77,41 @@ const installRelease = async (context: InstallContext, state: InstallState) => {
   });
 };
 
-const nextSteps = (created: boolean, record: ServerState) => {
-  if (created) {
-    return ['Open the set-password link once, then sign in with malm login.'];
+type FirstAdmin = { email: string; password: string; signed_in: boolean };
+
+const adminAlreadyExists = [
+  'The admin already exists: sign in with malm login. If you lost its password, run malm server reset.',
+];
+
+/** The admin and its one printed password, or nothing when the admin already has a sign-in. */
+const createFirstAdmin = async (context: InstallContext) => {
+  const { admin: identity, target, port, run, existing } = context;
+  // A finished install already has its admin; its password is never shown again.
+  if (existing?.status === 'ready' && existing.admin) {
+    return { admin: null, warnings: [], next: adminAlreadyExists };
   }
-  return record.admin
-    ? [
-        'The first admin is already recorded: sign in with malm login. If its creation never finished, run malm server up again with --admin-email, --admin-name and --admin-org.',
-      ]
-    : [
-        'Create the first admin with malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Organization", then sign in with malm login.',
-      ];
+  const password = generateAdminPassword();
+  const created = await createAdmin(run, target, { identity, password });
+  if (!created.passwordSet) {
+    return { admin: null, warnings: [], next: adminAlreadyExists };
+  }
+  const signIn = await signInAsAdmin(serverOrigin(port), {
+    email: identity.email,
+    password,
+    organizationId: created.organization.id,
+  });
+  const admin: FirstAdmin = { email: identity.email, password, signed_in: signIn.signed_in };
+  return { admin, warnings: 'warning' in signIn ? [signIn.warning] : [], next: [] };
 };
 
 const finishInstall = async (
   context: InstallContext,
   installed: { record: ServerState; warning: string | undefined },
 ) => {
-  const { admin, target, port } = context;
+  const { target, port } = context;
   const { record, warning } = installed;
   context.progress('admin');
-  const created = admin ? await createAdmin(context.run, target, admin) : undefined;
+  const first = await createFirstAdmin(context);
   context.progress('profile');
   await writeServerState({ ...record, status: 'ready' });
   return {
@@ -106,13 +121,13 @@ const finishInstall = async (
     origin: serverOrigin(port),
     port,
     profile: 'local' as const,
-    admin:
-      created && admin ? { email: admin.email, set_password_url: created.setPasswordUrl } : null,
+    admin: first.admin,
     warnings: [
       ...(warning ? [warning] : []),
+      ...first.warnings,
       ...(record.trial_apparmor_warning ? [record.trial_apparmor_warning] : []),
     ],
-    next: nextSteps(created !== undefined, record),
+    next: first.next,
   };
 };
 

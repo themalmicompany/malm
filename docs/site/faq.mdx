@@ -40,6 +40,11 @@ sidebarTitle: 'FAQ'
     API keys. AI-reviewed expectations and analysis run on any review model the server serves (an
     Anthropic, OpenAI or DeepSeek key), never on the plan. See [Run an eval](/guides/run-an-eval).
   </Accordion>
+  <Accordion title="What is the admin password?">
+    `malm server up` creates the admin `admin@malm.local` with a generated password and prints the
+    password once. Save it. The CLI that ran `up` is already signed in. Malm can't show the password
+    again: to get a new one, run `malm server reset`, which deletes all data.
+  </Accordion>
   <Accordion title="How long does an eval take?">
     The first `malm server up` takes the longest because it downloads images. After that, a small
     eval with a few trials usually finishes in minutes.

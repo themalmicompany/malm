@@ -596,15 +596,11 @@ Wipe local Malm data and reinstall the server from the current images
 
 Options:
 
-| Option                       | Required | Description                                                                          | Default |
-| ---------------------------- | -------- | ------------------------------------------------------------------------------------ | ------- |
-| `--source <directory>`       | No       | Malm source checkout with the chart (default: nearest parent containing charts/malm) |         |
-| `--yes`                      | No       | Skip the confirmation prompt                                                         |         |
-| `--claude-plan`              | No       | Reinstall the trial controller for Claude plan runs without a provider key           |         |
-| `--admin-email <email>`      | No       | Recreate the first admin with this email                                             |         |
-| `--admin-name <name>`        | No       | Recreated admin display name                                                         |         |
-| `--admin-org <organization>` | No       | Recreated admin organization name                                                    |         |
-| `--admin-slug <slug>`        | No       | Recreated admin organization slug                                                    |         |
+| Option                 | Required | Description                                                                          | Default |
+| ---------------------- | -------- | ------------------------------------------------------------------------------------ | ------- |
+| `--source <directory>` | No       | Malm source checkout with the chart (default: nearest parent containing charts/malm) |         |
+| `--yes`                | No       | Skip the confirmation prompt                                                         |         |
+| `--claude-plan`        | No       | Reinstall the trial controller for Claude plan runs without a provider key           |         |
 
 ### `malm server status`
 
@@ -618,16 +614,12 @@ Build, install and expose a local Malm server on 127.0.0.1
 
 Options:
 
-| Option                       | Required | Description                                                                    | Default  |
-| ---------------------------- | -------- | ------------------------------------------------------------------------------ | -------- |
-| `--source <directory>`       | No       | Malm source checkout to build (default: nearest parent containing charts/malm) |          |
-| `--port <port>`              | No       | Loopback port for the API                                                      | `"3100"` |
-| `--runtime <runtime>`        | No       | Local runtime (k3d)                                                            |          |
-| `--claude-plan`              | No       | Install the trial controller for Claude plan runs without a provider key       |          |
-| `--admin-email <email>`      | No       | Create the first admin with this email                                         |          |
-| `--admin-name <name>`        | No       | First admin display name                                                       |          |
-| `--admin-org <organization>` | No       | First admin organization name                                                  |          |
-| `--admin-slug <slug>`        | No       | First admin organization slug                                                  |          |
+| Option                 | Required | Description                                                                    | Default  |
+| ---------------------- | -------- | ------------------------------------------------------------------------------ | -------- |
+| `--source <directory>` | No       | Malm source checkout to build (default: nearest parent containing charts/malm) |          |
+| `--port <port>`        | No       | Loopback port for the API                                                      | `"3100"` |
+| `--runtime <runtime>`  | No       | Local runtime (k3d)                                                            |          |
+| `--claude-plan`        | No       | Install the trial controller for Claude plan runs without a provider key       |          |
 
 ## `malm status`
 

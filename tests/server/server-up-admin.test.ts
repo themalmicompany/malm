@@ -1,18 +1,20 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
+import { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
 import { kubectlImage } from '../../apps/cli/src/server/images.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
 
 import {
   useServerEnvironment,
-  adminLink,
   adminLine,
   runner,
   defaultRespond,
+  seedState,
   source,
-  kubectlBase,
 } from './server.fixture.ts';
+
+vi.unmock('../../apps/cli/src/server/lifecycle/admin.ts');
 
 const boundary = vi.hoisted(() => ({
   remove: vi.fn(),
@@ -27,26 +29,81 @@ vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
 
 useServerEnvironment();
 
-describe('server up', () => {
-  test('omits the admin step when no admin options are supplied', async () => {
-    const { calls, run } = runner(defaultRespond);
+const isAdminExec = (argv: string[]) => argv.includes(kubectlImage) && argv.includes('exec');
+
+describe('server up admin', () => {
+  test('creates the generated admin with its password on stdin only, signs the CLI in and returns the password once', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const { calls, inputs, run } = runner(defaultRespond);
     const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
-    expect(result.admin).toBeNull();
-    expect(calls.some((argv) => argv.includes(kubectlImage) && argv.includes('exec'))).toBe(false);
-    expect(result.next.at(-1)).toContain('--admin-email');
+
+    const password = result.admin?.password ?? '';
+    expect(password).toMatch(/^[A-Za-z0-9_-]{24}$/u);
+    expect(result.admin).toStrictEqual({
+      email: 'admin@malm.local',
+      password,
+      signed_in: true,
+    });
+    expect(result.next).toStrictEqual([]);
+    expect(signInAsAdmin).toHaveBeenLastCalledWith('http://127.0.0.1:3100', {
+      email: 'admin@malm.local',
+      password,
+      organizationId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+    });
+
+    const exec = calls.findIndex(isAdminExec);
+    expect(inputs[exec]).toBe(`${password}\n`);
+    expect(JSON.stringify(calls)).not.toContain(password);
+    expect(stderr).not.toHaveBeenCalled();
+    expect(stdout).not.toHaveBeenCalled();
+    const stored = await readFile(serverStatePath(), 'utf8');
+    expect(stored).toContain('admin@malm.local');
+    expect(stored).not.toContain(password);
   });
 
-  test('requires all three admin options together', async () => {
+  test('finishes without a sign-in when the credential store is unavailable and says how to sign in', async () => {
+    vi.mocked(signInAsAdmin).mockResolvedValueOnce({
+      signed_in: false,
+      warning: 'This CLI is not signed in. Run malm login.',
+    });
+    const { run } = runner(defaultRespond);
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    expect(result.admin).toMatchObject({ email: 'admin@malm.local', signed_in: false });
+    expect(result.warnings).toContain('This CLI is not signed in. Run malm login.');
+  });
+
+  test('a rerun on a finished install creates no second admin and prints no password', async () => {
+    await seedState({
+      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+    });
+    vi.mocked(signInAsAdmin).mockClear();
     const { calls, run } = runner(defaultRespond);
-    await expect(
-      serverUp({ source, adminEmail: 'admin@example.com' }, { run }),
-    ).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
-    expect(calls).toStrictEqual([]);
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    expect(calls.some(isAdminExec)).toBe(false);
+    expect(result.admin).toBeNull();
+    expect(signInAsAdmin).not.toHaveBeenCalled();
+  });
+
+  test('resumes an interrupted admin step without printing a password the admin already holds', async () => {
+    await seedState({
+      status: 'in_progress',
+      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+    });
+    vi.mocked(signInAsAdmin).mockClear();
+    const { run } = runner((argv, calls) =>
+      isAdminExec(argv)
+        ? { stdout: `${JSON.stringify({ ...JSON.parse(adminLine), passwordSet: false })}\n` }
+        : defaultRespond(argv, calls),
+    );
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    expect(result.admin).toBeNull();
+    expect(signInAsAdmin).not.toHaveBeenCalled();
   });
 
   test('reports a missing built-in admin entry with a stable code', async () => {
     const { run } = runner((argv, calls) =>
-      argv.includes(kubectlImage) && argv.includes('exec')
+      isAdminExec(argv)
         ? {
             code: 1,
             stderr:
@@ -55,32 +112,25 @@ describe('server up', () => {
         : defaultRespond(argv, calls),
     );
     const failure = await serverUp(
-      { source, adminEmail: 'admin@example.com', adminName: 'Ada Admin', adminOrg: 'Acme' },
+      { source },
       { run, portInUse: () => Promise.resolve(false) },
     ).catch((error: unknown) => error);
     expect(failure).toMatchObject({ code: 'ADMIN_ENTRY_MISSING' });
     expect(JSON.stringify(failure)).toContain('Cannot find module');
   });
 
-  test('passes the admin JSON error through without the set-password stdout', async () => {
+  test('passes the admin JSON error through without the password', async () => {
     const adminError = JSON.stringify({
       code: 'AUTH_ROLE_REQUIRED',
       message: 'The organization needs an owner.',
     });
-    const { run } = runner((argv, calls) =>
-      argv.includes(kubectlImage) && argv.includes('exec')
-        ? { code: 1, stdout: `${adminLine}\n`, stderr: `${adminError}\n` }
-        : defaultRespond(argv, calls),
+    const { inputs, calls, run } = runner((argv, seen) =>
+      isAdminExec(argv) ? { code: 1, stderr: `${adminError}\n` } : defaultRespond(argv, seen),
     );
-    let failure: unknown;
-    try {
-      await serverUp(
-        { source, adminEmail: 'admin@example.com', adminName: 'Ada Admin', adminOrg: 'Acme' },
-        { run, portInUse: () => Promise.resolve(false) },
-      );
-    } catch (error) {
-      failure = error;
-    }
+    const failure = await serverUp(
+      { source },
+      { run, portInUse: () => Promise.resolve(false) },
+    ).catch((error: unknown) => error);
     expect(failure).toMatchObject({
       code: 'ADMIN_CREATE_FAILED',
       message: 'The organization needs an owner.',
@@ -89,64 +139,8 @@ describe('server up', () => {
         admin_message: 'The organization needs an owner.',
       },
     });
-    expect(JSON.stringify(failure)).not.toContain(adminLink);
-    expect(JSON.stringify(failure)).not.toContain('private-fixture-token');
-  });
-
-  test('returns the set-password link once and never writes it to a log', async () => {
-    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    const { run } = runner(defaultRespond);
-    const result = await serverUp(
-      { source, adminEmail: 'admin@example.com', adminName: 'Ada Admin', adminOrg: 'Acme' },
-      { run, portInUse: () => Promise.resolve(false) },
-    );
-    expect(result.admin?.set_password_url).toBe(adminLink);
-    expect(JSON.stringify(result).split(adminLink)).toHaveLength(2);
-    expect(stderr).not.toHaveBeenCalled();
-    expect(stdout).not.toHaveBeenCalled();
-    const stored = await readFile(serverStatePath(), 'utf8');
-    expect(stored).toContain('admin@example.com');
-    expect(stored).not.toContain(adminLink);
-    expect(stored).not.toContain('private-fixture-token');
-  });
-
-  test('records the admin slug when given and passes it to create-admin', async () => {
-    const { calls, run } = runner(defaultRespond);
-    await serverUp(
-      {
-        source,
-        adminEmail: 'admin@example.com',
-        adminName: 'Ada Admin',
-        adminOrg: 'Acme',
-        adminSlug: 'acme-team',
-      },
-      { run, portInUse: () => Promise.resolve(false) },
-    );
-    expect(calls.at(-1)).toStrictEqual([
-      ...kubectlBase(),
-      'exec',
-      'deploy/malm-api',
-      '--',
-      'node',
-      'dist/auth/built-in/admin.js',
-      'create-admin',
-      '--email',
-      'admin@example.com',
-      '--name',
-      'Ada Admin',
-      '--org',
-      'Acme',
-      '--slug',
-      'acme-team',
-    ]);
-    expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({
-      admin: {
-        email: 'admin@example.com',
-        name: 'Ada Admin',
-        org: 'Acme',
-        slug: 'acme-team',
-      },
-    });
+    const password = inputs[calls.findIndex(isAdminExec)]?.trim() ?? '';
+    expect(password).not.toBe('');
+    expect(JSON.stringify(failure)).not.toContain(password);
   });
 });

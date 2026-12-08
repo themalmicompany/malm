@@ -53,11 +53,12 @@ export const kubeconfig = [
   '    client-certificate-data: ZmFrZQ==',
   '',
 ].join('\n');
-export const adminLink = 'http://127.0.0.1:3100/set-password?token=private-fixture-token';
 export const adminLine = JSON.stringify({
   command: 'create-admin',
-  user: { id: 'user_fixture', email: 'admin@example.com' },
-  setPasswordUrl: adminLink,
+  user: { id: 'user_fixture', email: 'admin@malm.local' },
+  organization: { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', name: 'Malm', slug: 'malm' },
+  membership: { role: 'owner' },
+  passwordSet: true,
 });
 export const memory = 8 * 1024 ** 3;
 export const registryId = 'c'.repeat(64);

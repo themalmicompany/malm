@@ -24,12 +24,12 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 ## Commands
 
-| Command                                                             | What it does                                                                                                    |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `malm server up --admin-email ... --admin-name ... --admin-org ...` | Pull the images, install and start the server. Creates the first admin and prints a one-time set-password link. |
-| `malm server status`                                                | Show the server, its pods, whether the API answers, and trial readiness (admin, trials, nodes, Claude plan).    |
-| `malm server logs api --follow`                                     | Stream API logs. Also `logs controller` and `logs trial <id>`.                                                  |
-| `malm server down`                                                  | Delete the cluster, the registry and all data. Add `--remove-images` to delete the Docker images too.           |
+| Command                         | What it does                                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `malm server up`                | Pull the images, install and start the server. On the first run it creates the admin and signs the CLI in.   |
+| `malm server status`            | Show the server, its pods, whether the API answers, and trial readiness (admin, trials, nodes, Claude plan). |
+| `malm server logs api --follow` | Stream API logs. Also `logs controller` and `logs trial <id>`.                                               |
+| `malm server down`              | Delete the cluster, the registry and all data. Add `--remove-images` to delete the Docker images too.        |
 
 Run `up` again at any time: it upgrades in place and keeps your data.
 
@@ -38,6 +38,12 @@ To upgrade, run `malm update` (it updates the npm-installed CLI), then `malm ser
 A cluster created before 0.1.1 may not come back after a host reboot. If so, run `malm server down`, then `malm server up` once. `down` deletes the server's data (see [Remove the server](#remove-the-server)), so copy anything you need first.
 
 The API listens on `http://127.0.0.1:3100`.
+
+## Admin account
+
+The first `up` creates an organization and the admin `admin@malm.local` with a generated password. It prints the password once. Save it: Malm can't show it again, and a new one needs `malm server reset`, which deletes all data. The CLI that ran `up` is already signed in; check with `malm whoami`.
+
+If the machine has no credential store, `up` finishes without signing in and says so. Run `malm login` once a credential store is available, or use an [API key](#sign-in-with-an-api-key).
 
 ## Model keys
 

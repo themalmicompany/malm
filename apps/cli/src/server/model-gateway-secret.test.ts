@@ -43,6 +43,8 @@ vi.mock('../credentials/credentials.ts', () => ({
 
 useGatewayEnvironment();
 
+const anyString: unknown = expect.any(String);
+
 describe('model gateway secret', () => {
   test('writes the whole manifest on stdin, and the key appears only there', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
@@ -123,6 +125,12 @@ describe('model gateway secret', () => {
       port: 3100,
       origin: 'http://127.0.0.1:3100',
       profile: 'local',
+      admin: {
+        email: 'admin@malm.local',
+        name: 'Malm Admin',
+        org: anyString,
+        slug: anyString,
+      },
       image_tag: contentTag,
       model_config_secret: modelConfigSecretName,
       model_config_secret_created: true,
@@ -201,6 +209,12 @@ describe('model gateway secret', () => {
       port: 3100,
       origin: 'http://127.0.0.1:3100',
       profile: 'local',
+      admin: {
+        email: 'admin@malm.local',
+        name: 'Malm Admin',
+        org: anyString,
+        slug: anyString,
+      },
       image_tag: contentTag,
       pki_created: true,
       controller_images: controllerImages,

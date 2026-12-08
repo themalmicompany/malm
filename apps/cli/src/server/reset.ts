@@ -10,7 +10,6 @@ import {
   listHelmReleases,
   removeLocalSignIn,
   requirePreparationPool,
-  selectServerAdmin,
   serverCluster,
   serverError,
   serverNamespace,
@@ -97,9 +96,8 @@ const currentImageTag = async (run: typeof runProcess, target: ToolTarget): Prom
 
 const isPendingRelease = (status: string): boolean => status.startsWith('pending-');
 
-/** The record and the admin the reinstall signs in, checked before anything is touched. */
-const resetIdentity = async (options: ResetOptions) => {
-  const explicitAdmin = selectServerAdmin(options);
+/** The record the reset acts on, checked before anything is touched. */
+const resetRecord = async (): Promise<ServerState> => {
   const state: ServerState | undefined = await readServerState();
   if (!state) {
     throw serverError(
@@ -108,17 +106,7 @@ const resetIdentity = async (options: ResetOptions) => {
       'Run malm server up to create a local Malm server.',
     );
   }
-  // Flags override the identity `up` recorded; without either, refuse before
-  // confirming or deleting, because the reset would leave no admin to sign in.
-  const admin = explicitAdmin ?? state.admin;
-  if (!admin) {
-    throw serverError(
-      'RESET_ADMIN_REQUIRED',
-      'Reset needs the first admin identity, and this record has none.',
-      'Run malm server reset with --admin-email, --admin-name and --admin-org.',
-    );
-  }
-  return { state, admin };
+  return state;
 };
 
 /** The running, owned cluster's release, refused while Helm is mid-operation. */
@@ -183,22 +171,17 @@ const reinstall = (
   run: typeof runProcess,
   plan: {
     options: ResetOptions;
-    admin: NonNullable<ServerState['admin']>;
     imageTag: string;
     providerKeys: ModelProviderKeys;
   },
   dependencies: ResetDependencies,
 ) => {
-  const { options, admin } = plan;
+  const { options } = plan;
   return installServer(
     {
       // Unresolved, so a release install resolves its bundled files again.
       ...(options.source === undefined ? {} : { source: options.source }),
       claudePlan: options.claudePlan,
-      adminEmail: admin.email,
-      adminName: admin.name,
-      adminOrg: admin.org,
-      ...(admin.slug === undefined ? {} : { adminSlug: admin.slug }),
     },
     {
       run,
@@ -225,12 +208,7 @@ const resetResult = (
   admin: installed.admin,
   sign_in_removed: signIn.removed,
   warnings: [...warnings, ...installed.warnings, ...(signIn.warning ? [signIn.warning] : [])],
-  next: [
-    ...installed.next,
-    ...(signIn.removed
-      ? ['The stored local sign-in was removed; run malm login to sign in again.']
-      : []),
-  ],
+  next: installed.next,
 });
 
 /**
@@ -248,7 +226,7 @@ const resetServer = async (
 ) => {
   const run = dependencies.run ?? runProcess;
   const options = serverResetOptionsSchema.parse(raw);
-  const { state, admin } = await resetIdentity(options);
+  const state = await resetRecord();
   const context: ResetContext = { run, target: k3dTarget(), state };
   const release = await ownedRelease(run, context.target);
   const providerKeys = await prepareReinstall(context, options, dependencies);
@@ -256,9 +234,9 @@ const resetServer = async (
   // `up` records the tag once it builds; an interrupted first run has none, so read the Deployment.
   const imageTag = state.image_tag ?? (await currentImageTag(run, context.target));
   const warnings = await wipeServer(context, release, imageTag);
-  const installed = await reinstall(run, { options, admin, imageTag, providerKeys }, dependencies);
   // The old tokens now point at data that no longer exists; remove the stored
-  // local sign-in the same way `down` does.
+  // local sign-in the same way `down` does, before the reinstall saves a new one.
   const signIn = await removeLocalSignIn(state);
+  const installed = await reinstall(run, { options, imageTag, providerKeys }, dependencies);
   return resetResult(installed, warnings, signIn);
 };

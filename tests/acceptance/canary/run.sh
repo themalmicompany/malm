@@ -11,7 +11,7 @@ MALM_BIN=${MALM_BIN:-malm}
 ORIGIN=${CANARY_ORIGIN:-http://127.0.0.1:3100}
 WATCH_TIMEOUT=${CANARY_WATCH_TIMEOUT:-1800}
 ONLY=${CANARY_ONLY:-}
-ADMIN_EMAIL=canary@example.test
+ADMIN_EMAIL=admin@malm.local
 
 WORK=$(mktemp -d)
 chmod 700 "$WORK"
@@ -59,14 +59,13 @@ gateway_providers() {
   echo "${out:-unreadable}"
 }
 
-# Set the admin password from the one-time link `up` printed, then mint an organization API key the
-# way the CLI device login does (a fresh MALM_HOME has no credential store).
-bootstrap_auth() { # bootstrap_auth <up-output-file>
+# Sign in with the admin password the first `up` printed on stderr, then mint an organization API key
+# the way the CLI device login does (a fresh MALM_HOME has no credential store).
+bootstrap_auth() {
   umask 077
-  openssl rand -hex 18 >"$WORK/password"
-  UP_OUT="$WORK/$1" PW_FILE="$WORK/password" KEY_FILE="$WORK/api-key" ORIGIN="$ORIGIN" EMAIL="$ADMIN_EMAIL" node --input-type=module - <<'JS'
+  PW_FILE="$WORK/password" KEY_FILE="$WORK/api-key" ORIGIN="$ORIGIN" EMAIL="$ADMIN_EMAIL" node --input-type=module - <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs';
-const { UP_OUT, PW_FILE, KEY_FILE, ORIGIN, EMAIL } = process.env;
+const { PW_FILE, KEY_FILE, ORIGIN, EMAIL } = process.env;
 const password = readFileSync(PW_FILE, 'utf8').trim();
 let cookies = [];
 const call = async (path, body, headers = {}) => {
@@ -79,12 +78,6 @@ const call = async (path, body, headers = {}) => {
   const text = await res.text();
   return { status: res.status, body: text ? JSON.parse(text) : null };
 };
-const link = readFileSync(UP_OUT, 'utf8').match(/https?:\/\/[^\s"]+token=[^\s"]+/u)?.[0];
-if (!link) throw new Error('no set-password link in the up output');
-const url = new URL(link);
-const token = url.searchParams.get('token') ?? new URLSearchParams(url.hash.slice(1)).get('token');
-let r = await call('/api/auth/reset-password', { newPassword: password, token });
-if (r.status !== 200) throw new Error(`reset-password ${r.status}`);
 const start = (await call('/api/auth/device/code', { client_id: 'malm-cli' })).body;
 await call('/api/auth/sign-in/email', { email: EMAIL, password });
 const org = (await call('/api/auth/organization/list')).body[0].id;
@@ -98,14 +91,15 @@ writeFileSync(KEY_FILE, r.body.key ?? r.body.api_key ?? r.body.secret, { mode: 0
 JS
 }
 
-server_up() { # server_up <label> <env-prefix...> -- <up args...>; output kept private (set-password link)
+server_up() { # server_up <label> <env-prefix...> -- <up args...>; output kept private (admin password)
   local label=$1; shift
   local -a prefix=()
   while [ "$1" != -- ]; do prefix+=("$1"); shift; done
   shift
-  ( umask 077; "${prefix[@]}" "$MALM_BIN" server up --admin-email "$ADMIN_EMAIL" --admin-name "Canary Admin" \
-      --admin-org "Canary Org" --admin-slug canary "$@" </dev/null >"$WORK/$label.out" 2>"$WORK/$label.err" )
+  ( umask 077; "${prefix[@]}" "$MALM_BIN" server up "$@" </dev/null >"$WORK/$label.out" 2>"$WORK/$label.err" )
   local rc=$?
+  # Only the first `up` creates the admin and prints its password.
+  [ -s "$WORK/password" ] || ( umask 077; sed -n 's/^Admin password: //p' "$WORK/$label.err" >"$WORK/password" )
   if [ $rc -eq 0 ]; then
     check "server up ($label)" ok ok
   else
@@ -153,7 +147,7 @@ keys=()
 if [ ${#keys[@]} -eq 0 ]; then echo "set at least one provider key"; exit 1; fi
 server_up keyed env -- || exit 1
 check "gateway routes added" "$(IFS=,; echo "${keys[*]}")" "$(gateway_providers)"
-if bootstrap_auth keyless.out; then check "admin password and API key" ok ok; else check "admin password and API key" ok failed; exit 1; fi
+if bootstrap_auth; then check "admin password and API key" ok ok; else check "admin password and API key" ok failed; exit 1; fi
 
 echo "== Phase 3: every eval, one trial each"
 for dir in "$HERE"/evals/*/; do
@@ -199,7 +193,7 @@ echo "== Phase 6: Claude plan only (down, then up --claude-plan without keys)"
 if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   M server down >/dev/null 2>&1; check "server down" 0 $?
   server_up plan "${NOKEYS[@]}" -- --claude-plan && {
-    bootstrap_auth plan.out || row "admin password and API key (plan)" ok failed bad
+    bootstrap_auth || row "admin password and API key (plan)" ok failed bad
     M plan connect claude --container-token >/dev/null 2>&1; check "plan connect" 0 $?
     run_eval claude-cli-npm pass --claude-plan
   }
@@ -210,7 +204,7 @@ fi
 echo "== Phase 7: down, then up again"
 M server down >/dev/null 2>&1; check "server down" 0 $?
 server_up final env -- && {
-  if bootstrap_auth final.out; then run_eval claude-cli-npm pass; else row "admin password and API key (final)" ok failed bad; fi
+  if bootstrap_auth; then run_eval claude-cli-npm pass; else row "admin password and API key (final)" ok failed bad; fi
 }
 
 echo

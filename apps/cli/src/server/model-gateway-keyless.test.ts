@@ -33,6 +33,8 @@ vi.mock('../credentials/credentials.ts', () => ({
 
 useGatewayEnvironment();
 
+const anyString: unknown = expect.any(String);
+
 describe('model gateway without a key', () => {
   test('finishes up with one warning and no gateway values', async () => {
     const { calls, inputs, run } = runner(gatewayRespond());
@@ -80,6 +82,13 @@ describe('model gateway without a key', () => {
       origin: 'http://127.0.0.1:3100',
       profile: 'local',
       image_tag: contentTag,
+      admin: {
+        email: 'admin@malm.local',
+        name: 'Malm Admin',
+        org: anyString,
+        slug: anyString,
+      },
+
       model_config_secret: modelConfigSecretName,
       model_config_secret_created: true,
       pki_created: true,

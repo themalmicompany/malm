@@ -40,14 +40,23 @@ const findOrganizationByName = async (
 const findExistingOrganization = async (context: AuthContext, slug: string, name: string) =>
   (await findOrganization(context, slug)) ?? (await findOrganizationByName(context, name));
 
+type OwnerState = {
+  user: { id: string; email: string };
+  organization: OrganizationRow;
+  role: string;
+};
+
+const ownerOutput = ({ user, organization, role }: OwnerState) => ({
+  command: 'create-admin',
+  user: { id: user.id, email: user.email },
+  organization: { id: organization.id, name: organization.name, slug: organization.slug },
+  membership: { role },
+});
+
 /** Issues the user's one-time set-password link; the role is read from `auth.member`. */
 const setPasswordLink = async (
   { instance, baseUrl, takeResetToken }: CommandContext,
-  state: {
-    user: { id: string; email: string };
-    organization: OrganizationRow;
-    role: string;
-  },
+  state: OwnerState,
 ) => {
   await instance.auth.api.requestPasswordReset({ body: { email: state.user.email } });
   const token = takeResetToken();
@@ -55,18 +64,44 @@ const setPasswordLink = async (
     throw new AdminError('RESET_TOKEN_UNAVAILABLE', 'Better Auth did not issue a reset token.');
   }
   return {
-    command: 'create-admin',
-    user: { id: state.user.id, email: state.user.email },
-    organization: {
-      id: state.organization.id,
-      name: state.organization.name,
-      slug: state.organization.slug,
-    },
-    membership: { role: state.role },
+    ...ownerOutput(state),
     setPasswordUrl: link(baseUrl, '/reset-password', token),
     expiresInSeconds: resetTokenLifetimeSeconds,
   };
 };
+
+/**
+ * Gives the owner the supplied password only while no sign-in exists, so a rerun
+ * never replaces a password the operator already holds.
+ */
+const setInitialPassword = async (context: AuthContext, state: OwnerState, password: string) => {
+  const { minPasswordLength, maxPasswordLength } = context.password.config;
+  if (password.length < minPasswordLength || password.length > maxPasswordLength) {
+    throw new AdminError(
+      'PASSWORD_LENGTH',
+      `The password must be ${String(minPasswordLength)} to ${String(maxPasswordLength)} characters.`,
+    );
+  }
+  const accounts = await context.internalAdapter.findAccounts(state.user.id);
+  const passwordSet = !accounts.some((account) => account.providerId === 'credential');
+  if (passwordSet) {
+    await context.internalAdapter.linkAccount({
+      userId: state.user.id,
+      providerId: 'credential',
+      accountId: state.user.id,
+      password: await context.password.hash(password),
+    });
+  }
+  return { ...ownerOutput(state), passwordSet };
+};
+
+/** The operator sees a link, or with a password on stdin the identity and whether it was set. */
+const ownerResult = (commandContext: CommandContext, state: OwnerState, password?: string) =>
+  password === undefined
+    ? setPasswordLink(commandContext, state)
+    : commandContext.instance.auth.$context.then((context) =>
+        setInitialPassword(context, state, password),
+      );
 
 /** The link state for a user who already owns the organization, if they do. */
 const existingOwner = async (
@@ -129,6 +164,7 @@ export const createAdmin = async (
     org: organizationName,
     slug: requestedSlug,
   }: Extract<AdminCommand, { command: 'create-admin' }>,
+  password?: string,
 ) => {
   const { instance } = commandContext;
   const slug = requestedSlug ?? slugify(organizationName);
@@ -141,7 +177,7 @@ export const createAdmin = async (
   if (existingUser?.user) {
     const owner = await existingOwner(context, existingUser.user, existingOrganization);
     if (owner) {
-      return setPasswordLink(commandContext, owner);
+      return ownerResult(commandContext, owner, password);
     }
     await assertResumable(context, existingUser, email);
   }
@@ -164,5 +200,5 @@ export const createAdmin = async (
   if (!membership) {
     throw new AdminError('MEMBERSHIP_MISSING', 'The new organization has no owner membership.');
   }
-  return setPasswordLink(commandContext, { user, organization, role: membership.role });
+  return ownerResult(commandContext, { user, organization, role: membership.role }, password);
 };

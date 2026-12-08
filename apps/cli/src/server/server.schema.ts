@@ -12,7 +12,7 @@ export const crictlImagesSchema = z.object({
   images: z.array(z.object({ repoTags: z.array(z.string()).nullish() })).nullable(),
 });
 
-/** The first admin's identity. Never a password or a set-password link. */
+/** The first admin's identity. Never a password. */
 export const serverAdminSchema = z.strictObject({
   email: z.email().max(320),
   name: z.string().min(1).max(200),
@@ -118,21 +118,13 @@ export const serverUpOptionsSchema = z.object({
   portExplicit: z.boolean().default(false),
   runtime: z.string().optional(),
   claudePlan: z.boolean().default(false),
-  adminEmail: z.email().max(320).optional(),
-  adminName: z.string().min(1).max(200).optional(),
-  adminOrg: z.string().min(1).max(200).optional(),
-  adminSlug: z
-    .string()
-    .min(1)
-    .max(50)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
-    .optional(),
 });
 
-/** The one JSON line `create-admin` prints; the link is a bearer secret. */
+/** The one JSON line `create-admin` prints. `passwordSet` is false when the admin already had a sign-in. */
 export const adminCreateResultSchema = z.looseObject({
   command: z.literal('create-admin'),
-  setPasswordUrl: z.url(),
+  organization: z.looseObject({ id: z.uuid() }),
+  passwordSet: z.boolean(),
 });
 
 /** The one JSON line `create-admin` prints on stderr when it fails. Never contains the link. */
@@ -228,15 +220,6 @@ export const serverResetOptionsSchema = z.object({
   source: z.string().min(1).optional(),
   yes: z.boolean().default(false),
   claudePlan: z.boolean().default(false),
-  adminEmail: z.email().max(320).optional(),
-  adminName: z.string().min(1).max(200).optional(),
-  adminOrg: z.string().min(1).max(200).optional(),
-  adminSlug: z
-    .string()
-    .min(1)
-    .max(50)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
-    .optional(),
 });
 
 /** One row of `helm list --output json`; Helm reports the revision as a string. */
