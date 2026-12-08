@@ -41,7 +41,7 @@ const execution = kubernetesStatusExecutionSchema.parse({
   },
 });
 
-// Pins CURRENT behavior (a restart during a trial ends it unknown); Duc has not yet confirmed it as intended.
+// Pins current behavior: a restart during a trial ends it unknown. Not yet confirmed as intended.
 test('pin: an attempt a controller restart interrupted stays unknown with its recorded cause', () => {
   const result = buildKubernetesStatus({
     execution,
