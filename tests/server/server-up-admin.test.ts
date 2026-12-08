@@ -20,6 +20,8 @@ import {
 
 useServerEnvironment();
 
+const localOptions = { profile: 'default', allowLoopbackHttp: false };
+
 const isAdminExec = (argv: string[]) => argv.includes(kubectlImage) && argv.includes('exec');
 
 describe('server up admin', () => {
@@ -67,7 +69,7 @@ describe('server up admin', () => {
       const { port } = address;
       const { run } = runner(defaultRespond);
       await serverUp({ source, port }, { run, portInUse: () => Promise.resolve(false) });
-      const account = await loadAccount({});
+      const account = await loadAccount(localOptions);
       expect(account.key).toBe(fixtureAdminApiKey);
       expect(authorizations).toStrictEqual([`Bearer ${fixtureAdminApiKey}`]);
     } finally {
@@ -77,7 +79,9 @@ describe('server up admin', () => {
 
   test('a lost key file is reported, not replaced by a keychain sign-in', async () => {
     await seedState();
-    await expect(loadAccount({})).rejects.toMatchObject({ code: 'CREDENTIAL_UNAVAILABLE' });
+    await expect(loadAccount(localOptions)).rejects.toMatchObject({
+      code: 'CREDENTIAL_UNAVAILABLE',
+    });
   });
 
   test('a rerun on a finished install creates no second admin and prints no password', async () => {
