@@ -13,9 +13,9 @@ const authRejection =
   /(?:api_error_status"?\s*[:=]\s*|Failed to authenticate\. API Error: )(401|403)\b/u;
 const authNext =
   'Set a valid model key and run malm server down and malm server up, or reconnect the Claude plan with malm plan connect claude --container-token. Retrying will not help.';
-const creditExhaustion = /api_error_status"?\s*[:=]\s*402\b/u;
+const creditExhaustion = /"?api_error_status"?\s*[:=]\s*402\b/u;
 const creditNext =
-  'Add credit to the provider account or use another key, then run malm server down and malm server up. Retrying will not help.';
+  'Add credit to the provider account and run the execution again, or export another key and run malm server up.';
 const commandEcho = /^Command failed \(exit \d+\): /u;
 
 /** Keep one bounded, control-free line so recorded driver text cannot forge a log line. */

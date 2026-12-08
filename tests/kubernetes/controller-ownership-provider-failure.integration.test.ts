@@ -49,7 +49,7 @@ const harbor = 'harbor/trial';
 /** How Harbor records Claude Code 2.1.308 exiting after the gateway answered 402. */
 const claudeNoCredit = [
   'Command failed (exit 1): claude --print --output-format=stream-json',
-  '{"type":"result","is_error":true,"num_turns":1,"subtype":"success","api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":5958}',
+  '{"is_error":true,"num_turns":1,"subtype":"success","api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":128,"uuid":"00000000-0000-4000-8000-000000000402","queued_turn_count":0,"result_index":0}',
   `stderr: request rejected for token ${secret}`,
 ].join('\n');
 
@@ -213,8 +213,8 @@ describe.skipIf(!dbUrl)(
           attempt: scope.attempt,
           code: 'MODEL_PROVIDER_CREDIT_EXHAUSTED',
           message:
-            'The model provider account has no credit left: api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":5958} stderr: request rejected for token [redacted]',
-          next: 'Add credit to the provider account or use another key, then run malm server down and malm server up. Retrying will not help.',
+            'The model provider account has no credit left: "api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":128,"uuid":"00000000-0000-4000-8000-000000000402","queued_turn_count":0,"result_index":0} stderr: request rejected for token [redacted]',
+          next: 'Add credit to the provider account and run the execution again, or export another key and run malm server up.',
         },
       ]);
     });
