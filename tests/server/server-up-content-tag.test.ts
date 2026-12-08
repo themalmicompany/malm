@@ -8,6 +8,8 @@ import {
   registrySnapshotFormat,
   imageId,
   absentContainer,
+  dockerVerb,
+  type Reply,
   runner,
   defaultRespond,
   source,
@@ -25,8 +27,6 @@ vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
 }));
 
 useServerEnvironment();
-
-type Reply = { code?: number; stdout?: string; stderr?: string };
 
 // A fake Docker host that starts empty and remembers what `up` created and how often it built the API image.
 const rebuildingHost = () => {
@@ -72,18 +72,15 @@ const rebuildingHost = () => {
     return undefined;
   };
 
-  const isDocker = (argv: string[], ...words: string[]) =>
-    argv[0] === 'docker' && words.every((word, index) => argv[index + 1] === word);
-
   const respond = (argv: string[], calls: string[][]): Reply => {
-    if (isDocker(argv, 'build') && argv.includes(apiBuildImage)) {
+    if (dockerVerb(argv, 'build') && argv.includes(apiBuildImage)) {
       host.apiBuilds += 1;
       return {};
     }
-    if (isDocker(argv, 'image', 'inspect')) {
+    if (dockerVerb(argv, 'image', 'inspect')) {
       return imageReply(argv);
     }
-    const inspected = isDocker(argv, 'inspect') ? inspectReply(argv) : undefined;
+    const inspected = dockerVerb(argv, 'inspect') ? inspectReply(argv) : undefined;
     return inspected ?? createReply(argv) ?? defaultRespond(argv, calls);
   };
 

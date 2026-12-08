@@ -144,11 +144,11 @@ export const registrySnapshot = (id: string, binds: string[] | null) => ({
   stdout: JSON.stringify({ id, binds }),
 });
 
-type Reply = { code?: number; stdout?: string; stderr?: string };
+export type Reply = { code?: number; stdout?: string; stderr?: string };
 type Rule = (argv: string[], calls: string[][]) => Reply | undefined;
 
 const lastArgument = (argv: string[]) => argv.at(-1) ?? '';
-const dockerVerb = (argv: string[], ...words: string[]) =>
+export const dockerVerb = (argv: string[], ...words: string[]) =>
   argv[0] === 'docker' && words.every((word, index) => argv[index + 1] === word);
 
 const imageInspectReply = (argv: string[]): Reply => {
@@ -238,7 +238,7 @@ const dockerInspectReply = (argv: string[]): Reply => {
   return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'malm-cli' };
 };
 
-const kubectlGets = (argv: string[], noun: string) =>
+export const kubectlGets = (argv: string[], noun: string) =>
   argv.includes(kubectlImage) && argv.includes('get') && argv.includes(noun);
 
 /** A started local server: both containers exist and the server carries our label. */
