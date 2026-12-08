@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 // Registers the host mocks, so it loads before any controller module.
 import { host } from './controller-capture.host.fixture.ts';
-import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { ObjectStoreError } from '@malm/contracts';
@@ -81,6 +81,23 @@ describe.skipIf(!dbUrl)('controller capture from files to object storage', () =>
     expect(await captureRow(suite, scope)).toStrictEqual(row);
     expect(host.runBoundedChild).toHaveBeenCalledTimes(1);
   });
+
+  test('a trial with more than 128 files captures every file', async () => {
+    const { scope, run } = await seed();
+    host.evidence = Array.from({ length: 127 }, (_, index) => `evidence/${String(index)}.txt`);
+    await mkdir(join(run, 'evidence'));
+    await Promise.all(host.evidence.map((path) => writeFile(join(run, path), path)));
+
+    const applied = await capture(scope);
+    expect(applied.completed.map((entry) => entry.index).sort((a, b) => a - b)).toStrictEqual([
+      ...Array(129).keys(),
+    ]);
+    const { status, retention_state } = await captureRow(suite, scope);
+    expect({ status, retention_state }).toStrictEqual({
+      status: 'failed',
+      retention_state: 'captured',
+    });
+  }, 180000); // 129 separate file transfers outlast the default timeout.
 
   test('one changed byte fails the upload hash without applying or committing the checkpoint', async () => {
     const seeded = await seed();
