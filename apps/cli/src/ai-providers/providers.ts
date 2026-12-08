@@ -84,7 +84,7 @@ const prepareChange = async (selection: AiProviderSelection): Promise<void> => {
 
 const revisionAnnotation = 'malm.io/model-config-revision';
 const reloadFailedHint =
-  'Check the release with malm server status, then run the same command again. The provider keys already saved are kept.';
+  'Check the release with malm server status and wait for any release operation to finish, then run the same command again. The provider keys already saved are kept.';
 
 const readReleaseValues = async (run: Run) => {
   const result = required(
