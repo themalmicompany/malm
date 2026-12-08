@@ -123,7 +123,10 @@ export const runner = (
 /** The node health inspections `up` runs on an existing cluster, in node order. */
 export const nodeHealthChecks = () =>
   ['k3d-malm-server-0', 'k3d-malm-agent-0', 'k3d-malm-agent-1'].map((node) =>
-    inspectContainer(node, '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}}'),
+    inspectContainer(
+      node,
+      '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}} {{index .Config.Labels "k3d.node.staticIP"}}',
+    ),
   );
 export const inspectContainer = (name: string, format = '{{.State.Status}}') => [
   'docker',

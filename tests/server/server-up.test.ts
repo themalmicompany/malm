@@ -561,34 +561,79 @@ describe('server up', () => {
     },
   );
 
-  test('a crash-looping server node fails fast with its fatal log line and the recovery', async () => {
-    await seedState();
-    const fatal =
-      'time="2026-12-08T03:10:00Z" level=fatal msg="Failed to start networking: unable to initialize network policy controller: error getting node subnet: failed to find interface with specified node ip"';
-    const { calls, run } = runner((argv) =>
-      argv.at(-1) === 'k3d-malm-server-0' &&
-      argv[3] === '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}}'
-        ? { stdout: 'restarting true 42' }
-        : argv[1] === 'logs'
-          ? {
-              stdout: '',
-              stderr: 'time="2026-12-08T03:09:59Z" level=info msg="Starting k3s"\n' + fatal + '\n',
-            }
-          : runningServer(argv),
-    );
+  const healthFormat =
+    '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}} {{index .Config.Labels "k3d.node.staticIP"}}';
+  const nodeIpFatal =
+    'time="2026-12-08T03:10:00Z" level=fatal msg="Failed to start networking: unable to initialize network policy controller: error getting node subnet: failed to find interface with specified node ip"';
+  const waitHint = (node: string) =>
+    `Wait a minute and run malm server up again; a node often recovers by itself after a restart. If it keeps failing, read docker logs ${node} for the cause.`;
+  const unhealthy = (node: string, health: string | string[]) => {
+    const states = [health].flat();
+    let reads = 0;
+    return runner((argv) => {
+      if (argv.at(-1) === node && argv[3] === healthFormat) {
+        const stdout = states[Math.min(reads, states.length - 1)] ?? '';
+        reads += 1;
+        return { stdout };
+      }
+      return argv[1] === 'logs'
+        ? { stdout: '', stderr: 'level=info msg="Starting k3s"\n' + nodeIpFatal + '\n' }
+        : runningServer(argv);
+    });
+  };
 
-    await expect(serverUp({ source }, { run })).rejects.toMatchObject({
+  test('a node that healed itself after restarts passes once its count holds', async () => {
+    await seedState();
+    const { calls, run } = unhealthy('k3d-malm-agent-0', 'running false 7 ');
+    const sleep = vi.fn(() => Promise.resolve());
+    await serverUp({ source }, { run, sleep, portInUse: () => Promise.resolve(true) });
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(calls.some((argv) => argv[1] === 'logs')).toBe(false);
+  });
+
+  test('a node still restarting after the wait fails with its fatal line', async () => {
+    await seedState();
+    const { run } = unhealthy('k3d-malm-agent-0', [
+      'restarting true 7 ',
+      'running false 8 ',
+      'restarting true 9 ',
+    ]);
+    const sleep = vi.fn(() => Promise.resolve());
+    await expect(serverUp({ source }, { run, sleep })).rejects.toMatchObject({
       code: 'CLUSTER_NODE_UNHEALTHY',
-      message: `The local cluster node k3d-malm-server-0 is not healthy (state restarting, restarted 42 times). Its last fatal log line: ${fatal}`,
-      hint: 'The node got a new Docker IP address after a restart, and this cluster was created without a fixed one, so it cannot start again. Run malm server down, then malm server up. This deletes the local server data; clusters created by this version keep their address across restarts.',
+      message: `The local cluster node k3d-malm-agent-0 is not healthy after 90 seconds (state restarting, restarting). Its last fatal log line: ${nodeIpFatal}`,
+      hint: waitHint('k3d-malm-agent-0'),
       details: {
-        node: 'k3d-malm-server-0',
+        node: 'k3d-malm-agent-0',
         state: 'restarting',
         restarting: true,
-        restart_count: 42,
+        restart_count: 9,
+        pinned: false,
       },
     });
-    expect(calls.at(-1)).toStrictEqual(['docker', 'logs', '--tail', '200', 'k3d-malm-server-0']);
+    expect(sleep).toHaveBeenCalledTimes(18);
+  });
+
+  test.each([
+    [
+      'an unpinned server',
+      'k3d-malm-server-0',
+      'restarting true 42 <no value>',
+      'The server node got a new Docker IP address after a restart, and this cluster was created by an older Malm without a fixed one, so it cannot start again. Back up anything you need, then run malm server down and malm server up. down deletes the local server data; clusters created by this version keep their address.',
+    ],
+    [
+      'a pinned server',
+      'k3d-malm-server-0',
+      'restarting true 42 172.18.0.4',
+      waitHint('k3d-malm-server-0'),
+    ],
+    ['an agent', 'k3d-malm-agent-1', 'exited false 3 ', waitHint('k3d-malm-agent-1')],
+  ])('names the recovery for %s', async (_name, node, health, hint) => {
+    await seedState();
+    const { run } = unhealthy(node, health);
+    await expect(
+      serverUp({ source }, { run, sleep: () => Promise.resolve() }),
+    ).rejects.toMatchObject({ code: 'CLUSTER_NODE_UNHEALTHY', hint });
   });
 
   test('a different explicit port on an existing cluster needs a rebuild', async () => {
