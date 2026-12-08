@@ -156,7 +156,7 @@ export const describeControllerFailure = (
 export const reportControllerError = async (
   config: ExecutionControllerConfig,
   error: unknown,
-  scope?: ControllerScope | z.infer<typeof controllerActionClaimSchema>,
+  scope?: ControllerScope | (z.infer<typeof controllerActionClaimSchema> & { trial_id?: string }),
   event = scope
     ? 'trial_id' in scope
       ? 'controller_attempt_failed'

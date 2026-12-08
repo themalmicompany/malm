@@ -26,6 +26,7 @@ const host = vi.hoisted(() => ({
   controllerModelCredential: vi.fn(),
   planControllerReviewer: vi.fn(),
   reportControllerError: vi.fn(),
+  recoverUnstartedReviewer: vi.fn(),
 }));
 
 vi.mock('node:fs/promises', async () => {
@@ -41,7 +42,7 @@ vi.mock('../model.ts', () => ({ controllerModelCredential: host.controllerModelC
 vi.mock('../reviewers/runtime.ts', () => ({
   planControllerReviewer: host.planControllerReviewer,
   releaseSavedReviewer: vi.fn(),
-  recoverUnstartedReviewer: vi.fn(),
+  recoverUnstartedReviewer: host.recoverUnstartedReviewer,
   stopSavedReviewer: vi.fn(),
   recoverSavedReviewer: vi.fn(),
 }));
@@ -82,7 +83,7 @@ vi.mock('../actions/ownership.ts', () => ({
   markControllerActionUncertain: host.markControllerActionUncertain,
 }));
 
-import { runControllerSaved } from './main.ts';
+import { closeExhaustedAutomaticReview, runControllerSaved } from './main.ts';
 import { runtimeHost } from '../runtime-host.fixture.ts';
 import { ControllerOperationError } from '../diagnostics.ts';
 import type * as DiagnosticsModule from '../diagnostics.ts';
@@ -469,4 +470,64 @@ test('a transient release failure still retries without settling', async () => {
 
   expect(host.closeControllerSavedGrade).not.toHaveBeenCalled();
   expect(host.finishControllerSavedAction).not.toHaveBeenCalled();
+});
+
+const automaticAction = controllerExecutionActionSchema.parse({
+  ...serialAction,
+  automatic_trial_id: queuedTrialId,
+});
+
+test('an automatic review out of attempts closes its trial as failed and finishes', async () => {
+  host.readControllerSavedWork.mockResolvedValue(savedWork({ eligible: false }));
+  host.childHostProof.mockResolvedValue(stopProof);
+
+  await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(true);
+
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.finishControllerSavedAction).toHaveBeenCalledWith(
+    pool,
+    scope,
+    { protocol: 'controller_saved_stop_v1', scope, host: stopProof },
+    queuedTrialId,
+  );
+});
+
+test('an automatic review out of attempts stays open while its launched reviewer is held', async () => {
+  host.readControllerSavedWork.mockResolvedValue(
+    savedWork({
+      trials: [
+        {
+          ...queuedTrial,
+          reviewer: { placement_requested: true, launch_requested: true, release_proof: null },
+        },
+      ],
+    }),
+  );
+
+  await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(false);
+
+  expect(host.closeControllerSavedGrade).not.toHaveBeenCalled();
+  expect(host.finishControllerSavedAction).not.toHaveBeenCalled();
+});
+
+test('a failed attempt discards a placed reviewer that was never launched', async () => {
+  const reviewer = { placement_requested: true, launch_requested: false, release_proof: null };
+  host.readControllerSavedWork.mockResolvedValue(
+    savedWork({ trials: [{ ...queuedTrial, reviewer }] }),
+  );
+  host.childHostProof.mockResolvedValue(stopProof);
+  host.stageControllerSavedFiles.mockRejectedValue(new Error('non-retryable streaming request'));
+
+  await expect(
+    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+  ).rejects.toThrow('non-retryable streaming request');
+
+  expect(host.recoverUnstartedReviewer).toHaveBeenCalledWith(
+    config,
+    expect.anything(),
+    scope,
+    queuedTrialId,
+    reviewer,
+    config,
+  );
 });
