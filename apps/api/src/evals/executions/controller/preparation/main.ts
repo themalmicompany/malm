@@ -80,6 +80,8 @@ const userRefusals: Record<string, string> = {
     'Supply a smaller Linux executable, or raise disk_mib if the message names the disk budget, then run eval setup again.',
   PREPARATION_OUT_OF_MEMORY:
     'Run eval setup again; if it repeats, ask the Malm operator to raise the preparation memory.',
+  PREPARATION_DISK_EXHAUSTED:
+    'Run eval setup again; if it repeats, ask the Malm operator to raise the preparation disk.',
   PREPARATION_BUILDER_LOST:
     'Run eval setup again, with fewer evals preparing in parallel if several were running.',
   PREPARATION_TRANSFER_TIMEOUT:

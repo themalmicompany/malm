@@ -16,6 +16,7 @@ import {
   contentImage,
   runner,
   inspectContainer,
+  nodeHealthChecks,
   runningServer,
   source,
   seedState,
@@ -162,7 +163,7 @@ describe('server reset', () => {
     await seedState();
     const { calls, run } = runner((argv) => {
       if (argv[0] === 'docker' && argv[1] === 'inspect') {
-        return { stdout: argv[3] === '{{.State.Status}}' ? 'running' : 'another-owner' };
+        return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'another-owner' };
       }
       return resetRespond(argv);
     });
@@ -267,6 +268,7 @@ describe('server reset', () => {
       ['docker', 'info', '--format', '{{.MemTotal}}'],
       inspectContainer('k3d-malm-server-0'),
       inspectContainer('k3d-malm-server-0', '{{index .Config.Labels "malm.io/owner"}}'),
+      ...nodeHealthChecks(),
       inspectContainer('k3d-malm-registry'),
       inspectContainer('k3d-malm-registry', '{{.Id}}'),
       k3dCommand(['image', 'import', contentImage, '--cluster', 'malm']),

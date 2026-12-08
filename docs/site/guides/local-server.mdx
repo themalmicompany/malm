@@ -83,13 +83,13 @@ malm whoami
 
 An admin creates keys after `malm login` with `malm api-keys create`, and manages them with `malm api-keys list` and `malm api-keys delete`.
 
-## Linux with AppArmor
+## AppArmor
 
-If your Docker host has AppArmor (`docker info --format '{{.SecurityOptions}}'` lists `name=apparmor`), including Colima, trials need two profiles in enforce mode. `up` loads them itself: you run nothing with `sudo`.
+AppArmor is a Linux kernel feature that limits which files, programs and system calls each process may use. If your Docker host has it (`docker info --format '{{.SecurityOptions}}'` lists `name=apparmor`), including Colima, `up` loads the Malm trial profiles itself and trials run under them. You run nothing with `sudo`.
 
-- If `up` stops with `APPARMOR_LOAD_FAILED`, the Docker host kernel refused the profiles. Check that it allows AppArmor profile loading, then run `up` again.
-- If it stops with `APPARMOR_FALLBACK_REFUSED`, a cluster node can't load or verify them, usually a cluster created by an older Malm. Back up anything you need, then run `malm server down` and `malm server up`. `down` deletes the database and object storage.
-- A keyless `up` followed by a model key or `--claude-plan` works without `down`.
+If the host can't use AppArmor, `up` still finishes and prints a warning that names the reason and what to do. Docker Desktop on macOS and Windows has no AppArmor, for example. Trials then run without that extra layer. They keep the rest of their isolation: a non-root user, the default seccomp filter, dropped capabilities, a read-only root filesystem, network policies and resource limits. `malm server status` repeats the warning.
+
+A keyless `up` followed by a model key or `--claude-plan` works without `down`.
 
 ## Remove the server
 

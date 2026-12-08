@@ -72,6 +72,8 @@ export const serverStateSchema = z
     // when the controller turns on; the marker is cleared only after teardown.
     controller_id: z.uuid().lowercase().optional(),
     trial_apparmor: z.enum(['required', 'local-unavailable']).optional(),
+    // Why trials run without AppArmor, repeated by `server status`.
+    trial_apparmor_warning: z.string().min(1).optional(),
     // The `k3d` controller, compute and preparation builder images this CLI built
     // and pushed to the local registry, by digest, and the runtime identity baked
     // into them. Written only once every push succeeded; the record never holds
@@ -200,6 +202,8 @@ export const serverStatusSchema = z.strictObject({
   }),
   // Null unless the install finished and the cluster is running, since the record alone cannot vouch for a stopped server.
   readiness: serverReadinessSchema.nullable(),
+  // Present only when the install recorded a warning, such as trials running without AppArmor.
+  warnings: z.array(z.string().min(1)).min(1).optional(),
 });
 
 export type ServerStatus = z.infer<typeof serverStatusSchema>;

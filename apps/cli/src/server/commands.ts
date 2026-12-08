@@ -213,7 +213,9 @@ export const registerServerCommands = (
               next: 'The API did not answer. Check that the malm-api pod is ready, then run malm server status again. If the cluster is unhealthy, run malm server up to resume it.',
             }
           : running
-            ? {}
+            ? result.warnings
+              ? { tone: 'warning' as const, next: result.warnings.join('\n') }
+              : {}
             : {
                 tone: 'info' as const,
                 next:

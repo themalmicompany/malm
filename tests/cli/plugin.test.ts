@@ -121,6 +121,7 @@ test('the npm package bundles the chart and AppArmor files pull mode reads', asy
     'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile',
     'infra/kubernetes/trials/malm-kubernetes-trial-v1',
     'infra/kubernetes/trials/cri-containerd.apparmor.d',
+    'infra/kubernetes/trials/malm-buildkit-userns-v1',
   ]) {
     await expect(access(join(cli, path))).resolves.toBeUndefined();
   }

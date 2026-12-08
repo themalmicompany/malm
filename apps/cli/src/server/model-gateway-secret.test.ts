@@ -30,6 +30,7 @@ import {
   runningServer,
   captureOutput,
   gatewayRespond,
+  disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
@@ -131,6 +132,7 @@ describe('model gateway secret', () => {
       controller_images: controllerImages,
       controller_id: recorded?.controller_id,
       trial_apparmor: 'local-unavailable',
+      trial_apparmor_warning: disabledApparmorWarning,
     });
   });
 
@@ -157,7 +159,7 @@ describe('model gateway secret', () => {
       { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
-    expect(result.warnings).toStrictEqual([]);
+    expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
     const createIndex = inputs.findIndex((input) => input !== undefined);
     expect(createIndex).toBeGreaterThanOrEqual(0);
     expect(calls[createIndex]?.at(-3)).toBe('create');

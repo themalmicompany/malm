@@ -26,7 +26,6 @@ import {
   serverNamespace,
   serverRelease,
   verifyLocalControllerTeardown,
-  verifyLocalTrialApparmor,
   type ServerPhase,
   type ToolTarget,
 } from './lifecycle.ts';
@@ -218,6 +217,7 @@ export const serverStatus = async (
     pods,
     api: { origin, reachable, ...(apiError ? { error: apiError } : {}) },
     readiness: state?.status === 'ready' && running ? await readinessOf(state) : null,
+    ...(state?.trial_apparmor_warning ? { warnings: [state.trial_apparmor_warning] } : {}),
   });
 };
 
@@ -478,7 +478,6 @@ const resetServer = async (
     ) {
       await requireLocalRuntimeSource(source);
     }
-    await verifyLocalTrialApparmor(run, source);
   }
   await assertRegistryIdentity(run, state);
   // `up` records the tag once it builds; an interrupted first run has none, so read the Deployment.

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { CliError } from '../errors.ts';
 import { listCredentialProfiles, removeCredentialProfile } from '../credentials/credentials.ts';
 import { withCredentialProfileLock } from '../credentials/lock.ts';
@@ -350,6 +351,91 @@ const containerExists = async (run: typeof runProcess, name: string): Promise<bo
 /** Ownership lives on the server container's Docker labels, not on a state file. */
 export const clusterOwned = async (run: typeof runProcess): Promise<boolean> =>
   (await containerLabel(run, serverHost)) === ownershipValue;
+
+/** Docker's view of a node container: state, restarting, restart count and k3d's pinned IP label. */
+export const nodeHealthFormat =
+  '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}} {{index .Config.Labels "k3d.node.staticIP"}}';
+const nodeHealthPollMs = 5000;
+// About 90 s: k3s on an agent that got a new IP fails a few times, then re-registers by itself.
+const nodeHealthPolls = 18;
+
+const readNodeHealth = async (run: typeof runProcess, node: string) => {
+  const health = await inspectContainer(run, node, nodeHealthFormat);
+  if (health === undefined) {
+    return undefined;
+  }
+  const [status = '', restarting = '', restarts = '', ...label] = health.split(' ');
+  // Docker prints a missing label as `<no value>`.
+  const staticIp = label.join(' ');
+  return {
+    status,
+    restarting: restarting === 'true',
+    restarts: Number(restarts) || 0,
+    pinned: staticIp !== '' && staticIp !== '<no value>',
+  };
+};
+
+/**
+ * A crash-looping node otherwise first shows up as a misleading AppArmor or API
+ * error later in `up`, so name it, with its last fatal log line, before any work.
+ * The restart count is cumulative, so a node only fails while it is still down
+ * or still restarting after a bounded wait.
+ */
+const assertClusterNodesHealthy = async (
+  run: typeof runProcess,
+  sleep: (ms: number) => Promise<unknown>,
+) => {
+  for (const node of nodeHosts) {
+    let health = await readNodeHealth(run, node);
+    if (health === undefined) {
+      continue;
+    }
+    let settled = false;
+    for (let poll = 0; ; poll += 1) {
+      const up = health.status === 'running' && !health.restarting;
+      // A node that has restarted before must keep its count across one poll to count as settled.
+      if (up && (health.restarts === 0 || settled)) {
+        break;
+      }
+      if (poll === nodeHealthPolls) {
+        break;
+      }
+      const previous = health.restarts;
+      await sleep(nodeHealthPollMs);
+      health = (await readNodeHealth(run, node)) ?? { ...health, status: 'removed' };
+      settled = up && health.restarts === previous;
+    }
+    if (health.status === 'running' && !health.restarting) {
+      continue;
+    }
+    const logs = await run(['docker', 'logs', '--tail', '200', node]);
+    const fatalLine = `${logs.stdout}\n${logs.stderr}`
+      .split('\n')
+      .filter((line) => line.includes('level=fatal'))
+      .at(-1);
+    const fatal = fatalLine ? redactToolOutput(fatalLine).slice(0, 500) : undefined;
+    // Only an unpinned server node cannot recover a changed IP; agents re-register by themselves.
+    const unrecoverable =
+      node === serverHost &&
+      !health.pinned &&
+      fatal?.includes('failed to find interface with specified node ip') === true;
+    throw serverError(
+      'CLUSTER_NODE_UNHEALTHY',
+      `The local cluster node ${node} is not healthy after ${String((nodeHealthPolls * nodeHealthPollMs) / 1000)} seconds (state ${health.status}, ${health.restarting ? 'restarting' : 'not restarting'}).` +
+        (fatal ? ` Its last fatal log line: ${fatal}` : ''),
+      unrecoverable
+        ? 'The server node got a new Docker IP address after a restart, and this cluster was created by an older Malm without a fixed one, so it cannot start again. Back up anything you need, then run malm server down and malm server up. down deletes the local server data; clusters created by this version keep their address.'
+        : `Wait a minute and run malm server up again; a node often recovers by itself after a restart. If it keeps failing, read docker logs ${node} for the cause.`,
+      {
+        node,
+        state: health.status,
+        restarting: health.restarting,
+        restart_count: health.restarts,
+        pinned: health.pinned,
+      },
+    );
+  }
+};
 
 export const requirePreparationPool = async (run: typeof runProcess): Promise<void> => {
   if (
@@ -886,6 +972,9 @@ const recordBase = (options: {
     ...(options.existing?.trial_apparmor === undefined
       ? {}
       : { trial_apparmor: options.existing.trial_apparmor }),
+    ...(options.existing?.trial_apparmor_warning === undefined
+      ? {}
+      : { trial_apparmor_warning: options.existing.trial_apparmor_warning }),
     ...options.extra,
   };
 };
@@ -970,6 +1059,9 @@ const activateCluster = async (options: {
           '--agents',
           String(childPools.length),
           '--no-lb',
+          // A managed subnet pins the server node's IP; k3s dies when it changes after a Docker restart.
+          '--subnet',
+          'auto',
           '--kubeconfig-update-default=false',
           '--wait',
           '--api-port',
@@ -1957,6 +2049,8 @@ export const installServer = async (
     providerKeys?: ModelProviderKeys;
     /** Pause between image import attempts; tests set it to 0. */
     importRetryDelayMs?: number;
+    /** Test-only override for the node health wait. */
+    sleep?: (ms: number) => Promise<unknown>;
   } = {},
 ) => {
   const run = dependencies.run ?? runProcess;
@@ -2003,6 +2097,9 @@ export const installServer = async (
       'A k3d cluster named malm already exists but this CLI did not create it.',
       'Remove it with Docker (for example docker rm -f k3d-malm-server-0) if you no longer need it, then retry. This command will not delete a cluster it does not own.',
     );
+  }
+  if (clusterExists) {
+    await assertClusterNodesHealthy(run, dependencies.sleep ?? delay);
   }
   const registryExists = await containerExists(run, registryHost);
   if (registryExists && existing?.registry_created !== true) {
@@ -2113,6 +2210,9 @@ export const installServer = async (
     pki: pki.directory,
   });
   const apparmor = gatewayConfig ? await verifyLocalTrialApparmor(run, source) : undefined;
+  if (apparmor?.mode === 'local-unavailable') {
+    log(apparmor.warning);
+  }
   if (
     tag === undefined ||
     (sealRuntime && record.controller_images?.runtime_catalog_sha256 === undefined)
@@ -2259,7 +2359,7 @@ export const installServer = async (
     if (apparmor) {
       controller = {
         id: record.controller_id ?? randomUUID(),
-        apparmor,
+        apparmor: apparmor.mode,
         addresses: await localTrialAddresses(
           run,
           target,
@@ -2280,6 +2380,11 @@ export const installServer = async (
         trial_apparmor: controller.apparmor,
         model_gateway_address: gatewayAddress,
       };
+      if (apparmor?.mode === 'local-unavailable') {
+        record.trial_apparmor_warning = apparmor.warning;
+      } else {
+        delete record.trial_apparmor_warning;
+      }
       await writeServerState(record);
     }
   }
@@ -2307,6 +2412,7 @@ export const installServer = async (
   } else if (record.model_gateway_address !== undefined || record.trial_apparmor !== undefined) {
     delete record.model_gateway_address;
     delete record.trial_apparmor;
+    delete record.trial_apparmor_warning;
     await writeServerState(record);
   }
   progress('admin');
@@ -2323,7 +2429,10 @@ export const installServer = async (
     profile: 'local' as const,
     admin:
       created && admin ? { email: admin.email, set_password_url: created.setPasswordUrl } : null,
-    warnings: activation.warning ? [activation.warning] : [],
+    warnings: [
+      ...(activation.warning ? [activation.warning] : []),
+      ...(record.trial_apparmor_warning ? [record.trial_apparmor_warning] : []),
+    ],
     next: created
       ? ['Open the set-password link once, then sign in with malm login.']
       : record.admin

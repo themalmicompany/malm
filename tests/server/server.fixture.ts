@@ -123,6 +123,14 @@ export const runner = (
   return { calls, inputs, run };
 };
 
+/** The node health inspections `up` runs on an existing cluster, in node order. */
+export const nodeHealthChecks = () =>
+  ['k3d-malm-server-0', 'k3d-malm-agent-0', 'k3d-malm-agent-1'].map((node) =>
+    inspectContainer(
+      node,
+      '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}} {{index .Config.Labels "k3d.node.staticIP"}}',
+    ),
+  );
 export const inspectContainer = (name: string, format = '{{.State.Status}}') => [
   'docker',
   'inspect',
@@ -221,7 +229,9 @@ export const runningServer = (argv: string[]) => {
     if (argv[3] === '{{.Id}}') {
       return { stdout: registryId };
     }
-    return argv[3] === '{{.State.Status}}' ? { stdout: 'running' } : { stdout: 'malm-cli' };
+    return argv[3]?.startsWith('{{.State.Status}}')
+      ? { stdout: 'running' }
+      : { stdout: 'malm-cli' };
   }
   // A recorded cluster already has the namespace the PKI is applied into, and
   // the connection keys Secret a previous run created.
@@ -343,6 +353,8 @@ const clusterCreateArgs = () => [
   '--agents',
   '2',
   '--no-lb',
+  '--subnet',
+  'auto',
   '--kubeconfig-update-default=false',
   '--wait',
   '--api-port',
