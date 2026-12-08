@@ -51,7 +51,11 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
     });
     const signal = new AbortController().signal;
     await expect(
-      resumeControllerRelease(suite.config, suite.controller, suite.store, scope, signal),
+      resumeControllerRelease(
+        suite.config,
+        { pool: suite.controller, store: suite.store, scope },
+        signal,
+      ),
     ).rejects.toThrow('LINEAR_OBSERVATION_UNRESOLVED');
     expect(observedFacts).toStrictEqual(['capture-released.json', 'disk-released.json']);
     expect(host.observeAfterRelease.mock.calls[0]).toStrictEqual([
@@ -68,9 +72,7 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
     expect(
       await resumeControllerRelease(
         suite.config,
-        suite.controller,
-        suite.store,
-        scope,
+        { pool: suite.controller, store: suite.store, scope: scope },
         new AbortController().signal,
       ),
     ).toStrictEqual({ capture: released, status: 'failed' });
@@ -82,9 +84,7 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
     expect(
       await resumeControllerRelease(
         suite.config,
-        suite.controller,
-        suite.store,
-        scope,
+        { pool: suite.controller, store: suite.store, scope: scope },
         new AbortController().signal,
       ),
     ).toStrictEqual({ capture: released, status: 'failed' });
@@ -97,9 +97,7 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
     expect(
       await resumeControllerRelease(
         suite.config,
-        suite.controller,
-        suite.store,
-        other.scope,
+        { pool: suite.controller, store: suite.store, scope: other.scope },
         new AbortController().signal,
       ),
     ).toBeNull();

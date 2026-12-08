@@ -102,7 +102,7 @@ const configFor = (directory: string) =>
 let config: ReturnType<typeof configFor>;
 
 const resume = () =>
-  resumeControllerRelease(config, pool, store, scope, new AbortController().signal);
+  resumeControllerRelease(config, { pool, store, scope }, new AbortController().signal);
 
 beforeEach(async () => {
   vi.clearAllMocks();

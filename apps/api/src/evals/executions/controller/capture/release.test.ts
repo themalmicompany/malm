@@ -107,8 +107,8 @@ const receipt = (changes: object = {}) => ({
   proof,
   status: 'completed',
 });
-const resume = () => resumeControllerRelease(config, pool, store, scope, signal);
-const release = () => releaseControllerCapture(config, pool, store, scope, signal);
+const resume = () => resumeControllerRelease(config, { pool, store, scope }, signal);
+const release = () => releaseControllerCapture(config, { pool, store, scope }, signal);
 
 beforeEach(async () => {
   vi.clearAllMocks();

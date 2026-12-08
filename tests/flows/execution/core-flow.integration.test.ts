@@ -242,7 +242,7 @@ test.skipIf(!dbUrl).each([
         attempt: scope.attempt,
         verdict,
       });
-      await releaseControllerCapture(runtime, controller, store, scope, signal);
+      await releaseControllerCapture(runtime, { pool: controller, store, scope }, signal);
       const reports = await pendingControllerReports(controller, controllerId);
       expect(reports).toStrictEqual([preparation]);
       const report = await claimControllerReport(controller, preparation);
