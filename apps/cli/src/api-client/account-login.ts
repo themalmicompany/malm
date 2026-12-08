@@ -50,6 +50,36 @@ export const saveAccount = async (
   return { profile, origin, ...identity };
 };
 
+const STILL_WAITING_MILLISECONDS = 30_000;
+
+/** Narrates the wait on stderr, tty or not, so stdout stays one JSON result. */
+const deviceLoginWithNotices = async (
+  origin: string,
+  showCode: (url: string, code: string) => void,
+  signal?: AbortSignal,
+) => {
+  let reminder: NodeJS.Timeout | undefined;
+  try {
+    const device = await builtInDeviceLogin(
+      origin,
+      (url, code) => {
+        showCode(url, code);
+        process.stderr.write('Waiting for approval in the browser.\n');
+        reminder = setInterval(() => {
+          process.stderr.write('Still waiting for approval.\n');
+        }, STILL_WAITING_MILLISECONDS);
+      },
+      signal,
+    );
+    if (device !== undefined) {
+      process.stderr.write('Approval received. Saving your sign-in.\n');
+    }
+    return device;
+  } finally {
+    clearInterval(reminder);
+  }
+};
+
 export const loginAccount = async (
   options: AccountOptions,
   showCode: (url: string, code: string) => void,
@@ -60,7 +90,7 @@ export const loginAccount = async (
   const name = profileEntryName(origin, profile);
   const { assertCredentialStoreUsable } = await import('../credentials/credentials.ts');
   await assertCredentialStoreUsable();
-  const device = await builtInDeviceLogin(origin, showCode, signal);
+  const device = await deviceLoginWithNotices(origin, showCode, signal);
   if (device === undefined) {
     const guidance = await accountGuidance({
       ...options,
