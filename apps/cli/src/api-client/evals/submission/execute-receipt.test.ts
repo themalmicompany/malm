@@ -51,7 +51,7 @@ const resume = (receipt: object) =>
   );
 
 beforeEach(async () => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   directory = await mkdtemp(join(tmpdir(), 'malm-execute-receipt-'));
   receiptPath = join(directory, 'receipt.json');
   api.account.mockResolvedValue({
@@ -72,7 +72,9 @@ test.each([
   { name: 'Claude plan', options: { resume: 'r.json', claudePlan: true } },
 ])('--resume refuses to combine with a $name', ({ options }) => {
   const result = executeOptionsSchema.safeParse({ evaluation: evaluationId, ...options });
-  expect(result.success).toBe(false);
+  expect(result.error?.issues.map((issue) => issue.message)).toStrictEqual([
+    'Resume only the original request, without new receipt, dry-run, trial or plan flags.',
+  ]);
 });
 
 test('--receipt alone is accepted', () => {
@@ -84,6 +86,7 @@ test('--receipt alone is accepted', () => {
 test.each([
   { name: 'another evaluation', receipt: receiptFor({ evaluation_id: orgId }) },
   { name: 'another organization', receipt: receiptFor({ organization_id: evaluationId }) },
+  { name: 'another profile', receipt: receiptFor({ profile: 'other' }) },
   { name: 'another origin', receipt: receiptFor({ origin: 'https://other.example.com' }) },
   {
     name: 'an edited request',
@@ -95,22 +98,55 @@ test.each([
   expect(api.read).not.toHaveBeenCalled();
 });
 
-test('--resume replays the saved request id instead of minting a new one', async () => {
-  api.write.mockResolvedValue({ id: 'ignored' });
-  await expect(resume(receiptFor())).rejects.toMatchObject({ code: 'SUBMISSION_UNCERTAIN' });
+const executionId = '20000000-0000-4000-8000-000000000004';
+const accepted = (overrides: object = {}) => ({
+  id: executionId,
+  org_id: orgId,
+  evaluation_id: evaluationId,
+  input_manifest: { sha256: sha, revision: 1 },
+  work_request: { request_id: requestId, request_hash: hash(request) },
+  ...overrides,
+});
+
+test('--resume replays the saved request id and records the accepted execution', async () => {
+  api.write.mockResolvedValue(accepted());
+  await expect(resume(receiptFor())).resolves.toMatchObject({
+    resumed: true,
+    execution: { id: executionId },
+  });
   expect(api.write).toHaveBeenCalledTimes(1);
   expect(api.write.mock.calls[0]?.[2]).toBe(`/v1/orgs/${orgId}/executions`);
   expect(api.write.mock.calls[0]?.[4]).toMatchObject({ method: 'POST', json: request });
-  expect(JSON.parse(await readFile(receiptPath, 'utf8'))).toStrictEqual(receiptFor());
+  expect(JSON.parse(await readFile(receiptPath, 'utf8'))).toStrictEqual(
+    receiptFor({ execution_id: executionId }),
+  );
 });
 
 test('--resume reads an already accepted execution instead of submitting again', async () => {
-  api.read.mockResolvedValue({ id: 'ignored' });
-  await expect(
-    resume(receiptFor({ execution_id: '20000000-0000-4000-8000-000000000004' })),
-  ).rejects.toMatchObject({ code: 'SUBMISSION_UNCERTAIN' });
-  expect(api.read.mock.calls[0]?.[2]).toBe(
-    `/v1/orgs/${orgId}/executions/20000000-0000-4000-8000-000000000004`,
-  );
+  api.read.mockResolvedValue(accepted());
+  await expect(resume(receiptFor({ execution_id: executionId }))).resolves.toMatchObject({
+    execution: { id: executionId },
+  });
+  expect(api.read.mock.calls[0]?.[2]).toBe(`/v1/orgs/${orgId}/executions/${executionId}`);
   expect(api.write).not.toHaveBeenCalled();
+});
+
+test.each([
+  {
+    name: 'another request id',
+    response: accepted({ work_request: { request_id: orgId, request_hash: hash(request) } }),
+  },
+  {
+    name: 'another request hash',
+    response: accepted({ work_request: { request_id: requestId, request_hash: sha } }),
+  },
+  {
+    name: 'other inputs',
+    response: accepted({ input_manifest: { sha256: 'b'.repeat(64), revision: 1 } }),
+  },
+])('--resume rejects an execution response with $name', async ({ response }) => {
+  api.write.mockResolvedValue(response);
+  const error = await resume(receiptFor()).catch((value: unknown) => value);
+  expect(error).toMatchObject({ code: 'SUBMISSION_UNCERTAIN' });
+  expect(JSON.parse(await readFile(receiptPath, 'utf8'))).toStrictEqual(receiptFor());
 });
