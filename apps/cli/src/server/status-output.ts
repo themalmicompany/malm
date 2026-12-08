@@ -73,7 +73,10 @@ const statusNext = (result: ServerStatus, running: boolean): Pick<HumanResult, '
   if (result.api.error) {
     return {
       tone: 'warning',
-      next: 'The API did not answer. Check that the malm-api pod is ready, then run malm server status again. If the cluster is unhealthy, run malm server up to resume it.',
+      next: [
+        'The API did not answer. Check that the malm-api pod is ready, then run malm server status again. If the cluster is unhealthy, run malm server up to resume it.',
+        ...(result.warnings ?? []),
+      ].join('\n'),
     };
   }
   return running ? runningNext(result) : { tone: 'info', next: notRunningNext(result) };

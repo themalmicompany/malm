@@ -17,6 +17,7 @@ import {
 } from './lifecycle.ts';
 import { runProcess } from './process.ts';
 import {
+  nodeListSchema,
   podListSchema,
   serverStatusSchema,
   type PodList,
@@ -178,6 +179,60 @@ const workloadSnapshot = async (
   };
 };
 
+const pressureTypes = new Set(['DiskPressure', 'MemoryPressure']);
+
+/** One warning per node condition that makes Kubernetes evict pods. */
+const nodePressureWarnings = async (
+  run: typeof runProcess,
+  running: boolean,
+): Promise<string[]> => {
+  if (!running || !(await hasServerKubeconfig())) {
+    return [];
+  }
+  const listed = required(
+    await run([
+      ...kubectlContainer(serverNamespace, { target: k3dTarget() }),
+      'get',
+      'nodes',
+      '--output',
+      'json',
+    ]),
+    'NODES_STATUS_FAILED',
+    'kubectl could not list the local Malm nodes.',
+    'Check the cluster connection, then run malm server status again.',
+  );
+  try {
+    return nodeListSchema
+      .parse(parseJson(listed.stdout))
+      .items.flatMap((node) =>
+        (node.status?.conditions ?? [])
+          .filter(({ type, status }) => pressureTypes.has(type) && status === 'True')
+          .map(
+            ({ type }) =>
+              `Node ${node.metadata.name} reports ${type}, so Kubernetes may evict Malm pods. Free disk or memory on the Docker host, then run malm server up to restore any evicted pod.`,
+          ),
+      );
+  } catch {
+    throw serverError(
+      'NODES_STATUS_INVALID',
+      'kubectl returned node data this CLI cannot read.',
+      'Check the pinned kubectl version in this CLI, then run malm server status again.',
+    );
+  }
+};
+
+const warningsOf = async (
+  run: typeof runProcess,
+  state: ServerState | undefined,
+  running: boolean,
+): Promise<Pick<ServerStatus, 'warnings'>> => {
+  const warnings = [
+    ...(state?.trial_apparmor_warning ? [state.trial_apparmor_warning] : []),
+    ...(await nodePressureWarnings(run, running)),
+  ];
+  return warnings.length ? { warnings } : {};
+};
+
 /** Probe the API only when its release is running and the record names an origin. */
 const apiSnapshot = async (
   probe: (origin: string) => Promise<number>,
@@ -196,9 +251,7 @@ const apiSnapshot = async (
   }
 };
 
-const recordSummary = (
-  state: ServerState | undefined,
-): Pick<ServerStatus, 'runtime' | 'state' | 'warnings'> => {
+const recordSummary = (state: ServerState | undefined): Pick<ServerStatus, 'runtime' | 'state'> => {
   if (!state) {
     return { runtime: null, state: { exists: false } };
   }
@@ -211,7 +264,6 @@ const recordSummary = (
       origin: state.origin,
       profile: state.profile,
     },
-    ...(state.trial_apparmor_warning ? { warnings: [state.trial_apparmor_warning] } : {}),
   };
 };
 
@@ -233,6 +285,7 @@ export const serverStatus = async (
   );
   return serverStatusSchema.parse({
     ...recordSummary(state),
+    ...(await warningsOf(run, state, cluster.running)),
     cluster,
     ...workload,
     api,
