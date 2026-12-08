@@ -1,4 +1,4 @@
-# Core pods outrank trial, preparation and builder pods (default priority 0), so
+# Core pods outrank trial and builder pods (default priority 0), so
 # node pressure evicts those first and the scheduler places core pods first.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
