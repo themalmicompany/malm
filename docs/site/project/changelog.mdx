@@ -5,6 +5,15 @@ description: 'Release notes for Malm.'
 
 Malm is pre-1.0.
 
+## Unreleased
+
+**One-command onboarding**
+
+- `malm server up` takes no flags and asks nothing. It creates `admin@malm.local`, prints the password once and saves an API key for the CLI.
+- `malm ai-providers add <anthropic|openai|deepseek|claude-plan>` sets up a key or a Claude plan on the running server. The first `add` installs the trial controller and downloads the run images.
+- `malm eval execute --dry-run` reports `AI_PROVIDER_MISSING` when an agent has no provider.
+- Removed: `--admin-email`, `--admin-name`, `--admin-org`, `--admin-slug` and `--claude-plan` on `server up` and `server reset`, the provider key prompts, the set-password link, and `malm plan connect`.
+
 ## 0.1.1
 
 Makes the local server reliable: release images install by digest, the server survives reboots, and automatic reviews work.

@@ -21,17 +21,17 @@ To work on the CLI itself, see [Contribute](https://docs.malmhq.com/contribute).
 
 ## First commands
 
-Start a local server, sign in and preview an evaluation:
+Start a local server and preview an evaluation:
 
 ```bash
-malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Organization"
-malm login
-malm whoami
+malm server up
 malm eval setup --config ./eval.json
 malm eval execute --evaluation EVALUATION_ID --dry-run
+malm ai-providers add anthropic
+malm eval execute --evaluation EVALUATION_ID
 ```
 
-`server up` reads a model key for its model gateway: `ANTHROPIC_API_KEY` for Claude Code, `OPENAI_API_KEY` for Codex, and `DEEPSEEK_API_KEY` for OpenCode. Without one, or `--claude-plan`, the server starts but can't run trials. It prints a one-time link to set your password.
+`server up` asks nothing and prints the web UI password once. The dry run reports `AI_PROVIDER_MISSING` until you add a provider with `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`.
 
 ## Learn more
 

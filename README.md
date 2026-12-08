@@ -25,19 +25,20 @@ You need:
 - Node.js 22.14+
 - Git
 - Docker with Buildx and 6 GiB of memory
-- A model key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`
+- An Anthropic, OpenAI or DeepSeek API key, or a Claude plan, before your first run
 
-The local server runs Claude Code, Codex and OpenCode. Claude Code needs `ANTHROPIC_API_KEY`, Codex `OPENAI_API_KEY`, and OpenCode `DEEPSEEK_API_KEY`. Claude Code can also run on a Claude plan (`malm server up --claude-plan`). Install the CLI, start a local server and sign in:
+Install the CLI and start a local server:
 
 ```sh
 npm install -g @malmhq/malm
 git clone https://github.com/themalmicompany/malm.git
 cd malm
-malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Organization"
-malm login
+malm server up
 ```
 
-Open the set-password link that `server up` prints, then run `malm login`.
+`server up` asks nothing. It prints the web UI password for `admin@malm.local` once. Save it: Malm can't show it again. The CLI is ready to use.
+
+Before your first run, add a provider: `malm ai-providers add anthropic`. It also accepts `openai`, `deepseek` and `claude-plan`.
 
 **Linux:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org)
 or nvm, and run `sudo apt install libatomic1 docker.io docker-buildx`. Then run

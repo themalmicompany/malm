@@ -251,7 +251,7 @@ Replace `MODEL` in the examples with a model the server serves (`PROVIDER/MODEL`
 
 `auth.key_env` names the model key. Declare the same name in `env`.
 The key itself stays on the server: the private model gateway supplies it.
-The server must hold a key for each provider your agents use. A Claude plan covers Claude Code only. See [Local server](/guides/local-server#model-keys).
+You can write the eval before the server has a provider. Before the first run, add one for each agent with `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`. A Claude plan covers Claude Code only. See [Run an eval](/guides/run-an-eval).
 
 Each tab is the `agents` and `env` part of an `eval.json`. The rest of the file stays as in the examples above.
 
