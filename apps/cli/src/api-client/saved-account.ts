@@ -6,6 +6,7 @@ import { apiClientError, readIdentity, registerKeyRefresh } from './client.ts';
 import { refreshDeviceTokens } from './device-login.ts';
 import {
   credentialError,
+  notSignedIn,
   originProfile,
   selectedOrigin,
   selectedOriginForKey,
@@ -49,10 +50,14 @@ const readSavedAccount = async (
 ): Promise<SavedAccount> => {
   const { readCredentialProfile } = await import('../credentials/credentials.ts');
   const stored = await readCredentialProfile(name);
+  if (stored.status === 'missing') {
+    throw await notSignedIn(options);
+  }
   if (stored.status !== 'available' || typeof stored.value !== 'string') {
     throw await credentialError(options, {
       code: 'CREDENTIAL_UNAVAILABLE',
       message: 'The selected secure credential is unavailable.',
+      cause: stored.cause ?? 'UnknownError',
     });
   }
   const account = await parseAccount(options, stored.value);

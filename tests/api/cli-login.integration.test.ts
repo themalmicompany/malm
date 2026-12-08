@@ -235,7 +235,7 @@ test.skipIf(!dbUrl)(
       output: {
         schema_version: '2.0.0',
         ok: false,
-        error: { code: 'CREDENTIAL_UNAVAILABLE' },
+        error: { code: 'NOT_SIGNED_IN' },
       },
     });
     const anonymous = await fetch(`${origin}/v1/me`);

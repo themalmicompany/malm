@@ -26,6 +26,6 @@ test('the probe writes and removes one throwaway entry', async () => {
 test('a store that cannot write fails with the credential-store error', async () => {
   store.set.mockRejectedValue(new Error('no secret service'));
   await expect(assertCredentialStoreUsable()).rejects.toStrictEqual(
-    cliErrors.credentialStoreUnavailable(),
+    cliErrors.credentialStoreUnavailable('Error'),
   );
 });
