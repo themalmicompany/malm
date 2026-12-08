@@ -97,7 +97,18 @@ export const deleteOwnedResource = async (
       '-f',
       request,
     ]);
-  } catch {
+  } catch (error) {
+    // A missing RBAC verb never resolves, so name it instead of polling for a minute.
+    const stderr = error instanceof Error && 'stderr' in error ? String(error.stderr) : '';
+    if (stderr.includes('(Forbidden)')) {
+      throw new ChildPodError(
+        'CHILD_RESOURCE_DELETE_FORBIDDEN',
+        `The controller is not allowed to delete the child ${kind} ${name}: its Kubernetes role lacks the delete verb on ${kind === 'networkpolicy' ? 'networkpolicies' : kind + 's'}.`,
+        journal,
+        'upgrade the server (malm server up) so the chart grants the controller that permission, then retry.',
+        { cause: error },
+      );
+    }
     // A lost response is reconciled by observation without deleting a new identity.
   }
   const deadline = Date.now() + 60000;
