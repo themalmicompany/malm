@@ -45,8 +45,11 @@ test('whoami says not signed in for an empty store and names the cause of a fail
   expect(await whoami()).toStrictEqual({
     code: 'NOT_SIGNED_IN',
     message: 'You are not signed in.',
-    hint: `Sign in with: ${login.join(' ')}`,
-    details: { next_action: { argv: login, cwd: process.cwd() } },
+    hint: `Sign in with: ${login.join(' ')}\nAgents: supply MALM_API_KEY through an approved secret environment.`,
+    details: {
+      next_action: { argv: login, cwd: process.cwd() },
+      agent_credential_env: 'MALM_API_KEY',
+    },
   });
 
   // The native message may carry secret data and must never reach the output.

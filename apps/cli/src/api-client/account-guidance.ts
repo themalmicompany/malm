@@ -102,7 +102,7 @@ export const notSignedIn = async (options: AccountOptions) => {
   return new CliError({
     code: 'NOT_SIGNED_IN',
     message: 'You are not signed in.',
-    hint: `Sign in with: ${login.argv.map(shellArgument).join(' ')}`,
-    details: { next_action: login },
+    hint: `Sign in with: ${login.argv.map(shellArgument).join(' ')}\nAgents: supply MALM_API_KEY through an approved secret environment.`,
+    details: { next_action: login, agent_credential_env: 'MALM_API_KEY' },
   });
 };
