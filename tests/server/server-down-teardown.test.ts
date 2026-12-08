@@ -1,33 +1,22 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { pathExists } from '../../apps/cli/src/files.ts';
 import { describe, expect, test, vi } from 'vitest';
 import { serverDown } from '../../apps/cli/src/server/lifecycle.ts';
-import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
-import {
-  serverKubeconfigPath,
-  serverStatePath,
-  writeServerState,
-} from '../../apps/cli/src/server/state.ts';
-import { serverPkiDirectory } from '../../apps/cli/src/server/pki.ts';
+import { serverKubeconfigPath, serverStatePath } from '../../apps/cli/src/server/state.ts';
 import { profileEntryName } from '../../apps/cli/src/api-client/account.ts';
 
 import {
   useServerEnvironment,
   kubeconfig,
   registryId,
-  replacementRegistryId,
   runner,
-  inspectContainer,
   absentContainer,
   runningServer,
   seedState,
-  seedKubeconfig,
   k3dCommand,
   serverInspection,
-  serverOwnership,
   agentInspection,
   agentOwnership,
   preparationAgentInspection,
@@ -52,115 +41,48 @@ vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
 
 useServerEnvironment();
 
-describe('server down', () => {
-  test.each([
-    ['server existence', [serverInspection], { code: 1, stderr: 'Cannot connect to Docker' }],
-    ['server ownership', [serverInspection, serverOwnership], { code: 1, stderr: 'client error' }],
-    [
-      'agent existence',
-      [serverInspection, agentInspection],
-      { code: 1, stderr: 'permission denied' },
-    ],
-    [
-      'agent ownership',
-      [serverInspection, agentInspection, agentOwnership],
-      { code: 1, stderr: 'client error' },
-    ],
-    [
-      'registry inspection',
-      [...ownedNodeInspections, registryInspection],
-      { code: 1, stderr: 'Cannot connect to Docker' },
-    ],
-    [
-      'registry ID validation',
-      [...ownedNodeInspections, registryInspection],
-      { stdout: 'invalid ID' },
-    ],
-  ])(
-    'preserves local state and issues no deletes on %s failure',
-    async (_label, inspections, failure) => {
-      await seedState();
-      await seedKubeconfig();
-      await mkdir(serverPkiDirectory(), { recursive: true });
-      const state = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
-      await writeServerState({ ...state, registry_secrets_created: true });
-      const record = await readFile(serverStatePath(), 'utf8');
-      const { calls, run } = runner((argv) => {
-        if (argv.join(' ') === inspections.at(-1)?.join(' ')) {
-          return failure;
-        }
-        if (inspections[1] === agentInspection && argv.at(-1) === 'k3d-malm-server-0') {
-          return absentContainer(argv);
-        }
-        return runningServer(argv);
-      });
+type Reply = { code?: number; stdout?: string; stderr?: string };
 
-      await expect(serverDown({ run })).rejects.toMatchObject({ code: 'DOCKER_UNAVAILABLE' });
-      expect(calls).toStrictEqual(inspections);
-      expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
-      expect(await readFile(serverKubeconfigPath(), 'utf8')).toBe(kubeconfig);
-      expect(await pathExists(serverPkiDirectory())).toBe(true);
-      expect(boundary.remove).not.toHaveBeenCalled();
-    },
-  );
+const isImage = (argv: string[], verb: string) => argv[1] === 'image' && argv[2] === verb;
 
-  test.each([
-    ['a replacement registry with the same name', replacementRegistryId, true],
-    ['a registry whose ID was never recorded', registryId, false],
-  ])('leaves %s untouched', async (_description, id, hasRecordedId) => {
-    await seedState();
-    if (!hasRecordedId) {
-      const state = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
-      delete state.registry_container_id;
-      await writeServerState(state);
+// The contributor's :development tag is never listed for removal.
+const imageListing = (first: boolean, rmCode: number): Reply => {
+  if (first) {
+    return {
+      stdout:
+        'malm/api:local-server\nmalm/api:sha-aaaaaaaaaaaa\nmalm/api:development\nmalm/controller:<none>\n',
+    };
+  }
+  const kept = rmCode === 0 ? '' : 'malm/api:sha-aaaaaaaaaaaa\n';
+  return { stdout: `${kept}malm/api:development\n` };
+};
+
+const imageInspection = (argv: string[], rmCode: number): Reply => {
+  if (argv.includes('{{.Id}} {{.Size}}')) {
+    return { stdout: 'sha256:aa 2000000000\nsha256:aa 2000000000\n' };
+  }
+  return { stdout: rmCode === 0 ? '' : 'sha256:aa\n' };
+};
+
+// Scripts the Docker image listing, inspection and removal for the --remove-images cases.
+function imageRespond(rmCode: number, rmStderr: string): (argv: string[]) => Reply {
+  let listings = 0;
+  return (argv) => {
+    if (isImage(argv, 'ls')) {
+      listings += 1;
+      return imageListing(listings === 1, rmCode);
     }
-    const { calls, run } = runner((argv) =>
-      argv[1] === 'inspect' && argv.at(-1) === 'k3d-malm-registry'
-        ? { stdout: id }
-        : absentContainer(argv),
-    );
+    if (isImage(argv, 'inspect')) {
+      return imageInspection(argv, rmCode);
+    }
+    if (isImage(argv, 'rm')) {
+      return { code: rmCode, stderr: rmStderr };
+    }
+    return runningServer(argv);
+  };
+}
 
-    const result = await serverDown({ run });
-
-    expect(result.removed).toBe(false);
-    expect(result.warnings[0]).toContain('k3d-malm-registry');
-    expect(calls).toStrictEqual([
-      serverInspection,
-      agentInspection,
-      preparationAgentInspection,
-      registryInspection,
-      networkInspection,
-    ]);
-  });
-
-  test.each([
-    ['CLUSTER_DELETE_FAILED', [k3dCommand(['cluster', 'delete', 'malm'])]],
-    [
-      'REGISTRY_DELETE_FAILED',
-      [
-        k3dCommand(['cluster', 'delete', 'malm']),
-        ['docker', 'rm', '--force', '--volumes', registryId],
-      ],
-    ],
-  ])('stops teardown and preserves local state on %s', async (code, deletions) => {
-    await seedState();
-    await seedKubeconfig();
-    await mkdir(serverPkiDirectory(), { recursive: true });
-    const record = await readFile(serverStatePath(), 'utf8');
-    const { calls, run } = runner((argv) =>
-      argv.join(' ') === deletions.at(-1)?.join(' ')
-        ? { code: 1, stderr: 'Docker refused deletion' }
-        : runningServer(argv),
-    );
-
-    await expect(serverDown({ run })).rejects.toMatchObject({ code });
-    expect(calls).toStrictEqual([...ownedNodeInspections, registryInspection, ...deletions]);
-    expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
-    expect(await readFile(serverKubeconfigPath(), 'utf8')).toBe(kubeconfig);
-    expect(await pathExists(serverPkiDirectory())).toBe(true);
-    expect(boundary.remove).not.toHaveBeenCalled();
-  });
-
+describe('server down teardown', () => {
   test('deletes the cluster, registry, kubeconfig and local profile', async () => {
     await seedState();
     await writeFile(serverKubeconfigPath(), kubeconfig, { mode: 0o600 });
@@ -189,47 +111,30 @@ describe('server down', () => {
   });
 
   test.each([
-    ['everything goes', 0, '', 2, 2000000000, []],
-    [
-      'Docker keeps one tag',
-      1,
-      'Error: image is in use',
-      1,
-      0,
-      [
+    {
+      description: 'everything goes',
+      rmCode: 0,
+      rmStderr: '',
+      removed: 2,
+      bytes: 2000000000,
+      warnings: [],
+    },
+    {
+      description: 'Docker keeps one tag',
+      rmCode: 1,
+      rmStderr: 'Error: image is in use',
+      removed: 1,
+      bytes: 0,
+      warnings: [
         'Some Malm images could not be removed: Error: image is in use. Remove them with docker image rm once nothing uses them.',
       ],
-    ],
+    },
   ])(
-    'with --remove-images, removes only the tags server up built when %s',
-    async (_description, rmCode, rmStderr, removed, bytes, warnings) => {
+    'with --remove-images, removes only the tags server up built when $description',
+    async ({ rmCode, rmStderr, removed, bytes, warnings }) => {
       await seedState();
       boundary.remove.mockResolvedValue(true);
-      let listings = 0;
-      const { calls, run } = runner((argv) => {
-        if (argv[1] === 'image' && argv[2] === 'ls') {
-          listings += 1;
-          // The contributor's :development tag is never listed for removal.
-          return {
-            stdout:
-              listings === 1
-                ? 'malm/api:local-server\nmalm/api:sha-aaaaaaaaaaaa\nmalm/api:development\nmalm/controller:<none>\n'
-                : rmCode === 0
-                  ? 'malm/api:development\n'
-                  : 'malm/api:sha-aaaaaaaaaaaa\nmalm/api:development\n',
-          };
-        }
-        if (argv[1] === 'image' && argv[2] === 'inspect' && argv.includes('{{.Id}} {{.Size}}')) {
-          return { stdout: 'sha256:aa 2000000000\nsha256:aa 2000000000\n' };
-        }
-        if (argv[1] === 'image' && argv[2] === 'inspect') {
-          return { stdout: rmCode === 0 ? '' : 'sha256:aa\n' };
-        }
-        if (argv[1] === 'image' && argv[2] === 'rm') {
-          return { code: rmCode, stderr: rmStderr };
-        }
-        return runningServer(argv);
-      });
+      const { calls, run } = runner(imageRespond(rmCode, rmStderr));
       const result = await serverDown({ run, removeImages: true });
       expect(calls.filter((argv) => argv[1] === 'image' && argv[2] === 'rm')).toStrictEqual([
         ['docker', 'image', 'rm', 'malm/api:local-server', 'malm/api:sha-aaaaaaaaaaaa'],
@@ -240,19 +145,20 @@ describe('server down', () => {
   );
 
   test.each([
-    [
-      'another owner',
-      'another',
-      0,
-      'The Docker network k3d-malm is not owned by k3d; it was left untouched.',
-    ],
-    [
-      'attached containers',
-      'k3d',
-      2,
-      'The Docker network k3d-malm still has 2 attached containers; it was left untouched.',
-    ],
-  ])('leaves a network with %s and warns', async (_label, app, containers, warning) => {
+    {
+      label: 'another owner',
+      app: 'another',
+      containers: 0,
+      warning: 'The Docker network k3d-malm is not owned by k3d; it was left untouched.',
+    },
+    {
+      label: 'attached containers',
+      app: 'k3d',
+      containers: 2,
+      warning:
+        'The Docker network k3d-malm still has 2 attached containers; it was left untouched.',
+    },
+  ])('leaves a network with $label and warns', async ({ app, containers, warning }) => {
     await seedState();
     const { calls, run } = runner((argv) =>
       argv[0] === 'docker' && argv[1] === 'network' && argv[2] === 'inspect'
@@ -460,69 +366,6 @@ describe('server down', () => {
       ]);
     },
   );
-
-  test('leaves an unowned agent node alone and reports it', async () => {
-    await seedState();
-    const { calls, run } = runner((argv) => {
-      if (argv[1] === 'inspect' && argv.at(-1) === 'k3d-malm-agent-0') {
-        return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'another-owner' };
-      }
-      return absentContainer(argv);
-    });
-    expect(await serverDown({ run })).toStrictEqual({
-      cluster: 'malm',
-      removed: false,
-      profile_removed: false,
-      warnings: [
-        'A k3d agent node named k3d-malm-agent-0 exists but this CLI did not create it; it was left untouched.',
-      ],
-    });
-    expect(calls).toStrictEqual([
-      inspectContainer('k3d-malm-server-0'),
-      inspectContainer('k3d-malm-agent-0'),
-      inspectContainer('k3d-malm-agent-0', '{{index .Config.Labels "malm.io/owner"}}'),
-      preparationAgentInspection,
-      registryInspection,
-    ]);
-  });
-
-  test('preserves the owned cluster when its 128-PID node has a different owner', async () => {
-    await seedState();
-    const record = await readFile(serverStatePath(), 'utf8');
-    const { calls, run } = runner((argv) =>
-      argv.join(' ') === preparationAgentOwnership.join(' ')
-        ? { stdout: 'another-owner' }
-        : runningServer(argv),
-    );
-
-    await expect(serverDown({ run })).rejects.toMatchObject({
-      code: 'CLUSTER_DELETE_FAILED',
-      message: 'The local cluster cannot be deleted while k3d-malm-agent-1 has a different owner.',
-    });
-    expect(calls).toStrictEqual(ownedNodeInspections);
-    expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
-    expect(boundary.remove).not.toHaveBeenCalled();
-  });
-
-  test('leaves a foreign cluster alone and reports it', async () => {
-    await seedState();
-    const { calls, run } = runner((argv) => {
-      if (argv[1] === 'inspect' && argv.at(-1) === 'k3d-malm-server-0') {
-        return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'another-owner' };
-      }
-      return absentContainer(argv);
-    });
-    expect((await serverDown({ run })).warnings).toStrictEqual([
-      'A k3d cluster named malm exists but this CLI did not create it; it was left untouched.',
-    ]);
-    expect(calls).toStrictEqual([
-      serverInspection,
-      serverOwnership,
-      agentInspection,
-      preparationAgentInspection,
-      registryInspection,
-    ]);
-  });
 
   test('a credential store failure is reported as a warning and does not block down', async () => {
     await seedState();
