@@ -27,6 +27,7 @@ export type PreparationContext = {
   recordedExitCode?: number | null | undefined;
 };
 
+/** A grant's inputs before its request exists; its `signal` is the caller's shutdown signal alone. */
 export type PreparationGrant = Pick<
   PreparationContext,
   'config' | 'pool' | 'action' | 'runtime' | 'directory' | 'unit' | 'signal'
