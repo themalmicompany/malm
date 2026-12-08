@@ -6,7 +6,7 @@ import { resetConfirmationMessage, serverReset } from '../../apps/cli/src/server
 import { apiImageRepository, helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
 import { profileEntryName } from '../../apps/cli/src/api-client/account.ts';
-import { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
+import type { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
 
 import {
   useServerEnvironment,
@@ -40,6 +40,8 @@ vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
 }));
 
 useServerEnvironment();
+
+const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
 
 const anyString: unknown = expect.any(String);
 
@@ -197,7 +199,7 @@ describe('server reset', () => {
         ? { stdout: replacementRegistryId }
         : resetRespond(argv),
     );
-    await expect(serverReset({ source, yes: true }, { run })).rejects.toMatchObject({
+    await expect(serverReset({ source, yes: true }, { run, signIn })).rejects.toMatchObject({
       code: 'REGISTRY_EXISTS',
     });
     expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
@@ -213,7 +215,7 @@ describe('server reset', () => {
     await seedState();
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run });
+    const result = await serverReset({ source, yes: true }, { run, signIn });
 
     expect(calls).toStrictEqual([
       inspectContainer('k3d-malm-server-0'),
@@ -302,7 +304,7 @@ describe('server reset', () => {
     await seedState({ imageTag: null });
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
-    await serverReset({ source, yes: true }, { run });
+    await serverReset({ source, yes: true }, { run, signIn });
     expect(calls.some((argv) => argv.some((argument) => argument.startsWith('jsonpath=')))).toBe(
       true,
     );
@@ -323,7 +325,7 @@ describe('server reset', () => {
     });
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run });
+    const result = await serverReset({ source, yes: true }, { run, signIn });
     expect(calls.at(-1)).toStrictEqual(
       adminCommand({
         email: 'reuse@example.com',
@@ -349,12 +351,12 @@ describe('server reset', () => {
     await seedKubeconfig();
     boundary.remove.mockResolvedValue(true);
     const { run } = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run });
+    const result = await serverReset({ source, yes: true }, { run, signIn });
     expect(boundary.remove).toHaveBeenCalledWith(
       profileEntryName('http://127.0.0.1:3100', 'local'),
     );
     expect(boundary.remove.mock.invocationCallOrder.at(-1)).toBeLessThan(
-      vi.mocked(signInAsAdmin).mock.invocationCallOrder.at(-1) ?? 0,
+      signIn.mock.invocationCallOrder.at(-1) ?? 0,
     );
     expect(result.sign_in_removed).toBe(true);
     expect(await readFile(serverStatePath(), 'utf8')).not.toContain(result.admin?.password ?? '');
@@ -372,7 +374,7 @@ describe('server reset', () => {
       return resetRespond(argv);
     });
     await expect(
-      serverReset({ source, yes: true }, { run: interrupted.run }),
+      serverReset({ source, yes: true }, { run: interrupted.run, signIn }),
     ).rejects.toMatchObject({ code: 'RESET_UNINSTALL_FAILED' });
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({
       status: 'in_progress',
@@ -381,7 +383,7 @@ describe('server reset', () => {
     });
 
     const resumed = runner(resetRespond);
-    const result = await serverReset({ source, yes: true }, { run: resumed.run });
+    const result = await serverReset({ source, yes: true }, { run: resumed.run, signIn });
     expect(result.reset).toBe(true);
     expect(resumed.calls.some((argv) => argv.includes('uninstall'))).toBe(true);
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({

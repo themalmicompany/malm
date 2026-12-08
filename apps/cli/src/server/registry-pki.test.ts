@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathExists } from '../files.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { signInAsAdmin } from './lifecycle/sign-in.ts';
 import { serverDown, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { ensureServerPki, serverPkiDirectory } from './pki.ts';
 import { helmImage, kubectlImage } from './images.ts';
 import { serverKubeconfigPath, serverStatePath, writeServerState } from './state.ts';
 import type { ServerState } from './server.schema.ts';
-import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
+import { createAdminReply, engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
 vi.mock('../credentials/credentials.ts', () => ({
@@ -19,6 +20,7 @@ vi.mock('../credentials/credentials.ts', () => ({
   listCredentialProfiles: () => Promise.resolve([]),
 }));
 
+const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
 const registryId = 'c'.repeat(64);
 const contentTag = `sha-${'a'.repeat(12)}`;
 const kubeconfig = [
@@ -292,18 +294,14 @@ describe('registry PKI on k3d', () => {
           stdout: JSON.stringify([{ name: 'malm', revision: '1', status: 'deployed' }]),
         };
       }
-      if (argv.includes(kubectlImage) && argv.includes('exec')) {
-        return {
-          stdout: `${JSON.stringify({
-            command: 'create-admin',
-            setPasswordUrl: 'http://127.0.0.1:3100/set-password?token=fixture',
-          })}\n`,
-        };
+      const admin = createAdminReply(argv, calls);
+      if (admin) {
+        return admin;
       }
       return runningServer(argv, calls);
     });
 
-    await serverReset({ yes: true, source }, { run, stdinIsTty: false });
+    await serverReset({ yes: true, source }, { run, signIn, stdinIsTty: false });
 
     const deleted = calls.find(
       (argv) =>

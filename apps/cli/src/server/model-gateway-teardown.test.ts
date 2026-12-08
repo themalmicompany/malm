@@ -1,3 +1,4 @@
+import type { signInAsAdmin } from './lifecycle/sign-in.ts';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
@@ -32,7 +33,7 @@ import {
   gatewayRespond,
   disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
-import { firstReply, memoryReply } from './registry.fixture.ts';
+import { createAdminReply, firstReply, memoryReply } from './registry.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
 vi.mock('../credentials/credentials.ts', () => ({
@@ -44,18 +45,10 @@ vi.mock('../credentials/credentials.ts', () => ({
 
 useGatewayEnvironment();
 
+const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
+
 const deployedReleaseReply = (argv: string[]) =>
   argv.includes(helmImage) && argv.includes('list') ? helmReleaseList('deployed') : undefined;
-
-const createAdminReply = (argv: string[]) =>
-  argv.includes(kubectlImage) && argv.includes('exec')
-    ? {
-        stdout: `${JSON.stringify({
-          command: 'create-admin',
-          setPasswordUrl: 'http://127.0.0.1:3100/set-password?token=fixture',
-        })}\n`,
-      }
-    : undefined;
 
 const kubectlReply = (argv: string[]) => (argv.includes(kubectlImage) ? {} : undefined);
 
@@ -147,7 +140,7 @@ describe('model gateway teardown', () => {
         command === 'up'
           ? serverUp(
               { source },
-              { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+              { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
             )
           : serverReset({ yes: true, source }, { run });
       await expect(result).rejects.toMatchObject({
@@ -228,7 +221,7 @@ describe('model gateway teardown', () => {
       ]),
     );
 
-    const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
+    const result = await serverReset({ yes: true, source }, { run, signIn, stdinIsTty: false });
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
     const publish = calls.findIndex((argv) =>
       argv.includes('infra/images/publish-local-runtime-images.py'),
@@ -287,7 +280,7 @@ describe('model gateway teardown', () => {
       ]),
     );
 
-    const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
+    const result = await serverReset({ yes: true, source }, { run, signIn, stdinIsTty: false });
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade'));

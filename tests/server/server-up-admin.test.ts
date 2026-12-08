@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { printAdminPassword } from '../../apps/cli/src/server/commands.ts';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
-import { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
+import type { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
 import { kubectlImage } from '../../apps/cli/src/server/images.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
 
@@ -28,6 +28,9 @@ vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
 
 useServerEnvironment();
 
+const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
+beforeEach(() => signIn.mockClear());
+
 const isAdminExec = (argv: string[]) => argv.includes(kubectlImage) && argv.includes('exec');
 
 describe('server up admin', () => {
@@ -35,7 +38,10 @@ describe('server up admin', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const { calls, inputs, run } = runner(defaultRespond);
-    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    const result = await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false) },
+    );
 
     const password = result.admin?.password ?? '';
     expect(password).toMatch(/^[A-Za-z0-9_-]{24}$/u);
@@ -45,7 +51,7 @@ describe('server up admin', () => {
       signed_in: true,
     });
     expect(result.next).toStrictEqual([]);
-    expect(signInAsAdmin).toHaveBeenLastCalledWith('http://127.0.0.1:3100', {
+    expect(signIn).toHaveBeenLastCalledWith('http://127.0.0.1:3100', {
       email: 'admin@malm.local',
       password,
       organizationId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
@@ -62,12 +68,15 @@ describe('server up admin', () => {
   });
 
   test('finishes without a sign-in when the credential store is unavailable and says how to sign in', async () => {
-    vi.mocked(signInAsAdmin).mockResolvedValueOnce({
+    signIn.mockResolvedValueOnce({
       signed_in: false,
       warning: 'This CLI is not signed in. Run malm login.',
     });
     const { run } = runner(defaultRespond);
-    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    const result = await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false) },
+    );
     expect(result.admin).toMatchObject({ email: 'admin@malm.local', signed_in: false });
     expect(result.warnings).toContain('This CLI is not signed in. Run malm login.');
   });
@@ -76,12 +85,14 @@ describe('server up admin', () => {
     await seedState({
       admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
     });
-    vi.mocked(signInAsAdmin).mockClear();
     const { calls, run } = runner(defaultRespond);
-    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    const result = await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false) },
+    );
     expect(calls.some(isAdminExec)).toBe(false);
     expect(result.admin).toBeNull();
-    expect(signInAsAdmin).not.toHaveBeenCalled();
+    expect(signIn).not.toHaveBeenCalled();
   });
 
   test('resumes an interrupted admin step without printing a password the admin already holds', async () => {
@@ -89,18 +100,20 @@ describe('server up admin', () => {
       status: 'in_progress',
       admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
     });
-    vi.mocked(signInAsAdmin).mockClear();
     const { run } = runner((argv, calls) =>
       isAdminExec(argv)
         ? { stdout: `${JSON.stringify({ ...JSON.parse(adminLine), passwordSet: false })}\n` }
         : defaultRespond(argv, calls),
     );
-    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    const result = await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false) },
+    );
     expect(result.admin).toBeNull();
     expect(result.next).toStrictEqual([
       'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
     ]);
-    expect(signInAsAdmin).not.toHaveBeenCalled();
+    expect(signIn).not.toHaveBeenCalled();
   });
 
   test('shows the password on stderr in human mode only, never on stdout or in a json run', () => {
@@ -127,7 +140,7 @@ describe('server up admin', () => {
     );
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false) },
+      { run, signIn, portInUse: () => Promise.resolve(false) },
     ).catch((error: unknown) => error);
     expect(failure).toMatchObject({ code: 'ADMIN_ENTRY_MISSING' });
     expect(JSON.stringify(failure)).toContain('Cannot find module');
@@ -143,7 +156,7 @@ describe('server up admin', () => {
     );
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false) },
+      { run, signIn, portInUse: () => Promise.resolve(false) },
     ).catch((error: unknown) => error);
     expect(failure).toMatchObject({
       code: 'ADMIN_CREATE_FAILED',

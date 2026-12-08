@@ -1,3 +1,4 @@
+import type { signInAsAdmin } from './lifecycle/sign-in.ts';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { serverUp } from './lifecycle.ts';
@@ -43,6 +44,8 @@ vi.mock('../credentials/credentials.ts', () => ({
 
 useGatewayEnvironment();
 
+const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
+
 const anyString: unknown = expect.any(String);
 
 describe('model gateway secret', () => {
@@ -58,7 +61,7 @@ describe('model gateway secret', () => {
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
     const createIndex = inputs.findIndex((input) => input !== undefined);
@@ -164,7 +167,7 @@ describe('model gateway secret', () => {
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
@@ -190,7 +193,7 @@ describe('model gateway secret', () => {
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_CONFIG_WRITE_FAILED' });
@@ -232,7 +235,10 @@ describe('model gateway secret', () => {
       gatewayRespond({ namespaceExists: true, secretExists: true }),
     );
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+    );
 
     // Only the connection keys Secret is written; the gateway Secret is reused.
     expect(inputs.some((input) => input?.includes('gateway.json'))).toBe(false);
@@ -257,7 +263,10 @@ describe('model gateway secret', () => {
       gatewayRespond({ namespaceExists: true, secretExists: true }),
     );
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+    );
 
     const replaceIndex = calls.findIndex((argv) => argv.at(-3) === 'replace');
     const manifest = modelConfigManifestSchema.parse(JSON.parse(inputs[replaceIndex] ?? '{}'));
@@ -321,7 +330,10 @@ describe('model gateway secret', () => {
         : respond(argv, calls),
     );
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+    );
 
     expect(calls.some((argv) => argv.includes(kubectlImage) && argv.includes('delete'))).toBe(
       false,
@@ -347,7 +359,7 @@ describe('model gateway secret', () => {
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_GATEWAY_TLS_NOT_OWNED' });
@@ -366,7 +378,7 @@ describe('model gateway secret', () => {
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_CONFIG_SECRET_EXISTS' });
@@ -389,7 +401,7 @@ describe('model gateway secret', () => {
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_CONFIG_SECRET_EXISTS' });

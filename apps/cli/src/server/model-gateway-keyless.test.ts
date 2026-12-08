@@ -1,6 +1,7 @@
 import { CliError } from '../errors.ts';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
+import type { signInAsAdmin } from './lifecycle/sign-in.ts';
 import { modelKeyMissingWarning, serverUp } from './lifecycle.ts';
 import { modelConfigSecretName, readProviderKeys } from './model-gateway.ts';
 import { helmImage, kubectlImage } from './images.ts';
@@ -33,6 +34,8 @@ vi.mock('../credentials/credentials.ts', () => ({
 
 useGatewayEnvironment();
 
+const signIn = vi.fn<typeof signInAsAdmin>(() => Promise.resolve({ signed_in: true }));
+
 const anyString: unknown = expect.any(String);
 
 describe('model gateway without a key', () => {
@@ -41,7 +44,7 @@ describe('model gateway without a key', () => {
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
@@ -66,7 +69,10 @@ describe('model gateway without a key', () => {
     });
     const { run } = runner(gatewayRespond({ namespaceExists: true, secretExists: true }));
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp(
+      { source },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+    );
 
     // Nothing installs a gateway this run, so the stale address must not survive:
     // a later keyed run sees no recorded address and reissues the certificate.
@@ -113,7 +119,7 @@ describe('model gateway without a key', () => {
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
@@ -140,7 +146,10 @@ describe('model gateway without a key', () => {
     });
 
     await expect(
-      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false }),
+      serverUp(
+        { source },
+        { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      ),
     ).rejects.toMatchObject({ code: 'SERVER_STATE_INVALID' });
     // A missing record never mints a fresh owner against an existing volume.
     expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
@@ -161,7 +170,7 @@ describe('model gateway without a key', () => {
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
     expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
@@ -190,7 +199,7 @@ describe('model gateway without a key', () => {
 
     const failure = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      { run, signIn, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     ).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(CliError);
