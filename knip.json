@@ -54,8 +54,5 @@
       "project": ["**/*.ts"],
       "ignoreDependencies": ["npm", "@aws-sdk/lib-storage"]
     }
-  },
-  "rules": {
-    "duplicates": "off"
   }
 }
