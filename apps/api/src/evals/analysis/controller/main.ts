@@ -41,7 +41,10 @@ const keepAnalysisAlive = (job: AnalysisJob) =>
 const settledBeforeStart = async (job: AnalysisJob, observed: ObservedAnalysis) => {
   if (observed.output) {
     if (observed.reviewer && observed.anchor) {
-      await releaseSavedReviewer(job.runtime, job.owner, job.scope, observed.anchor.trial_id);
+      await releaseSavedReviewer(
+        { config: job.runtime, owner: job.owner, scope: job.scope },
+        observed.anchor.trial_id,
+      );
     }
     return true;
   }

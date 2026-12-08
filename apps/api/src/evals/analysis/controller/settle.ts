@@ -49,11 +49,8 @@ export const releaseUnstartedAnalysis = async (
 ) => {
   if (observed.reviewer && observed.anchor) {
     await recoverUnstartedReviewer(
-      job.runtime,
-      job.owner,
-      job.scope,
-      observed.anchor.trial_id,
-      observed.reviewer,
+      { config: job.runtime, owner: job.owner, scope: job.scope },
+      { trial: observed.anchor.trial_id, reviewer: observed.reviewer },
       job.config,
     );
   }
@@ -105,7 +102,10 @@ export const publishAnalysis = async (
   const trialId = prepared.anchor.trial_id;
   const observed = await currentAnalysis(job);
   if (observed.reviewer?.launch_requested && !observed.reviewer.release_proof) {
-    await stopSavedReviewer(job.runtime, job.owner, job.scope, trialId, observed.reviewer);
+    await stopSavedReviewer(
+      { config: job.runtime, owner: job.owner, scope: job.scope },
+      { trial: trialId, reviewer: observed.reviewer },
+    );
   }
   if (!output) {
     throw new Error(
@@ -135,7 +135,7 @@ export const publishAnalysis = async (
     output: ref,
     ...restartExplanation(job, cancelled, manifest),
   });
-  await releaseSavedReviewer(job.runtime, job.owner, job.scope, trialId);
+  await releaseSavedReviewer({ config: job.runtime, owner: job.owner, scope: job.scope }, trialId);
 };
 
 /** Hold a launched analyst for original-pod recovery; it is never replayed. */
@@ -150,11 +150,8 @@ const holdLaunchedAnalysis = async (
   const restartExpired =
     job.signal.aborted && job.signal.reason instanceof ControllerAnalysisDrainError;
   await stopSavedReviewer(
-    job.runtime,
-    job.owner,
-    job.scope,
-    observed.anchor?.trial_id ?? '',
-    reviewer,
+    { config: job.runtime, owner: job.owner, scope: job.scope },
+    { trial: observed.anchor?.trial_id ?? '', reviewer },
   );
   await finishAnalysis(job.pool, job.scope, {
     status: 'recovery_required',

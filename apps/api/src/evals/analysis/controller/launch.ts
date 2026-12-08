@@ -10,11 +10,11 @@ import { optionalControllerFact, saveControllerFact } from '../../executions/con
 import { runBoundedChild } from '../../executions/controller/runtime/child.ts';
 import { childHostProof } from '../../executions/controller/runtime/child-pod.ts';
 import { controllerModelCredential } from '../../executions/controller/model.ts';
+import { planControllerReviewer } from '../../executions/controller/reviewers/plan.ts';
+import { captureSavedReviewer } from '../../executions/controller/reviewers/capture.ts';
 import {
-  planControllerReviewer,
   placeControllerReviewer,
   stopSavedReviewer,
-  captureSavedReviewer,
 } from '../../executions/controller/reviewers/runtime.ts';
 
 const analysisModel = (job: AnalysisJob, { observed, anchor }: PreparedAnalysis) =>
@@ -44,18 +44,14 @@ const planAnalysisReviewer = (
   model: AnalysisModel,
 ) =>
   planControllerReviewer(
-    job.runtime,
-    job.owner,
-    job.scope,
+    { config: job.runtime, owner: job.owner, scope: job.scope },
     {
       ...anchor,
       context_id: analysisReviewerContext(job.scope),
       state: 'queued',
       reviewer: observed.reviewer,
     },
-    job.root,
-    model.network,
-    job.row.reviewer_agent.kind,
+    { directory: job.root, network: model.network, agent: job.row.reviewer_agent.kind },
   );
 
 type AnalysisReviewer = Awaited<ReturnType<typeof planAnalysisReviewer>>;
@@ -88,7 +84,10 @@ const recoverLaunchedAnalyst = async (
   prepared: PreparedAnalysis,
   reviewer: AnalysisReviewer,
 ) => {
-  await stopSavedReviewer(job.runtime, job.owner, job.scope, prepared.anchor.trial_id, reviewer);
+  await stopSavedReviewer(
+    { config: job.runtime, owner: job.owner, scope: job.scope },
+    { trial: prepared.anchor.trial_id, reviewer },
+  );
   const recovery = {
     capture: await captureSavedReviewer(job.runtime, reviewer, job.root),
     status: prepared.observed.cancel_requested_at ? ('cancelled' as const) : ('unknown' as const),
@@ -117,16 +116,16 @@ const placeAnalyst = async (
   job.shutdown.throwIfAborted();
   job.workSignal.throwIfAborted();
   const placement = await placeControllerReviewer(
-    job.runtime,
-    job.owner,
-    job.scope,
+    { config: job.runtime, owner: job.owner, scope: job.scope },
     {
-      ...prepared.anchor,
-      context_id: analysisReviewerContext(job.scope),
-      state: 'queued',
+      trial: {
+        ...prepared.anchor,
+        context_id: analysisReviewerContext(job.scope),
+        state: 'queued',
+        reviewer,
+      },
       reviewer,
     },
-    reviewer,
     job.workSignal,
   );
   job.shutdown.throwIfAborted();

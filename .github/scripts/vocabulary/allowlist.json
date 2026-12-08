@@ -135,12 +135,11 @@
   "apps/api/src/evals/executions/controller/report/main.test.ts": {
     "judge-type": 1
   },
-  "apps/api/src/evals/executions/controller/reviewers/runtime.test.ts": {
-    "coding-agent": 1,
+  "apps/api/src/evals/executions/controller/reviewers/plan.ts": {
     "judge": 2
   },
-  "apps/api/src/evals/executions/controller/reviewers/runtime.ts": {
-    "coding-agent": 3,
+  "apps/api/src/evals/executions/controller/reviewers/runtime.test.ts": {
+    "coding-agent": 1,
     "judge": 2
   },
   "apps/api/src/evals/executions/controller/reviews.test.ts": {

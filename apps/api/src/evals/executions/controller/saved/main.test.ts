@@ -49,8 +49,8 @@ vi.mock('../diagnostics.ts', async (original) => ({
   reportControllerError: host.reportControllerError,
 }));
 vi.mock('../model.ts', () => ({ controllerModelCredential: host.controllerModelCredential }));
+vi.mock('../reviewers/plan.ts', () => ({ planControllerReviewer: host.planControllerReviewer }));
 vi.mock('../reviewers/runtime.ts', () => ({
-  planControllerReviewer: host.planControllerReviewer,
   releaseSavedReviewer: vi.fn(),
   recoverUnstartedReviewer: host.recoverUnstartedReviewer,
   discardExhaustedReviewer: host.discardExhaustedReviewer,
@@ -415,11 +415,8 @@ test('an automatic review out of attempts discards its held reviewer, then close
   await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(true);
 
   expect(host.discardExhaustedReviewer).toHaveBeenCalledWith(
-    config,
-    expect.anything(),
-    scope,
-    queuedTrialId,
-    reviewer,
+    expect.objectContaining({ config, scope }),
+    { trial: queuedTrialId, reviewer },
     config,
   );
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
@@ -442,11 +439,8 @@ test('a failed attempt discards a placed reviewer that was never launched', asyn
   ).rejects.toThrow('non-retryable streaming request');
 
   expect(host.recoverUnstartedReviewer).toHaveBeenCalledWith(
-    config,
-    expect.anything(),
-    scope,
-    queuedTrialId,
-    reviewer,
+    expect.objectContaining({ config, scope }),
+    { trial: queuedTrialId, reviewer },
     config,
   );
 });

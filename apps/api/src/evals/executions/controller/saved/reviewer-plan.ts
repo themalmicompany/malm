@@ -2,7 +2,7 @@ import { trialForId } from '@malm/eval-contracts';
 import { readControllerSavedWork } from '../actions/saved.ts';
 import { isUnrecoverableControllerError, reportControllerError } from '../diagnostics.ts';
 import { controllerModelCredential } from '../model.ts';
-import { planControllerReviewer } from '../reviewers/runtime.ts';
+import { planControllerReviewer } from '../reviewers/plan.ts';
 import { savedReviewerOwner } from './reviewer-owner.ts';
 import { closeSavedTrial, type SavedTrialSite } from './context.ts';
 
@@ -37,13 +37,9 @@ const planReviewer = (
 ) => {
   const { run, trial } = site;
   return planControllerReviewer(
-    run.runtime,
-    savedReviewerOwner(run.pool),
-    run.scope,
+    { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
     { ...trial, context_id: trial.grade_id },
-    site.directory,
-    model.network,
-    agent.kind,
+    { directory: site.directory, network: model.network, agent: agent.kind },
   ).catch(async (error: unknown) => {
     if (!isUnrecoverableControllerError(error)) {
       throw error;

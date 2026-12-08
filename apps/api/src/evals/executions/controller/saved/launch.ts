@@ -206,11 +206,8 @@ const reviewInvocationFor = async (
     protocol: 'controller_saved_judge_v1',
     reviewer: launch.agent,
     placement: await placeControllerReviewer(
-      run.runtime,
-      savedReviewerOwner(run.pool),
-      run.scope,
-      { ...trial, context_id: trial.grade_id },
-      reviewer,
+      { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
+      { trial: { ...trial, context_id: trial.grade_id }, reviewer },
       run.workSignal,
     ),
     python: run.config.CONTROLLER_PYTHON,
