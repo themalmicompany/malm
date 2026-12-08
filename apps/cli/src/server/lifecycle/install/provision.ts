@@ -145,12 +145,11 @@ const buildLocalImages = async (
 
 const refuseActiveExecutions = async (context: InstallContext, images: ControllerImages) => {
   const { run, existing } = context;
-  await refuseActiveExecutionsOnReleaseChange(
-    run,
-    kubectlContainer(serverNamespace, { target: context.target }),
+  await refuseActiveExecutionsOnReleaseChange(run, {
+    kubectl: kubectlContainer(serverNamespace, { target: context.target }),
     existing,
-    images,
-  ).catch(async (error: unknown) => {
+    next: images,
+  }).catch(async (error: unknown) => {
     // Activation rewrote the record; restore it so a rerun still sees the old release.
     if (existing) {
       await writeServerState(existing);
