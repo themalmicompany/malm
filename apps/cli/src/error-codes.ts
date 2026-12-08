@@ -118,6 +118,7 @@ export const cliErrorCodes = {
   IMAGE_BUILD_FAILED: 'Building the local server source failed.',
   IMAGE_DELETE_FAILED: 'The local server Docker images could not be listed for removal.',
   IMAGE_IMPORT_FAILED: 'The local server API image could not be imported into the cluster.',
+  IMAGE_IMPORT_INCOMPLETE: 'The imported local server API image is missing on some cluster nodes.',
   INPUTS_STALE: 'The sealed inputs are stale; run eval setup again.',
   INPUT_CHANGED: 'An input changed while it was being hashed.',
   INPUT_FORBIDDEN: 'Credential and login files cannot be uploaded as inputs.',

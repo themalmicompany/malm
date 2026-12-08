@@ -11,3 +11,19 @@ export const registryCreateBinds = (calls: string[][]): string[] => {
   const args = create.slice(create.indexOf(k3dImage) + 3);
   return args.filter((_, index) => args[index - 1] === '--volume');
 };
+
+let importedImage: string | undefined;
+
+/** Answers `crictl images` on every node with the image the last k3d import loaded. */
+export const nodeImageListing = (argv: string[]): string | undefined => {
+  const subcommand = argv.indexOf(k3dImage) + 1;
+  if (subcommand > 0 && argv[subcommand] === 'image' && argv[subcommand + 1] === 'import') {
+    importedImage = argv[subcommand + 2];
+  }
+  if (argv[0] !== 'docker' || argv[1] !== 'exec' || argv[3] !== 'crictl') {
+    return undefined;
+  }
+  return JSON.stringify({
+    images: [{ repoTags: importedImage ? [`docker.io/${importedImage}`] : [] }],
+  });
+};

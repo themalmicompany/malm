@@ -159,7 +159,9 @@ describe('model gateway install', () => {
 
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
     // Every node shares the host kernel, so the first node without AppArmor decides.
-    expect(calls.filter((argv) => argv[0] === 'docker' && argv[1] === 'exec')).toStrictEqual([
+    expect(
+      calls.filter((argv) => argv[0] === 'docker' && argv[1] === 'exec' && argv[3] !== 'crictl'),
+    ).toStrictEqual([
       ['docker', 'exec', 'k3d-malm-server-0', 'cat', '/sys/module/apparmor/parameters/enabled'],
     ]);
     const recorded = await readServerState();

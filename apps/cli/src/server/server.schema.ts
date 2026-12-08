@@ -7,6 +7,11 @@ export const processResultSchema = z.object({
   stderr: z.string(),
 });
 
+/** `crictl images -o json`; a node with no images reports `images: null` or omits repoTags. */
+export const crictlImagesSchema = z.object({
+  images: z.array(z.object({ repoTags: z.array(z.string()).nullish() })).nullable(),
+});
+
 /** The first admin's identity. Never a password or a set-password link. */
 export const serverAdminSchema = z.strictObject({
   email: z.email().max(320),

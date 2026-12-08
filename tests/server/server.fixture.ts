@@ -21,7 +21,10 @@ import {
   serverStatePath,
 } from '../../apps/cli/src/server/state.ts';
 import { localRegistryAddress, registryPkiPaths } from '../../apps/cli/src/server/pki.ts';
-import { registryCreateBinds } from '../../apps/cli/src/server/registry.fixture.ts';
+import {
+  nodeImageListing,
+  registryCreateBinds,
+} from '../../apps/cli/src/server/registry.fixture.ts';
 
 import {
   listCredentialProfiles,
@@ -175,6 +178,10 @@ export const defaultRespond = (argv: string[], calls: string[][] = []) => {
     return argv[3] === registrySnapshotFormat
       ? registrySnapshot(registryId, registryCreateBinds(calls))
       : absentContainer(argv);
+  }
+  const listing = nodeImageListing(argv);
+  if (listing !== undefined) {
+    return { stdout: listing };
   }
   if (argv.includes(k3dImage) && argv.includes('kubeconfig')) {
     return { stdout: kubeconfig };

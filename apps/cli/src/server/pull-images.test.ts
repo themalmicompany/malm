@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { pullControllerImages } from './controller-images.ts';
 import { k3dImage, pushToolImage } from './images.ts';
-import { registryCreateBinds } from './registry.fixture.ts';
+import { nodeImageListing, registryCreateBinds } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';
 import type { ServerImages } from './server-images.schema.ts';
 import { readServerImages } from './server-images.ts';
@@ -99,6 +99,8 @@ const runner = (options: { engine?: string; copyDigest?: (source: string) => str
               stderr: `Error response from daemon: No such container: ${argv.at(-1) ?? ''}`,
             },
       );
+    } else if (nodeImageListing(argv) !== undefined) {
+      stdout = nodeImageListing(argv) ?? '';
     } else if (argv.includes(k3dImage) && argv.includes('kubeconfig')) {
       stdout = k3dKubeconfig;
     }

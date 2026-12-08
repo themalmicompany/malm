@@ -26,7 +26,7 @@ import { serverDirectory, serverKubeconfigPath, serverStatePath } from './state.
 
 /** The fake nodes report AppArmor turned off, so keyed installs warn with this text. */
 export const disabledApparmorWarning = trialApparmorWarning(kernelDisabled);
-import { registryCreateBinds } from './registry.fixture.ts';
+import { nodeImageListing, registryCreateBinds } from './registry.fixture.ts';
 import { removeCredentialProfile } from '../credentials/credentials.ts';
 
 export const anthropicKey = 'sk-fake-anthropic-0000';
@@ -385,7 +385,8 @@ export const runningServer = (argv: string[]) => {
       ? { stdout: 'running' }
       : { stdout: 'malm-cli' };
   }
-  return {};
+  const listing = nodeImageListing(argv);
+  return listing === undefined ? {} : { stdout: listing };
 };
 
 export const helmReleaseList = (status: string) => ({
@@ -438,6 +439,10 @@ export const gatewayRespond =
             code: 1,
             stderr: `Error response from daemon: No such container: ${argv.at(-1) ?? ''}`,
           };
+    }
+    const listing = nodeImageListing(argv);
+    if (listing !== undefined) {
+      return { stdout: listing };
     }
     if (argv[0] === 'docker' && argv[1] === 'exec') {
       return { stdout: 'N\n' };

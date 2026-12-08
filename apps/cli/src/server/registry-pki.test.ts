@@ -9,7 +9,7 @@ import { ensureServerPki, serverPkiDirectory } from './pki.ts';
 import { helmImage, k3dImage, kubectlImage } from './images.ts';
 import { serverKubeconfigPath, serverStatePath, writeServerState } from './state.ts';
 import type { ServerState } from './server.schema.ts';
-import { registryCreateBinds } from './registry.fixture.ts';
+import { nodeImageListing, registryCreateBinds } from './registry.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
 vi.mock('../credentials/credentials.ts', () => ({
@@ -109,6 +109,10 @@ const defaultRespond = (argv: string[], calls: string[][]) => {
     return argv[3] === '{"id":{{json .Id}},"binds":{{json .HostConfig.Binds}}}'
       ? { stdout: JSON.stringify({ id: registryId, binds: registryCreateBinds(calls) }) }
       : { code: 1, stderr: `Error response from daemon: No such container: ${argv.at(-1) ?? ''}` };
+  }
+  const listing = nodeImageListing(argv);
+  if (listing !== undefined) {
+    return { stdout: listing };
   }
   if (argv.includes(k3dImage) && argv.includes('kubeconfig')) {
     return { stdout: kubeconfig };
