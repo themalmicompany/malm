@@ -98,8 +98,8 @@ server_up() { # server_up <label> <env-prefix...> -- <up args...>; output kept p
   shift
   ( umask 077; "${prefix[@]}" "$MALM_BIN" server up "$@" </dev/null >"$WORK/$label.out" 2>"$WORK/$label.err" )
   local rc=$?
-  # Only the first `up` creates the admin and prints its password.
-  [ -s "$WORK/password" ] || ( umask 077; sed -n 's/^Admin password: //p' "$WORK/$label.err" >"$WORK/password" )
+  # Only an `up` that creates the admin prints its password; `down` then `up` makes a new one.
+  grep -q '^Admin password: ' "$WORK/$label.err" && ( umask 077; sed -n 's/^Admin password: //p' "$WORK/$label.err" >"$WORK/password" )
   if [ $rc -eq 0 ]; then
     check "server up ($label)" ok ok
   else

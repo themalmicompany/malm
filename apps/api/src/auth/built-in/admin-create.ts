@@ -75,13 +75,6 @@ const setPasswordLink = async (
  * never replaces a password the operator already holds.
  */
 const setInitialPassword = async (context: AuthContext, state: OwnerState, password: string) => {
-  const { minPasswordLength, maxPasswordLength } = context.password.config;
-  if (password.length < minPasswordLength || password.length > maxPasswordLength) {
-    throw new AdminError(
-      'PASSWORD_LENGTH',
-      `The password must be ${String(minPasswordLength)} to ${String(maxPasswordLength)} characters.`,
-    );
-  }
   const accounts = await context.internalAdapter.findAccounts(state.user.id);
   const passwordSet = !accounts.some((account) => account.providerId === 'credential');
   if (passwordSet) {
@@ -95,13 +88,25 @@ const setInitialPassword = async (context: AuthContext, state: OwnerState, passw
   return { ...ownerOutput(state), passwordSet };
 };
 
+/** Refused before any row is written, so a bad password leaves no owner without a sign-in. */
+const assertPasswordLength = ({ password }: AuthContext, supplied: string | undefined) => {
+  if (supplied === undefined) {
+    return;
+  }
+  const { minPasswordLength, maxPasswordLength } = password.config;
+  if (supplied.length < minPasswordLength || supplied.length > maxPasswordLength) {
+    throw new AdminError(
+      'PASSWORD_LENGTH',
+      `The password must be ${String(minPasswordLength)} to ${String(maxPasswordLength)} characters.`,
+    );
+  }
+};
+
 /** The operator sees a link, or with a password on stdin the identity and whether it was set. */
-const ownerResult = (commandContext: CommandContext, state: OwnerState, password?: string) =>
+const ownerResult = async (commandContext: CommandContext, state: OwnerState, password?: string) =>
   password === undefined
     ? setPasswordLink(commandContext, state)
-    : commandContext.instance.auth.$context.then((context) =>
-        setInitialPassword(context, state, password),
-      );
+    : setInitialPassword(await commandContext.instance.auth.$context, state, password);
 
 /** The link state for a user who already owns the organization, if they do. */
 const existingOwner = async (
@@ -169,6 +174,7 @@ export const createAdmin = async (
   const { instance } = commandContext;
   const slug = requestedSlug ?? slugify(organizationName);
   const context = await instance.auth.$context;
+  assertPasswordLength(context, password);
   const existingOrganization = await findExistingOrganization(context, slug, organizationName);
   const existingUser = await context.internalAdapter.findUserByEmail(email, {
     includeAccounts: true,

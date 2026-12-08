@@ -79,8 +79,8 @@ const installRelease = async (context: InstallContext, state: InstallState) => {
 
 type FirstAdmin = { email: string; password: string; signed_in: boolean };
 
-const adminAlreadyExists = [
-  'The admin already exists: sign in with malm login. If you lost its password, run malm server reset.',
+const passwordNotShown = [
+  'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
 ];
 
 /** The admin and its one printed password, or nothing when the admin already has a sign-in. */
@@ -88,12 +88,12 @@ const createFirstAdmin = async (context: InstallContext) => {
   const { admin: identity, target, port, run, existing } = context;
   // A finished install already has its admin; its password is never shown again.
   if (existing?.status === 'ready' && existing.admin) {
-    return { admin: null, warnings: [], next: adminAlreadyExists };
+    return { admin: null, warnings: [], next: [] };
   }
   const password = generateAdminPassword();
   const created = await createAdmin(run, target, { identity, password });
   if (!created.passwordSet) {
-    return { admin: null, warnings: [], next: adminAlreadyExists };
+    return { admin: null, warnings: [], next: passwordNotShown };
   }
   const signIn = await signInAsAdmin(serverOrigin(port), {
     email: identity.email,

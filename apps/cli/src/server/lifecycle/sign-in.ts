@@ -25,7 +25,7 @@ export const signInAsAdmin = async (
   } catch (error) {
     return {
       signed_in: false,
-      warning: `This CLI is not signed in (${error instanceof Error ? error.message : 'sign-in failed'}). Run malm login once a credential store is available.`,
+      warning: `This CLI is not signed in (${error instanceof Error ? error.message : 'sign-in failed'}). Run malm login to sign in.`,
     };
   }
 };

@@ -16,7 +16,7 @@ import {
 } from '../../apps/cli/src/server/lifecycle/admin.ts';
 import type * as signInModule from '../../apps/cli/src/server/lifecycle/sign-in.ts';
 import { adminPasswordOutputSchema } from './built-in-auth.schema.ts';
-import { adminOutput } from './built-in-auth.fixture.ts';
+import { adminOutput, expectAdminError } from './built-in-auth.fixture.ts';
 import {
   createSuiteDatabase,
   dbUrl,
@@ -122,6 +122,17 @@ test.skipIf(!dbUrl)(
         env,
         () => Promise.resolve(stdin),
       );
+
+    // A password the auth config refuses is rejected before any user or organization exists.
+    expectAdminError(
+      await createAdmin('short'),
+      'PASSWORD_LENGTH',
+      'The password must be 8 to 128 characters.',
+    );
+    const users = await admin.execute<{ count: number }>(
+      sql`SELECT count(*)::int AS count FROM auth."user" WHERE email = ${identity.email}`,
+    );
+    expect(users.rows).toStrictEqual([{ count: 0 }]);
 
     const created = adminOutput(adminPasswordOutputSchema, await createAdmin(password));
     expect(created).toStrictEqual({

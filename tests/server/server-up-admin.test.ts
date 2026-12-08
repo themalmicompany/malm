@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
+import { printAdminPassword } from '../../apps/cli/src/server/commands.ts';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { signInAsAdmin } from '../../apps/cli/src/server/lifecycle/sign-in.ts';
 import { kubectlImage } from '../../apps/cli/src/server/images.ts';
@@ -98,7 +99,22 @@ describe('server up admin', () => {
     );
     const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
     expect(result.admin).toBeNull();
+    expect(result.next).toStrictEqual([
+      'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
+    ]);
     expect(signInAsAdmin).not.toHaveBeenCalled();
+  });
+
+  test('shows the password on stderr in human mode only, never on stdout or in a json run', () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const admin = { email: 'admin@malm.local', password: 'p4ssw0rd-example', signed_in: true };
+    printAdminPassword('json', admin);
+    printAdminPassword('human', null);
+    expect(stderr).not.toHaveBeenCalled();
+    printAdminPassword('human', admin);
+    expect(stderr.mock.calls.join('')).toContain('Admin password: p4ssw0rd-example');
+    expect(stdout).not.toHaveBeenCalled();
   });
 
   test('reports a missing built-in admin entry with a stable code', async () => {

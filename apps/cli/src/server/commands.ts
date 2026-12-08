@@ -25,13 +25,13 @@ const phaseLines: Record<ServerPhase, string> = {
 };
 
 /** The password is shown once, on stderr, so stdout stays the result; --json carries it in the result. */
-const printAdminPassword = (
+export const printAdminPassword = (
   mode: OutputMode,
-  admin: { email: string; password: string } | null,
+  admin: { email: string; password: string; signed_in: boolean } | null,
 ): void => {
   if (admin && mode === 'human') {
     process.stderr.write(
-      `Admin email: ${admin.email}\nAdmin password: ${admin.password}\nSave the password now. It is not shown again.\n`,
+      `Admin email: ${admin.email}\nAdmin password: ${admin.password}\nSave the password now. It is not shown again.\n${admin.signed_in ? 'This CLI is signed in as the admin.\n' : ''}`,
     );
   }
 };
