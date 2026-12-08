@@ -1,7 +1,7 @@
 import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, expect, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import {
   apiImageRepository,
   computeBuildImage,
@@ -10,7 +10,6 @@ import {
   controllerImageRepository,
   helmImage,
   k3dImage,
-  k3sImage,
   kubectlImage,
   preparationBuilderRepository,
   pushToolImage,
@@ -20,16 +19,19 @@ import {
   serverKubeconfigPath,
   serverStatePath,
 } from '../../apps/cli/src/server/state.ts';
-import { localRegistryAddress, registryPkiPaths } from '../../apps/cli/src/server/pki.ts';
+import { localRegistryAddress } from '../../apps/cli/src/server/pki.ts';
 import {
   nodeImageListing,
   registryCreateBinds,
 } from '../../apps/cli/src/server/registry.fixture.ts';
+import { inspectContainer } from './server-commands.fixture.ts';
 
 import {
   listCredentialProfiles,
   removeCredentialProfile,
 } from '../../apps/cli/src/credentials/credentials.ts';
+
+export * from './server-commands.fixture.ts';
 
 export const kubeconfig = [
   'apiVersion: v1',
@@ -58,7 +60,6 @@ export const adminLine = JSON.stringify({
   setPasswordUrl: adminLink,
 });
 export const memory = 8 * 1024 ** 3;
-const dockerSocket = '/var/run/docker.sock';
 export const registryId = 'c'.repeat(64);
 export const replacementRegistryId = 'b'.repeat(64);
 export const registrySnapshotFormat = '{"id":{{json .Id}},"binds":{{json .HostConfig.Binds}}}';
@@ -131,14 +132,6 @@ export const nodeHealthChecks = () =>
       '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}} {{index .Config.Labels "k3d.node.staticIP"}}',
     ),
   );
-export const inspectContainer = (name: string, format = '{{.State.Status}}') => [
-  'docker',
-  'inspect',
-  '--format',
-  format,
-  '--type=container',
-  name,
-];
 
 export const absentContainer = (argv: string[]) =>
   argv[1] === 'network' && argv[2] === 'inspect'
@@ -151,63 +144,81 @@ export const registrySnapshot = (id: string, binds: string[] | null) => ({
   stdout: JSON.stringify({ id, binds }),
 });
 
-export const defaultRespond = (argv: string[], calls: string[][] = []) => {
-  const command = argv.join(' ');
-  if (command === 'docker info --format {{.MemTotal}}') {
-    return { stdout: `${String(memory)}\n` };
+export type Reply = { code?: number; stdout?: string; stderr?: string };
+type Rule = (argv: string[], calls: string[][]) => Reply | undefined;
+
+const lastArgument = (argv: string[]) => argv.at(-1) ?? '';
+export const dockerVerb = (argv: string[], ...words: string[]) =>
+  argv[0] === 'docker' && words.every((word, index) => argv[index + 1] === word);
+
+const imageInspectReply = (argv: string[]): Reply => {
+  if (lastArgument(argv) === controllerBuildImage) {
+    return { stdout: `${controllerImageId}\n` };
   }
-  if (argv[0] === 'bash' && argv[1]?.endsWith('/build-preparation-builder.sh')) {
-    return { stdout: `${builderContentImage}\n` };
+  if (lastArgument(argv) === computeBuildImage) {
+    return { stdout: `${computeImageId}\n` };
   }
-  if (argv[0] === 'docker' && argv[1] === 'network' && argv[2] === 'inspect') {
-    return {
-      code: 1,
-      stderr: `Error response from daemon: network ${argv.at(-1) ?? ''} not found`,
-    };
+  return { stdout: `${imageId}\n` };
+};
+
+// The push tool writes the pushed manifest digest to stdout.
+const pushReply = (argv: string[]): Reply => {
+  const destination = lastArgument(argv);
+  if (destination.includes(computeImageRepository)) {
+    return { stdout: `${computeDigest}\n` };
   }
-  if (argv[0] === 'docker' && argv[1] === 'image' && argv[2] === 'inspect') {
-    if (argv.at(-1) === controllerBuildImage) {
-      return { stdout: `${controllerImageId}\n` };
+  if (destination.includes(preparationBuilderRepository)) {
+    return { stdout: `${builderDigest}\n` };
+  }
+  return { stdout: `${controllerDigest}\n` };
+};
+
+const kubectlReply = (argv: string[]): Reply => {
+  // The registry PKI checks for the namespace before its apply; answer that
+  // lookup honestly and keep the admin line for the exec step. No connection
+  // keys Secret exists unless a test seeds one.
+  if (argv.includes('get') && (argv.includes('namespace') || argv.includes('secret'))) {
+    return { stdout: '' };
+  }
+  return { stdout: `${adminLine}\n` };
+};
+
+const defaultRules: Rule[] = [
+  (argv) =>
+    argv.join(' ') === 'docker info --format {{.MemTotal}}'
+      ? { stdout: `${String(memory)}\n` }
+      : undefined,
+  (argv) =>
+    argv[0] === 'bash' && argv[1]?.endsWith('/build-preparation-builder.sh')
+      ? { stdout: `${builderContentImage}\n` }
+      : undefined,
+  (argv) =>
+    dockerVerb(argv, 'network', 'inspect')
+      ? { code: 1, stderr: `Error response from daemon: network ${lastArgument(argv)} not found` }
+      : undefined,
+  (argv) => (dockerVerb(argv, 'image', 'inspect') ? imageInspectReply(argv) : undefined),
+  (argv, calls) =>
+    dockerVerb(argv, 'inspect')
+      ? argv[3] === registrySnapshotFormat
+        ? registrySnapshot(registryId, registryCreateBinds(calls))
+        : absentContainer(argv)
+      : undefined,
+  (argv) => {
+    const listing = nodeImageListing(argv);
+    return listing === undefined ? undefined : { stdout: listing };
+  },
+  (argv) =>
+    argv.includes(k3dImage) && argv.includes('kubeconfig') ? { stdout: kubeconfig } : undefined,
+  (argv) => (argv.includes(pushToolImage) ? pushReply(argv) : undefined),
+  (argv) => (argv.includes(kubectlImage) ? kubectlReply(argv) : undefined),
+];
+
+export const defaultRespond = (argv: string[], calls: string[][] = []): Reply => {
+  for (const rule of defaultRules) {
+    const reply = rule(argv, calls);
+    if (reply !== undefined) {
+      return reply;
     }
-    if (argv.at(-1) === computeBuildImage) {
-      return { stdout: `${computeImageId}\n` };
-    }
-    return { stdout: `${imageId}\n` };
-  }
-  if (argv[0] === 'docker' && argv[1] === 'inspect') {
-    return argv[3] === registrySnapshotFormat
-      ? registrySnapshot(registryId, registryCreateBinds(calls))
-      : absentContainer(argv);
-  }
-  const listing = nodeImageListing(argv);
-  if (listing !== undefined) {
-    return { stdout: listing };
-  }
-  if (argv.includes(k3dImage) && argv.includes('kubeconfig')) {
-    return { stdout: kubeconfig };
-  }
-  if (argv.includes(pushToolImage)) {
-    // The push tool writes the pushed manifest digest to stdout.
-    const destination = argv.at(-1) ?? '';
-    if (destination.includes(computeImageRepository)) {
-      return { stdout: `${computeDigest}\n` };
-    }
-    if (destination.includes(preparationBuilderRepository)) {
-      return { stdout: `${builderDigest}\n` };
-    }
-    return { stdout: `${controllerDigest}\n` };
-  }
-  if (argv.includes(kubectlImage)) {
-    // The registry PKI checks for the namespace before its apply; answer that
-    // lookup honestly and keep the admin line for the exec step.
-    if (argv.includes('get') && argv.includes('namespace')) {
-      return { stdout: '' };
-    }
-    // No connection keys Secret exists unless a test seeds one.
-    if (argv.includes('get') && argv.includes('secret')) {
-      return { stdout: '' };
-    }
-    return { stdout: `${adminLine}\n` };
   }
   return {};
 };
@@ -220,25 +231,30 @@ const storedConnectionSecret = {
   })}\n`,
 };
 
+const dockerInspectReply = (argv: string[]): Reply => {
+  if (argv[3] === '{{.Id}}') {
+    return { stdout: registryId };
+  }
+  return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'malm-cli' };
+};
+
+export const kubectlGets = (argv: string[], noun: string) =>
+  argv.includes(kubectlImage) && argv.includes('get') && argv.includes(noun);
+
 /** A started local server: both containers exist and the server carries our label. */
-export const runningServer = (argv: string[]) => {
-  if (argv[0] === 'docker' && argv[1] === 'network' && argv[2] === 'inspect') {
+export const runningServer = (argv: string[]): Reply => {
+  if (dockerVerb(argv, 'network', 'inspect')) {
     return { stdout: 'k3d|0' };
   }
-  if (argv[0] === 'docker' && argv[1] === 'inspect') {
-    if (argv[3] === '{{.Id}}') {
-      return { stdout: registryId };
-    }
-    return argv[3]?.startsWith('{{.State.Status}}')
-      ? { stdout: 'running' }
-      : { stdout: 'malm-cli' };
+  if (dockerVerb(argv, 'inspect')) {
+    return dockerInspectReply(argv);
   }
   // A recorded cluster already has the namespace the PKI is applied into, and
   // the connection keys Secret a previous run created.
-  if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('namespace')) {
+  if (kubectlGets(argv, 'namespace')) {
     return { stdout: 'namespace/malm\n' };
   }
-  if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('secret')) {
+  if (kubectlGets(argv, 'secret')) {
     return storedConnectionSecret;
   }
   return defaultRespond(argv);
@@ -261,16 +277,19 @@ const createSource = async (root: string): Promise<string> => {
   return directory;
 };
 
-export const seedState = async (
+type SeedAdmin = { email: string; name: string; org: string; slug?: string };
+
+export const seedState = async ({
   port = 3100,
-  status: 'in_progress' | 'ready' = 'ready',
-  admin: { email: string; name: string; org: string; slug?: string } | null = {
-    email: 'admin@example.com',
-    name: 'Ada Admin',
-    org: 'Acme',
-  },
-  imageTag: string | null = contentTag,
-) => {
+  status = 'ready',
+  admin = { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
+  imageTag = contentTag,
+}: {
+  port?: number;
+  status?: 'in_progress' | 'ready';
+  admin?: SeedAdmin | null;
+  imageTag?: string | null;
+} = {}) => {
   await mkdir(dirname(serverStatePath()), { recursive: true, mode: 0o700 });
   await writeFile(
     serverStatePath(),
@@ -300,101 +319,6 @@ export const seedKubeconfig = async () => {
   await writeFile(serverKubeconfigPath(), kubeconfig, { mode: 0o600 });
 };
 
-export const k3dCommand = (args: string[], socket = dockerSocket, mounts: string[] = []) => [
-  'docker',
-  'run',
-  '--rm',
-  '--volume',
-  `${socket}:/var/run/docker.sock`,
-  ...mounts.flatMap((mount) => ['--volume', mount]),
-  k3dImage,
-  ...args,
-];
-
-/** The PKI files this run's registry create and cluster create mount. */
-export const pkiPaths = () => registryPkiPaths();
-
-/**
- * The registry's own config and server certificate. The CA key, the push
- * certificate and the pull certificate are never part of these arguments.
- */
-const registryCreateArgs = () => [
-  'registry',
-  'create',
-  'malm-registry',
-  '--port',
-  '127.0.0.1:5001',
-  '--volume',
-  `${pkiPaths().config}:/etc/docker/registry/config.yml:ro`,
-  '--volume',
-  `${pkiPaths().ca}:/certs/ca.crt:ro`,
-  '--volume',
-  `${pkiPaths().certificate}:/certs/registry.crt:ro`,
-  '--volume',
-  `${pkiPaths().key}:/certs/registry.key:ro`,
-];
-
-export const registryCreate = (socket = dockerSocket) => {
-  const marker: unknown = expect.stringMatching(/:\/malm-registry-create-[\da-f-]{36}:ro$/u);
-  return [...k3dCommand(registryCreateArgs(), socket), '--volume', marker];
-};
-
-/** The CA and pull certificate every node needs, and nothing else. */
-const nodeRegistryVolumes = () => [
-  `${pkiPaths().ca}:/etc/malm-registry/ca.crt:ro@server:0;agent:0;agent:1`,
-  `${pkiPaths().pullCertificate}:/etc/malm-registry/pull.crt:ro@server:0;agent:0;agent:1`,
-  `${pkiPaths().pullKey}:/etc/malm-registry/pull.key:ro@server:0;agent:0;agent:1`,
-];
-
-const clusterCreateArgs = () => [
-  'cluster',
-  'create',
-  'malm',
-  '--agents',
-  '2',
-  '--no-lb',
-  '--subnet',
-  'auto',
-  '--kubeconfig-update-default=false',
-  '--wait',
-  '--api-port',
-  '127.0.0.1:6445',
-  '--port',
-  '127.0.0.1:3100:31300@server:0:direct',
-  '--registry-config',
-  '/registries.yaml',
-  '--registry-use',
-  'k3d-malm-registry:5000',
-  ...nodeRegistryVolumes().flatMap((mount) => ['--volume', mount]),
-  '--runtime-label',
-  'malm.io/owner=malm-cli@server:0;agent:0;agent:1',
-  '--image',
-  k3sImage,
-  '--k3s-arg',
-  '--disable=traefik,metrics-server,servicelb@server:0',
-  '--k3s-arg',
-  '--tls-san=k3d-malm-server-0@server:0',
-  '--k3s-node-label',
-  'malm.io/compute=true@agent:0',
-  '--k3s-node-label',
-  'malm.io/trial-profile=split-v1@agent:0',
-  '--k3s-node-label',
-  'malm.io/child-pids=192@agent:0',
-  '--k3s-arg',
-  '--node-taint=malm.io/child-pids=192:NoSchedule@agent:0',
-  '--k3s-arg',
-  '--kubelet-arg=pod-max-pids=192@agent:0',
-  '--k3s-node-label',
-  'malm.io/child-pids=128@agent:1',
-  '--k3s-arg',
-  '--node-taint=malm.io/child-pids=128:NoSchedule@agent:1',
-  '--k3s-arg',
-  '--kubelet-arg=pod-max-pids=128@agent:1',
-];
-
-export const clusterCreate = () =>
-  k3dCommand(clusterCreateArgs(), dockerSocket, [`${pkiPaths().registries}:/registries.yaml:ro`]);
-
 /** The controller image script the CLI runs from the checkout. */
 export const controllerBuildCommand = (directory: string) => [
   'bash',
@@ -418,38 +342,6 @@ export const computeBuildCommand = (directory: string) => [
   computeBuildImage,
   join(directory, '.local/eval-artifact'),
 ];
-
-export const imageArchive = (name: string) => join(serverDirectory(), 'images', `${name}.tar`);
-
-/** One mTLS push from a saved archive; only mounts carry the certificate paths. */
-export const pushCommand = (archive: string, reference: string) => {
-  const paths = pkiPaths();
-  return [
-    'docker',
-    'run',
-    '--rm',
-    '--network',
-    'k3d-malm',
-    '--volume',
-    `${archive}:/image.tar:ro`,
-    '--volume',
-    `${paths.ca}:/etc/malm-push/ca.crt:ro`,
-    '--volume',
-    `${paths.pushCertificate}:/etc/malm-push/client.cert:ro`,
-    '--volume',
-    `${paths.pushKey}:/etc/malm-push/client.key:ro`,
-    pushToolImage,
-    'copy',
-    '--quiet',
-    '--dest-cert-dir',
-    '/etc/malm-push',
-    '--dest-tls-verify=true',
-    '--digestfile',
-    '/dev/stdout',
-    'docker-archive:/image.tar',
-    `docker://${localRegistryAddress}/${reference}`,
-  ];
-};
 
 export const helmCommand = () => [
   'docker',
@@ -501,117 +393,6 @@ export const helmCommand = () => [
   '10m',
 ];
 
-export const kubectlBase = (namespace = 'malm') => [
-  'docker',
-  'run',
-  '--rm',
-  '--network',
-  'k3d-malm',
-  '--volume',
-  `${serverKubeconfigPath()}:/kubeconfig:ro`,
-  kubectlImage,
-  '--kubeconfig',
-  '/kubeconfig',
-  '--context',
-  'k3d-malm',
-  '--namespace',
-  namespace,
-];
-
-/** The same base with kubectl's stdin attached, for a manifest piped in. */
-export const kubectlStdinBase = (namespace = 'malm') => {
-  const base = kubectlBase(namespace);
-  return [...base.slice(0, 3), '-i', ...base.slice(3)];
-};
-
-/** Logs run with `--init` and a deterministic name so a leaked container is findable. */
-export const logsKubectlBase = (namespace = 'malm') => [
-  'docker',
-  'run',
-  '--rm',
-  '--init',
-  '--name',
-  `malm-logs-${String(process.pid)}`,
-  '--network',
-  'k3d-malm',
-  '--volume',
-  `${serverKubeconfigPath()}:/kubeconfig:ro`,
-  kubectlImage,
-  '--kubeconfig',
-  '/kubeconfig',
-  '--context',
-  'k3d-malm',
-  '--namespace',
-  namespace,
-];
-
-export const helmBase = () => [
-  'docker',
-  'run',
-  '--rm',
-  '--network',
-  'k3d-malm',
-  '--volume',
-  `${serverKubeconfigPath()}:/kubeconfig:ro`,
-  helmImage,
-  '--kubeconfig',
-  '/kubeconfig',
-  '--kube-context',
-  'k3d-malm',
-];
-
-export const kubectlCommand = () => [
-  ...kubectlBase(),
-  'exec',
-  'deploy/malm-api',
-  '--',
-  'node',
-  'dist/auth/built-in/admin.js',
-  'create-admin',
-  '--email',
-  'admin@example.com',
-  '--name',
-  'Ada Admin',
-  '--org',
-  'Acme',
-];
-
-export const serverInspection = inspectContainer('k3d-malm-server-0');
-export const serverOwnership = inspectContainer(
-  'k3d-malm-server-0',
-  '{{index .Config.Labels "malm.io/owner"}}',
-);
-export const agentInspection = inspectContainer('k3d-malm-agent-0');
-export const agentOwnership = inspectContainer(
-  'k3d-malm-agent-0',
-  '{{index .Config.Labels "malm.io/owner"}}',
-);
-export const preparationAgentInspection = inspectContainer('k3d-malm-agent-1');
-export const preparationAgentOwnership = inspectContainer(
-  'k3d-malm-agent-1',
-  '{{index .Config.Labels "malm.io/owner"}}',
-);
-export const ownedNodeInspections = [
-  serverInspection,
-  serverOwnership,
-  agentInspection,
-  agentOwnership,
-  preparationAgentInspection,
-  preparationAgentOwnership,
-];
-export const registryInspection = inspectContainer('k3d-malm-registry', '{{.Id}}');
-export const networkInspection = [
-  'docker',
-  'network',
-  'inspect',
-  '--format',
-  '{{with .Labels}}{{index . "app"}}{{end}}|{{len .Containers}}',
-  'k3d-malm',
-];
-export const networkRemoval = ['docker', 'network', 'rm', 'k3d-malm'];
-export const networkSnapshot = (app: string, containers: number) => ({
-  stdout: `${app}|${String(containers)}`,
-});
 /** Registers the per-test home, environment and mock reset the server suites share. */
 export const useServerEnvironment = () => {
   beforeEach(async () => {
