@@ -159,7 +159,8 @@ const registerLogs = (server: Command): void => {
     .option('--follow', 'Keep streaming new lines')
     .action(
       async (target: string, id: string | undefined, raw: { tail?: string; follow?: boolean }) => {
-        await serverLogs(logTarget(target), id, {
+        await serverLogs(logTarget(target), {
+          id,
           tail: raw.tail ?? 200,
           follow: raw.follow === true,
         });

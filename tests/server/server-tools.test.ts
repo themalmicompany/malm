@@ -28,6 +28,41 @@ vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
   listCredentialProfiles: boundary.list,
 }));
 
+const kubectlGetReplies: Array<[string, string]> = [
+  [
+    'deployment',
+    JSON.stringify({
+      spec: {
+        template: {
+          spec: {
+            containers: [
+              {
+                env: [
+                  { name: 'CONTROLLER_NAMESPACE', value: 'malm-trials' },
+                  { name: 'CONTROLLER_REHEARSAL', value: '0' },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    }),
+  ],
+  ['pods', JSON.stringify({ items: [{ metadata: { name: `runtime-${'a'.repeat(32)}` } }] })],
+  ['nodes', JSON.stringify({ items: [] })],
+  ['secret', ''],
+];
+
+const kubectlStdout = (argv: string[]): string => {
+  if (argv.some((arg) => arg.startsWith('jsonpath='))) {
+    return `${apiImageRepository}:${contentTag}`;
+  }
+  const reply = argv.includes('get')
+    ? kubectlGetReplies.find(([kind]) => argv.includes(kind))
+    : undefined;
+  return reply ? reply[1] : `${adminLine}\n`;
+};
+
 useServerEnvironment();
 
 describe('server tool context', () => {
@@ -45,52 +80,14 @@ describe('server tool context', () => {
           response({ stdout: JSON.stringify([{ name: 'malm', revision: 1, status: 'deployed' }]) }),
         );
       }
-      if (argv.includes(kubectlImage) && argv.some((arg) => arg.startsWith('jsonpath='))) {
-        return Promise.resolve(response({ stdout: `${apiImageRepository}:${contentTag}` }));
-      }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
-        return Promise.resolve(
-          response({
-            stdout: JSON.stringify({
-              spec: {
-                template: {
-                  spec: {
-                    containers: [
-                      {
-                        env: [
-                          { name: 'CONTROLLER_NAMESPACE', value: 'malm-trials' },
-                          { name: 'CONTROLLER_REHEARSAL', value: '0' },
-                        ],
-                      },
-                    ],
-                  },
-                },
-              },
-            }),
-          }),
-        );
-      }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
-        return Promise.resolve(
-          response({
-            stdout: JSON.stringify({
-              items: [{ metadata: { name: `runtime-${'a'.repeat(32)}` } }],
-            }),
-          }),
-        );
-      }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('secret')) {
-        return Promise.resolve(response({ stdout: '' }));
-      }
       if (argv.includes(kubectlImage)) {
-        return Promise.resolve(response({ stdout: `${adminLine}\n` }));
+        return Promise.resolve(response({ stdout: kubectlStdout(argv) }));
       }
       return Promise.resolve(response(defaultRespond(argv)));
     };
     await serverStatus({ run, probe: () => Promise.resolve(200) });
     await serverLogs(
       'api',
-      undefined,
       {},
       {
         run,
@@ -102,8 +99,7 @@ describe('server tool context', () => {
     );
     await serverLogs(
       'trial',
-      'a'.repeat(32),
-      {},
+      { id: 'a'.repeat(32) },
       {
         run,
         stream: (argv) => {

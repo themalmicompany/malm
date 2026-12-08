@@ -18,8 +18,8 @@ const commandEcho = /^Command failed \(exit \d+\): /u;
 /** Keep one bounded, control-free line so recorded driver text cannot forge a log line. */
 const controlStripped = (value: string): string =>
   value
-    .replace(/\p{Cc}+/gu, ' ')
-    .replace(/\s+/gu, ' ')
+    .replaceAll(/\p{Cc}+/gu, ' ')
+    .replaceAll(/\s+/gu, ' ')
     .trim();
 
 /**
@@ -40,6 +40,39 @@ const boundedDiagnostic = (message: string, redact: (value: string) => string): 
   return detail.length > maximumMessage ? detail.slice(-maximumMessage) : detail;
 };
 
+type Redact = (value: string) => string;
+type HarborException = ReturnType<typeof harborExceptionSchema.parse>;
+
+/** Claude reports a provider rejection only as a status inside its result stream. */
+const authRejectionCause = (
+  exception: HarborException,
+  redact: Redact,
+): ControllerFailureCause | undefined => {
+  const rejected = authRejection.exec(redact(exception.exception_message ?? ''))?.[1];
+  if (!rejected) {
+    return undefined;
+  }
+  return {
+    code: rejected === '401' ? 'MODEL_PROVIDER_AUTH_REJECTED' : 'MODEL_PROVIDER_PERMISSION_DENIED',
+    message: `The model provider rejected the trial's credentials (HTTP ${rejected}).`,
+    next: authNext,
+  };
+};
+
+const taskExceptionCause = (exception: HarborException, redact: Redact): ControllerFailureCause => {
+  const type = controlStripped(redact(exception.exception_type));
+  const detail = boundedDiagnostic(exception.exception_message ?? '', redact);
+  const prefix = type ? `${type}: ` : '';
+  // Reserve the type so a long diagnostic never pushes it out of the bound.
+  const available = Math.max(0, maximumMessage - prefix.length);
+  const tail = detail.length > available ? detail.slice(-available) : detail;
+  return {
+    code: 'TRIAL_TASK_EXECUTION_FAILED',
+    message: `${prefix}${tail}`.trim() || type || 'The trial ended failed without a usable cause.',
+    next,
+  };
+};
+
 /**
  * The task handoff retains the exception that ended the task step. A task
  * exception names its type and message; a failure raised outside the task step
@@ -50,31 +83,10 @@ export const trialExecutionFailureCause = (input: {
   reason?: string | undefined;
   secrets?: readonly string[];
 }): ControllerFailureCause => {
-  const redact = (value: string) => redactSecrets(value, input.secrets ?? []);
+  const redact: Redact = (value) => redactSecrets(value, input.secrets ?? []);
   const exception = harborExceptionSchema.safeParse(input.exception);
   if (exception.success) {
-    // Claude reports a provider rejection only as a status inside its result stream.
-    const rejected = authRejection.exec(redact(exception.data.exception_message ?? ''))?.[1];
-    if (rejected) {
-      return {
-        code:
-          rejected === '401' ? 'MODEL_PROVIDER_AUTH_REJECTED' : 'MODEL_PROVIDER_PERMISSION_DENIED',
-        message: `The model provider rejected the trial's credentials (HTTP ${rejected}).`,
-        next: authNext,
-      };
-    }
-    const type = controlStripped(redact(exception.data.exception_type));
-    const detail = boundedDiagnostic(exception.data.exception_message ?? '', redact);
-    const prefix = type ? `${type}: ` : '';
-    // Reserve the type so a long diagnostic never pushes it out of the bound.
-    const available = Math.max(0, maximumMessage - prefix.length);
-    const tail = detail.length > available ? detail.slice(-available) : detail;
-    return {
-      code: 'TRIAL_TASK_EXECUTION_FAILED',
-      message:
-        `${prefix}${tail}`.trim() || type || 'The trial ended failed without a usable cause.',
-      next,
-    };
+    return authRejectionCause(exception.data, redact) ?? taskExceptionCause(exception.data, redact);
   }
   const reason = boundedDiagnostic(input.reason ?? '', redact);
   return {
@@ -89,12 +101,17 @@ export const trialExecutionFailureCause = (input: {
  * handoff still names the trial's own reason, so a failed attempt never keeps a
  * null cause.
  */
-export const readTrialExecutionFailure = async (
-  read: (path: string) => Promise<Buffer | null>,
-  trial: TrialRecord,
-  harbor: string,
-  secrets: readonly string[] = [],
-): Promise<ControllerFailureCause | undefined> => {
+export const readTrialExecutionFailure = async ({
+  read,
+  trial,
+  harbor,
+  secrets = [],
+}: {
+  read: (path: string) => Promise<Buffer | null>;
+  trial: TrialRecord;
+  harbor: string;
+  secrets?: readonly string[];
+}): Promise<ControllerFailureCause | undefined> => {
   if (trial.status !== 'failed') {
     return undefined;
   }

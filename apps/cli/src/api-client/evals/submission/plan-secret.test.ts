@@ -87,6 +87,19 @@ test('the Secret manifest carries the token only in data', () => {
   expect(planSecretName(executionId)).toStrictEqual(`malm-plan-${executionId}`);
 });
 
+/** The `oauth-token` value of the Secret manifest sent on stdin. */
+const manifestToken = (input: string): unknown => {
+  const body: unknown = JSON.parse(input);
+  if (typeof body !== 'object' || body === null || !('data' in body)) {
+    throw new Error('Expected a Secret manifest body.');
+  }
+  const data = body.data;
+  if (typeof data !== 'object' || data === null || !('oauth-token' in data)) {
+    throw new Error('Expected an oauth-token data key.');
+  }
+  return data['oauth-token'];
+};
+
 test('creating a Secret sends the token over stdin, never argv', async () => {
   const { calls, run } = runner();
   await createPlanSecret({
@@ -99,15 +112,7 @@ test('creating a Secret sends the token over stdin, never argv', async () => {
   });
   expect(calls).toHaveLength(1);
   expect(JSON.stringify(calls[0]?.argv)).not.toContain(token);
-  const body: unknown = JSON.parse(calls[0]?.input ?? '');
-  if (typeof body !== 'object' || body === null || !('data' in body)) {
-    throw new Error('Expected a Secret manifest body.');
-  }
-  const data = body.data;
-  if (typeof data !== 'object' || data === null || !('oauth-token' in data)) {
-    throw new Error('Expected an oauth-token data key.');
-  }
-  expect(data['oauth-token']).toStrictEqual(Buffer.from(token).toString('base64'));
+  expect(manifestToken(calls[0]?.input ?? '')).toStrictEqual(Buffer.from(token).toString('base64'));
   // `-i` attaches stdin and `create` (never `apply`) keeps the token out of the
   // last-applied annotation; an existing Secret fails instead of overwriting.
   expect(calls[0]?.argv).toContain('-i');
@@ -148,12 +153,12 @@ test('an execution without a recorded plan Secret touches no cluster', async () 
 test('server teardown sweeps labelled plan Secrets from the trial namespace', async () => {
   const { calls, run } = runner();
   // A k3d server sweeps plan Secrets when its record owns a model gateway install.
-  await deleteOwnedSecrets(
+  await deleteOwnedSecrets({
     run,
     target,
-    { ...serverState(), model_config_secret_created: true },
-    [],
-  );
+    state: { ...serverState(), model_config_secret_created: true },
+    warnings: [],
+  });
   const planDelete = calls.find((call) => call.argv.includes('--selector'));
   expect(planDelete).toBeDefined();
   expect(planDelete?.argv).toContain('malm-trials');

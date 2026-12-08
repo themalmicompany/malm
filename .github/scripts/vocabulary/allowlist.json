@@ -160,11 +160,17 @@
     "judge": 3,
     "judge-type": 2
   },
-  "apps/api/src/evals/executions/controller/runtime/child-pod.test.ts": {
-    "judge": 5
-  },
-  "apps/api/src/evals/executions/controller/runtime/child-pod.ts": {
+  "apps/api/src/evals/executions/controller/runtime/child-pod-names.ts": {
     "judge": 2
+  },
+  "apps/api/src/evals/executions/controller/runtime/child-pod-online.fixture.ts": {
+    "judge": 1
+  },
+  "apps/api/src/evals/executions/controller/runtime/child-pod.manifests.test.ts": {
+    "judge": 3
+  },
+  "apps/api/src/evals/executions/controller/runtime/child-pod.online.test.ts": {
+    "judge": 1
   },
   "apps/api/src/evals/executions/controller/runtime/child.schema.ts": {
     "judge": 1
@@ -188,14 +194,55 @@
     "coding-agent": 1,
     "runs-path": 1
   },
-  "apps/api/src/evals/executions/controller/saved/main.test.ts": {
+  "apps/api/src/evals/executions/controller/saved/failure.ts": {
+    "judge": 1,
+    "judge-type": 2
+  },
+  "apps/api/src/evals/executions/controller/saved/grading-flow.fixture.ts": {
+    "judge": 5
+  },
+  "apps/api/src/evals/executions/controller/saved/grading-guards.test.ts": {
+    "judge": 4
+  },
+  "apps/api/src/evals/executions/controller/saved/grading-host.fixture.ts": {
+    "judge": 1
+  },
+  "apps/api/src/evals/executions/controller/saved/grading-launch.test.ts": {
     "coding-agent": 1,
     "judge": 4
   },
+  "apps/api/src/evals/executions/controller/saved/grading-mocks.fixture.ts": {
+    "judge": 1,
+    "judge-type": 3
+  },
+  "apps/api/src/evals/executions/controller/saved/grading-recovery.test.ts": {
+    "judge": 14
+  },
+  "apps/api/src/evals/executions/controller/saved/launch.ts": {
+    "judge": 2,
+    "judge-type": 2
+  },
+  "apps/api/src/evals/executions/controller/saved/main.test.ts": {
+    "judge": 3
+  },
   "apps/api/src/evals/executions/controller/saved/main.ts": {
+    "judge": 5,
+    "judge-type": 2
+  },
+  "apps/api/src/evals/executions/controller/saved/publish.ts": {
+    "judge": 4
+  },
+  "apps/api/src/evals/executions/controller/saved/recovery.ts": {
+    "judge": 2,
+    "judge-type": 2
+  },
+  "apps/api/src/evals/executions/controller/saved/reviewer-plan.ts": {
     "coding-agent": 1,
-    "judge": 26,
-    "judge-type": 7
+    "judge": 1
+  },
+  "apps/api/src/evals/executions/controller/saved/saved.fixture.ts": {
+    "coding-agent": 1,
+    "judge": 1
   },
   "apps/api/src/evals/executions/controller/work.ts": {
     "coding-agent": 2
@@ -226,6 +273,9 @@
   },
   "apps/api/src/evals/executions/saved/accept.reads.ts": {
     "judge": 4
+  },
+  "apps/api/src/evals/executions/saved/accept.plan.test.ts": {
+    "coding-agent": 1
   },
   "apps/api/src/evals/executions/saved/accept.test.ts": {
     "coding-agent": 6
@@ -344,10 +394,16 @@
   "apps/cli/src/server/image-build.test.ts": {
     "run-id": 6
   },
-  "apps/cli/src/server/lifecycle.ts": {
-    "helm": 8
+  "apps/cli/src/server/lifecycle/install/bootstrap.ts": {
+    "helm": 4
   },
-  "apps/cli/src/server/operations.ts": {
+  "apps/cli/src/server/lifecycle/names.ts": {
+    "helm": 1
+  },
+  "apps/cli/src/server/lifecycle/tools.ts": {
+    "helm": 3
+  },
+  "apps/cli/src/server/reset-teardown.ts": {
     "helm": 1
   },
   "apps/evals/build.ts": {
@@ -846,18 +902,29 @@
   "apps/evals/src/storage/review/state-reference.schema.ts": {
     "judge": 1
   },
+  "apps/evals/src/supervision/capture/attempt.ts": {
+    "coding-agent": 2,
+    "judge": 1
+  },
   "apps/evals/src/supervision/capture/closure.ts": {
     "judge": 10,
     "judge-type": 2
   },
-  "apps/evals/src/supervision/capture/collect.ts": {
-    "coding-agent": 5,
-    "judge": 1,
-    "runs-path": 2
+  "apps/evals/src/supervision/capture/collect.fixture.ts": {
+    "runs-path": 1
+  },
+  "apps/evals/src/supervision/capture/execution-record.ts": {
+    "coding-agent": 2
   },
   "apps/evals/src/supervision/capture/minimum/recovery.ts": {
     "judge": 3,
     "runs-identifier": 2
+  },
+  "apps/evals/src/supervision/capture/result-revision.ts": {
+    "coding-agent": 1
+  },
+  "apps/evals/src/supervision/capture/scope.ts": {
+    "runs-path": 2
   },
   "docs/site/docs.json": {
     "coding-agent": 1
@@ -1066,8 +1133,11 @@
     "judge": 3
   },
   "tests/kubernetes/controller-saved-review.integration.test.ts": {
+    "judge": 1
+  },
+  "tests/kubernetes/controller-saved-review.seed.fixture.ts": {
     "coding-agent": 4,
-    "judge": 7,
+    "judge": 6,
     "judge-type": 2
   },
   "tests/kubernetes/downloads.integration.test.ts": {

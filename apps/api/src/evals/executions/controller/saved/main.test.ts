@@ -1,13 +1,22 @@
 import { afterAll, beforeEach, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../../../database/connection.ts';
-import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
 import { createObjectStore } from '@malm/object-storage';
+import { controllerExecutionActionSchema } from '@malm/eval-contracts';
 import {
-  controllerExecutionActionSchema,
-  controllerSavedIdentity,
-  controllerTrialCheckpointSchema,
-} from '@malm/eval-contracts';
-import { executionControllerConfigSchema } from '../config.schema.ts';
+  action,
+  captured,
+  config,
+  gradeId,
+  queuedTrial,
+  queuedTrialId,
+  savedWork,
+  scope,
+  serialAction,
+  trialId,
+  trialUnit,
+  unit,
+} from './saved.fixture.ts';
+import type { stageControllerSavedFiles } from './files.ts';
 
 const host = vi.hoisted(() => ({
   readControllerSavedWork: vi.fn(),
@@ -16,7 +25,7 @@ const host = vi.hoisted(() => ({
   childHostProof: vi.fn(),
   optionalControllerFact: vi.fn(),
   saveControllerFact: vi.fn(),
-  stageControllerSavedFiles: vi.fn(),
+  stageControllerSavedFiles: vi.fn<typeof stageControllerSavedFiles>(),
   readControllerSavedMetadata: vi.fn(),
   grantControllerSavedGrade: vi.fn(),
   stageControllerObservation: vi.fn(),
@@ -90,141 +99,12 @@ import { runtimeHost } from '../runtime-host.fixture.ts';
 import { ControllerOperationError } from '../diagnostics.ts';
 import type * as DiagnosticsModule from '../diagnostics.ts';
 
-const config = executionControllerConfigSchema.parse({
-  CONTROLLER_STATE_DIRECTORY: '/controller',
-  CONTROLLER_ID: '60000000-0000-4000-8000-000000000001',
-  CONTROLLER_DATABASE_URL: 'postgresql://malm_controller:fixture@127.0.0.1:1/malm',
-  CONTROLLER_RUNTIME_DIRECTORY: '/controller/runtime',
-  CONTROLLER_RUNTIME_SHA256: 'a'.repeat(64),
-  CONTROLLER_PYTHON: '/usr/bin/python3',
-  CONTROLLER_COMPUTE_IMAGE: 'malm-registry:5000/malm/eval/compute@sha256:' + 'b'.repeat(64),
-  CONTROLLER_KUBE_API_EGRESS: ['172.18.0.0/16:6443'],
-  CONTROLLER_KUBECONFIG: '/private/kubeconfig',
-  CONTROLLER_CHILD_KUBECONFIG: '/private/child-kubeconfig',
-  CONTROLLER_CHILD_HOME: '/private/home',
-  CONTROLLER_REHEARSAL: '1',
-  CONTROLLER_REHEARSAL_INPUTS: '/private/inputs',
-  CONTROLLER_REHEARSAL_MODEL_URL: 'http://10.68.0.2:8080/',
-  CONTROLLER_REHEARSAL_MODEL_KEY: 'fixture-model-password',
-  CONTROLLER_ADMISSION_ENABLED: '0',
-  S3_ENDPOINT: 'http://127.0.0.1:8333',
-  S3_REGION: 'test',
-  S3_BUCKET: 'test',
-  S3_ACCESS_KEY_ID: 'fixture-access-key',
-  S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
-});
 const pool = openDatabase(config.CONTROLLER_DATABASE_URL);
 const store = createObjectStore({
   endpoint: config.S3_ENDPOINT,
   region: config.S3_REGION,
   accessKeyId: config.S3_ACCESS_KEY_ID,
   secretAccessKey: config.S3_SECRET_ACCESS_KEY,
-});
-
-const scope = {
-  org_id: '10000000-0000-4000-8000-000000000001',
-  evaluation_id: '10000000-0000-4000-8000-000000000002',
-  execution_id: '10000000-0000-4000-8000-000000000003',
-  request_id: '10000000-0000-4000-8000-000000000004',
-  controller_id: '10000000-0000-4000-8000-000000000005',
-  action_revision: 1,
-};
-const action = controllerExecutionActionSchema.parse({
-  protocol: 'controller_execution_action_v1',
-  scope,
-  phase: 'saved',
-  state: 'unknown',
-  artifact_sha256: 'a'.repeat(64),
-  saved: { active: true },
-  resources: {
-    concurrency: 4,
-    cpu_millis: 500,
-    memory_mib: 768,
-    disk_mib: 128,
-    pids: 192,
-    timeout_seconds: 0,
-    model_calls: 0,
-    model_tokens: 0,
-  },
-  lease_expires_at: new Date(Date.now() + 120000).toISOString(),
-});
-const trialId = '10000000-0000-4000-8000-000000000006';
-const { unit } = controllerSavedIdentity(action);
-const trialUnit = unit + '-' + sha256(Buffer.from(trialId)).slice(0, 32);
-/** Concurrency 1 runs every trial under the parent unit, as the saved serial path does. */
-const serialAction = controllerExecutionActionSchema.parse({
-  ...action,
-  resources: { ...action.resources, concurrency: 1 },
-});
-
-const queuedTrialId = 'scenario-0-coding-agent-0-repeat-1';
-const gradeId = '10000000-0000-4000-8000-000000000009';
-const record = `trials/${queuedTrialId}/attempts/1/trial.json`;
-const captured = controllerTrialCheckpointSchema.parse({
-  org_id: scope.org_id,
-  evaluation_id: scope.evaluation_id,
-  execution_id: scope.execution_id,
-  trial_id: queuedTrialId,
-  attempt: 1,
-  request_id: scope.request_id,
-  controller_id: scope.controller_id,
-  controller_epoch: scope.action_revision,
-  owner_epoch: scope.action_revision,
-  protocol: 'trial_capture_v1',
-  schema_version: 1,
-  sequence: 1,
-  status: 'completed',
-  action_revision: scope.action_revision,
-  config_sha256: 'b'.repeat(64),
-  input_sha256: 'c'.repeat(64),
-  preparation_sha256: 'd'.repeat(64),
-  release_hash: action.artifact_sha256,
-  redaction_checked: true,
-  attempts: [
-    {
-      trial_id: queuedTrialId,
-      attempt: 1,
-      status: 'completed',
-      record,
-      grade: null,
-      recovery: { status: 'not_started', envelope: null, missing: [] },
-    },
-  ],
-  files: [
-    { path: 'execution.json', bytes: 10, sha256: 'e'.repeat(64) },
-    { path: record, bytes: 10, sha256: 'f'.repeat(64) },
-  ],
-});
-const capturedBody = canonicalJson(toJsonValue(captured));
-const sourceCheckpoint = {
-  key: 'captures/source.json',
-  bytes: capturedBody.bytes.length,
-  sha256: capturedBody.hash,
-};
-const queuedTrial = {
-  trial_id: queuedTrialId,
-  state: 'queued',
-  reviewer: null,
-  grade_id: gradeId,
-  attempt: 1,
-  created_at: '2026-11-26T09:00:00.000Z',
-  native_checkpoint: sourceCheckpoint,
-  baseline_checkpoint: null,
-};
-const savedWork = (overrides: Record<string, unknown> = {}) => ({
-  config: {
-    scenarios: [{ id: 'scenario-1' }],
-    agents: [{ kind: 'claude' }],
-    settings: { repetitions: 1 },
-  },
-  review_agents: [{ kind: 'claude' }],
-  controller_action: { state: 'running' },
-  trials: [queuedTrial],
-  cancelled: false,
-  organization_live: true,
-  eligible: true,
-  judging: false,
-  ...overrides,
 });
 
 beforeEach(() => {
@@ -238,13 +118,14 @@ beforeEach(() => {
   runtimeHost().seed('/controller/saved', 'directory', { mode: 0o750 });
   host.optionalControllerFact.mockResolvedValue(null);
   host.saveControllerFact.mockResolvedValue(undefined);
-  host.stageControllerSavedFiles.mockImplementation(
-    (_pool: unknown, _store: unknown, _bucket: unknown, _scope: unknown, target: string) => {
-      // Staging writes the target as the controller; sealing hands it to the child.
+  host.stageControllerSavedFiles.mockImplementation(() => {
+    // Staging writes the target as the controller; sealing hands it to the child.
+    const target = host.stageControllerSavedFiles.mock.lastCall?.[4];
+    if (target) {
       runtimeHost().seed(target, 'directory', { mode: 0o700 });
-      return Promise.resolve();
-    },
-  );
+    }
+    return Promise.resolve();
+  });
   host.readControllerSavedMetadata.mockResolvedValue(captured);
   host.grantControllerSavedGrade.mockResolvedValue(true);
   host.stageControllerObservation.mockResolvedValue(undefined);
@@ -277,7 +158,10 @@ test('a parallel cancelled trial with a live child fails before it closes', asyn
   host.childHostProof.mockImplementation(live);
 
   await expect(
-    runControllerSaved(config, pool, store, action, new AbortController().signal, 4),
+    runControllerSaved({ config, pool, store }, action, {
+      signal: new AbortController().signal,
+      concurrency: 4,
+    }),
   ).rejects.toThrow('Runtime descendants remain active');
 
   // The cancelled trial and then the failure path each prove the child stopped.
@@ -308,7 +192,10 @@ test('the verified resume site only confirms the finished trial child', async ()
   host.childHostProof.mockImplementation(live);
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toThrow('Runtime descendants remain active');
 
   expect(host.childHostProof).toHaveBeenNthCalledWith(1, config, unit);
@@ -319,7 +206,10 @@ test('the cancelled queued site only confirms before it closes the trial', async
   host.childHostProof.mockImplementation(live);
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toThrow('Runtime descendants remain active');
 
   expect(host.childHostProof).toHaveBeenNthCalledWith(1, config, unit);
@@ -330,7 +220,10 @@ test('the queued launch site only confirms before staging and granting', async (
   host.childHostProof.mockImplementation(live);
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toThrow('Runtime descendants remain active');
 
   expect(host.childHostProof).toHaveBeenNthCalledWith(1, config, unit);
@@ -347,7 +240,10 @@ test('the post-grade site refuses a child that is still live', async () => {
   });
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toThrow('Runtime descendants remain active');
 
   // The launch site proves the child stopped, the child runs, and the post-grade site
@@ -392,7 +288,10 @@ test('a missing reviewer image ends the trial as failed without a retry', async 
   host.planControllerReviewer.mockRejectedValue(missingImage());
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).resolves.toBeUndefined();
 
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
@@ -416,7 +315,10 @@ test('cancelling during a missing reviewer image settles the trial as cancelled'
   });
   host.planControllerReviewer.mockRejectedValue(missingImage());
 
-  await runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1);
+  await runControllerSaved({ config, pool, store }, serialAction, {
+    signal: new AbortController().signal,
+    concurrency: 1,
+  });
 
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
     pool,
@@ -435,7 +337,10 @@ test('a missing pinned release ends the action as failed without a retry', async
   host.childHostProof.mockResolvedValue(stopProof);
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toMatchObject({ code: 'CONTROLLER_RELEASE_MISSING' });
 
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
@@ -451,7 +356,10 @@ test('cancelling during a missing pinned release settles the action as cancelled
   host.childHostProof.mockResolvedValue(stopProof);
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toMatchObject({ code: 'CONTROLLER_RELEASE_MISSING' });
 
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
@@ -467,7 +375,10 @@ test('a transient release failure still retries without settling', async () => {
   host.pinnedControllerRuntime.mockRejectedValue(new Error('EIO'));
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toThrow('EIO');
 
   expect(host.closeControllerSavedGrade).not.toHaveBeenCalled();
@@ -524,7 +435,10 @@ test('a failed attempt discards a placed reviewer that was never launched', asyn
   host.stageControllerSavedFiles.mockRejectedValue(new Error('non-retryable streaming request'));
 
   await expect(
-    runControllerSaved(config, pool, store, serialAction, new AbortController().signal, 1),
+    runControllerSaved({ config, pool, store }, serialAction, {
+      signal: new AbortController().signal,
+      concurrency: 1,
+    }),
   ).rejects.toThrow('non-retryable streaming request');
 
   expect(host.recoverUnstartedReviewer).toHaveBeenCalledWith(
