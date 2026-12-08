@@ -7,6 +7,7 @@ import {
 } from '../../support/disposable-postgres.fixture.ts';
 import { sql } from 'drizzle-orm';
 import { evaluations as evaluationsTable } from '../../../apps/api/src/evals/database/tables/evaluations.ts';
+import { connections } from '../../../apps/api/src/evals/database/tables/connections.ts';
 import { config } from '../../../apps/evals/src/execution/rerun.fixture.ts';
 import { executionPreviewSchema } from '@malm/eval-contracts';
 import { previewExecution } from '../../../apps/api/src/evals/executions/service.ts';
@@ -192,6 +193,49 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         )
       ).rows,
     ).toStrictEqual([{ count: 1 }]);
+  });
+
+  test('a preview of an eval that uses a connection matches the preview contract', async () => {
+    const connection = id(7);
+    await admin.insert(connections).values({
+      id: connection,
+      org_id: org,
+      name: 'inventory',
+      kind: 'static',
+      auth: { type: 'static', fields: ['token'] },
+      destinations: ['https://example.invalid'],
+      encrypted_token: 'encrypted',
+      key_id: 'key',
+      check_status: 'authorized',
+    });
+    await admin.execute(
+      sql`UPDATE malm.evaluations SET config=${JSON.stringify({
+        ...savedConfig({ repetitions: 1, concurrency: 1 }),
+        env: {
+          MODEL_KEY: { kind: 'env', from_env: 'MODEL_KEY' },
+          INVENTORY_TOKEN: {
+            kind: 'connection',
+            name: 'inventory',
+            field: 'token',
+            id: connection,
+            revision: 1,
+          },
+        },
+      })}::jsonb WHERE id=${evaluation}::uuid`,
+    );
+    const preview = executionPreviewSchema.parse(
+      await tenant((client, organization) =>
+        previewExecution(client, organization, { body: {}, evaluationId: evaluation }),
+      ),
+    );
+    expect(
+      preview.credentials.find((item) => item.reference === 'inventory')?.connection,
+    ).toStrictEqual({
+      name: 'inventory',
+      revision: 1,
+      field: 'token',
+      check_status: 'authorized',
+    });
   });
 
   test.each([3, 8])('concurrency %i is accepted by preview and submission', async (concurrency) => {
