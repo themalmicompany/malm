@@ -48,8 +48,20 @@ const assertOwnedOutcome = (
   }
 };
 
+/** Nesting too deep to validate is an unparsed outcome, like a schema mismatch; members still settle. */
+const decodeRuntimeStdout = (stdout: string): unknown => {
+  try {
+    return parseJson(stdout.trim() || 'null');
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return null;
+    }
+    throw error;
+  }
+};
+
 const readRuntimeOutcome = (session: RuntimeSession, child: ChildExit) => {
-  const decoded: unknown = parseJson(child.stdout.trim() || 'null');
+  const decoded = decodeRuntimeStdout(child.stdout);
   const grouped = session.group ? controllerRuntimeGroupResultSchema.safeParse(decoded) : null;
   const result = grouped ?? controllerRuntimeResultSchema.safeParse(decoded);
   const outcome = result.success ? result.data : null;

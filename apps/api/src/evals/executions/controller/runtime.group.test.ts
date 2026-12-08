@@ -8,6 +8,7 @@ import {
   config,
   configSha,
   declaring,
+  dispatchStarts,
   executionId,
   failed,
   frozen,
@@ -232,6 +233,34 @@ test('a sibling denial leaves an unrequested member uncertain, not a skipped lau
 
   expect(replies.map((reply) => reply.status)).toStrictEqual(['denied']);
   expect(host.markTrialUncertain.mock.calls).toStrictEqual([[pool, declaring]]);
+});
+
+test('runtime stdout nested too deep to validate still settles every member as unknown', async () => {
+  host.runBoundedChild.mockImplementation(async (_config, input) => {
+    await dispatchStarts(input);
+    return { code: 0, stdout: '['.repeat(5000) + ']'.repeat(5000), stderr: '' };
+  });
+
+  await expect(
+    runControllerTrials({
+      config,
+      pool,
+      store,
+      claims: scopes.map((scope) => ({ scope, claimedAt: 0 })),
+      shutdown: new AbortController().signal,
+      waitForPlacement: () => Promise.resolve(),
+      stdio: true,
+    }),
+  ).resolves.toBeUndefined();
+
+  const facts = (name: string) =>
+    host.saveControllerFact.mock.calls.filter(([path]) => path.endsWith(name));
+  expect(facts('runtime-exit.json')).toHaveLength(scopes.length);
+  expect(facts('outcome.json').map(([, fact]) => fact)).toMatchObject([
+    { result: { status: 'unknown' } },
+    { result: { status: 'unknown' } },
+  ]);
+  expect(host.holdTrialFinalization.mock.calls.map((call) => call[3])).toStrictEqual([true, true]);
 });
 
 test('a runtime that closes without requesting a launch names the skipped cause', async () => {
