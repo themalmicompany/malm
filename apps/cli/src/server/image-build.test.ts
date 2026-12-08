@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const scripts = 'apps/api/scripts';
 const builder = `${scripts}/build-local-artifacts.sh`;
@@ -370,11 +370,19 @@ test('a failed export and two builds with the same destination cannot replace a 
   expect(await readdir(checkout)).not.toContain('failed-output');
   expect(await readdir(checkout)).not.toContain('failed-output.building');
 
+  // Start the second build only once the first holds the staging lock (or has already finished).
+  const first = runScript([builder, 'controller', 'complete-output'], 'one');
+  await Promise.race([
+    vi.waitFor(() => stat(join(checkout, 'complete-output.building'))),
+    first.catch(() => undefined),
+  ]);
   const results = await Promise.allSettled([
-    runScript([builder, 'controller', 'complete-output'], 'one'),
+    first,
     runScript([builder, 'controller', 'complete-output'], 'two'),
   ]);
-  expect(results.map(({ status }) => status).sort()).toStrictEqual(['fulfilled', 'rejected']);
+  expect(
+    results.map((result) => (result.status === 'fulfilled' ? 'fulfilled' : String(result.reason))),
+  ).toStrictEqual(['fulfilled', expect.stringContaining('error: ')]);
   expect((await readdir(join(checkout, 'complete-output'))).sort()).toStrictEqual([
     'controller-artifact',
     'eval-artifact',
