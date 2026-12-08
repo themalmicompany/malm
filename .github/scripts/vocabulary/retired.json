@@ -89,5 +89,12 @@
     "id": "review-expectation",
     "pattern": "(?<![A-Za-z0-9])review_expectation(s?)(?![A-Za-z0-9])",
     "replacement": "expectation$1"
+  },
+  {
+    "id": "helm",
+    "pattern": "(?<=(?:^|\\n)[ \\t]*(?![/*])(?:(?!//)[^\\n])*['\"`](?:(?!//)[^'\"`\\n])*)(?<![A-Za-z0-9])Helm(?![A-Za-z0-9])",
+    "replacement": "local server release",
+    "scope": "code",
+    "paths": ["^apps/cli/src/(?!.*\\.(?:test|fixture)\\.ts$)"]
   }
 ]
