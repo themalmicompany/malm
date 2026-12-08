@@ -14,7 +14,6 @@ import {
   generateAdminPassword,
   generateServerAdmin,
 } from '../../apps/cli/src/server/lifecycle/admin.ts';
-import type * as signInModule from '../../apps/cli/src/server/lifecycle/sign-in.ts';
 import { adminPasswordOutputSchema } from './built-in-auth.schema.ts';
 import { adminOutput, expectAdminError } from './built-in-auth.fixture.ts';
 import {
@@ -44,10 +43,7 @@ const secret = 'server-up-admin-integration-secret-32';
 test.skipIf(!dbUrl)(
   'the generated admin is created with its password, rerun keeps it, and the CLI signs in with it',
   async ({ onTestFinished }) => {
-    // The real sign-in, not the setup-file stand-in that mocked-runner suites use.
-    const { signInAsAdmin } = await vi.importActual<typeof signInModule>(
-      '../../apps/cli/src/server/lifecycle/sign-in.ts',
-    );
+    const { signInAsAdmin } = await import('../../apps/cli/src/server/lifecycle/sign-in.ts');
     const home = await mkdtemp(join(tmpdir(), 'malm-server-up-admin-'));
     onTestFinished(() => rm(home, { recursive: true, force: true }));
     vi.stubEnv('MALM_HOME', home);
