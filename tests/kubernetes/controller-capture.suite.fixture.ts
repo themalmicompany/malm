@@ -111,6 +111,7 @@ export const useCaptureSuite = () => {
     host.reclaimed.clear();
     host.vaultDirectory = '';
     host.tamper = undefined;
+    host.evidence = [];
     host.storeFailure = undefined;
     host.releaseCompute.mockReset().mockResolvedValue(null);
     // Stands in for the kubectl export: move the compute spool into controller custody.
@@ -147,7 +148,7 @@ export const useCaptureSuite = () => {
         const spool = host.computeSpool;
         const record = `trials/${collection.identity.trial_id}/attempts/${String(collection.identity.attempt)}/trial.json`;
         const files = [];
-        for (const path of ['execution.json', record]) {
+        for (const path of ['execution.json', record, ...host.evidence]) {
           const source = await readFile(join(host.runDirectory, path));
           const stored =
             host.tamper === path
