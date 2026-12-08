@@ -68,7 +68,7 @@ const signInFrom = async (email: string, password: string, clientIp: string) => 
   }
 };
 
-const lockedResponse = (response: Awaited<ReturnType<typeof post>>) => {
+const lockedResponse = (response: { status: number; body: unknown }) => {
   const body = lockedResponseSchema.parse(response.body);
   return { status: response.status, code: body.code, keys: Object.keys(body).sort() };
 };
@@ -374,23 +374,13 @@ test.skipIf(!dbUrl)('two instances share one database rate-limit counter', async
   try {
     const secondOrigin = await secondServers.publicApi.listen({ host: '127.0.0.1', port: 0 });
     await resetRateLimits();
-    expect((await goodSignIn(user.user.email)).status).toBe(200);
-    expect(
-      (
-        await postTo(secondOrigin, 'sign-in/email', {
-          email: user.user.email,
-          password: 'correct horse battery staple',
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await postTo(secondOrigin, 'sign-in/email', {
-          email: user.user.email,
-          password: 'correct horse battery staple',
-        })
-      ).status,
-    ).toBe(200);
+    const credentials = { email: user.user.email, password: 'correct horse battery staple' };
+    const statuses = [];
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      statuses.push((await post('sign-in/email', credentials)).status);
+      statuses.push((await postTo(secondOrigin, 'sign-in/email', credentials)).status);
+    }
+    expect(statuses).toStrictEqual(Array.from({ length: 30 }, () => 200));
     const limited = await postTo(secondOrigin, 'sign-in/email', {
       email: user.user.email,
       password: 'correct horse battery staple',
@@ -406,6 +396,61 @@ test.skipIf(!dbUrl)('two instances share one database rate-limit counter', async
     await secondAuth.close();
   }
 });
+
+/** Sends one email sign-in through the auth handler from a chosen client address. */
+const signInAt = async (clientIp: string, email: string, password: string) => {
+  const { builtInAuth } = fixture();
+  const response = await builtInAuth.handler(
+    new Request(`${baseUrl}/api/auth/sign-in/email`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: baseUrl, 'x-forwarded-for': clientIp },
+      body: JSON.stringify({ email, password }),
+    }),
+  );
+  return { status: response.status, body: await response.json() };
+};
+
+test.skipIf(!dbUrl)(
+  'one address gets 30 email sign-ins per minute and another address keeps its own budget',
+  async () => {
+    const user = await signUp('rate-budget');
+    const sharedIp = '198.51.100.30';
+    await resetRateLimits();
+    const statuses = [];
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      statuses.push(
+        (await signInAt(sharedIp, user.user.email, 'correct horse battery staple')).status,
+      );
+    }
+    expect(statuses).toStrictEqual(Array.from({ length: 30 }, () => 200));
+    expect(await signInAt(sharedIp, user.user.email, 'correct horse battery staple')).toStrictEqual(
+      { status: 429, body: { message: 'Too many requests. Please try again later.' } },
+    );
+    expect(
+      (await signInAt('198.51.100.31', user.user.email, 'correct horse battery staple')).status,
+    ).toBe(200);
+  },
+);
+
+test.skipIf(!dbUrl)(
+  'five failures from one address lock the email before the rate limit applies',
+  async () => {
+    const user = await signUp('rate-lockout');
+    const clientIp = '198.51.100.40';
+    await resetRateLimits();
+    const statuses = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      statuses.push((await signInAt(clientIp, user.user.email, 'wrong password')).status);
+    }
+    expect(statuses).toStrictEqual([401, 401, 401, 401, 401]);
+    const locked = await signInAt(clientIp, user.user.email, 'correct horse battery staple');
+    expect(lockedResponse(locked)).toStrictEqual({
+      status: 423,
+      code: 'ACCOUNT_LOCKED',
+      keys: ['code', 'message'],
+    });
+  },
+);
 
 test.skipIf(!dbUrl)(
   'a signed-up user cannot create an organization and a same-domain user without an invitation gets ORG_NOT_SELECTED',
