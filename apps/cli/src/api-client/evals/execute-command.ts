@@ -91,10 +91,6 @@ export const registerEvaluationExecute = (
     )
     .option('--receipt <file>', 'New private submission receipt destination')
     .option('--resume <file>', 'Reuse this saved request after an uncertain response')
-    .option(
-      '--claude-plan [profile]',
-      'Use a connected Claude plan profile; requires a local Malm server (default: default)',
-    )
     .action(async (query: z.input<typeof executeOptionsSchema>) => {
       const result = await executeEvaluation(account(), query);
       printResult(

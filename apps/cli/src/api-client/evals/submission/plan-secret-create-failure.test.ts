@@ -114,7 +114,7 @@ beforeEach(async () => {
     profile: 'local',
     identity: { organization: { id: org } },
   });
-  boundary.definition.mockResolvedValue({ revision: 7 });
+  boundary.definition.mockResolvedValue({ revision: 7, config: { agents: [{ kind: 'claude' }] } });
   boundary.read.mockResolvedValue({
     key: 'inputs',
     sha256: 'a'.repeat(64),
@@ -147,11 +147,11 @@ afterEach(async () => {
 
 test('a failed Secret create removes the local record once its delete succeeds', async () => {
   boundary.remove.mockResolvedValue(true);
-  const error = await executeEvaluation(account, { evaluation, claudePlan: true }, { run }).catch(
+  const error = await executeEvaluation(account, { evaluation }, { run }).catch(
     (value: unknown) => value,
   );
   expect(error).toMatchObject({
-    code: 'CLAUDE_PLAN_SECRET_FAILED',
+    code: 'AI_PROVIDER_SECRET_FAILED',
     hint: 'The execution was cancelled and its Secret removed. Check the cluster connection, then submit again with the same account and plan profile.',
   });
   expect(boundary.cancel).toHaveBeenCalledTimes(1);
@@ -160,11 +160,11 @@ test('a failed Secret create removes the local record once its delete succeeds',
 
 test('a failed cleanup keeps the record so a later sweep retries', async () => {
   boundary.remove.mockResolvedValue(false);
-  const error = await executeEvaluation(account, { evaluation, claudePlan: true }, { run }).catch(
+  const error = await executeEvaluation(account, { evaluation }, { run }).catch(
     (value: unknown) => value,
   );
   expect(error).toMatchObject({
-    code: 'CLAUDE_PLAN_SECRET_FAILED',
+    code: 'AI_PROVIDER_SECRET_FAILED',
     hint: 'The execution was cancelled but its Secret may remain; a later malm eval command retries the removal. Check the cluster connection, then submit again with the same account and plan profile.',
   });
   expect(boundary.cancel).toHaveBeenCalledTimes(1);
@@ -179,11 +179,11 @@ test('a failed cleanup keeps the record so a later sweep retries', async () => {
 test('an unconfirmed cancellation never claims the execution stopped', async () => {
   boundary.remove.mockResolvedValue(true);
   boundary.cancel.mockRejectedValue(new Error('cancel failed'));
-  const error = await executeEvaluation(account, { evaluation, claudePlan: true }, { run }).catch(
+  const error = await executeEvaluation(account, { evaluation }, { run }).catch(
     (value: unknown) => value,
   );
   expect(error).toMatchObject({
-    code: 'CLAUDE_PLAN_SECRET_FAILED',
+    code: 'AI_PROVIDER_SECRET_FAILED',
     hint: `Cancellation was not confirmed, so the execution may still run. Cancel it with malm execution cancel --evaluation ${evaluation} --execution ${execution}, then submit again with the same account and plan profile.`,
   });
   expect(boundary.cancel).toHaveBeenCalledTimes(1);

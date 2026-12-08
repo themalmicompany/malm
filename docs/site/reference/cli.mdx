@@ -28,41 +28,41 @@ These options apply to every command.
 
 ## `malm ai-providers`
 
-Manage the AI provider API keys of the local server without running malm server up
+Manage the AI provider API keys and Claude plan of the local server without running malm server up
 
 Subcommands: `malm ai-providers add`, `malm ai-providers list`, `malm ai-providers remove`.
 
 ### `malm ai-providers add`
 
-Add or replace an AI provider API key; the key is never printed
+Add or replace an AI provider API key or the Claude plan token; the value is never printed
 
 Arguments:
 
-| Argument     | Required | Description                 |
-| ------------ | -------- | --------------------------- |
-| `<provider>` | Yes      | anthropic, openai, deepseek |
+| Argument     | Required | Description                              |
+| ------------ | -------- | ---------------------------------------- |
+| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan |
 
 Options:
 
-| Option                  | Required | Description                                                                                                 | Default |
-| ----------------------- | -------- | ----------------------------------------------------------------------------------------------------------- | ------- |
-| `--from-env [variable]` | No       | Read the key from this environment variable (default: &lt;PROVIDER&gt;\_API_KEY) instead of a hidden prompt |         |
+| Option                  | Required | Description                                                                                                                                             | Default |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `--from-env [variable]` | No       | Read the key from this environment variable (default: &lt;PROVIDER&gt;\_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt |         |
 
 ### `malm ai-providers list`
 
-List each AI provider, whether it has a key and the models it serves
+List each AI provider, whether it is configured and the models it serves
 
 No arguments or options.
 
 ### `malm ai-providers remove`
 
-Remove an AI provider API key from the local server
+Remove an AI provider API key, or the Claude plan token from the server and this machine
 
 Arguments:
 
-| Argument     | Required | Description                 |
-| ------------ | -------- | --------------------------- |
-| `<provider>` | Yes      | anthropic, openai, deepseek |
+| Argument     | Required | Description                              |
+| ------------ | -------- | ---------------------------------------- |
+| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan |
 
 Options:
 
@@ -252,14 +252,13 @@ Submit one durable server execution; does not wait or run locally
 
 Options:
 
-| Option                    | Required | Description                                                                          | Default |
-| ------------------------- | -------- | ------------------------------------------------------------------------------------ | ------- |
-| `--evaluation <id>`       | Yes      | Evaluation ID                                                                        |         |
-| `--dry-run`               | No       | Preview the saved revision without creating an execution or receipt                  |         |
-| `--trial <id>`            | No       | Select this configured trial; repeat for more                                        | `[]`    |
-| `--receipt <file>`        | No       | New private submission receipt destination                                           |         |
-| `--resume <file>`         | No       | Reuse this saved request after an uncertain response                                 |         |
-| `--claude-plan [profile]` | No       | Use a connected Claude plan profile; requires a local Malm server (default: default) |         |
+| Option              | Required | Description                                                         | Default |
+| ------------------- | -------- | ------------------------------------------------------------------- | ------- |
+| `--evaluation <id>` | Yes      | Evaluation ID                                                       |         |
+| `--dry-run`         | No       | Preview the saved revision without creating an execution or receipt |         |
+| `--trial <id>`      | No       | Select this configured trial; repeat for more                       | `[]`    |
+| `--receipt <file>`  | No       | New private submission receipt destination                          |         |
+| `--resume <file>`   | No       | Reuse this saved request after an uncertain response                |         |
 
 ### `malm eval list`
 
@@ -551,54 +550,6 @@ Options:
 | Option           | Required | Description                                       | Default |
 | ---------------- | -------- | ------------------------------------------------- | ------- |
 | `--version <id>` | No       | Read a retained price version from a usage record |         |
-
-## `malm plan`
-
-Manage a Claude plan connection on this machine; separate from Malm account sign-in
-
-Subcommands: `malm plan connect`, `malm plan disconnect`, `malm plan status`.
-
-### `malm plan connect`
-
-Save a Claude container token for evaluations against a local Malm server
-
-Arguments:
-
-| Argument  | Required | Description |
-| --------- | -------- | ----------- |
-| `<agent>` | Yes      |             |
-
-Options:
-
-| Option              | Required | Description                                                                                                                    | Default |
-| ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| `--container-token` | Yes      | Run claude setup-token and save its pasted token, or save CLAUDE_CODE_OAUTH_TOKEN, for evaluations against a local Malm server |         |
-
-### `malm plan disconnect`
-
-Log out of a plan and delete its Malm-owned agent directory
-
-Arguments:
-
-| Argument  | Required | Description |
-| --------- | -------- | ----------- |
-| `<agent>` | Yes      |             |
-
-Options:
-
-| Option  | Required | Description                  | Default |
-| ------- | -------- | ---------------------------- | ------- |
-| `--yes` | No       | Skip the confirmation prompt |         |
-
-### `malm plan status`
-
-Report a local plan state without printing credential values
-
-Arguments:
-
-| Argument  | Required | Description |
-| --------- | -------- | ----------- |
-| `<agent>` | Yes      |             |
 
 ## `malm server`
 
