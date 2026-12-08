@@ -194,6 +194,9 @@
   "apps/api/src/evals/executions/controller/work.ts": {
     "coding-agent": 2
   },
+  "apps/api/src/evals/executions/history/status.interrupted.test.ts": {
+    "coding-agent": 1
+  },
   "apps/api/src/evals/executions/history/status.test.ts": {
     "coding-agent": 17
   },
@@ -327,7 +330,7 @@
     "run-id": 6
   },
   "apps/cli/src/server/lifecycle.ts": {
-    "helm": 9
+    "helm": 8
   },
   "apps/cli/src/server/operations.ts": {
     "helm": 1

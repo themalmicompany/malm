@@ -75,18 +75,17 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     steps:
-      - name: Confirm the release environment has the required reviewer
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.release_sha }}
+          persist-credentials: false
+      - name: Confirm the release environment has the required reviewer, main-only branches and no admin bypass
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REVIEWER_ID: ${{ vars.MALM_RELEASE_REVIEWER_ID }}
-        run: |
-          set -euo pipefail
-          [[ "$RELEASE_REVIEWER_ID" =~ ^[1-9][0-9]*$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/environments/release" | jq -e --argjson id "$RELEASE_REVIEWER_ID" '
-            [.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]]
-            | length == 1 and .[0].type == "User" and .[0].reviewer.id == $id
-          ' >/dev/null
+        run: .github/scripts/verify-release-environment.sh "$RELEASE_REVIEWER_ID"
 
   # Pushes the sealed server images to ghcr.io for the exact release commit.
   # The reusable workflow only pushes from main or a release tag.
