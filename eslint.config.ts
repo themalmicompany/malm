@@ -10,6 +10,7 @@ import vitest from '@vitest/eslint-plugin';
 import prettier from 'eslint-config-prettier';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { importX } from 'eslint-plugin-import-x';
+import unicorn from 'eslint-plugin-unicorn';
 import zod from 'eslint-plugin-zod';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -39,6 +40,9 @@ const testFiles = [
   '**/test/**/*.ts',
   '**/tests/**/*.ts',
 ];
+// Generated data, not hand-written code.
+const generatedTypeScriptFiles = ['apps/api/src/evals/model-gateway/prices.snapshot.ts'];
+const sizeLimit = (max: number) => ['error', { max, skipBlankLines: true, skipComments: true }];
 const importResolver = {
   'import-x/resolver-next': [createTypeScriptImportResolver({ project: './tsconfig.base.json' })],
 };
@@ -111,6 +115,9 @@ export default tseslint.config(
         'malm/*',
         'zod/*',
         'no-restricted-syntax',
+        'no-restricted-properties',
+        'complexity',
+        'max-*',
       ],
     },
   },
@@ -289,6 +296,73 @@ export default tseslint.config(
     rules: { 'func-style': 'off' },
   },
   {
+    // `pnpm lint` checks only changed files, so existing files are fixed when they are touched.
+    files: typescriptFiles,
+    ignores: [...toolingTypeScriptFiles, ...generatedTypeScriptFiles],
+    rules: {
+      complexity: ['error', 8],
+      'max-depth': ['error', 3],
+      'max-params': ['error', 3],
+      'max-nested-callbacks': ['error', 3],
+      'max-lines': sizeLimit(300),
+      'max-lines-per-function': sizeLimit(80),
+    },
+  },
+  {
+    files: typescriptFiles,
+    // canonical-json.ts owns parseJson, the one sanctioned JSON.parse call.
+    ignores: [
+      ...testFiles,
+      ...toolingTypeScriptFiles,
+      'packages/contracts/src/serialization/canonical-json.ts',
+    ],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'JSON',
+          property: 'parse',
+          message:
+            "Use parseJson(text) from '@malm/contracts', then parse the result with a domain Zod schema.",
+        },
+      ],
+    },
+  },
+  {
+    // Prefer a platform built-in to hand-written code. Opinionated style rules stay off.
+    files: typescriptFiles,
+    plugins: { unicorn },
+    rules: Object.fromEntries(
+      [
+        'no-for-loop',
+        'no-instanceof-builtins',
+        'no-new-array',
+        'prefer-abort-signal-any',
+        'prefer-abort-signal-timeout',
+        'prefer-array-find',
+        'prefer-array-flat',
+        'prefer-array-flat-map',
+        'prefer-array-some',
+        'prefer-at',
+        'prefer-date-now',
+        'prefer-includes',
+        'prefer-math-trunc',
+        'prefer-modern-math-apis',
+        'prefer-node-protocol',
+        'prefer-number-properties',
+        'prefer-object-from-entries',
+        'prefer-promise-with-resolvers',
+        'prefer-set-has',
+        'prefer-string-replace-all',
+        'prefer-string-slice',
+        'prefer-string-starts-ends-with',
+        'prefer-string-trim-start-end',
+        'prefer-structured-clone',
+        'prefer-url-can-parse',
+      ].map((rule) => [`unicorn/${rule}`, 'error']),
+    ),
+  },
+  {
     ...vitest.configs.recommended,
     files: testFiles,
     rules: {
@@ -299,6 +373,10 @@ export default tseslint.config(
       // Request mocks and fake servers assert inside their handlers, outside test blocks.
       'vitest/no-conditional-expect': 'off',
       'vitest/no-standalone-expect': 'off',
+      // Test files share the size limits above, with room for fixtures and long scenarios.
+      'max-lines': sizeLimit(500),
+      'max-lines-per-function': 'off',
+      'max-nested-callbacks': 'off',
     },
   },
   {

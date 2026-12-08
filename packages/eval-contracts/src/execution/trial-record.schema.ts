@@ -28,5 +28,3 @@ export const trialIdentitySchema = trialRecordSchema.pick({
   coding_agent_index: true,
   repetition: true,
 });
-
-export default trialRecordSchema;

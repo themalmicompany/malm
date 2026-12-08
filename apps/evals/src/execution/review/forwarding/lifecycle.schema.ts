@@ -26,5 +26,9 @@ export const reviewerStartSchema = z
 export const reviewerStartedSchema = z
   .object({ start_sha256: sha256Schema, container_id: containerIdentitySchema })
   .strict();
+/**
+ * settled.json records the same fields as created.json.
+ * @alias
+ */
 export const reviewerSettledSchema = reviewerCreatedSchema;
 export const reviewerExistsSchema = z.object({ Id: containerIdentitySchema });

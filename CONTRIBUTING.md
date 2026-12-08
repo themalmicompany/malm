@@ -28,8 +28,19 @@ tests continue to use Python unittest.
 `pnpm check` also runs `pnpm lint:unused` (knip), which fails on unused files,
 exports and dependencies. Delete dead code instead of exporting it "for later";
 `knip.json` lists the few files with known dead exports kept until a separate
-removal. Guardrail lint rules (unsafe types, `malm/*`, Zod, restricted syntax)
-cannot be disabled inline, and every other `eslint-disable` needs a `-- reason`.
+removal. Guardrail lint rules (unsafe types, `malm/*`, Zod, restricted syntax,
+size limits) cannot be disabled inline, and every other `eslint-disable` needs a
+`-- reason`.
+
+Source files keep to complexity 8, nesting depth 3, three parameters, 80 lines
+per function and 300 lines per file; tests may reach 500 lines. Source parses
+JSON with `parseJson` from `@malm/contracts` and a domain Zod schema instead
+of calling `JSON.parse`, and selected
+`unicorn` rules prefer platform built-ins. Every rule is an error. `pnpm lint`
+checks the files changed since the merge base with `origin/main` (CI uses the
+pull request's base), so a file you touch must pass every rule, including
+violations that predate the rule. Set `LINT_BASE` to compare with another ref, or
+run `pnpm lint:eslint <path>` to check any file.
 Read Node system error codes with `errorCode(error)` and child-process exit
 statuses with `exitCode(error)` from `@malm/os-compat`.
 

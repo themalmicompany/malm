@@ -321,3 +321,29 @@ test('report renderers keep the errno guard ban', async () => {
     "Use errorCode(error) from '@malm/os-compat' instead of hand-written `'code' in error` guards.",
   ]);
 });
+
+test('source parses JSON through Zod while tests may call JSON.parse', async () => {
+  const eslint = new ESLint({ flags: ['unstable_native_nodejs_ts_config'] });
+  const ruleIds = async (filePath: string) => {
+    const [result] = await eslint.lintText("export const value: unknown = JSON.parse('1');\n", {
+      filePath,
+    });
+    return result.messages.map((message) => message.ruleId);
+  };
+  expect(await ruleIds('packages/os-compat/src/errors.ts')).toStrictEqual([
+    'no-restricted-properties',
+  ]);
+  expect(await ruleIds('packages/os-compat/src/errors.test.ts')).toStrictEqual([]);
+  expect(await ruleIds('packages/contracts/src/serialization/canonical-json.ts')).toStrictEqual([]);
+});
+
+test('size limits cannot be disabled inline', async () => {
+  const eslint = new ESLint({ flags: ['unstable_native_nodejs_ts_config'] });
+  const [result] = await eslint.lintText(
+    '// eslint-disable-next-line max-params -- wide signature\nexport const add = (a: number, b: number, c: number, d: number) => a + b + c + d;\n',
+    { filePath: 'packages/os-compat/src/errors.ts' },
+  );
+  expect(result.messages.map((message) => message.ruleId)).toStrictEqual([
+    '@eslint-community/eslint-comments/no-restricted-disable',
+  ]);
+});

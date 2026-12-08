@@ -23,6 +23,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD^1 is the base: the target branch on a pull request's merge commit, the previous commit on main.
+          fetch-depth: 2
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -38,6 +41,8 @@ jobs:
           pnpm rebuild @asamarts/alint
       - run: pnpm check
         env:
+          # `pnpm lint` checks only files changed since this commit.
+          LINT_BASE: HEAD^1
           NODE_OPTIONS: --max-old-space-size=4096
       # The live schema and the latest migration snapshot must agree: generate emits nothing.
       - run: |
