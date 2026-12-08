@@ -8,6 +8,7 @@ import type * as Definition from '../setup/definition.ts';
 import type * as Client from '../../client.ts';
 import type { ServerState } from '../../../server/server.schema.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { executionSubmissionSchema } from '@malm/eval-contracts';
 
 const boundary = vi.hoisted(() => ({
   account: vi.fn(),
@@ -19,6 +20,14 @@ const boundary = vi.hoisted(() => ({
   remove: vi.fn(),
   cancel: vi.fn(),
 }));
+
+// The fake API echoes the submitted request ID, as the real one does.
+const submittedRequestId = () => {
+  const options: unknown = boundary.request.mock.lastCall?.[4];
+  const json: unknown =
+    typeof options === 'object' && options !== null && 'json' in options ? options.json : undefined;
+  return executionSubmissionSchema.parse(json).request_id;
+};
 
 vi.mock('../../account.ts', async (original) => ({
   ...(await original<typeof Account>()),
@@ -112,26 +121,19 @@ beforeEach(async () => {
     bytes: 1,
     revision: 7,
   });
-  boundary.request.mockImplementation(
-    (
-      _origin: string,
-      _key: string,
-      _path: string,
-      _schema: unknown,
-      options: { json: { request_id: string } },
-    ) =>
-      Promise.resolve({
-        id: execution,
-        org_id: org,
-        evaluation_id: evaluation,
-        input_manifest: { sha256: 'a'.repeat(64), revision: 7 },
-        work_request: {
-          request_id: options.json.request_id,
-          request_hash: 'a'.repeat(64),
-          action: 'execute',
-          action_revision: 1,
-        },
-      }),
+  boundary.request.mockImplementation(() =>
+    Promise.resolve({
+      id: execution,
+      org_id: org,
+      evaluation_id: evaluation,
+      input_manifest: { sha256: 'a'.repeat(64), revision: 7 },
+      work_request: {
+        request_id: submittedRequestId(),
+        request_hash: 'a'.repeat(64),
+        action: 'execute',
+        action_revision: 1,
+      },
+    }),
   );
   boundary.token.mockResolvedValue(`sk-ant-oat01-${'a'.repeat(80)}-plan-token-sentinel`);
   boundary.create.mockRejectedValue(new Error('create failed'));

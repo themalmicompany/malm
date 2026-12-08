@@ -10,7 +10,7 @@ import {
   saveAccount,
   whoAmI,
 } from './api-client/account.ts';
-import { outputMode, printResult, shellArgument } from './presentation.ts';
+import { outputMode, printResult, shellArgument, type OutputMode } from './presentation.ts';
 import { registerConnectionCommands } from './api-client/connections/commands.ts';
 import { registerEvaluationCommands } from './api-client/evals/commands.ts';
 import { registerModelUsageCommands } from './api-client/model-usage.ts';
@@ -21,8 +21,8 @@ import type { z } from 'zod';
 
 declare const MALM_CLI_VERSION: string;
 
-export const createCli = (packageRoot: string): Command => {
-  const program = new Command()
+const createProgram = () =>
+  new Command()
     .name('malm')
     .description(
       'Malm: API-based evaluations\n\nStart in an evaluation project: malm eval setup --init\nInspect local progress: malm status',
@@ -56,17 +56,15 @@ export const createCli = (packageRoot: string): Command => {
         }
       },
     });
-  const mode = () => outputMode(program.opts()['json'] === true);
-  const options = () => {
-    const result = accountOptionsSchema.safeParse(program.opts());
-    if (!result.success) {
-      throw apiClientError('OPTIONS_INVALID', 'The account options are invalid.');
-    }
-    return result.data;
-  };
-  program.action(() => {
-    program.outputHelp();
-  });
+
+type CliContext = {
+  program: Command;
+  options: () => z.infer<typeof accountOptionsSchema>;
+  mode: () => OutputMode;
+  packageRoot: string;
+};
+
+const registerLogin = ({ program, options, mode }: CliContext) => {
   program
     .command('login')
     .description(
@@ -138,6 +136,9 @@ export const createCli = (packageRoot: string): Command => {
         process.removeListener('SIGINT', interrupt);
       }
     });
+};
+
+const registerSessionCommands = ({ program, options, mode }: CliContext) => {
   program
     .command('logout')
     .description(
@@ -178,6 +179,56 @@ export const createCli = (packageRoot: string): Command => {
         ],
       });
     });
+};
+
+type LocalStatus = Awaited<ReturnType<typeof inspectSkills>>;
+
+const configurationErrorFields = (result: LocalStatus) =>
+  result.configuration.error_code && result.configuration.status === 'invalid'
+    ? [
+        ['Config error', result.configuration.error_code] satisfies [string, string],
+        [
+          'Validation',
+          JSON.stringify(
+            result.configuration.validation?.details?.['fields'] ??
+              result.configuration.validation?.message,
+          ),
+        ] satisfies [string, string],
+      ]
+    : [];
+
+const lastSyncText = (result: LocalStatus) => {
+  if (result.last_synchronization) {
+    return `Revision ${String(result.last_synchronization.revision)}; ${result.last_synchronization.matches_local_configuration ? 'configuration matches' : 'configuration changed'}; cloud not rechecked`;
+  }
+  return result.receipt_error ? 'Receipt unavailable' : 'No local receipt';
+};
+
+const statusFields = (result: LocalStatus) => [
+  ['Skills', result.skills.status] satisfies [string, string],
+  ['Configuration', `${result.configuration.status}: ${result.configuration.path}`] satisfies [
+    string,
+    string,
+  ],
+  ...configurationErrorFields(result),
+  ['Last sync', lastSyncText(result)] satisfies [string, string],
+  ...(result.pending_synchronization
+    ? [
+        [
+          'Pending setup',
+          result.pending_synchronization.evaluation_id ?? 'Creation outcome uncertain',
+        ] satisfies [string, string],
+      ]
+    : []),
+  ['API access', 'Not checked'] satisfies [string, string],
+  ['Input bytes', 'Not rechecked'] satisfies [string, string],
+  ['Execution', 'Not checked'] satisfies [string, string],
+];
+
+const statusNext = (result: LocalStatus) =>
+  `${result.next}${result.account_setup && result.configuration.status === 'valid' && !result.pending_synchronization ? `\n${result.account_setup.instructions}` : ''}${result.next_action ? `\nNext: ${result.next_action.argv.map(shellArgument).join(' ')}.` : ''}${result.setup_action ? `\nAfter access is verified: ${result.setup_action.argv.map(shellArgument).join(' ')}.` : ''}`;
+
+const registerStatus = ({ program, options, mode, packageRoot }: CliContext) => {
   program
     .command('status')
     .description('Inspect local Skills, configuration and last synchronization; no server checks')
@@ -201,46 +252,31 @@ export const createCli = (packageRoot: string): Command => {
       );
       printResult(result, mode(), {
         title: 'Local evaluation status',
-        fields: [
-          ['Skills', result.skills.status],
-          ['Configuration', `${result.configuration.status}: ${result.configuration.path}`],
-          ...(result.configuration.error_code && result.configuration.status === 'invalid'
-            ? [
-                ['Config error', result.configuration.error_code] satisfies [string, string],
-                [
-                  'Validation',
-                  JSON.stringify(
-                    result.configuration.validation?.details?.['fields'] ??
-                      result.configuration.validation?.message,
-                  ),
-                ] satisfies [string, string],
-              ]
-            : []),
-          [
-            'Last sync',
-            result.last_synchronization
-              ? `Revision ${String(result.last_synchronization.revision)}; ${result.last_synchronization.matches_local_configuration ? 'configuration matches' : 'configuration changed'}; cloud not rechecked`
-              : result.receipt_error
-                ? 'Receipt unavailable'
-                : 'No local receipt',
-          ],
-          ...(result.pending_synchronization
-            ? [
-                [
-                  'Pending setup',
-                  result.pending_synchronization.evaluation_id ?? 'Creation outcome uncertain',
-                ] satisfies [string, string],
-              ]
-            : []),
-          ['API access', 'Not checked'],
-          ['Input bytes', 'Not rechecked'],
-          ['Execution', 'Not checked'],
-        ],
-        next: `${result.next}${result.account_setup && result.configuration.status === 'valid' && !result.pending_synchronization ? `\n${result.account_setup.instructions}` : ''}${result.next_action ? `\nNext: ${result.next_action.argv.map(shellArgument).join(' ')}.` : ''}${result.setup_action ? `\nAfter access is verified: ${result.setup_action.argv.map(shellArgument).join(' ')}.` : ''}`,
+        fields: statusFields(result),
+        next: statusNext(result),
       });
     });
+};
+
+export const createCli = (packageRoot: string): Command => {
+  const program = createProgram();
+  const mode = () => outputMode(program.opts()['json'] === true);
+  const options = () => {
+    const result = accountOptionsSchema.safeParse(program.opts());
+    if (!result.success) {
+      throw apiClientError('OPTIONS_INVALID', 'The account options are invalid.');
+    }
+    return result.data;
+  };
+  program.action(() => {
+    program.outputHelp();
+  });
+  const context = { program, options, mode, packageRoot };
+  registerLogin(context);
+  registerSessionCommands(context);
+  registerStatus(context);
   registerConnectionCommands(program, options, mode);
-  registerEvaluationCommands(program, options, mode, packageRoot);
+  registerEvaluationCommands({ program, account: options, mode, packageRoot });
   registerModelUsageCommands(program, options, mode);
   registerApiKeyCommands(program, options, mode);
   registerCommands(program, packageRoot);

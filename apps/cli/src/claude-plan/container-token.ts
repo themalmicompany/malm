@@ -1,4 +1,5 @@
 import { constants } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { chmod, mkdir, open } from 'node:fs/promises';
 import { CliError } from '../errors.ts';
 import { writeFileAtomic } from '../files.ts';
@@ -71,36 +72,37 @@ const readHidden = (stream: ContainerTokenStream): Promise<string> =>
       }
       return text;
     };
+    // True when the character ends the read.
+    const ends = (character: string) => {
+      if (character === '\u0003' || (character === '\u0004' && value === '')) {
+        cleanup();
+        reject(cancelled());
+        return true;
+      }
+      if (character === '\r' || character === '\n' || character === '\u0004') {
+        cleanup();
+        resolve(value);
+        return true;
+      }
+      return false;
+    };
+    const edit = (character: string) => {
+      if (character === '\u007f' || character === '\b') {
+        value = value.slice(0, -1);
+        return;
+      }
+      // A stray escape or other control character is not part of a token.
+      if (character === '\u001b' || character < ' ') {
+        return;
+      }
+      value += character;
+    };
     const onData = (chunk: Buffer | string) => {
       for (const character of takeText(chunk)) {
-        if (character === '\u0003') {
-          cleanup();
-          reject(cancelled());
+        if (ends(character)) {
           return;
         }
-        if (character === '\r' || character === '\n') {
-          cleanup();
-          resolve(value);
-          return;
-        }
-        if (character === '\u0004') {
-          cleanup();
-          if (value === '') {
-            reject(cancelled());
-          } else {
-            resolve(value);
-          }
-          return;
-        }
-        if (character === '\u007f' || character === '\b') {
-          value = value.slice(0, -1);
-          continue;
-        }
-        // A stray escape or other control character is not part of a token.
-        if (character === '\u001b' || character < ' ') {
-          continue;
-        }
-        value += character;
+        edit(character);
       }
     };
     stream.on('data', onData);
@@ -111,6 +113,29 @@ const readHidden = (stream: ContainerTokenStream): Promise<string> =>
 
 /** Read a pasted Claude setup token from a TTY without echoing it. */
 export const readClaudeContainerToken = readHidden;
+
+const checkTokenFile = (info: Stats, profile: string, path: string) => {
+  if (!info.isFile() || info.size === 0) {
+    throw new CliError({
+      code: 'CLAUDE_PLAN_TOKEN_MISSING',
+      message: `The Claude plan profile "${profile}" has no container token file.`,
+      hint: `Run malm plan connect claude --container-token --profile ${profile}, then retry.`,
+    });
+  }
+  if (info.size > 4096) {
+    throw tokenInvalid();
+  }
+  if (
+    process.platform !== 'win32' &&
+    (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600)
+  ) {
+    throw new CliError({
+      code: 'CLAUDE_PLAN_PERMISSIONS',
+      message: `The Claude plan token for "${profile}" is not owned by this user with mode 0600.`,
+      hint: `Run chmod 600 ${path}, then retry.`,
+    });
+  }
+};
 
 /** Read a connected profile's setup token for a local server Secret, never logging it. */
 export const readClaudeContainerTokenForRun = async (profile: string): Promise<string> => {
@@ -126,27 +151,7 @@ export const readClaudeContainerTokenForRun = async (profile: string): Promise<s
     });
   });
   try {
-    const info = await handle.stat();
-    if (!info.isFile() || info.size === 0) {
-      throw new CliError({
-        code: 'CLAUDE_PLAN_TOKEN_MISSING',
-        message: `The Claude plan profile "${profile}" has no container token file.`,
-        hint: `Run malm plan connect claude --container-token --profile ${profile}, then retry.`,
-      });
-    }
-    if (info.size > 4096) {
-      throw tokenInvalid();
-    }
-    if (
-      process.platform !== 'win32' &&
-      (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600)
-    ) {
-      throw new CliError({
-        code: 'CLAUDE_PLAN_PERMISSIONS',
-        message: `The Claude plan token for "${profile}" is not owned by this user with mode 0600.`,
-        hint: `Run chmod 600 ${path}, then retry.`,
-      });
-    }
+    checkTokenFile(await handle.stat(), profile, path);
     const token = (await handle.readFile('utf8')).trim();
     if (!claudeOauthTokenPattern.test(token)) {
       throw tokenInvalid();

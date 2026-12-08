@@ -14,14 +14,14 @@ import {
 } from './claude-plan.schema.ts';
 
 // Any of these would make Claude Code bill an API key or another provider instead of the plan.
-const STRIPPED_ENV: readonly string[] = [
+const STRIPPED_ENV: ReadonlySet<string> = new Set([
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_AUTH_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'ANTHROPIC_BASE_URL',
   'CLAUDE_CODE_USE_BEDROCK',
   'CLAUDE_CODE_USE_VERTEX',
-];
+]);
 const PLAN_AUTH_METHOD = 'claude.ai';
 
 export const claudePlanConfigDir = (profile: string) =>
@@ -50,7 +50,7 @@ const claudeSpawnError = () =>
 
 const claudeEnv = (configDir: string) => {
   const env: NodeJS.ProcessEnv = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !STRIPPED_ENV.includes(name)),
+    Object.entries(process.env).filter(([name]) => !STRIPPED_ENV.has(name)),
   );
   env['CLAUDE_CONFIG_DIR'] = configDir;
   return env;
@@ -87,7 +87,7 @@ const runClaude = async (args: string[], configDir: string) => {
 /** Run `claude setup-token` on the user's terminal; its screen and token never pass through Malm. */
 export const runClaudeSetupToken = async () => {
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !STRIPPED_ENV.includes(name)),
+    Object.entries(process.env).filter(([name]) => !STRIPPED_ENV.has(name)),
   );
   const child = spawn('claude', ['setup-token'], { env, stdio: 'inherit' });
   const code = await waitForExit(child).catch(mapSpawnError);
