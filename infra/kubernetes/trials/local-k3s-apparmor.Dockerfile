@@ -12,6 +12,6 @@ FROM ${K3S_IMAGE}
 COPY --from=apparmor /out/ /
 COPY --from=apparmor /out-apparmor.d /etc/apparmor.d
 ENV PATH="/sbin:${PATH}"
-# The parser loads profiles only with its config file, and --version passes without it.
 RUN ["/sbin/apparmor_parser", "--version"]
-RUN ["test", "-f", "/etc/apparmor/parser.conf"]
+# Without parser.conf the parser still exits 0 but warns about it on stderr, and the node's profile loader fails on that warning.
+RUN ! /sbin/apparmor_parser --skip-kernel-load --skip-cache --preprocess /etc/apparmor.d/tunables/global 2>&1 | grep -q parser.conf
