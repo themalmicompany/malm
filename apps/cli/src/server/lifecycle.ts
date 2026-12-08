@@ -828,6 +828,9 @@ const recordBase = (options: {
     ...(options.existing?.trial_apparmor === undefined
       ? {}
       : { trial_apparmor: options.existing.trial_apparmor }),
+    ...(options.existing?.trial_apparmor_warning === undefined
+      ? {}
+      : { trial_apparmor_warning: options.existing.trial_apparmor_warning }),
     ...options.extra,
   };
 };
@@ -2053,6 +2056,9 @@ export const installServer = async (
     pki: pki.directory,
   });
   const apparmor = gatewayConfig ? await verifyLocalTrialApparmor(run, source) : undefined;
+  if (apparmor?.mode === 'local-unavailable') {
+    log(apparmor.warning);
+  }
   if (
     tag === undefined ||
     (sealRuntime && record.controller_images?.runtime_catalog_sha256 === undefined)
@@ -2203,7 +2209,7 @@ export const installServer = async (
     if (apparmor) {
       controller = {
         id: record.controller_id ?? randomUUID(),
-        apparmor,
+        apparmor: apparmor.mode,
         addresses: await localTrialAddresses(
           run,
           target,
@@ -2224,6 +2230,11 @@ export const installServer = async (
         trial_apparmor: controller.apparmor,
         model_gateway_address: gatewayAddress,
       };
+      if (apparmor?.mode === 'local-unavailable') {
+        record.trial_apparmor_warning = apparmor.warning;
+      } else {
+        delete record.trial_apparmor_warning;
+      }
       await writeServerState(record);
     }
   }
@@ -2251,6 +2262,7 @@ export const installServer = async (
   } else if (record.model_gateway_address !== undefined || record.trial_apparmor !== undefined) {
     delete record.model_gateway_address;
     delete record.trial_apparmor;
+    delete record.trial_apparmor_warning;
     await writeServerState(record);
   }
   progress('admin');
@@ -2267,7 +2279,10 @@ export const installServer = async (
     profile: 'local' as const,
     admin:
       created && admin ? { email: admin.email, set_password_url: created.setPasswordUrl } : null,
-    warnings: activation.warning ? [activation.warning] : [],
+    warnings: [
+      ...(activation.warning ? [activation.warning] : []),
+      ...(record.trial_apparmor_warning ? [record.trial_apparmor_warning] : []),
+    ],
     next: created
       ? ['Open the set-password link once, then sign in with malm login.']
       : record.admin

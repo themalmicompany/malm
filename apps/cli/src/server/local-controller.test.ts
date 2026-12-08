@@ -58,122 +58,91 @@ const detect = (
     source,
   );
 
-const expectedError = (unverified: string) => ({
-  code: 'APPARMOR_FALLBACK_REFUSED',
-  message:
-    'Could not verify enforcing malm-kubernetes-trial-v1 and cri-containerd.apparmor.d, loaded malm-buildkit-userns-v1 AppArmor profiles and a working parser on: ' +
-    unverified +
-    '.',
-  hint: 'Nodes cannot change their image or kernel mounts after creation, so a cluster created with the stock k3s image (no AppArmor parser or host kernel mount) cannot load the profiles in place. If that is the cause, malm server down then malm server up recreates it, and deletes its database and stored files: back them up first. Otherwise check the node AppArmor status named above.',
-});
-
-const errorFields = (error: unknown) => {
-  expect(error).toBeInstanceOf(CliError);
-  if (!(error instanceof CliError)) {
-    throw error;
-  }
-  return { code: error.code, message: error.message, hint: error.hint };
-};
+/** The specific reason a `local-unavailable` result names; `required` has none. */
+const reason = (result: Awaited<ReturnType<typeof detectTrialApparmor>>) =>
+  result.mode === 'required'
+    ? 'required'
+    : (/can't use it: (.*)\. Trial, preparation/u.exec(result.warning)?.[1] ?? result.warning);
+const notEnforced = (node: string) =>
+  `the profiles loaded but the cluster node ${node} does not report them as enforced`;
+const unreadableStatus = (node: string) =>
+  `Malm could not read the AppArmor status inside the cluster node ${node}`;
+const kernelDisabled = 'AppArmor is built into the Docker host kernel but turned off';
 
 test('requires AppArmor when both nodes have the exact loaded profile', async () => {
-  await expect(detect([success(' Y\n'), success('Y')])).resolves.toBe('required');
+  await expect(detect([success(' Y\n'), success('Y')])).resolves.toStrictEqual({
+    mode: 'required',
+  });
+});
+
+test('a host without AppArmor continues with the full warning', async () => {
+  await expect(detect([missing, missing])).resolves.toStrictEqual({
+    mode: 'local-unavailable',
+    warning:
+      "Trials run without AppArmor on this server. AppArmor is a Linux kernel feature that limits which files, programs and system calls each process may use. Malm uses it as an extra layer around the agents it tests, but this host can't use it: the Docker host kernel has no AppArmor support. Trial, preparation and builder pods therefore run without that layer. They are still isolated: they run as non-root users with the default seccomp filter, dropped Linux capabilities, a read-only root filesystem, network policies that block private networks, and CPU, memory and process limits. What to do: Docker Desktop on macOS and Windows has no AppArmor, so there is nothing to change there. On Linux, use a kernel with AppArmor enabled (Ubuntu and Debian ship one), then run malm server up again.",
+  });
+  expect(reason(await detect([success('N\n'), success('N')]))).toBe(kernelDisabled);
+  expect(reason(await detect([success('N'), missing]))).toBe(kernelDisabled);
 });
 
 test.each([
   ['complain', 0],
   ['unknown', 1],
-] as const)('refuses trial profile mode %s', async (mode, index) => {
+] as const)('warns when the trial profile stays in mode %s', async (mode, index) => {
   const profiles: [string, string] = [loaded, loaded];
   profiles[index] = `malm-kubernetes-trial-v1 (${mode})\n`;
   const result = await detect(
     [success('Y'), success('Y')],
     [success(profiles[0]), success(profiles[1])],
-  ).catch(errorFields);
-  expect(result).toStrictEqual(expectedError(nodes[index]));
+  );
+  expect(reason(result)).toBe(notEnforced(nodes[index]));
 });
 
-test('refuses an enabled node without the enforcing default profile or parser', async () => {
+test('warns for an enabled node without the enforcing default profile or parser', async () => {
   const enabled: [ReturnType<typeof success>, ReturnType<typeof success>] = [
     success('Y'),
     success('Y'),
   ];
-  expect(
-    await detect(enabled, [success(trialProfile), success(loaded)]).catch(errorFields),
-  ).toStrictEqual(expectedError(nodes[0]));
+  expect(reason(await detect(enabled, [success(trialProfile), success(loaded)]))).toBe(
+    notEnforced(nodes[0]),
+  );
   // The builder profile must be loaded as unconfined; enforce would confine BuildKit to nothing.
   expect(
-    await detect(enabled, [
-      success(loaded),
-      success(defaults + 'malm-buildkit-userns-v1 (enforce)\n'),
-    ]).catch(errorFields),
-  ).toStrictEqual(expectedError(nodes[1]));
-  expect(
-    await detect(enabled, [success(defaults), success(loaded)]).catch(errorFields),
-  ).toStrictEqual(expectedError(nodes[0]));
-  expect(
-    await detect(
-      enabled,
-      [success(loaded), success(loaded)],
-      [success('parser'), unreadable],
-    ).catch(errorFields),
-  ).toStrictEqual(expectedError(nodes[1]));
-});
-
-test('allows fallback when both node results establish AppArmor is unavailable', async () => {
-  await expect(detect([missing, missing])).resolves.toBe('local-unavailable');
-  await expect(detect([success('N\n'), success('N')])).resolves.toBe('local-unavailable');
-  await expect(detect([success('N'), missing])).resolves.toBe('local-unavailable');
-});
-
-test('refuses one missing profile and names the node and recovery commands', async () => {
-  const result = await detect(
-    [success('Y'), success('Y')],
-    [success(loaded), success(partial)],
-  ).catch(errorFields);
-  expect(result).toStrictEqual(expectedError(nodes[1]));
-});
-
-test('refuses two missing profiles and names both nodes', async () => {
-  const result = await detect([success('Y'), success('Y')], [success(''), unreadable]).catch(
-    errorFields,
+    reason(
+      await detect(enabled, [
+        success(loaded),
+        success(defaults + 'malm-buildkit-userns-v1 (enforce)\n'),
+      ]),
+    ),
+  ).toBe(notEnforced(nodes[1]));
+  expect(reason(await detect(enabled, [success(defaults), success(loaded)]))).toBe(
+    notEnforced(nodes[0]),
   );
-  expect(result).toStrictEqual(expectedError(nodes.join(', ')));
+  expect(
+    reason(
+      await detect(enabled, [success(loaded), success(loaded)], [success('parser'), unreadable]),
+    ),
+  ).toBe(
+    `the cluster node ${nodes[1]} has no AppArmor parser, because an older Malm created it from the stock k3s image`,
+  );
 });
 
-test('refuses mixed, unreadable and garbage AppArmor status', async () => {
-  for (const status of [
-    success('N'),
-    unreadable,
-    success('Y\u0000'),
-    { ...missing, stdout: 'N' },
-  ]) {
-    const result = await detect([success('Y'), status]).catch(errorFields);
-    expect(result).toStrictEqual(expectedError(nodes[1]));
+test('warns for a missing profile and names the first node without it', async () => {
+  expect(
+    reason(await detect([success('Y'), success('Y')], [success(loaded), success(partial)])),
+  ).toBe(notEnforced(nodes[1]));
+  expect(reason(await detect([success('Y'), success('Y')], [success(''), unreadable]))).toBe(
+    notEnforced(nodes[0]),
+  );
+});
+
+test('warns for unreadable and garbage AppArmor status, naming the node', async () => {
+  for (const status of [unreadable, success('Y\u0000'), { ...missing, stdout: 'N' }]) {
+    expect(reason(await detect([success('Y'), status]))).toBe(unreadableStatus(nodes[1]));
   }
-  expect(await detect([unreadable, unreadable]).catch(errorFields)).toStrictEqual(
-    expectedError(nodes.join(', ')),
-  );
-  expect(await detect([success('bad'), success('bad')]).catch(errorFields)).toStrictEqual(
-    expectedError(nodes.join(', ')),
-  );
-  expect(await detect([success('N'), success('N\u0000')]).catch(errorFields)).toStrictEqual(
-    expectedError(nodes.join(', ')),
-  );
-  expect(
-    await detect([success('N'), { ...missing, stdout: 'N' }]).catch(errorFields),
-  ).toStrictEqual(expectedError(nodes.join(', ')));
-  expect(await detect([success('N'), { ...missing, code: 2 }]).catch(errorFields)).toStrictEqual(
-    expectedError(nodes.join(', ')),
-  );
-  expect(
-    await detect([success('Y'), { ...unreadable, stdout: 'Y' }]).catch(errorFields),
-  ).toStrictEqual(expectedError(nodes[1]));
-  expect(
-    await detect(
-      [success('Y'), success('Y')],
-      [success(loaded), { ...unreadable, stdout: loaded }],
-    ).catch(errorFields),
-  ).toStrictEqual(expectedError(nodes[1]));
+  expect(reason(await detect([success('Y'), success('N')]))).toBe(kernelDisabled);
+  expect(reason(await detect([unreadable, unreadable]))).toBe(unreadableStatus(nodes[0]));
+  expect(reason(await detect([success('bad'), success('bad')]))).toBe(unreadableStatus(nodes[0]));
 });
 
 const ready = {
@@ -319,7 +288,9 @@ const kernel = (options: { failLoad?: boolean } = {}) => {
 
 test('loads every profile on every node when none are loaded, then requires AppArmor', async () => {
   const host = kernel();
-  await expect(detectTrialApparmor(host.run, nodes, source)).resolves.toBe('required');
+  await expect(detectTrialApparmor(host.run, nodes, source)).resolves.toStrictEqual({
+    mode: 'required',
+  });
   expect([...host.profiles].toSorted()).toStrictEqual([
     ['cri-containerd.apparmor.d', 'enforce'],
     ['malm-buildkit-userns-v1', 'unconfined'],
@@ -336,15 +307,17 @@ test('rerun with the profiles already enforcing loads nothing', async () => {
   const host = kernel();
   await detectTrialApparmor(host.run, nodes, source);
   host.loads.length = 0;
-  await expect(detectTrialApparmor(host.run, nodes, source)).resolves.toBe('required');
+  await expect(detectTrialApparmor(host.run, nodes, source)).resolves.toStrictEqual({
+    mode: 'required',
+  });
   expect(host.loads).toStrictEqual([]);
 });
 
-test('reports a parser load failure with its own code', async () => {
+test('a kernel that refuses the profiles continues and names the refusal', async () => {
   const host = kernel({ failLoad: true });
-  await expect(detectTrialApparmor(host.run, nodes, source)).rejects.toMatchObject({
-    code: 'APPARMOR_LOAD_FAILED',
-  });
+  expect(reason(await detectTrialApparmor(host.run, nodes, source))).toBe(
+    'the Docker host kernel refused to load the malm-kubernetes-trial-v1 profile (permission denied)',
+  );
 });
 
 test('loads the shipped profile files, not placeholders', async () => {

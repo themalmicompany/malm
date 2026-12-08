@@ -27,6 +27,7 @@ import {
   runningServer,
   helmReleaseList,
   gatewayRespond,
+  disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
@@ -156,16 +157,11 @@ describe('model gateway install', () => {
       { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
-    expect(result.warnings).toStrictEqual([]);
-    expect(calls.filter((argv) => argv[0] === 'docker' && argv[1] === 'exec')).toStrictEqual(
-      ['k3d-malm-server-0', 'k3d-malm-agent-0', 'k3d-malm-agent-1'].map((node) => [
-        'docker',
-        'exec',
-        node,
-        'cat',
-        '/sys/module/apparmor/parameters/enabled',
-      ]),
-    );
+    expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
+    // Every node shares the host kernel, so the first node without AppArmor decides.
+    expect(calls.filter((argv) => argv[0] === 'docker' && argv[1] === 'exec')).toStrictEqual([
+      ['docker', 'exec', 'k3d-malm-server-0', 'cat', '/sys/module/apparmor/parameters/enabled'],
+    ]);
     const recorded = await readServerState();
     expect(recorded?.controller_id).toMatch(/^[a-f0-9-]{36}$/u);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
@@ -245,7 +241,7 @@ describe('model gateway install', () => {
       { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
     );
 
-    expect(result.warnings).toStrictEqual([]);
+    expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
     const recorded = await readServerState();
     expect(calls.filter((argv) => argv.includes(helmImage))).toStrictEqual([
       helmCommand([...baseValues, ...gatewayValues], { network: 'k3d-malm' }),
