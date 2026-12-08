@@ -95,6 +95,7 @@ const runCli = async (argv: string[], mode: 'json' | 'human' = 'json') => {
 const connectAction = (profile = 'default') => ({
   argv: ['malm', 'plan', 'connect', 'claude', '--container-token', '--profile', profile],
   cwd: process.cwd(),
+  actor: 'user',
 });
 
 beforeEach(async () => {

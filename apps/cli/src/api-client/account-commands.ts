@@ -84,7 +84,7 @@ export const registerAccountCommands = (
   program
     .command('login')
     .description(
-      'Sign in to the selected Malm API and choose an organization\n\nThe CLI uses the server’s built-in device grant. Open the displayed URL, enter the code and approve the sign-in for one organization. With --api-key-env, it reads an organization API key from that environment variable instead. A server without built-in login refuses the browser flow; use an API key. The CLI saves the verified organization and the sign-in in the operating system credential store, and renews a browser sign-in by itself.',
+      'Sign in to the selected Malm API and choose an organization\n\nThe CLI uses the server’s built-in device grant. Open the displayed URL, enter the code and approve the sign-in for one organization. With --api-key-env, it reads an organization API key from that environment variable instead. A server without built-in login refuses the browser flow; use an API key. The CLI saves the verified organization and the sign-in in the operating system credential store, and renews a browser sign-in by itself. On the local server, login only checks the API key file malm server up saved; with --api-key-env it replaces that file.',
     )
     .option(
       '--api-key-env <name>',
@@ -104,7 +104,7 @@ export const registerAccountCommands = (
   program
     .command('logout')
     .description(
-      'Revoke the selected sign-in and remove it from this machine\n\nA built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked. A saved API key is only removed from this machine; revoke it on the server with malm api-keys delete.',
+      'Revoke the selected sign-in and remove it from this machine\n\nA built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked. A saved API key is only removed from this machine; revoke it on the server with malm api-keys delete. On the local server, logout deletes the API key file; malm server up saves a new one.',
     )
     .action(async () => {
       const result = await logoutAccount(options());

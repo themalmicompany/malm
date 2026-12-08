@@ -4,8 +4,44 @@ import type { accountOptionsSchema } from '../account.schema.ts';
 import { inspectSkills } from './lifecycle.ts';
 import { managementOptionsSchema } from './lifecycle.schema.ts';
 import { printResult, shellArgument, type OutputMode } from '../../presentation.ts';
+import { whoAmI } from '../account.ts';
+import { CliError } from '../../errors.ts';
 
-type StatusResult = Awaited<ReturnType<typeof inspectSkills>>;
+/** Keep equal to `engines.node` in apps/cli/package.json. */
+const minimumNode = [22, 14] as const;
+
+/** Whether this CLI can reach the selected server signed in; a failure keeps its code, hint and next_action. */
+const signInStatus = async (account: z.infer<typeof accountOptionsSchema>) => {
+  try {
+    const { profile, origin, organization } = await whoAmI(account);
+    return { status: 'signed_in' as const, profile, origin, organization };
+  } catch (error) {
+    if (!(error instanceof CliError)) {
+      throw error;
+    }
+    return {
+      status: 'failed' as const,
+      code: error.code,
+      hint: error.hint,
+      next_action: error.details?.['next_action'] ?? null,
+    };
+  }
+};
+
+const runtimeStatus = () => {
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+  const [needMajor, needMinor] = minimumNode;
+  return {
+    node: process.versions.node,
+    required: `>=${minimumNode.join('.')}`,
+    supported: major > needMajor || (major === needMajor && minor >= needMinor),
+  };
+};
+
+type StatusResult = Omit<Awaited<ReturnType<typeof inspectSkills>>, 'api_access'> & {
+  api_access: Awaited<ReturnType<typeof signInStatus>>;
+  runtime: ReturnType<typeof runtimeStatus>;
+};
 type Field = [string, string];
 
 const configurationErrorFields = ({ configuration }: StatusResult): Field[] =>
@@ -38,7 +74,16 @@ const statusFields = (result: StatusResult): Field[] => [
   ...configurationErrorFields(result),
   ['Last sync', lastSyncText(result)],
   ...pendingFields(result),
-  ['API access', 'Not checked'],
+  [
+    'Sign-in',
+    result.api_access.status === 'signed_in'
+      ? `${result.api_access.organization.name ?? result.api_access.organization.id} on ${result.api_access.origin}`
+      : `${result.api_access.code}: ${result.api_access.hint}`,
+  ],
+  [
+    'Node.js',
+    `${result.runtime.node}${result.runtime.supported ? '' : ` (unsupported; install Node.js ${result.runtime.required})`}`,
+  ],
   ['Input bytes', 'Not rechecked'],
   ['Execution', 'Not checked'],
 ];
@@ -73,7 +118,9 @@ export const registerStatusCommand = (
 ) => {
   program
     .command('status')
-    .description('Inspect local Skills, configuration and last synchronization; no server checks')
+    .description(
+      'Inspect local Skills, configuration, last synchronization, sign-in and the Node.js runtime\n\nThe sign-in check asks the selected server who this CLI is; nothing else is checked on the server.',
+    )
     .option(
       '--config <file>',
       'Configuration relative to the project directory (default: eval.json)',
@@ -81,7 +128,7 @@ export const registerStatusCommand = (
     .option('--project-dir <directory>', 'Project directory to inspect')
     .action(async (raw: z.input<typeof managementOptionsSchema>) => {
       const query = managementOptionsSchema.parse(raw);
-      const result = await inspectSkills(
+      const local = await inspectSkills(
         query.projectDir ?? process.cwd(),
         packageRoot,
         query.config,
@@ -92,6 +139,11 @@ export const registerStatusCommand = (
           allowLoopbackHttp: options().allowLoopbackHttp || undefined,
         },
       );
+      const result = {
+        ...local,
+        api_access: await signInStatus(options()),
+        runtime: runtimeStatus(),
+      };
       printResult(result, mode(), {
         title: 'Local evaluation status',
         fields: statusFields(result),
