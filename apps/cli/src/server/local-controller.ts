@@ -3,11 +3,6 @@ import { serverError } from './failures.ts';
 import { localRegistryAddress, registryCaSecretName, registryPushSecretName } from './pki.ts';
 import type { ServerState } from './server.schema.ts';
 
-export const modelKeyRecoveryHint =
-  'Export ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY (or enter one at the prompt), or pass --claude-plan to run on a Claude plan, then run malm server up again.';
-
-export const modelKeyMissingWarning = `MODEL_KEY_MISSING: No provider key, so the model gateway and trial controller stay off. ${modelKeyRecoveryHint}`;
-
 export const trialAddress = (code: number, stdout: string, label: string): string => {
   const address = stdout.trim();
   if (code !== 0 || !isIPv4(address)) {
@@ -32,6 +27,29 @@ export const preparationDnsCidrs = (code: number, stdout: string): string[] => {
   return addresses.map((address) => `${address}/32`);
 };
 
+/** The preparation builder image, and the preparation pods once CoreDNS endpoints are known. */
+const preparationValues = (
+  builder: string | undefined,
+  addresses: { server: string; preparationDns?: string[] },
+): string[] => {
+  if (!builder) {
+    return [];
+  }
+  if (!addresses.preparationDns) {
+    return [`preparation.builder.image=${builder}`];
+  }
+  return [
+    `preparation.builder.image=${builder}`,
+    'preparation.pods.enabled=true',
+    `preparation.networkPolicy.apiServerEndpoints[0].cidr=${addresses.server}/32`,
+    'preparation.networkPolicy.apiServerEndpoints[0].port=6443',
+    ...addresses.preparationDns.flatMap((cidr, index) => [
+      `preparation.networkPolicy.dnsEndpoints[${String(index)}].cidr=${cidr}`,
+      `preparation.networkPolicy.dnsEndpoints[${String(index)}].port=53`,
+    ]),
+  ];
+};
+
 export const localControllerValues = (options: {
   images: ServerState['controller_images'];
   gatewayAddress: string | undefined;
@@ -53,8 +71,9 @@ export const localControllerValues = (options: {
   };
 }): { values: string[]; warning?: string } => {
   const { images, gatewayAddress, models, reviewModels, controller } = options;
+  // No AI provider yet: a keyless server installs no controller and warns about nothing.
   if (!gatewayAddress) {
-    return { values: [], warning: modelKeyMissingWarning };
+    return { values: [] };
   }
   if (!images) {
     return {
@@ -82,22 +101,7 @@ export const localControllerValues = (options: {
       `controller.image.digest=${images.controller.slice(digestSeparator + 1)}`,
       `controller.computeImage=${images.compute}`,
       `controller.runtimeSha256=${images.runtime_sha256}`,
-      ...(images.builder
-        ? [
-            `preparation.builder.image=${images.builder}`,
-            ...(addresses.preparationDns
-              ? [
-                  'preparation.pods.enabled=true',
-                  `preparation.networkPolicy.apiServerEndpoints[0].cidr=${addresses.server}/32`,
-                  'preparation.networkPolicy.apiServerEndpoints[0].port=6443',
-                  ...addresses.preparationDns.flatMap((cidr, index) => [
-                    `preparation.networkPolicy.dnsEndpoints[${String(index)}].cidr=${cidr}`,
-                    `preparation.networkPolicy.dnsEndpoints[${String(index)}].port=53`,
-                  ]),
-                ]
-              : []),
-          ]
-        : []),
+      ...preparationValues(images.builder, addresses),
       `controller.registry.endpoint=https://${localRegistryAddress}`,
       `controller.registry.caSecret.name=${registryCaSecretName}`,
       `controller.registry.clientSecret.name=${registryPushSecretName}`,
