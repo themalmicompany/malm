@@ -47,7 +47,7 @@ export const instancePaths = (value: Scenario, path = ''): string[] => {
 
 const matches = (field: string, used: ReadonlySet<string>): boolean => {
   const pattern = new RegExp(
-    `^${field.replaceAll(/[.[\]]/gu, String.raw`\$&`).replaceAll(String.raw`\.*`, String.raw`\.[^.[]+`)}$`,
+    `^${field.replaceAll(/[$.[\]]/gu, String.raw`\$&`).replaceAll(String.raw`\.*`, String.raw`\.[^.[]+`)}$`,
     'u',
   );
   return [...used].some((path) => pattern.test(path));

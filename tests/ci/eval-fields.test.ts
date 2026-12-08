@@ -5,7 +5,9 @@ import { schemaNodeSchema } from '../../.github/scripts/eval-fields/check.schema
 const schema = {
   type: 'object',
   properties: {
+    $schema: { type: 'string' },
     name: { type: 'string' },
+    source: { oneOf: [{ properties: { package: {} } }, { properties: { url: {} } }] },
     env: { type: 'object', additionalProperties: { type: 'object', properties: { kind: {} } } },
     scenarios: { type: 'array', items: { type: 'object', properties: { id: {} } } },
   },
@@ -13,7 +15,11 @@ const schema = {
 
 test('schemaFields flattens properties, map values and array items', () => {
   expect(schemaFields(schemaNodeSchema.parse(schema))).toStrictEqual([
+    '$schema',
     'name',
+    'source',
+    'source.package',
+    'source.url',
     'env',
     'env.*.kind',
     'scenarios',
@@ -22,10 +28,16 @@ test('schemaFields flattens properties, map values and array items', () => {
 });
 
 const documented = schemaFields(schemaNodeSchema.parse(schema));
-const scenario = { name: 'a', env: { TOKEN: { kind: 'env' } }, scenarios: [{ id: 'x' }] };
+const scenario = {
+  $schema: 'x',
+  name: 'a',
+  source: { package: 'p' },
+  env: { TOKEN: { kind: 'env' } },
+  scenarios: [{ id: 'x' }],
+};
 
 test('every field covered or listed passes', () => {
-  expect(compare(documented, [scenario], [])).toStrictEqual({
+  expect(compare(documented, [scenario], ['source.url'])).toStrictEqual({
     newlyUncovered: [],
     staleListed: [],
     unknownListed: [],
@@ -33,16 +45,25 @@ test('every field covered or listed passes', () => {
 });
 
 test('a new uncovered field fails', () => {
-  const result = compare([...documented, 'settings.network'], [scenario], []);
-  expect(result.newlyUncovered).toStrictEqual(['settings.network']);
+  expect(compare([...documented, 'settings.network'], [scenario], ['source.url'])).toStrictEqual({
+    newlyUncovered: ['settings.network'],
+    staleListed: [],
+    unknownListed: [],
+  });
 });
 
 test('a listed field that a scenario now covers fails', () => {
-  const result = compare(documented, [scenario], ['scenarios[].id']);
-  expect(result.staleListed).toStrictEqual(['scenarios[].id']);
+  expect(compare(documented, [scenario], ['source.url', '$schema', 'env.*.kind'])).toStrictEqual({
+    newlyUncovered: [],
+    staleListed: ['$schema', 'env.*.kind'],
+    unknownListed: [],
+  });
 });
 
 test('a listed field the docs no longer document fails', () => {
-  const result = compare(documented, [scenario], ['gone.field']);
-  expect(result.unknownListed).toStrictEqual(['gone.field']);
+  expect(compare(documented, [scenario], ['source.url', 'gone.field'])).toStrictEqual({
+    newlyUncovered: [],
+    staleListed: [],
+    unknownListed: ['gone.field'],
+  });
 });
