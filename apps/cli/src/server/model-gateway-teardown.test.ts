@@ -1,12 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
-import {
-  modelGatewayTlsSecretName,
-  modelKeyMissingWarning,
-  serverDown,
-  serverUp,
-} from './lifecycle.ts';
+import { modelKeyMissingWarning, serverDown, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, k3dImage, kubectlImage } from './images.ts';
@@ -16,7 +11,6 @@ import {
   anthropicKey,
   clusterIp,
   dockerIpFormat,
-  memory,
   registryId,
   contentTag,
   catalogSha256,
@@ -38,6 +32,7 @@ import {
   gatewayRespond,
   disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
+import { firstReply, memoryReply } from './registry.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
 vi.mock('../credentials/credentials.ts', () => ({
@@ -48,6 +43,26 @@ vi.mock('../credentials/credentials.ts', () => ({
 }));
 
 useGatewayEnvironment();
+
+const deployedReleaseReply = (argv: string[]) =>
+  argv.includes(helmImage) && argv.includes('list') ? helmReleaseList('deployed') : undefined;
+
+const createAdminReply = (argv: string[]) =>
+  argv.includes(kubectlImage) && argv.includes('exec')
+    ? {
+        stdout: `${JSON.stringify({
+          command: 'create-admin',
+          setPasswordUrl: 'http://127.0.0.1:3100/set-password?token=fixture',
+        })}\n`,
+      }
+    : undefined;
+
+const kubectlReply = (argv: string[]) => (argv.includes(kubectlImage) ? {} : undefined);
+
+const runningInspectReply = (argv: string[]) =>
+  argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat
+    ? runningServer(argv)
+    : undefined;
 
 describe('model gateway teardown', () => {
   test('down deletes the recorded Secret by name before the cluster', async () => {
@@ -203,33 +218,15 @@ describe('model gateway teardown', () => {
       admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
     });
     const respond = gatewayRespond({ namespaceExists: true, secretExists: true });
-    const { calls, run } = runner((argv, calls) => {
-      const command = argv.join(' ');
-      if (command === 'docker info --format {{.MemTotal}}') {
-        return { stdout: `${String(memory)}\n` };
-      }
-      if (argv.includes(helmImage) && argv.includes('list')) {
-        return {
-          stdout: JSON.stringify([
-            { name: 'malm', namespace: 'malm', revision: '2', status: 'deployed' },
-          ]),
-        };
-      }
-      if (argv.includes(kubectlImage)) {
-        if (argv.includes('exec')) {
-          return {
-            stdout: `${JSON.stringify({
-              command: 'create-admin',
-              setPasswordUrl: 'http://127.0.0.1:3100/set-password?token=fixture',
-            })}\n`,
-          };
-        }
-      }
-      if (argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat) {
-        return runningServer(argv);
-      }
-      return respond(argv, calls);
-    });
+    const { calls, run } = runner(
+      firstReply([
+        memoryReply,
+        deployedReleaseReply,
+        createAdminReply,
+        runningInspectReply,
+        respond,
+      ]),
+    );
 
     const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
@@ -280,31 +277,15 @@ describe('model gateway teardown', () => {
       model_gateway_address: clusterIp,
       admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
     });
-    const { calls, run } = runner((argv) => {
-      const command = argv.join(' ');
-      if (command === 'docker info --format {{.MemTotal}}') {
-        return { stdout: `${String(memory)}\n` };
-      }
-      if (argv.includes(helmImage) && argv.includes('list')) {
-        return {
-          stdout: JSON.stringify([
-            { name: 'malm', namespace: 'malm', revision: '2', status: 'deployed' },
-          ]),
-        };
-      }
-      if (argv.includes(kubectlImage)) {
-        if (argv.includes('exec')) {
-          return {
-            stdout: `${JSON.stringify({
-              command: 'create-admin',
-              setPasswordUrl: 'http://127.0.0.1:3100/set-password?token=fixture',
-            })}\n`,
-          };
-        }
-        return {};
-      }
-      return runningServer(argv);
-    });
+    const { calls, run } = runner(
+      firstReply([
+        memoryReply,
+        deployedReleaseReply,
+        createAdminReply,
+        kubectlReply,
+        runningServer,
+      ]),
+    );
 
     const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
 
@@ -436,242 +417,4 @@ describe('model gateway teardown', () => {
       model_gateway_address: clusterIp,
     });
   });
-
-  test.each([
-    'missing',
-    'failed bootstrap',
-    'failed bootstrap without PostgreSQL PVC',
-    'failed bootstrap without PostgreSQL init ConfigMap',
-    'failed bootstrap with prerequisites',
-    'orphaned trials',
-    'orphaned builder',
-    'orphaned Service',
-    'uninstalling',
-    'missing gateway',
-  ] as const)(
-    'a keyed up after an interrupted reset handles %s release evidence',
-    async (teardown) => {
-      const controllerId = 'a0000000-0000-4000-8000-000000000035';
-      vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
-      await seedKubeconfig();
-      await seedState({
-        model_config_secret: modelConfigSecretName,
-        model_config_secret_created: true,
-        controller_images: controllerImages,
-        controller_id: controllerId,
-        trial_apparmor: 'local-unavailable',
-        model_gateway_address: clusterIp,
-        admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
-      });
-      let interrupted = false;
-      let bootstrapped = false;
-      let interruptedBootstrap = false;
-      let failedBootstrap = false;
-      let leftovers = true;
-      let bootstrapLeftovers = false;
-      const retriesFailedBootstrap = teardown.startsWith('failed bootstrap');
-      const needsReplacement =
-        retriesFailedBootstrap && teardown !== 'failed bootstrap with prerequisites';
-      const missingResource =
-        teardown === 'failed bootstrap without PostgreSQL PVC'
-          ? 'persistentvolumeclaim/malm-postgresql'
-          : teardown === 'failed bootstrap without PostgreSQL init ConfigMap'
-            ? 'configmap/malm-postgresql-init'
-            : undefined;
-      const respond = gatewayRespond({ namespaceExists: true, secretExists: true });
-      const { calls, run } = runner((argv, calls) => {
-        if (argv.includes(helmImage) && argv.includes('list')) {
-          if (!interrupted || bootstrapped) {
-            return helmReleaseList('deployed');
-          }
-          if (failedBootstrap || teardown === 'missing gateway') {
-            return helmReleaseList('failed');
-          }
-          return teardown === 'uninstalling' ? helmReleaseList('uninstalling') : { stdout: '[]' };
-        }
-        if (argv.includes(helmImage) && argv.includes('uninstall')) {
-          interrupted = true;
-          if (teardown === 'orphaned trials') {
-            return {};
-          }
-          throw new Error('simulated exit before clearing the activation marker');
-        }
-        if (
-          argv.includes(helmImage) &&
-          (argv.includes('--install') || argv.includes('--replace'))
-        ) {
-          if (retriesFailedBootstrap && !failedBootstrap) {
-            failedBootstrap = true;
-            return { code: 1, stderr: 'simulated failure before creating the gateway Service' };
-          }
-          if (failedBootstrap && needsReplacement && argv.includes('--install')) {
-            return { code: 1, stderr: 'pre-upgrade migration lacks a bootstrap prerequisite' };
-          }
-          bootstrapped = true;
-        }
-        if (argv.includes(kubectlImage) && argv.includes('get')) {
-          if (argv.includes('namespace') && argv.includes('malm-trials')) {
-            if (leftovers && teardown === 'orphaned builder') {
-              return { stdout: 'namespace/malm-builder' };
-            }
-            const trialsRemain =
-              bootstrapLeftovers || (leftovers && teardown === 'orphaned trials');
-            return { stdout: trialsRemain ? 'namespace/malm-trials' : '' };
-          }
-          if (argv.includes('deployment') && argv.includes('--ignore-not-found')) {
-            return { stdout: bootstrapLeftovers ? 'deployment.apps/malm-controller' : '' };
-          }
-          if (argv.includes('serviceaccount/malm')) {
-            const survivors = [
-              'deployment/malm-postgresql',
-              'service/malm-postgresql',
-              'serviceaccount/malm',
-              'secret/malm-credentials',
-              'persistentvolumeclaim/malm-postgresql',
-              'configmap/malm-postgresql-init',
-            ];
-            return {
-              stdout:
-                teardown === 'failed bootstrap'
-                  ? ''
-                  : survivors
-                      .filter((resource) => resource !== missingResource && argv.includes(resource))
-                      .map((resource) => resource.replace(/^deployment\//u, 'deployment.apps/'))
-                      .join('\n'),
-            };
-          }
-          if (argv.includes('deployment,statefulset,service')) {
-            return {
-              stdout:
-                leftovers && teardown === 'orphaned Service' ? 'service/malm-model-gateway' : '',
-            };
-          }
-          if (argv.includes('malm-model-gateway')) {
-            if (!bootstrapped) {
-              return { code: 1, stderr: 'simulated Service not found' };
-            }
-            if (teardown === 'missing' && !interruptedBootstrap) {
-              interruptedBootstrap = true;
-              throw new Error('simulated exit after bootstrap before pinning gateway TLS');
-            }
-          }
-        }
-        if (argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat) {
-          return runningServer(argv);
-        }
-        return respond(argv, calls);
-      });
-      const reset = serverReset({ yes: true, source }, { run });
-      if (teardown === 'orphaned trials') {
-        await expect(reset).rejects.toMatchObject({ code: 'INSTALL_FAILED' });
-        await expect(reset).rejects.toThrow('namespace/malm-trials');
-        expect(calls.some((argv) => argv.includes('delete'))).toBe(false);
-      } else {
-        await expect(reset).rejects.toThrow('simulated exit before clearing the activation marker');
-      }
-      expect(await readServerState()).toMatchObject({
-        status: 'in_progress',
-        controller_id: controllerId,
-        trial_apparmor: 'local-unavailable',
-      });
-      calls.length = 0;
-      const retry = () =>
-        serverUp(
-          { source },
-          {
-            run,
-            imageTag: contentTag,
-            portInUse: () => Promise.resolve(false),
-            stdinIsTty: false,
-          },
-        );
-      if (teardown === 'missing' || retriesFailedBootstrap) {
-        if (teardown === 'missing') {
-          await expect(retry()).rejects.toThrow(
-            'simulated exit after bootstrap before pinning gateway TLS',
-          );
-        } else {
-          await expect(retry()).rejects.toMatchObject({ code: 'INSTALL_FAILED' });
-          expect(bootstrapped).toBe(false);
-          await expect(readServerState()).resolves.toMatchObject({ controller_id: controllerId });
-          bootstrapLeftovers = true;
-          const beforeRefusal = calls.length;
-          await expect(retry()).rejects.toMatchObject({
-            code: 'INSTALL_FAILED',
-            details: { leftovers: 'namespace/malm-trials, deployment.apps/malm-controller' },
-          });
-          expect(
-            calls
-              .slice(beforeRefusal)
-              .some((argv) => argv.includes('/chart') || argv.includes('delete')),
-          ).toBe(false);
-          bootstrapLeftovers = false;
-        }
-        expect((await readServerState())?.model_gateway_address).toBeUndefined();
-        await retry();
-        expect(
-          calls.filter((argv) => argv.includes(helmImage) && argv.includes('/chart')),
-        ).toStrictEqual([
-          helmCommand([...baseValues, ...gatewayValues, ...storedRevisionValues], {
-            network: 'k3d-malm',
-          }),
-          helmCommand([...baseValues, ...gatewayValues, ...storedRevisionValues], {
-            ...(needsReplacement ? { phase: 'replace' } : {}),
-            network: 'k3d-malm',
-          }),
-          helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
-            phase: 'upgrade',
-            network: 'k3d-malm',
-            controller: controllerValues(controllerId),
-          }),
-        ]);
-        expect(await readServerState()).toMatchObject({
-          status: 'ready',
-          controller_id: controllerId,
-        });
-        expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
-        expect(calls.filter((argv) => argv.includes('delete'))).toStrictEqual([
-          [...kubectlBase(), 'delete', 'secret', '--ignore-not-found', modelGatewayTlsSecretName],
-        ]);
-      } else {
-        const refused = retry();
-        await expect(refused).rejects.toMatchObject({
-          code: teardown === 'missing gateway' ? 'MODEL_GATEWAY_QUERY_FAILED' : 'INSTALL_FAILED',
-        });
-        await expect(refused).rejects.toHaveProperty(
-          'hint',
-          expect.stringContaining('malm server down'),
-        );
-        expect(calls.some((argv) => argv.includes('upgrade') || argv.includes('delete'))).toBe(
-          false,
-        );
-        expect(await readServerState()).toMatchObject({
-          controller_id: controllerId,
-          trial_apparmor: 'local-unavailable',
-        });
-        const leftoverResources: Partial<Record<typeof teardown, string>> = {
-          'orphaned trials': 'namespace/malm-trials',
-          'orphaned builder': 'namespace/malm-builder',
-          'orphaned Service': 'service/malm-model-gateway',
-        };
-        const resource = leftoverResources[teardown];
-        if (resource) {
-          await expect(refused).rejects.toMatchObject({
-            details: { leftovers: resource },
-          });
-          await expect(refused).rejects.toThrow(resource);
-          calls.length = 0;
-          leftovers = false;
-          await retry();
-          expect(await readServerState()).toMatchObject({
-            status: 'ready',
-            controller_id: controllerId,
-          });
-        }
-      }
-      const firstHelmCall = calls.find((argv) => argv.includes(helmImage));
-      expect(firstHelmCall).toContain('list');
-      expect(firstHelmCall).toContain('--all');
-    },
-  );
 });

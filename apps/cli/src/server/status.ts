@@ -2,6 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { parseJson } from '@malm/contracts';
 import { createHttpClient } from '@malm/http-client';
 import { claudePlanContainerTokenPath } from '../claude-plan/connection.ts';
+import { missingProfilesWarning } from './apparmor.ts';
 import {
   clusterOwned,
   containerStatus,
@@ -17,6 +18,7 @@ import {
 } from './lifecycle.ts';
 import { runProcess } from './process.ts';
 import {
+  nodeListSchema,
   podListSchema,
   serverStatusSchema,
   type PodList,
@@ -178,6 +180,88 @@ const workloadSnapshot = async (
   };
 };
 
+const pressureTypes = new Set(['DiskPressure', 'MemoryPressure']);
+
+/** The free disk the node sees under the kubelet's data, or undefined when `df` cannot be read. */
+const freeDockerDisk = async (run: typeof runProcess): Promise<string | undefined> => {
+  const df = await run([
+    'docker',
+    'exec',
+    `k3d-${serverCluster}-server-0`,
+    'df',
+    '-Pk',
+    '/var/lib/kubelet',
+  ]).catch(() => undefined);
+  if (df?.code !== 0) {
+    return undefined;
+  }
+  const freeKiB = Number(df.stdout.trim().split('\n').at(-1)?.split(/\s+/u)[3]);
+  return Number.isFinite(freeKiB) ? `${(freeKiB / 1024 / 1024).toFixed(1)} GiB` : undefined;
+};
+
+/** One warning per node condition that makes Kubernetes evict pods. */
+const nodePressureWarnings = async (
+  run: typeof runProcess,
+  running: boolean,
+): Promise<string[]> => {
+  if (!running || !(await hasServerKubeconfig())) {
+    return [];
+  }
+  const listed = required(
+    await run([
+      ...kubectlContainer(serverNamespace, { target: k3dTarget() }),
+      'get',
+      'nodes',
+      '--output',
+      'json',
+    ]),
+    'NODES_STATUS_FAILED',
+    'kubectl could not list the local Malm nodes.',
+    'Check the cluster connection, then run malm server status again.',
+  );
+  try {
+    const pressured = nodeListSchema
+      .parse(parseJson(listed.stdout))
+      .items.flatMap((node) =>
+        (node.status?.conditions ?? [])
+          .filter(({ type, status }) => pressureTypes.has(type) && status === 'True')
+          .map(({ type }) => ({ node: node.metadata.name, type })),
+      );
+    const free = pressured.some(({ type }) => type === 'DiskPressure')
+      ? await freeDockerDisk(run)
+      : undefined;
+    return pressured.map(({ node, type }) => {
+      const head = `Node ${node} reports ${type}, so Kubernetes may evict Malm pods.`;
+      const advice =
+        type === 'DiskPressure'
+          ? `${free ? ` Free Docker disk: ${free}.` : ''} Free space with docker image prune and docker builder prune (neither deletes Malm data)`
+          : ' Free memory on the Docker host';
+      return `${head}${advice}, then run malm server up to restore any evicted pod.`;
+    });
+  } catch {
+    throw serverError(
+      'NODES_STATUS_INVALID',
+      'kubectl returned node data this CLI cannot read.',
+      'Check the pinned kubectl version in this CLI, then run malm server status again.',
+    );
+  }
+};
+
+const warningsOf = async (
+  run: typeof runProcess,
+  state: ServerState | undefined,
+  running: boolean,
+): Promise<Pick<ServerStatus, 'warnings'>> => {
+  const warnings = [
+    ...(state?.trial_apparmor_warning ? [state.trial_apparmor_warning] : []),
+    ...(running && state?.trial_apparmor === 'required'
+      ? await missingProfilesWarning(run, `k3d-${serverCluster}-server-0`)
+      : []),
+    ...(await nodePressureWarnings(run, running)),
+  ];
+  return warnings.length ? { warnings } : {};
+};
+
 /** Probe the API only when its release is running and the record names an origin. */
 const apiSnapshot = async (
   probe: (origin: string) => Promise<number>,
@@ -196,9 +280,7 @@ const apiSnapshot = async (
   }
 };
 
-const recordSummary = (
-  state: ServerState | undefined,
-): Pick<ServerStatus, 'runtime' | 'state' | 'warnings'> => {
+const recordSummary = (state: ServerState | undefined): Pick<ServerStatus, 'runtime' | 'state'> => {
   if (!state) {
     return { runtime: null, state: { exists: false } };
   }
@@ -211,7 +293,6 @@ const recordSummary = (
       origin: state.origin,
       profile: state.profile,
     },
-    ...(state.trial_apparmor_warning ? { warnings: [state.trial_apparmor_warning] } : {}),
   };
 };
 
@@ -233,6 +314,7 @@ export const serverStatus = async (
   );
   return serverStatusSchema.parse({
     ...recordSummary(state),
+    ...(await warningsOf(run, state, cluster.running)),
     cluster,
     ...workload,
     api,
