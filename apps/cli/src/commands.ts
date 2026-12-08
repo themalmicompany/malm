@@ -7,6 +7,7 @@ import {
   disconnectClaudeCommand,
   statusClaudeCommand,
 } from './claude-plan/commands.ts';
+import { registerAiProviderCommands } from './ai-providers/commands.ts';
 import { outputMode, type OutputMode } from './presentation.ts';
 import { registerFormatCommand } from './format/commands.ts';
 import { registerServerCommands } from './server/commands.ts';
@@ -67,4 +68,5 @@ export const registerCommands = (program: Command, packageRoot: string): void =>
   registerUpdateCommand(program, mode, packageRoot);
   registerWebGradeCommands(program, mode);
   registerServerCommands(program, mode, packageRoot);
+  registerAiProviderCommands(program, mode);
 };

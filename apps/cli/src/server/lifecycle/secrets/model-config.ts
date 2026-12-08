@@ -76,7 +76,7 @@ const writeModelConfigSecret = async (
 };
 
 /** The config the running gateway loaded; a Secret that is not one is refused, never overwritten. */
-const readModelConfigSecret = async (
+export const readModelConfigSecret = async (
   run: typeof runProcess,
   target: ToolTarget,
 ): Promise<ModelGatewayConfig> => {
@@ -117,7 +117,7 @@ const routeKey = (route: ModelGatewayConfig['providers'][number]) =>
   `${route.provider}:${route.operation}`;
 
 /** Keep the stored signing key and routes; a key passed now replaces the stored route for its provider. */
-const mergeModelConfig = (
+export const mergeModelConfig = (
   stored: ModelGatewayConfig,
   passed: ModelGatewayConfig,
 ): ModelGatewayConfig => {
@@ -131,7 +131,7 @@ const mergeModelConfig = (
   };
 };
 
-const replaceModelConfigSecret = async (
+export const replaceModelConfigSecret = async (
   run: typeof runProcess,
   target: ToolTarget,
   config: ModelGatewayConfig,
@@ -151,8 +151,8 @@ const replaceModelConfigSecret = async (
     const stderr = redactModelConfig(redactToolOutput(result.stderr), config);
     throw serverError(
       'MODEL_CONFIG_WRITE_FAILED',
-      'The model gateway Secret could not be updated with the provider keys passed to this run.',
-      'Check that the context may update Secrets in the malm namespace, then run malm server up again.',
+      'The model gateway Secret could not be updated with the new provider keys.',
+      'Check that the context may update Secrets in the malm namespace, then run the same command again.',
       stderr ? { stderr } : {},
     );
   }

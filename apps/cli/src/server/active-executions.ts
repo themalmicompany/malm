@@ -28,8 +28,8 @@ export const listActiveExecutions = async (run: Run, kubectl: string[]): Promise
   if (result.code !== 0) {
     throw serverError(
       'ACTIVE_EXECUTIONS_QUERY_FAILED',
-      'The local server could not list its running executions, so the controller was not upgraded.',
-      'Check that the cluster is running, then run malm server up again.',
+      'The local server could not list its running executions, so nothing was changed.',
+      'Check that the cluster is running, then run the same command again.',
     );
   }
   return result.stdout.split('\n').filter((line) => line.trim() !== '');
