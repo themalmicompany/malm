@@ -1,14 +1,30 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { helmImage } from '../../apps/cli/src/server/images.ts';
 import { source, useGatewayEnvironment } from '../../apps/cli/src/server/model-gateway.fixture.ts';
+import { pricePageSchema } from '@malm/eval-contracts';
+import type * as Account from '../../apps/cli/src/api-client/account.ts';
+import type * as Client from '../../apps/cli/src/api-client/client.ts';
 import type * as Process from '../../apps/cli/src/server/process.ts';
 import { readServerState } from '../../apps/cli/src/server/state.ts';
 import { cli, cluster, output, seedServer, signingKey, sonnet } from './ai-providers.fixture.ts';
 
-const fake = vi.hoisted(() => ({ run: vi.fn<typeof Process.runProcess>() }));
+const fake = vi.hoisted(() => ({
+  run: vi.fn<typeof Process.runProcess>(),
+  account: vi.fn(),
+  read: vi.fn(),
+}));
 vi.mock('../../apps/cli/src/server/process.ts', async (original) => ({
   ...(await original<typeof Process>()),
   runProcess: fake.run,
+}));
+// The local API's priced model catalog, which `--model` checks.
+vi.mock('../../apps/cli/src/api-client/account.ts', async (original) => ({
+  ...(await original<typeof Account>()),
+  loadAccount: fake.account,
+}));
+vi.mock('../../apps/cli/src/api-client/client.ts', async (original) => ({
+  ...(await original<typeof Client>()),
+  readApiJson: fake.read,
 }));
 
 useGatewayEnvironment();
@@ -16,6 +32,41 @@ useGatewayEnvironment();
 const firstKey = 'sk-fake-openai-first';
 const rotatedKey = 'sk-fake-openai-rotated';
 const openaiModels = ['gpt-5.5', 'gpt-5.6-sol'];
+const haiku = 'claude-haiku-5-5';
+const org = '00000000-0000-4000-8000-0000000000b1';
+
+/** One page of the local API's price catalog: `model` is priced, or nothing is. */
+const pricePage = (model?: string) =>
+  pricePageSchema.parse({
+    schema_version: 1,
+    items: model
+      ? [
+          {
+            id: '00000000-0000-4000-8000-0000000000b2',
+            provider: 'anthropic',
+            model,
+            currency: 'USD',
+            unit: 'token',
+            rates: {
+              input: '0.000001',
+              output: '0.000005',
+              cache_read: null,
+              cache_write: null,
+              cache_write_1h: null,
+            },
+            context_rates: [],
+            time_dependent: false,
+            observed_at: '2026-12-01T00:00:00.000Z',
+            source_revision: 'fixture',
+            source_url: 'https://example.com/prices.json',
+          },
+        ]
+      : [],
+    next_cursor: null,
+    last_checked_at: null,
+    last_success_at: null,
+    sync_status: 'ok',
+  });
 
 const anyString: unknown = expect.any(String);
 
@@ -90,6 +141,76 @@ describe('malm ai-providers on a running local server', () => {
     for (const key of [firstKey, rotatedKey, signingKey]) {
       expect(visible).not.toContain(key);
     }
+  });
+
+  test('--model serves a priced model with the stored key and keeps it when the key rotates', async () => {
+    await seedServer();
+    const { state, calls } = cluster(fake.run);
+    fake.account.mockResolvedValue({
+      origin: 'http://127.0.0.1:3100',
+      key: 'malm_fixture_key',
+      identity: { organization: { id: org } },
+    });
+    vi.stubEnv('ANTHROPIC_API_KEY', firstKey);
+    await cli(['ai-providers', 'add', 'anthropic', '--from-env']);
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+
+    fake.read.mockResolvedValue(pricePage(haiku));
+    expect(await cli(['ai-providers', 'add', 'anthropic', '--model', haiku])).toStrictEqual({
+      schema_version: '2.0.0',
+      ok: true,
+      data: {
+        provider: 'anthropic',
+        action: 'updated',
+        models: [sonnet, haiku],
+        gateway: 'reloaded',
+        controller: 'present',
+      },
+    });
+    expect(fake.read.mock.lastCall?.[2]).toBe(
+      `/v1/orgs/${org}/models?provider=anthropic&model=${haiku}&limit=1`,
+    );
+    expect(state.values.api).toStrictEqual({
+      executionModels: [sonnet, haiku],
+      reviewModels: [sonnet, haiku],
+    });
+    expect(await cli(['ai-providers', 'list'])).toMatchObject({
+      data: {
+        providers: [
+          { provider: 'anthropic', state: 'configured', models: [sonnet, haiku] },
+          { provider: 'openai', state: 'not_configured', models: [] },
+          { provider: 'deepseek', state: 'not_configured', models: [] },
+          { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+        ],
+      },
+    });
+
+    vi.stubEnv('ANTHROPIC_API_KEY', rotatedKey);
+    expect(await cli(['ai-providers', 'add', 'anthropic', '--from-env'])).toMatchObject({
+      data: { action: 'replaced', models: [sonnet, haiku] },
+    });
+    expect(state.config.providers.map((route) => route.providerKey)).toStrictEqual([rotatedKey]);
+    expect([...calls.flat(), ...output].join('\n')).not.toContain(firstKey);
+  });
+
+  test('--model refuses an unpriced model before reading a key, and the Claude plan', async () => {
+    await seedServer();
+    const { state } = cluster(fake.run);
+    fake.account.mockResolvedValue({
+      origin: 'http://127.0.0.1:3100',
+      key: 'malm_fixture_key',
+      identity: { organization: { id: org } },
+    });
+    fake.read.mockResolvedValue(pricePage());
+
+    expect(await cli(['ai-providers', 'add', 'openai', '--model', 'gpt-unknown'])).toMatchObject({
+      error: { code: 'AI_PROVIDER_MODEL_UNKNOWN' },
+    });
+    expect(await cli(['ai-providers', 'add', 'claude-plan', '--model', haiku])).toMatchObject({
+      error: { code: 'INVALID_ARGUMENTS' },
+    });
+    expect(state.secretInputs).toStrictEqual([]);
+    expect(output.join('')).not.toContain('gpt-unknown');
   });
 
   test('a rerun after a failed reload reloads instead of reporting it unchanged', async () => {

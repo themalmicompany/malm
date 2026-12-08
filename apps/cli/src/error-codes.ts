@@ -15,6 +15,7 @@ export const cliErrorCodes = {
   AI_PROVIDER_CLI_MISSING: 'The Claude Code CLI is not installed or not on PATH.',
   AI_PROVIDER_CONFIRMATION_REQUIRED: 'Removing an AI provider needs confirmation.',
   AI_PROVIDER_MISSING: 'No AI provider credential is set for the models this evaluation needs.',
+  AI_PROVIDER_MODEL_UNKNOWN: 'The model is not one the local server prices for that provider.',
   AI_PROVIDER_REMOTE_UNSUPPORTED: 'AI providers can be managed only on the local server.',
   AI_PROVIDER_SECRET_FAILED: 'A Claude plan Secret could not be checked, saved or removed.',
   AI_PROVIDER_SETUP_FAILED: 'claude setup-token did not finish successfully.',

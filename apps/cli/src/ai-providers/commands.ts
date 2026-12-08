@@ -3,7 +3,7 @@ import { printResult, type OutputMode } from '../presentation.ts';
 import { phaseLines, serverProgress } from '../server/commands.ts';
 import { runProcess } from '../server/process.ts';
 import { addClaudePlan, removeClaudePlan } from './claude-plan.ts';
-import { aiProvider, aiProviders, providerLabels } from './provider-key.ts';
+import { aiProvider, aiProviders, invalidArguments, providerLabels } from './provider-key.ts';
 import {
   addAiProvider,
   listAiProviders,
@@ -50,12 +50,27 @@ const registerAdd = ({ providers, selection, interactive, mode }: AiProviderComm
       '--from-env [variable]',
       'Read the key from this environment variable (default: <PROVIDER>_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt',
     )
-    .action(async (rawProvider: string, raw: { fromEnv?: string | true }) => {
+    .option(
+      '--model <id>',
+      'Also serve this priced model (API key providers only); repeat for more',
+      (value: string, previous: string[]) => [...previous, value],
+      [],
+    )
+    .action(async (rawProvider: string, raw: { fromEnv?: string | true; model: string[] }) => {
       const source = { fromEnv: raw.fromEnv, interactive: interactive() };
+      if (rawProvider === 'claude-plan' && raw.model.length > 0) {
+        throw invalidArguments(
+          'The Claude plan serves its own models, so --model applies only to API key providers.',
+          'Run malm ai-providers add claude-plan without --model.',
+        );
+      }
       const result =
         rawProvider === 'claude-plan'
           ? await addClaudePlan(selection(), source)
-          : await addAiProvider(aiProvider(rawProvider), selection(), source);
+          : await addAiProvider(aiProvider(rawProvider), selection(), {
+              ...source,
+              models: raw.model,
+            });
       printResult(result, mode(), {
         title: `${result.provider === 'claude-plan' ? 'Claude plan' : `${providerLabels[result.provider]} key`} ${result.action}`,
         fields: [

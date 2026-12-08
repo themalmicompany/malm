@@ -6,7 +6,8 @@ import { resolveApiOrigin, type OriginSelection } from '../api-client/origin.ts'
 import type { z } from 'zod';
 import { releaseValuesSchema } from './ai-providers.schema.ts';
 import { claudePlanModels, claudePlanSecretExists } from './plan-secret.ts';
-import { aiProviders, providerLabels, readProviderKey, type AiProvider } from './provider-key.ts';
+import { keyFor, requirePricedModels, type AddSource } from './served-models.ts';
+import { aiProviders, providerLabels, type AiProvider } from './provider-key.ts';
 import { listActiveExecutions } from '../server/active-executions.ts';
 import { required, serverError } from '../server/failures.ts';
 import { serverNamespace, serverRelease, k3dTarget } from '../server/lifecycle/names.ts';
@@ -233,26 +234,42 @@ export const listAiProviders = async (selection: AiProviderSelection) => {
   };
 };
 
-/** Add or replace one provider's key. A same-key rerun changes nothing but finishes a failed reload. */
+/**
+ * Add or replace one provider's key, or add served models. The models it
+ * already serves are kept. A same-key rerun changes nothing but finishes a
+ * failed reload.
+ */
 export const addAiProvider = (
   provider: AiProvider,
   selection: AiProviderSelection,
-  source: { fromEnv: string | true | undefined; interactive: boolean },
+  source: AddSource,
 ) =>
   withServerMutationLock(async () => {
     const { run } = selection;
     const change = await prepareChange(selection);
-    const key = await readProviderKey(provider, source);
+    await requirePricedModels(change, provider, source.models);
+    const key = await keyFor(provider, source, { run, record: change });
     const controller = await ensureController(selection, change);
     const stored = await readModelConfigSecret(run, k3dTarget());
-    const effective = mergeModelConfig(stored, buildModelGatewayConfig({ [provider]: key }));
+    const current = stored.providers.find((route) => route.provider === provider);
+    const built = buildModelGatewayConfig({ [provider]: key });
+    const routes = built.providers.map((route) => ({
+      ...route,
+      allowedModels: [
+        ...new Set([...route.allowedModels, ...(current?.allowedModels ?? []), ...source.models]),
+      ],
+    }));
+    const effective = mergeModelConfig(stored, { ...built, providers: routes });
     const gateway = await applyConfig(run, stored, effective);
     return {
       provider,
-      action: stored.providers.some((route) => route.provider === provider)
-        ? ('replaced' as const)
-        : ('added' as const),
-      models: effective.providers.find((route) => route.provider === provider)?.allowedModels ?? [],
+      action: !current
+        ? ('added' as const)
+        : // Only models were added; the stored key was kept.
+          source.models.length > 0 && key === current.providerKey
+          ? ('updated' as const)
+          : ('replaced' as const),
+      models: routes.flatMap((route) => route.allowedModels),
       gateway,
       controller,
     };
