@@ -73,7 +73,6 @@ const up = (
     ...dependencies,
     platform: { platform: 'linux' },
     portInUse: () => Promise.resolve(false),
-    stdinIsTty: false,
   });
 
 beforeEach(async () => {

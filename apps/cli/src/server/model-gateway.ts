@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { isCancel, password } from '@clack/prompts';
 import {
   modelConfigSchema,
   modelOperationPath,
@@ -26,9 +25,6 @@ const providerModels = {
   deepseek: ['deepseek-flash', 'deepseek-v4-pro'],
 } as const;
 
-/** A Claude plan runs Claude Code through the Anthropic models, with no provider key. */
-export const claudePlanModels: readonly string[] = providerModels.anthropic;
-
 /** The vendor origin each provider route pins; the gateway accepts no other host. */
 const providerOrigins = {
   anthropic: 'https://api.anthropic.com',
@@ -44,86 +40,6 @@ export type ModelProviderKeys = {
 
 export type ModelGatewayConfig = z.infer<typeof modelConfigSchema>;
 type ModelProviderRoute = z.infer<typeof modelProviderConfigSchema>;
-
-/** One hidden prompt result: a typed value, or the user's cancellation. */
-export type ProviderKeyAnswer = { cancelled: true } | { value: string };
-
-const nonEmpty = (value: string | undefined): string | undefined => {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
-};
-
-/**
- * A cancelled hidden prompt aborts the command; it must never continue as if
- * the user had skipped the key, which would install a gateway that cannot call
- * models.
- */
-const providerKeyAnswer = (answer: ProviderKeyAnswer): string | undefined => {
-  if ('cancelled' in answer) {
-    throw serverError(
-      'MODEL_KEY_CANCELLED',
-      'The model key prompt was cancelled, so nothing was installed.',
-      'Run malm server up again and enter a key, or set ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY.',
-    );
-  }
-  return nonEmpty(answer.value);
-};
-
-/**
- * Read provider keys from the environment, or ask for them with hidden input
- * when neither is set and a terminal can answer. Values never leave this
- * process except in the Secret manifest written to kubectl's stdin.
- */
-export const readProviderKeys = async (
-  options: {
-    env?: NodeJS.ProcessEnv;
-    stdinIsTty?: boolean;
-    /** Mirrors clack's hidden prompt, including the cancellation it reports. */
-    prompt?: (message: string) => Promise<ProviderKeyAnswer>;
-    /** Claude plan runs use the user's plan, so the Anthropic key prompt is skipped. */
-    claudePlan?: boolean;
-    log?: (message: string) => void;
-  } = {},
-): Promise<ModelProviderKeys> => {
-  const env = options.env ?? process.env;
-  const anthropic = nonEmpty(env['ANTHROPIC_API_KEY']);
-  const openai = nonEmpty(env['OPENAI_API_KEY']);
-  const deepseek = nonEmpty(env['DEEPSEEK_API_KEY']);
-  if (anthropic || openai || deepseek) {
-    return {
-      ...(anthropic ? { anthropic } : {}),
-      ...(openai ? { openai } : {}),
-      ...(deepseek ? { deepseek } : {}),
-    };
-  }
-  const interactive = options.stdinIsTty ?? process.stdin.isTTY;
-  if (!interactive) {
-    return {};
-  }
-  const prompt =
-    options.prompt ??
-    (async (message: string): Promise<ProviderKeyAnswer> => {
-      const answer = await password({ message });
-      return isCancel(answer) ? { cancelled: true } : { value: answer };
-    });
-  if (options.claudePlan) {
-    options.log?.('Skipping the Anthropic key prompt: the Claude plan covers Claude Code trials.');
-  }
-  const anthropicAnswer = options.claudePlan
-    ? undefined
-    : providerKeyAnswer(await prompt('Anthropic API key (hidden; leave empty to skip)'));
-  const openaiAnswer = providerKeyAnswer(
-    await prompt('OpenAI API key (hidden; leave empty to skip)'),
-  );
-  const deepseekAnswer = providerKeyAnswer(
-    await prompt('DeepSeek API key (hidden; leave empty to skip)'),
-  );
-  return {
-    ...(anthropicAnswer ? { anthropic: anthropicAnswer } : {}),
-    ...(openaiAnswer ? { openai: openaiAnswer } : {}),
-    ...(deepseekAnswer ? { deepseek: deepseekAnswer } : {}),
-  };
-};
 
 export const hasProviderKey = (keys: ModelProviderKeys): boolean =>
   keys.anthropic !== undefined || keys.openai !== undefined || keys.deepseek !== undefined;
@@ -204,25 +120,16 @@ export const modelConfigManifest = (options: {
     2,
   )}\n`;
 
+/** The first two octets of the private IPv4 ranges: 10/8, 172.16/12 and 192.168/16. */
+const privatePrefix = /^(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168)$/u;
+
 /** The controller accepts only a private IPv4 gateway origin. */
 const privateIpv4 = (value: string): boolean => {
-  const parts = value.split('.');
-  if (parts.length !== 4) {
-    return false;
-  }
-  const octets = parts.map((part) => (/^\d{1,3}$/u.test(part) ? Number(part) : Number.NaN));
-  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
-    return false;
-  }
-  const first = octets[0];
-  const second = octets[1];
-  if (first === undefined || second === undefined) {
-    return false;
-  }
+  const octets = value.split('.');
   return (
-    first === 10 ||
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168)
+    octets.length === 4 &&
+    octets.every((part) => /^\d{1,3}$/u.test(part) && Number(part) <= 255) &&
+    privatePrefix.test(octets.slice(0, 2).map(Number).join('.'))
   );
 };
 

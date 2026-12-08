@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
-import { modelKeyMissingWarning } from '../../apps/cli/src/server/lifecycle.ts';
 import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
 import { resetConfirmationMessage, serverReset } from '../../apps/cli/src/server/operations.ts';
 import { apiImageRepository, helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
@@ -281,7 +280,7 @@ describe('server reset', () => {
         password: anyString,
       },
       sign_in_removed: false,
-      warnings: [modelKeyMissingWarning],
+      warnings: [],
       next: [],
     });
   });

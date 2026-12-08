@@ -5,7 +5,7 @@ import { apiOrigin } from '../api-client/client.ts';
 import { resolveApiOrigin, type OriginSelection } from '../api-client/origin.ts';
 import type { z } from 'zod';
 import { releaseValuesSchema } from './ai-providers.schema.ts';
-import { claudePlanSecretExists } from './plan-secret.ts';
+import { claudePlanModels, claudePlanSecretExists } from './plan-secret.ts';
 import { aiProviders, providerLabels, readProviderKey, type AiProvider } from './provider-key.ts';
 import { listActiveExecutions } from '../server/active-executions.ts';
 import { required, serverError } from '../server/failures.ts';
@@ -18,17 +18,24 @@ import {
 import { helmContainer, kubectlContainer, listHelmReleases } from '../server/lifecycle/tools.ts';
 import {
   buildModelGatewayConfig,
-  claudePlanModels,
   modelConfigRevision,
   type ModelGatewayConfig,
 } from '../server/model-gateway.ts';
+import { installController } from '../server/lifecycle/install/install.ts';
+import type { ServerPhase } from '../server/lifecycle/names.ts';
 import type { runProcess } from '../server/process.ts';
 import type { ServerState } from '../server/server.schema.ts';
 import { readServerState, serverDirectory, withServerMutationLock } from '../server/state.ts';
 
 type Run = typeof runProcess;
 
-export type AiProviderSelection = OriginSelection & { run: Run };
+export type AiProviderSelection = OriginSelection & {
+  run: Run;
+  /** A release bundles its images here; a source checkout is found from the current directory. */
+  packageRoot: string;
+  progress: (phase: ServerPhase) => void;
+  log: (message: string) => void;
+};
 
 /** Only the recorded, finished local server; another origin is refused before anything is read. */
 const requireLocalServer = async (selection: OriginSelection): Promise<ServerState> => {
@@ -54,17 +61,6 @@ const requireLocalServer = async (selection: OriginSelection): Promise<ServerSta
   return record;
 };
 
-// shortcut: a keyless server has no gateway or trial controller; the first `add` installing them is #90 item 2.
-const requireGateway = (record: ServerState) => {
-  if (record.model_config_secret_created !== true || record.trial_apparmor === undefined) {
-    throw serverError(
-      'AI_PROVIDER_CONTROLLER_MISSING',
-      'This local server was started without a model gateway or trial controller, so it cannot take an AI provider yet.',
-      'Set a provider key such as ANTHROPIC_API_KEY, then run malm server up.',
-    );
-  }
-};
-
 /** Rolling the gateway breaks model calls in flight, so refuse while any execution is unfinished. */
 const refuseActiveExecutions = async (run: Run) => {
   const active = await listActiveExecutions(run, kubectlContainer(serverNamespace));
@@ -79,9 +75,10 @@ const refuseActiveExecutions = async (run: Run) => {
   }
 };
 
-export const prepareChange = async (selection: AiProviderSelection): Promise<void> => {
-  requireGateway(await requireLocalServer(selection));
+export const prepareChange = async (selection: AiProviderSelection): Promise<ServerState> => {
+  const record = await requireLocalServer(selection);
   await refuseActiveExecutions(selection.run);
+  return record;
 };
 
 const revisionAnnotation = 'malm.io/model-config-revision';
@@ -135,6 +132,29 @@ const releaseCurrent = async (
   (await listHelmReleases(run, k3dTarget())).some(
     (release) => release.name === serverRelease && release.status === 'deployed',
   );
+
+/**
+ * The first `add` installs the gateway and trial controller, before any key is
+ * read. The controller counts as present once the newest release values enable
+ * it: when that release failed, the reload's `--reuse-values` upgrade applies
+ * them again. An install interrupted earlier runs again and converges.
+ */
+export const ensureController = async (selection: AiProviderSelection, record: ServerState) => {
+  const { run } = selection;
+  if (
+    record.model_config_secret_created === true &&
+    (await readReleaseValues(run)).controller?.enabled === true
+  ) {
+    return 'present' as const;
+  }
+  await installController(record, {
+    run,
+    packageRoot: selection.packageRoot,
+    progress: selection.progress,
+    log: selection.log,
+  });
+  return 'installed' as const;
+};
 
 /**
  * Roll the gateway (it reads the Secret only at startup) and tell the API the
@@ -221,8 +241,9 @@ export const addAiProvider = (
 ) =>
   withServerMutationLock(async () => {
     const { run } = selection;
-    await prepareChange(selection);
+    const change = await prepareChange(selection);
     const key = await readProviderKey(provider, source);
+    const controller = await ensureController(selection, change);
     const stored = await readModelConfigSecret(run, k3dTarget());
     const effective = mergeModelConfig(stored, buildModelGatewayConfig({ [provider]: key }));
     const gateway = await applyConfig(run, stored, effective);
@@ -233,6 +254,7 @@ export const addAiProvider = (
         : ('added' as const),
       models: effective.providers.find((route) => route.provider === provider)?.allowedModels ?? [],
       gateway,
+      controller,
     };
   });
 
@@ -268,7 +290,10 @@ export const removeAiProvider = (
 ) =>
   withServerMutationLock(async () => {
     const { run } = selection;
-    await prepareChange(selection);
+    // A server with no gateway Secret has no key to remove.
+    if ((await prepareChange(selection)).model_config_secret_created !== true) {
+      return { provider, removed: false, gateway: 'unchanged' as const };
+    }
     const stored = await readModelConfigSecret(run, k3dTarget());
     if (stored.providers.some((route) => route.provider === provider)) {
       await confirmRemoval(

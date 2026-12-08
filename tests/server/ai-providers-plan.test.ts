@@ -107,7 +107,13 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   expect(await cli(['ai-providers', 'add', 'claude-plan', '--from-env'])).toStrictEqual({
     schema_version: '2.0.0',
     ok: true,
-    data: { provider: 'claude-plan', action: 'added', models: [sonnet], gateway: 'reloaded' },
+    data: {
+      provider: 'claude-plan',
+      action: 'added',
+      models: [sonnet],
+      gateway: 'reloaded',
+      controller: 'present',
+    },
   });
   expect(state.planToken).toBe(token);
   expect(await readFile(tokenFile(), 'utf8')).toBe(token);

@@ -6,12 +6,12 @@ import {
   saveClaudeContainerToken,
 } from '../claude-plan/container-token.ts';
 import { serverError } from '../server/failures.ts';
-import { claudePlanModels } from '../server/model-gateway.ts';
 import { withServerMutationLock } from '../server/state.ts';
-import { deleteClaudePlanSecret, writeClaudePlanSecret } from './plan-secret.ts';
+import { claudePlanModels, deleteClaudePlanSecret, writeClaudePlanSecret } from './plan-secret.ts';
 import { invalidArguments, readCredentialFromEnv } from './provider-key.ts';
 import {
   confirmRemoval,
+  ensureController,
   prepareChange,
   reloadGateway,
   type AiProviderSelection,
@@ -60,13 +60,20 @@ export const addClaudePlan = (
 ) =>
   withServerMutationLock(async () => {
     const { run } = selection;
-    await prepareChange(selection);
+    const change = await prepareChange(selection);
     const token = await readClaudePlanToken(source);
     // Validates the token before the cluster sees it.
     await saveClaudeContainerToken(claudePlanProfile, token);
+    const controller = await ensureController(selection, change);
     const action = await writeClaudePlanSecret(run, token);
     const gateway = await reloadGateway(run, await readModelConfigSecret(run, k3dTarget()));
-    return { provider: 'claude-plan' as const, action, models: [...claudePlanModels], gateway };
+    return {
+      provider: 'claude-plan' as const,
+      action,
+      models: [...claudePlanModels],
+      gateway,
+      controller,
+    };
   });
 
 export const removeClaudePlan = (
@@ -75,7 +82,7 @@ export const removeClaudePlan = (
 ) =>
   withServerMutationLock(async () => {
     const { run } = selection;
-    await prepareChange(selection);
+    const change = await prepareChange(selection);
     await confirmRemoval({ provider: 'claude-plan', label: 'Claude plan' }, confirmation);
     const secretRemoved = await deleteClaudePlanSecret(run);
     const path = claudePlanContainerTokenPath(claudePlanProfile);
@@ -92,6 +99,10 @@ export const removeClaudePlan = (
         );
       },
     );
-    const gateway = await reloadGateway(run, await readModelConfigSecret(run, k3dTarget()));
+    // A server with no gateway Secret serves no plan models, so there is nothing to reload.
+    const gateway =
+      change.model_config_secret_created === true
+        ? await reloadGateway(run, await readModelConfigSecret(run, k3dTarget()))
+        : ('unchanged' as const);
     return { provider: 'claude-plan' as const, removed: secretRemoved || fileRemoved, gateway };
   });

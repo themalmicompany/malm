@@ -16,6 +16,9 @@ type Run = typeof runProcess;
  */
 export const claudePlanSecret = { name: 'malm-claude-plan', key: 'oauth-token' } as const;
 
+/** A Claude plan runs Claude Code through these Anthropic models, with no provider key. */
+export const claudePlanModels: readonly string[] = ['claude-sonnet-5-5'];
+
 const queryHint = 'Check the cluster connection, then run the same command again.';
 
 export const claudePlanSecretExists = async (run: Run): Promise<boolean> =>

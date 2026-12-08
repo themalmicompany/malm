@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
 import { printResult, type OutputMode } from '../presentation.ts';
+import { phaseLines, serverProgress } from '../server/commands.ts';
 import { runProcess } from '../server/process.ts';
 import { addClaudePlan, removeClaudePlan } from './claude-plan.ts';
 import { aiProvider, aiProviders, providerLabels } from './provider-key.ts';
@@ -12,23 +13,16 @@ import {
 
 const providerArgument = [...aiProviders, 'claude-plan'].join(', ');
 const gatewayLine = { reloaded: 'Reloaded', unchanged: 'Unchanged' };
+const controllerLine = { installed: 'Installed', present: 'Already installed' };
 
-export const registerAiProviderCommands = (program: Command, mode: () => OutputMode): void => {
-  const providers = program
-    .command('ai-providers')
-    .description(
-      'Manage the AI provider API keys and Claude plan of the local server without running malm server up',
-    );
-  const selection = (): AiProviderSelection => {
-    const options = program.opts<{ apiOrigin?: string; allowLoopbackHttp?: boolean }>();
-    return {
-      apiOrigin: options.apiOrigin,
-      allowLoopbackHttp: options.allowLoopbackHttp === true,
-      run: runProcess,
-    };
-  };
-  const interactive = () => mode() === 'human' && process.stdin.isTTY;
+type AiProviderCommandContext = {
+  providers: Command;
+  selection: () => AiProviderSelection;
+  interactive: () => boolean;
+  mode: () => OutputMode;
+};
 
+const registerList = ({ providers, selection, mode }: AiProviderCommandContext) => {
   providers
     .command('list')
     .description('List each AI provider, whether it is configured and the models it serves')
@@ -43,7 +37,9 @@ export const registerAiProviderCommands = (program: Command, mode: () => OutputM
         next: `Add or replace a key or the Claude plan with malm ai-providers add <${[...aiProviders, 'claude-plan'].join('|')}>.`,
       });
     });
+};
 
+const registerAdd = ({ providers, selection, interactive, mode }: AiProviderCommandContext) => {
   providers
     .command('add')
     .argument('<provider>', providerArgument)
@@ -65,10 +61,13 @@ export const registerAiProviderCommands = (program: Command, mode: () => OutputM
         fields: [
           ['Models', result.models.join(', ')],
           ['Gateway', gatewayLine[result.gateway]],
+          ['Trial controller', controllerLine[result.controller]],
         ],
       });
     });
+};
 
+const registerRemove = ({ providers, selection, interactive, mode }: AiProviderCommandContext) => {
   providers
     .command('remove')
     .argument('<provider>', providerArgument)
@@ -90,4 +89,41 @@ export const registerAiProviderCommands = (program: Command, mode: () => OutputM
         fields: [['Gateway', gatewayLine[result.gateway]]],
       });
     });
+};
+
+export const registerAiProviderCommands = (
+  program: Command,
+  mode: () => OutputMode,
+  packageRoot: string,
+): void => {
+  const providers = program
+    .command('ai-providers')
+    .description(
+      'Manage the AI provider API keys and Claude plan of the local server without running malm server up',
+    );
+  const selection = (): AiProviderSelection => {
+    const options = program.opts<{ apiOrigin?: string; allowLoopbackHttp?: boolean }>();
+    return {
+      apiOrigin: options.apiOrigin,
+      allowLoopbackHttp: options.allowLoopbackHttp === true,
+      run: runProcess,
+      packageRoot,
+      // The first add installs the trial controller, which takes minutes.
+      progress: (phase) => {
+        serverProgress(mode(), phaseLines[phase]);
+      },
+      log: (message) => {
+        serverProgress(mode(), message);
+      },
+    };
+  };
+  const context = {
+    providers,
+    selection,
+    interactive: () => mode() === 'human' && process.stdin.isTTY,
+    mode,
+  };
+  registerList(context);
+  registerAdd(context);
+  registerRemove(context);
 };

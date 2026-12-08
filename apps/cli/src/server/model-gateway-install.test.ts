@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, k3sImage, kubectlImage } from './images.ts';
@@ -36,7 +36,6 @@ describe('model gateway install', () => {
   test.each(['name=apparmor', 'name=apparmor,profile=custom-profile'])(
     'builds parser-equipped k3s nodes on Linux Docker with %s',
     async (securityOption) => {
-      vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
       const respond = gatewayRespond();
       const { calls, inputs, run } = runner((argv, seen) => {
         if (argv[0] === 'docker' && argv[1] === 'info' && argv[3]?.includes('.SecurityOptions')) {
@@ -56,10 +55,10 @@ describe('model gateway install', () => {
       await serverUp(
         { source },
         {
+          providerKeys: { anthropic: anthropicKey },
           run,
           platform: { platform: 'linux' },
           portInUse: () => Promise.resolve(false),
-          stdinIsTty: false,
         },
       );
       const build = calls.findIndex(
@@ -100,7 +99,6 @@ describe('model gateway install', () => {
         run,
         platform: { platform: 'darwin' },
         portInUse: () => Promise.resolve(false),
-        stdinIsTty: false,
       },
     );
     const cluster = calls.find((argv) => argv.includes('cluster') && argv.includes('create'));
@@ -112,7 +110,6 @@ describe('model gateway install', () => {
   });
 
   test('refuses to seal a catalog whose runtime image failed registry verification', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const respond = gatewayRespond();
     const { calls, run } = runner((argv, calls) =>
       argv.includes('infra/images/publish-local-runtime-images.py')
@@ -120,33 +117,40 @@ describe('model gateway install', () => {
         : respond(argv, calls),
     );
     await expect(
-      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false }),
+      serverUp(
+        { source },
+        { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
+      ),
     ).rejects.toMatchObject({ code: 'CONTROLLER_IMAGE_PUSH_FAILED' });
     expect(calls.some((argv) => argv.includes('--runtime-images'))).toBe(false);
     expect((await readServerState())?.controller_images).toBeUndefined();
   });
 
   test('refuses to enable the controller when CoreDNS has no ready IPv4 endpoint', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const respond = gatewayRespond();
     const { calls, run } = runner((argv, calls) =>
       argv.includes('endpointslices.discovery.k8s.io') ? { stdout: '' } : respond(argv, calls),
     );
     await expect(
-      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false }),
+      serverUp(
+        { source },
+        { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
+      ),
     ).rejects.toMatchObject({ code: 'LOCAL_TRIAL_ADDRESS_INVALID' });
     expect(calls.some((argv) => argv.includes('controller.enabled=true'))).toBe(false);
     expect((await readServerState())?.controller_id).toBeUndefined();
   });
 
   test('installs the gateway values, then upgrades with the Service address', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
-    vi.stubEnv('OPENAI_API_KEY', openaiKey);
     const { calls, run } = runner(gatewayRespond());
 
     const result = await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+      {
+        providerKeys: { anthropic: anthropicKey, openai: openaiKey },
+        run,
+        portInUse: () => Promise.resolve(false),
+      },
     );
 
     expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
@@ -230,37 +234,14 @@ describe('model gateway install', () => {
     );
   });
 
-  test('--claude-plan installs the gateway and controller with no provider key', async () => {
-    const { calls, inputs, run } = runner(gatewayRespond());
-
-    const result = await serverUp(
-      { source, claudePlan: true },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-    );
-
-    expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
-    const recorded = await readServerState();
-    expect(calls.filter((argv) => argv.includes(helmImage))).toStrictEqual([
-      helmCommand([...baseValues, ...gatewayValues], { network: 'k3d-malm' }),
-      helmCommand([...baseValues, ...configuredValues], {
-        phase: 'upgrade',
-        network: 'k3d-malm',
-        controller: controllerValues(recorded?.controller_id, ['claude-sonnet-5-5'], []),
-      }),
-    ]);
-    const secret = inputs.find((input) => input?.includes('gateway.json'));
-    expect(secret).toBeDefined();
-    expect(secret).toContain('\\"providers\\":[]');
-  });
-
   test('persists the owner before the enabling upgrade and reuses it on retry', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const first = runner(gatewayRespond());
     let ownerBeforeUpgrade: string | undefined;
     const up = { source };
     const noPortConflict = () => Promise.resolve(false);
     await expect(
       serverUp(up, {
+        providerKeys: { anthropic: anthropicKey },
         run: async (argv, options) => {
           if (argv.includes('controller.enabled=true')) {
             const record = await readServerState();
@@ -289,7 +270,11 @@ describe('model gateway install', () => {
         ? runningServer(argv)
         : respond(argv, calls);
     });
-    await serverUp(up, { run: retry.run, portInUse: noPortConflict });
+    await serverUp(up, {
+      providerKeys: { anthropic: anthropicKey },
+      run: retry.run,
+      portInUse: noPortConflict,
+    });
     expect(
       retry.calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade')),
     ).toStrictEqual([
@@ -303,7 +288,6 @@ describe('model gateway install', () => {
   });
 
   test('an overlapping activation cannot replace the retained volume owner', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     await seedKubeconfig();
     await seedState({
       controller_images: controllerImages,
@@ -321,6 +305,7 @@ describe('model gateway install', () => {
     const up = { source };
     const dependencies = { imageTag: contentTag, portInUse: () => Promise.resolve(false) };
     const first = serverUp(up, {
+      providerKeys: { anthropic: anthropicKey },
       ...dependencies,
       run: async (argv, options) => {
         if (argv.includes('controller.enabled=true')) {
@@ -342,7 +327,13 @@ describe('model gateway install', () => {
       ]);
       expect(volumeOwner).toMatch(/^controller\.id=[a-f0-9-]{36}$/u);
       const callsBefore = tools.calls.length;
-      await expect(serverUp(up, { ...dependencies, run: tools.run })).rejects.toMatchObject({
+      await expect(
+        serverUp(up, {
+          providerKeys: { anthropic: anthropicKey },
+          ...dependencies,
+          run: tools.run,
+        }),
+      ).rejects.toMatchObject({
         code: 'SERVER_MUTATION_BUSY',
       });
       expect(tools.calls).toHaveLength(callsBefore);
@@ -355,7 +346,11 @@ describe('model gateway install', () => {
     }
 
     tools.calls.length = 0;
-    await serverUp(up, { ...dependencies, run: tools.run });
+    await serverUp(up, {
+      providerKeys: { anthropic: anthropicKey },
+      ...dependencies,
+      run: tools.run,
+    });
     const upgrades = tools.calls.filter(
       (argv) => argv.includes(helmImage) && argv.includes('upgrade'),
     );
@@ -404,7 +399,6 @@ describe('model gateway install', () => {
   ] as const)(
     'refuses unsafe address output for %s before enabling the controller',
     async (name, output) => {
-      vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
       const respond = gatewayRespond();
       const { run, calls } = runner((argv, calls) =>
         (argv[3] === dockerIpFormat || argv.includes('service')) && argv.includes(name)
@@ -412,7 +406,14 @@ describe('model gateway install', () => {
           : respond(argv, calls),
       );
       await expect(
-        serverUp({ source }, { run, portInUse: () => Promise.resolve(false) }),
+        serverUp(
+          { source },
+          {
+            providerKeys: { anthropic: anthropicKey },
+            run,
+            portInUse: () => Promise.resolve(false),
+          },
+        ),
       ).rejects.toMatchObject({
         code: 'LOCAL_TRIAL_ADDRESS_INVALID',
         message: `Could not read a valid IPv4 address for ${name}.`,

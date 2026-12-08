@@ -1,7 +1,7 @@
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, test, vi } from 'vitest';
-import { modelKeyMissingWarning, serverDown, serverUp } from './lifecycle.ts';
+import { describe, expect, test } from 'vitest';
+import { serverDown, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, k3dImage, kubectlImage } from './images.ts';
@@ -13,14 +13,12 @@ import {
   dockerIpFormat,
   registryId,
   contentTag,
-  catalogSha256,
   keylessControllerImages,
   controllerImages,
   runner,
   kubectlBase,
   helmCommand,
   baseValues,
-  gatewayValues,
   configuredValues,
   storedRevisionValues,
   controllerValues,
@@ -30,7 +28,6 @@ import {
   runningServer,
   helmReleaseList,
   gatewayRespond,
-  disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
 import { createAdminReply, firstReply, memoryReply } from './registry.fixture.ts';
 
@@ -40,11 +37,6 @@ const deployedReleaseReply = (argv: string[]) =>
   argv.includes(helmImage) && argv.includes('list') ? helmReleaseList('deployed') : undefined;
 
 const kubectlReply = (argv: string[]) => (argv.includes(kubectlImage) ? {} : undefined);
-
-const runningInspectReply = (argv: string[]) =>
-  argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat
-    ? runningServer(argv)
-    : undefined;
 
 describe('model gateway teardown', () => {
   test('down deletes the recorded Secret by name before the cluster', async () => {
@@ -81,69 +73,29 @@ describe('model gateway teardown', () => {
     expect(calls.some((argv) => argv.includes(kubectlImage))).toBe(false);
   });
 
-  test.each([
-    { key: undefined, images: keylessControllerImages },
-    { key: anthropicKey, images: controllerImages },
-    { key: anthropicKey, images: keylessControllerImages },
-  ])('reset refuses a missing checkout before uninstalling', async ({ key, images }) => {
-    vi.stubEnv('ANTHROPIC_API_KEY', key);
-    await seedKubeconfig();
-    await seedState({
-      admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
-      controller_images: images,
-    });
-    const { calls, run } = runner((argv) =>
-      argv.includes(helmImage) && argv.includes('list')
-        ? helmReleaseList('deployed')
-        : runningServer(argv),
-    );
-
-    await expect(
-      serverReset({ yes: true, source: join(source, 'missing') }, { run }),
-    ).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
-    expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
-    expect((await readServerState())?.status).toBe('ready');
-  });
-
-  test.each(['up', 'reset'])(
-    'keyed %s refuses a legacy cluster before Helm mutation',
-    async (command) => {
-      vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
+  test.each([keylessControllerImages, controllerImages])(
+    'reset refuses a missing checkout before uninstalling',
+    async (images) => {
       await seedKubeconfig();
-      await seedState({ admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' } });
-      const respond = gatewayRespond();
-      const { calls, run } = runner((argv, history) => {
-        if (argv[1] === 'inspect' && argv.at(-1) === 'k3d-malm-agent-1') {
-          return {
-            code: 1,
-            stderr: 'Error response from daemon: No such container: k3d-malm-agent-1',
-          };
-        }
-        if (argv.includes(helmImage) && argv.includes('list')) {
-          return helmReleaseList('deployed');
-        }
-        return argv[1] === 'inspect' ? runningServer(argv) : respond(argv, history);
+      await seedState({
+        admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
+        controller_images: images,
       });
+      const { calls, run } = runner((argv) =>
+        argv.includes(helmImage) && argv.includes('list')
+          ? helmReleaseList('deployed')
+          : runningServer(argv),
+      );
 
-      const result =
-        command === 'up'
-          ? serverUp(
-              { source },
-              { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-            )
-          : serverReset({ yes: true, source }, { run });
-      await expect(result).rejects.toMatchObject({
-        code: 'SERVER_CLUSTER_OUTDATED',
-        message: 'The local cluster is missing its owned 128-PID preparation node.',
-      });
-      expect(
-        calls.filter((argv) => argv.includes(helmImage) && !argv.includes('list')),
-      ).toStrictEqual([]);
+      await expect(
+        serverReset({ yes: true, source: join(source, 'missing') }, { run }),
+      ).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+      expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
       expect((await readServerState())?.status).toBe('ready');
     },
   );
 
-  test('--claude-plan reset runs the controller preflight without a key', async () => {
+  test('keyed up refuses a legacy cluster before Helm mutation', async () => {
     await seedKubeconfig();
     await seedState({ admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' } });
     const respond = gatewayRespond();
@@ -160,93 +112,18 @@ describe('model gateway teardown', () => {
       return argv[1] === 'inspect' ? runningServer(argv) : respond(argv, history);
     });
 
-    await expect(
-      serverReset({ yes: true, source, claudePlan: true }, { run }),
-    ).rejects.toMatchObject({
+    const result = serverUp(
+      { source },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
+    );
+    await expect(result).rejects.toMatchObject({
       code: 'SERVER_CLUSTER_OUTDATED',
+      message: 'The local cluster is missing its owned 128-PID preparation node.',
     });
     expect(
       calls.filter((argv) => argv.includes(helmImage) && !argv.includes('list')),
     ).toStrictEqual([]);
-  });
-
-  test('keyed reset checks for runtime inputs before uninstalling an unsealed release', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
-    await seedKubeconfig();
-    await seedState({ admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' } });
-    await rm(join(source, 'apps/api/scripts/build-local-runtime.sh'));
-    const { calls, run } = runner((argv) =>
-      argv.includes(helmImage) && argv.includes('list')
-        ? helmReleaseList('deployed')
-        : runningServer(argv),
-    );
-
-    await expect(serverReset({ yes: true, source }, { run })).rejects.toMatchObject({
-      code: 'SOURCE_NOT_FOUND',
-      message:
-        'The Malm source checkout is missing inputs for the local runtime catalog: apps/api/scripts/build-local-runtime.sh.',
-    });
-    expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
     expect((await readServerState())?.status).toBe('ready');
-  });
-
-  test('keyed reset rebuilds an unsealed runtime and replaces the recorded gateway Secret', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
-    await seedKubeconfig();
-    await seedState({
-      model_config_secret: modelConfigSecretName,
-      model_config_secret_created: true,
-      model_gateway_address: clusterIp,
-      admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
-    });
-    const respond = gatewayRespond({ namespaceExists: true, secretExists: true });
-    const { calls, run } = runner(
-      firstReply([
-        memoryReply,
-        deployedReleaseReply,
-        createAdminReply,
-        runningInspectReply,
-        respond,
-      ]),
-    );
-
-    const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
-    expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
-    const publish = calls.findIndex((argv) =>
-      argv.includes('infra/images/publish-local-runtime-images.py'),
-    );
-    const seal = calls.findIndex((argv) => argv.includes('--runtime-images'));
-    expect(publish).toBeGreaterThan(-1);
-    expect(calls[publish]?.at(-1)).toBe(catalogSha256);
-    expect(seal).toBeGreaterThan(publish);
-    expect((await readServerState())?.controller_images?.runtime_catalog_sha256).toBe(
-      catalogSha256,
-    );
-
-    const deleted = calls.find(
-      (argv) =>
-        argv.includes(kubectlImage) &&
-        argv.includes('delete') &&
-        argv.includes(modelConfigSecretName),
-    );
-    expect(deleted).toStrictEqual([
-      ...kubectlBase(),
-      'delete',
-      'secret',
-      '--ignore-not-found',
-      modelConfigSecretName,
-    ]);
-    const helmCalls = calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
-    expect(helmCalls).toStrictEqual([
-      helmCommand([...baseValues, ...gatewayValues, ...storedRevisionValues], {
-        network: 'k3d-malm',
-      }),
-      helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
-        phase: 'upgrade',
-        network: 'k3d-malm',
-        controller: controllerValues((await readServerState())?.controller_id),
-      }),
-    ]);
   });
 
   test('a keyless reset of an activated install reinstalls with the controller off', async () => {
@@ -271,7 +148,7 @@ describe('model gateway teardown', () => {
 
     const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
 
-    expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
+    expect(result.warnings).toStrictEqual([]);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
     expect(helmCalls).toStrictEqual([helmCommand(baseValues, { network: 'k3d-malm' })]);
     expect(helmCalls.some((argv) => argv.includes('controller.enabled=true'))).toBe(false);
@@ -331,9 +208,8 @@ describe('model gateway teardown', () => {
     });
   });
 
-  test('a keyed up after a failed reset uninstall resumes instead of pruning controller values', async () => {
+  test('an up after a failed reset uninstall resumes instead of pruning controller values', async () => {
     const controllerId = 'a0000000-0000-4000-8000-000000000034';
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     await seedKubeconfig();
     await seedState({
       model_config_secret: modelConfigSecretName,
@@ -376,7 +252,6 @@ describe('model gateway teardown', () => {
         run: retry.run,
         imageTag: contentTag,
         portInUse: () => Promise.resolve(false),
-        stdinIsTty: false,
       },
     );
 

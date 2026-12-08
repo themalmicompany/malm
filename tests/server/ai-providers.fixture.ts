@@ -1,4 +1,3 @@
-import { readFile, writeFile } from 'node:fs/promises';
 import { jsonObjectSchema, parseJson } from '@malm/contracts';
 import { modelConfigSchema } from '@malm/eval-contracts';
 import { vi, type Mock } from 'vitest';
@@ -9,9 +8,16 @@ import { helmImage } from '../../apps/cli/src/server/images.ts';
 import { modelConfigManifestSchema } from '../../apps/cli/src/server/model-gateway.fixture.schema.ts';
 import type { ModelGatewayConfig } from '../../apps/cli/src/server/model-gateway.ts';
 import type { runProcess } from '../../apps/cli/src/server/process.ts';
-import { serverStatePath } from '../../apps/cli/src/server/state.ts';
 import { secretManifestSchema } from './ai-providers.fixture.schema.ts';
-import { runner, seedKubeconfig, seedState } from './server.fixture.ts';
+import {
+  dockerIpFormat,
+  gatewayRespond,
+  keylessControllerImages,
+  runner,
+  runningServer,
+  seedKubeconfig,
+  seedState,
+} from '../../apps/cli/src/server/model-gateway.fixture.ts';
 
 export const signingKey = 's'.repeat(43);
 export const sonnet = 'claude-sonnet-5-5';
@@ -19,6 +25,7 @@ export const sonnet = 'claude-sonnet-5-5';
 type ClusterState = {
   config: ModelGatewayConfig;
   values: {
+    controller?: { enabled: boolean };
     api: { executionModels: string[]; reviewModels: string[] };
     modelGateway: { podAnnotations: Record<string, string> };
   };
@@ -69,7 +76,14 @@ const helmReply = (state: ClusterState, argv: string[]) => {
   if (argv.includes('list')) {
     return { stdout: JSON.stringify([{ name: 'malm', status: state.release, revision: 2 }]) };
   }
-  return upgradeRelease(state, argv);
+  if (argv.includes('--reuse-values')) {
+    return upgradeRelease(state, argv);
+  }
+  // The install's chart upgrades; the enabling one turns the trial controller on.
+  if (argv.includes('controller.enabled=true')) {
+    state.values.controller = { enabled: true };
+  }
+  return {};
 };
 
 const controllerDeployment = JSON.stringify({
@@ -103,34 +117,50 @@ const planSecretReply = (state: ClusterState, argv: string[]) => {
   return { stdout: present ? 'secret/malm-claude-plan\n' : '' };
 };
 
-const kubectlReply = (state: ClusterState, argv: string[], input: string | undefined) => {
+const writesSecret = (argv: string[]) => argv.includes('replace') || argv.includes('create');
+
+/** The gateway Secret: written from stdin only, read back as kubectl prints it. */
+const modelConfigReply = (state: ClusterState, argv: string[], input: string | undefined) => {
+  if (input?.includes('gateway.json') === true && writesSecret(argv)) {
+    replaceSecret(state, input);
+    return {};
+  }
+  if (!argv.includes('get') || !argv.includes('malm-model-config')) {
+    return undefined;
+  }
+  return argv.includes('--ignore-not-found')
+    ? { stdout: state.secretInputs.length > 0 ? 'secret/malm-model-config\n' : '' }
+    : { stdout: Buffer.from(JSON.stringify(state.config)).toString('base64') };
+};
+
+const planReply = (state: ClusterState, argv: string[], input: string | undefined) => {
   if (argv.includes('malm-claude-plan')) {
     return planSecretReply(state, argv);
   }
   if (input?.includes('"kind":"Secret"') === true && !input.includes('malm-model-config')) {
     return writePlanSecret(state, argv, input);
   }
-  if (argv.includes('replace') && input !== undefined) {
-    replaceSecret(state, input);
-    return {};
-  }
-  if (argv.includes('deployment')) {
-    return { stdout: controllerDeployment };
-  }
-  return { stdout: Buffer.from(JSON.stringify(state.config)).toString('base64') };
+  return undefined;
 };
 
 /**
- * The cluster a running local server leaves: a gateway Secret with no routes and,
- * with `plan`, the Claude plan's Secret and model served but not reviewed.
+ * The cluster a running local server leaves. With the controller: a gateway
+ * Secret with no routes and, with `plan`, the Claude plan's Secret and model
+ * served but not reviewed. Without it, the install's tool calls get the model
+ * gateway fixture's replies.
  */
 export const cluster = (
   fake: Mock<typeof runProcess>,
-  { active = '', plan = true }: { active?: string; plan?: boolean } = {},
+  {
+    active = '',
+    controller = true,
+    plan = controller,
+  }: { active?: string; controller?: boolean; plan?: boolean } = {},
 ) => {
   const state: ClusterState = {
     config: { signingKey, providers: [] },
     values: {
+      ...(controller ? { controller: { enabled: true } } : {}),
       api: { executionModels: plan ? [sonnet] : [], reviewModels: [] },
       modelGateway: { podAnnotations: {} },
     },
@@ -140,32 +170,43 @@ export const cluster = (
     release: 'deployed',
     failNextUpgrade: false,
   };
+  const install = gatewayRespond({ namespaceExists: true });
+  const fallback = (argv: string[], calls: string[][]) =>
+    argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat
+      ? runningServer(argv)
+      : install(argv, calls);
   const tools = runner((argv, calls) => {
+    const input = tools.inputs[calls.length - 1];
     if (argv.includes(helmImage)) {
       return helmReply(state, argv);
     }
     if (argv.includes('deploy/malm-postgresql')) {
       return { stdout: active };
     }
-    return kubectlReply(state, argv, tools.inputs[calls.length - 1]);
+    if (controller && argv.includes('deployment')) {
+      return { stdout: controllerDeployment };
+    }
+    return (
+      planReply(state, argv, input) ?? modelConfigReply(state, argv, input) ?? fallback(argv, calls)
+    );
   });
   fake.mockImplementation(tools.run);
   return { state, calls: tools.calls, inputs: tools.inputs };
 };
 
 export const seedServer = async (gateway = true) => {
-  await seedState();
+  await seedState(
+    gateway
+      ? {
+          model_config_secret: 'malm-model-config',
+          model_config_secret_created: true,
+          controller_id: 'a0000000-0000-4000-8000-000000000090',
+          trial_apparmor: 'local-unavailable',
+        }
+      : // A server `up` started with no provider: unsealed images, no gateway or controller.
+        { controller_images: keylessControllerImages },
+  );
   await seedKubeconfig();
-  const record = jsonObjectSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
-  const keyed = gateway
-    ? {
-        model_config_secret: 'malm-model-config',
-        model_config_secret_created: true,
-        controller_id: 'a0000000-0000-4000-8000-000000000090',
-        trial_apparmor: 'local-unavailable',
-      }
-    : {};
-  await writeFile(serverStatePath(), JSON.stringify({ ...record, ...keyed }), { mode: 0o600 });
 };
 
 const collect = (target: string[]) => (chunk: string | Uint8Array) => {

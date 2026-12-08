@@ -8,7 +8,6 @@ import {
   k3dTarget,
   kubectlContainer,
   listHelmReleases,
-  requirePreparationPool,
   serverCluster,
   serverError,
   serverNamespace,
@@ -16,10 +15,9 @@ import {
   type ServerPhase,
   type ToolTarget,
 } from './lifecycle.ts';
-import { hasProviderKey, readProviderKeys, type ModelProviderKeys } from './model-gateway.ts';
 import { runProcess } from './process.ts';
 import { releaseSource } from './server-images.ts';
-import { requireLocalRuntimeSource, requireServerSource } from './source.ts';
+import { requireServerSource } from './source.ts';
 import { serverResetOptionsSchema, type ServerState } from './server.schema.ts';
 import { removeServerApiKey } from './api-key-file.ts';
 import { readServerState, withServerMutationLock } from './state.ts';
@@ -142,55 +140,28 @@ const ownedRelease = async (
 };
 
 /** Everything the reinstall needs is checked and confirmed before any data is deleted. */
-const prepareReinstall = async (
-  context: ResetContext,
-  options: ResetOptions,
-  dependencies: ResetDependencies,
-): Promise<ModelProviderKeys> => {
-  const source =
-    (await releaseSource(options.source, dependencies.packageRoot)) ??
-    (await requireServerSource(options.source));
-  await confirmReset(dependencies, options.yes);
-  const providerKeys = await readProviderKeys({
-    ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
-  });
-  if (hasProviderKey(providerKeys) || options.claudePlan) {
-    await requirePreparationPool(context.run);
-    // A release pulls the runtime catalog instead of building it from source.
-    if (
-      context.state.controller_images?.runtime_catalog_sha256 === undefined &&
-      source !== dependencies.packageRoot
-    ) {
-      await requireLocalRuntimeSource(source);
-    }
+const prepareReinstall = async (options: ResetOptions, dependencies: ResetDependencies) => {
+  if ((await releaseSource(options.source, dependencies.packageRoot)) === undefined) {
+    await requireServerSource(options.source);
   }
-  return providerKeys;
+  await confirmReset(dependencies, options.yes);
 };
 
 const reinstall = (
   run: typeof runProcess,
-  plan: {
-    options: ResetOptions;
-    imageTag: string;
-    providerKeys: ModelProviderKeys;
-  },
+  plan: { options: ResetOptions; imageTag: string },
   dependencies: ResetDependencies,
 ) => {
   const { options } = plan;
   return installServer(
-    {
-      // Unresolved, so a release install resolves its bundled files again.
-      ...(options.source === undefined ? {} : { source: options.source }),
-      claudePlan: options.claudePlan,
-    },
+    // Unresolved, so a release install resolves its bundled files again.
+    options.source === undefined ? {} : { source: options.source },
     {
       run,
       imageTag: plan.imageTag,
-      providerKeys: plan.providerKeys,
       ...(dependencies.packageRoot ? { packageRoot: dependencies.packageRoot } : {}),
       ...(dependencies.progress ? { progress: dependencies.progress } : {}),
       ...(dependencies.log ? { log: dependencies.log } : {}),
-      ...(dependencies.stdinIsTty === undefined ? {} : { stdinIsTty: dependencies.stdinIsTty }),
     },
   );
 };
@@ -229,13 +200,13 @@ const resetServer = async (
   const state = await resetRecord();
   const context: ResetContext = { run, target: k3dTarget(), state };
   const release = await ownedRelease(run, context.target);
-  const providerKeys = await prepareReinstall(context, options, dependencies);
+  await prepareReinstall(options, dependencies);
   await assertRegistryIdentity(run, state);
   // `up` records the tag once it builds; an interrupted first run has none, so read the Deployment.
   const imageTag = state.image_tag ?? (await currentImageTag(run, context.target));
   const warnings = await wipeServer(context, release, imageTag);
   // The old key points at data that no longer exists; remove the key file before the reinstall saves a new one.
   const signInRemoved = await removeServerApiKey();
-  const installed = await reinstall(run, { options, imageTag, providerKeys }, dependencies);
+  const installed = await reinstall(run, { options, imageTag }, dependencies);
   return resetResult(installed, warnings, signInRemoved);
 };
