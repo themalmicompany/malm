@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 export type SchemaNode = {
-  properties?: Record<string, SchemaNode>;
-  additionalProperties?: SchemaNode | boolean;
-  items?: SchemaNode;
-  oneOf?: SchemaNode[];
-  anyOf?: SchemaNode[];
+  properties?: Record<string, SchemaNode> | undefined;
+  additionalProperties?: SchemaNode | boolean | undefined;
+  items?: SchemaNode | undefined;
+  oneOf?: SchemaNode[] | undefined;
+  anyOf?: SchemaNode[] | undefined;
 };
 
 // The parts of a JSON Schema node that name fields. A `$ref` node has none: it is a free-form value.
