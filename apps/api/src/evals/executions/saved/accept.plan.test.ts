@@ -27,7 +27,7 @@ const checkpoint = checkpointReferenceSchema.parse({
   sha256: baseline,
 });
 const trial = {
-  trial_id: 'scenario-0-coding-agent-0-repeat-1',
+  trial_id: 'scenario-0-agent-0-repeat-1',
   scenario_id: 'scenario-0',
   coding_agent_index: 0,
   repetition: 1,
