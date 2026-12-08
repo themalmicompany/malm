@@ -55,3 +55,6 @@ export const looseRecordSchema = z.record(z.string(), z.unknown());
 export const looseRecordListSchema = z.array(looseRecordSchema);
 
 export type Manifest = z.infer<typeof manifestSchema>;
+
+/** A string list from a rendered rule, or none when the field is absent or malformed. */
+export const ruleStringsSchema = z.array(z.string()).catch([]);

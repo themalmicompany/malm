@@ -24,9 +24,35 @@ import {
   render,
   templateSpec,
 } from './helm.fixture.ts';
-import type { Manifest } from './helm-manifest.schema.ts';
+import { ruleStringsSchema, type Manifest } from './helm-manifest.schema.ts';
 
 describe.skipIf(!helmAvailable)('charts/malm: the controller RBAC and local install', () => {
+  test('lets the controller delete every kind it creates', () => {
+    const { docs } = render(join(chart, 'ci/controller.yaml'));
+    const strings = (value: unknown) => ruleStringsSchema.parse(value);
+    const controllerRoles = docs.filter(
+      (doc) =>
+        ['Role', 'ClusterRole'].includes(String(doc.kind)) &&
+        String(records([doc['metadata']])[0]?.['name']).startsWith('malm-controller'),
+    );
+    const missing = controllerRoles.flatMap((doc) =>
+      records(doc['rules'])
+        .filter((rule) => {
+          const verbs = strings(rule['verbs']);
+          return verbs.includes('create') && !verbs.includes('delete');
+        })
+        // Subresources such as pods/exec are actions, not objects to clean up.
+        .flatMap((rule) => strings(rule['resources']).filter((name) => !name.includes('/')))
+        .map(
+          (name) =>
+            `${String(doc.kind)}/${String(records([doc['metadata']])[0]?.['name'])}: ${name}`,
+        ),
+    );
+    // The trial Role, the cluster Role and the default-namespace discovery Role.
+    expect(controllerRoles.length).toBeGreaterThanOrEqual(3);
+    expect(missing).toStrictEqual([]);
+  });
+
   test('scopes controller and child RBAC to the call sites exactly', () => {
     const { docs } = render(join(chart, 'ci/controller.yaml'));
     const rulesOf = (kind: string, name: string, namespace?: string) =>
@@ -40,7 +66,7 @@ describe.skipIf(!helmAvailable)('charts/malm: the controller RBAC and local inst
         resources: ['persistentvolumeclaims'],
         verbs: ['create', 'delete', 'get', 'list'],
       },
-      { apiGroups: [''], resources: ['serviceaccounts'], verbs: ['create', 'get'] },
+      { apiGroups: [''], resources: ['serviceaccounts'], verbs: ['create', 'delete', 'get'] },
       {
         apiGroups: ['networking.k8s.io'],
         resources: ['networkpolicies'],
