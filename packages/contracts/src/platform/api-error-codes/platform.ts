@@ -10,10 +10,6 @@ export const platformErrorCodes = {
     status: 400,
     meaning: 'A string contains characters that cannot be safely serialized.',
   },
-  MODEL_ACCESS_UNAVAILABLE: {
-    status: 409,
-    meaning: 'This server has no trial controller or model gateway, so it cannot run trials.',
-  },
   MODEL_GRANT_INVALID: { status: 401, meaning: 'A limited model grant is required.' },
   MODEL_GRANT_RESTORE_UNCERTAIN: {
     status: 409,

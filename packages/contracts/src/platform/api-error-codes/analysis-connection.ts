@@ -1,4 +1,8 @@
 export const analysisConnectionErrorCodes = {
+  AI_PROVIDER_MISSING: {
+    status: 409,
+    meaning: 'No AI provider credential is set for the models this evaluation needs.',
+  },
   ANALYSIS_ACTIVE: {
     status: 409,
     meaning: 'An analysis is already active or needs recovery for this execution.',
