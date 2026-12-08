@@ -50,7 +50,7 @@ const connectionCredential = (
   delivery: 'not_checked' as const,
   connection: {
     name: reference.name,
-    version: reference.revision ?? null,
+    revision: reference.revision ?? null,
     field: reference.field,
     check_status: row?.check_status ?? 'not_checked',
   },
