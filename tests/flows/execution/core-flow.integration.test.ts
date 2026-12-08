@@ -215,15 +215,16 @@ test.skipIf(!dbUrl).each([
       const claimedAt = performance.now();
       const scope = await claimTrialAttempt(controller, pending);
       expect.assert(scope);
-      await runControllerTrials(
-        runtime,
-        controller,
+      await runControllerTrials({
+        config: runtime,
+        pool: controller,
         store,
-        [{ scope, claimedAt }],
-        signal,
-        () => Promise.reject(new Error('The local placement fixture must be immediately ready.')),
-        false,
-      );
+        claims: [{ scope, claimedAt }],
+        shutdown: signal,
+        waitForPlacement: () =>
+          Promise.reject(new Error('The local placement fixture must be immediately ready.')),
+        stdio: false,
+      });
       const capture = await captureControllerAttempt(runtime, controller, store, scope, signal);
       expect.assert(capture.verified);
       expect.assert(capture.outcome);
