@@ -1,3 +1,4 @@
+import { CliError } from '../../../errors.ts';
 import { accountArguments } from '../../account.ts';
 import type { Execution } from './execute-response.ts';
 import type { Submission, Target, requestPreview } from './execute-request.ts';
@@ -14,12 +15,22 @@ type PreviewOutput = Awaited<ReturnType<typeof requestPreview>> & {
 export const dryRunOutput = (
   { binding, id }: Target,
   preview: Awaited<ReturnType<typeof requestPreview>>,
-): PreviewOutput => ({
-  evaluation_id: id,
-  organization_id: binding.organization_id,
-  dry_run: true,
-  ...preview,
-});
+): PreviewOutput => {
+  const missing = preview.blockers.find((blocker) => blocker.code === 'AI_PROVIDER_MISSING');
+  if (missing) {
+    throw new CliError({
+      code: 'AI_PROVIDER_MISSING',
+      message: missing.message,
+      hint: 'Add the AI provider, then run the dry run again.',
+    });
+  }
+  return {
+    evaluation_id: id,
+    organization_id: binding.organization_id,
+    dry_run: true,
+    ...preview,
+  };
+};
 
 export const submittedOutput = (
   submission: Submission,

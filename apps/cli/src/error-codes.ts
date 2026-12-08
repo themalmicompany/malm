@@ -9,6 +9,7 @@ export const cliErrorCodes = {
   ADMIN_CREATE_FAILED: 'Creating the first local server admin failed.',
   ADMIN_ENTRY_MISSING: 'The local server API image does not contain the built-in admin command.',
   ADMIN_RESPONSE_INVALID: 'The local server admin command did not print a set-password link.',
+  AI_PROVIDER_MISSING: 'No AI provider credential is set for the models this evaluation needs.',
   ANALYSIS_AUTHORIZATION_REQUIRED:
     'Preview the analysis with --dry-run before authorizing it with --yes.',
   ANALYSIS_REJECTED: 'The API rejected the analysis request.',

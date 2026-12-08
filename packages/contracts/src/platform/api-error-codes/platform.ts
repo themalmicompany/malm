@@ -1,4 +1,8 @@
 export const platformErrorCodes = {
+  AI_PROVIDER_MISSING: {
+    status: 409,
+    meaning: 'No AI provider credential is set for the models this evaluation needs.',
+  },
   GRADE_HISTORY_UNAVAILABLE: { status: 409, meaning: 'The stored grade history is inconsistent.' },
   GRADE_SCOPE_INVALID: {
     status: 409,
@@ -9,10 +13,6 @@ export const platformErrorCodes = {
   INVALID_UNICODE_STRING: {
     status: 400,
     meaning: 'A string contains characters that cannot be safely serialized.',
-  },
-  MODEL_ACCESS_UNAVAILABLE: {
-    status: 409,
-    meaning: 'This server has no trial controller or model gateway, so it cannot run trials.',
   },
   MODEL_GRANT_INVALID: { status: 401, meaning: 'A limited model grant is required.' },
   MODEL_GRANT_RESTORE_UNCERTAIN: {

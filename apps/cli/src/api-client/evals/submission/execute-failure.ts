@@ -33,6 +33,12 @@ const failureHint = (error: unknown, uncertain: boolean, submission: Submission)
   return error.status === 429 ? `${error.hint} ${resumeHint(submission)}` : error.hint;
 };
 
+/** The caller can act on a missing provider directly, so it keeps the API's code. */
+const failureCode = (error: unknown) =>
+  error instanceof ApiHttpError && error.code === 'AI_PROVIDER_MISSING'
+    ? error.code
+    : 'EXECUTION_REJECTED';
+
 const failureMessage = (error: unknown, uncertain: boolean): string => {
   if (uncertain) {
     return 'The API may have accepted the execution. Do not create a replacement request.';
@@ -45,7 +51,7 @@ const failureMessage = (error: unknown, uncertain: boolean): string => {
 export const submissionFailure = (error: unknown, submission: Submission): CliError => {
   const uncertain = submissionOutcomeUncertain(error);
   return new CliError({
-    code: uncertain ? 'SUBMISSION_UNCERTAIN' : 'EXECUTION_REJECTED',
+    code: uncertain ? 'SUBMISSION_UNCERTAIN' : failureCode(error),
     message: failureMessage(error, uncertain),
     hint: failureHint(error, uncertain, submission),
     retryable: uncertain || (error instanceof ApiHttpError && error.status === 429),
