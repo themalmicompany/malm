@@ -21,6 +21,8 @@ const host = vi.hoisted(
     vaultDirectory: string;
     reclaimed: Set<string>;
     tamper: string | undefined;
+    /** Extra run files the collector adds to the manifest. */
+    evidence: string[];
     storeFailure: string | undefined;
     runDirectory: string;
     computeSpool: string;
@@ -43,6 +45,7 @@ const host = vi.hoisted(
     vaultDirectory: '',
     reclaimed: new Set<string>(),
     tamper: undefined,
+    evidence: [],
     storeFailure: undefined,
     runDirectory: '',
     computeSpool: '',

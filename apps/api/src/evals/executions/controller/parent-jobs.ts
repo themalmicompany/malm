@@ -106,7 +106,10 @@ export const launchParentAction = async (
     action.phase === 'preparation'
       ? runControllerPreparation(config, pool, store, action, shutdown.signal)
       : action.phase === 'saved'
-        ? runControllerSaved(config, pool, store, action, shutdown.signal, concurrency)
+        ? runControllerSaved({ config, pool, store }, action, {
+            signal: shutdown.signal,
+            concurrency,
+          })
         : runControllerReport(config, pool, store, action, shutdown.signal)
   )
     .then(() => {

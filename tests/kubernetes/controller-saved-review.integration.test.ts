@@ -1,5 +1,12 @@
 // Register the installed-runtime and child-pod boundary mocks before loading the controller.
 import { savedReviewChildExecutions } from './controller-saved-review.fixture.ts';
+import {
+  artifact,
+  finishedAt,
+  seedNativeCapture,
+  startedAt,
+  trialId,
+} from './controller-saved-review.seed.fixture.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { chown, mkdir, mkdtemp } from 'node:fs/promises';
@@ -10,7 +17,6 @@ import { sql } from 'drizzle-orm';
 import { canonicalJson, parseJson, sha256, toJsonValue } from '@malm/contracts';
 import {
   gradeSchema,
-  automaticJudgmentStateSchema,
   checkpointReferenceSchema,
   controllerActionClaimSchema,
   controllerExecutionActionSchema,
@@ -19,29 +25,18 @@ import {
   controllerSavedTrialCheckpointSchema,
   controllerSavedTrialHeadSchema,
   controllerScopeSchema,
-  controllerTrialCheckpointSchema,
   executionResourcesSchema,
   hostedEvalConfigSchema,
-  judgeEvidenceManifestSchema,
   preparedEvalCandidateSchema,
-  runRecordSchema,
   sealTrialSelection,
   trialLaunchIntentSchema,
   trialPodIdentitySchema,
-  trialRecordSchema,
   workRequestSchema,
 } from '@malm/eval-contracts';
 import { controllerReportKey } from '../../apps/api/src/evals/executions/controller/actions/report.ts';
-import {
-  capturePrefix,
-  validateNativeFileScope,
-} from '../../apps/api/src/evals/execution-workers/evidence/allocation.ts';
+import { capturePrefix } from '../../apps/api/src/evals/execution-workers/evidence/allocation.ts';
 import { trialCaptureStateSchema } from '../../apps/api/src/evals/executions/controller/capture/trial-capture.schema.ts';
 import { readTrialReleaseReceipt } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
-import {
-  trialCaptureStaging,
-  verifyTrialCapture,
-} from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
 import {
   claimControllerSavedAction,
   pendingControllerSavedActions,
@@ -53,17 +48,11 @@ import { startFakeS3 } from '../support/object-storage.fixture.ts';
 import { buildServers } from '../../apps/api/src/server.ts';
 import { executionControllerConfigSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
 import { runControllerSaved } from '../../apps/api/src/evals/executions/controller/saved/main.ts';
-import { checkOutputFile } from '../../apps/evals/src/grading/shared/check-output-file.ts';
 import {
   candidate as baseCandidate,
   config as baseConfig,
 } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { unusedBuiltIn } from '../../apps/api/src/auth/built-in/unused.fixture.ts';
-
-const trialId = 'scenario-0-coding-agent-0-repeat-1';
-const artifact = sha256(Buffer.from('saved-review-controller-runtime'));
-const finishedAt = '2026-12-03T09:00:00.000Z';
-const startedAt = '2026-12-03T08:59:00.000Z';
 
 describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on PostgreSQL', () => {
   let database: Awaited<ReturnType<typeof openDisposablePostgres>> | undefined;
@@ -175,268 +164,33 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
       await store.seal(object, staging);
       return { key, bytes: object.bytes, sha256: object.sha256 };
     };
-    const keep = (bytes: Map<string, Uint8Array>, path: string, value: object) => {
-      const body = canonicalJson(toJsonValue(value)).bytes;
-      bytes.set(path, body);
-      return { path, bytes: body.length, sha256: sha256(body) };
-    };
-
-    // A completed native capture with a frozen deterministic check and a sealed recovery trace.
-    const trialHarborId = randomUUID();
-    const snapshot = `judgments/${trialId}/${randomUUID()}/evidence`;
-    const checksPath = `judgments/${trialId}/executions/${trialHarborId}/checks.json`;
-    const statePath = `judgments/${trialId}/executions/${trialHarborId}/state.json`;
-    const recoveryPath = `trials/${trialId}/attempts/1/recovery.json`;
-    const files = new Map<string, Uint8Array>();
-    const run = runRecordSchema.parse({
-      execution_id: execution,
-      evaluation_id: evaluation,
-      status: 'completed',
-      created_at: startedAt,
-      finished_at: finishedAt,
-      config,
-      candidate,
-      grading_policy: 'independent-v1',
-      harbor_directory: '/retained/harbor',
-      redaction_sha256: ['b'.repeat(64)],
-    });
-    const trial = trialRecordSchema.parse({
-      trial_id: trialId,
-      execution_id: execution,
-      scenario_id: 'scenario-0',
-      coding_agent_index: 0,
-      repetition: 1,
-      attempt: 1,
-      status: 'completed',
-      started_at: startedAt,
-      finished_at: finishedAt,
-      harbor_trial_id: trialHarborId,
-      harbor_directory: '/retained/harbor',
-    });
-    const executionFile = keep(files, 'execution.json', run);
-    const trialFile = keep(files, `trials/${trialId}/attempts/1/trial.json`, trial);
-    const trajectory = keep(files, `${snapshot}/sources/source-0.json`, {
-      schema_version: 'ATIF-v1.5',
-      session_id: trialHarborId,
-      steps: [{ step_id: 1, source: 'agent', message: 'Wrote the requested result.' }],
-    });
-    const requirement = config.scenarios[0]?.requirements?.[0];
-    expect.assert(requirement?.kind === 'file');
-    const output = keep(files, `${snapshot}/sources/source-1.json`, { inventory: 42 });
-    const harborTask = `evidence/harbor/${trialHarborId}/steps/task`;
-    const collection = keep(files, `${snapshot}/sources/source-2.json`, [
-      {
-        source: requirement.path,
-        destination: 'artifacts/result.json',
-        type: 'file',
-        status: 'ok',
-        service: 'main',
-      },
-    ]);
-    const evidence = keep(
-      files,
-      `${snapshot}/manifest.json`,
-      judgeEvidenceManifestSchema.parse({
-        version: 2,
-        execution_id: execution,
-        trial_id: trialId,
-        limitations: [],
-        sources: [
-          {
-            file: trajectory,
-            original: `${harborTask}/agent/trajectory.json`,
-            role: 'trajectory',
-          },
-          { file: output, original: `${harborTask}/artifacts/result.json`, role: 'artifact' },
-          {
-            file: collection,
-            original: `${harborTask}/artifacts/manifest.json`,
-            role: 'collection',
-          },
-        ].map(({ file, original, role }) => ({
-          source_id: file.path.split('/').at(-1),
-          original: { path: original },
-          role,
-          status: 'available',
-          path: file.path.slice(snapshot.length + 1),
-          format: 'json',
-          bytes: file.bytes,
-          sha256: file.sha256,
-          original_sha256: file.sha256,
-          redacted: false,
-        })),
-      }),
-    );
-    const checkResults = {
-      requirements: [requirement],
-      findings: [
-        checkOutputFile(requirement, {
-          shell: [],
-          cli: [],
-          mcp: [],
-          call_coverage: 'unavailable',
-          call_count_evidence: [],
-          limitations: [],
-          files: [
-            {
-              path: requirement.path,
-              exists: true,
-              bytes: output.bytes,
-              sha256: output.sha256,
-              evidence: [{ path: collection.path, pointer: '/0' }, { path: output.path }],
-              limitation: null,
-            },
-          ],
-        }),
-      ],
-    };
-    const checks = keep(files, checksPath, {
-      version: 1,
-      task_execution_id: trialHarborId,
-      task_outcome: 'completed',
-      evidence_sha256: evidence.sha256,
-      checks: checkResults,
-      limitations: [],
-    });
-    const state = keep(
-      files,
+    const {
+      native,
+      nativeHash,
+      nativeRef,
+      outcome,
+      trialHarborId,
+      uploaded,
+      selected,
       statePath,
-      automaticJudgmentStateSchema.parse({
-        version: 1,
-        execution_id: execution,
-        trial_id: trialId,
-        task_execution_id: trialHarborId,
-        policy_version: 'independent-v1',
-        advisory: false,
-        checks: { path: checksPath, sha256: checks.sha256 },
-        status: 'completed',
-        task_finished_at: finishedAt,
-        evidence_ready_at: finishedAt,
-        queued_at: null,
-        started_at: null,
-        finished_at: finishedAt,
-        snapshot: { path: snapshot, sha256: evidence.sha256 },
-        reviews: [],
-        error: null,
-      }),
-    );
-    const originalGrade = gradeSchema.parse({
-      grade_id: randomUUID(),
-      execution_id: execution,
-      trial_id: trialId,
-      created_at: finishedAt,
-      grader: { name: 'independent-interface-checks', version: '1.0.0' },
-      grading_policy: 'independent-v1',
-      basis: {
-        task_execution_id: trialHarborId,
-        task_outcome: 'completed',
-        evidence: { path: snapshot, sha256: evidence.sha256 },
-        checks: { path: checksPath, sha256: checks.sha256 },
-      },
-      checks: checkResults,
-      reviews: [],
-      limitations: [],
-    });
-    const originalGradeFile = keep(
-      files,
-      `grades/${trialId}/${originalGrade.grade_id}.json`,
+      state,
       originalGrade,
-    );
-    keep(files, recoveryPath, {
-      schema_version: 1,
-      execution_id: execution,
-      trial_id: trialId,
-      attempt: 1,
-      owner_epoch: 1,
-      harbor_trial_id: trialHarborId,
-      execution_sha256: executionFile.sha256,
-      record_sha256: trialFile.sha256,
-      native_status: 'completed',
-      finished_at: finishedAt,
-      diagnostic: { failure_code: null, failure_stage: null },
-      trace: {
-        kind: 'frozen_trajectory',
-        file: { path: trajectory.path, sha256: trajectory.sha256 },
-        manifest: { path: evidence.path, sha256: evidence.sha256 },
-      },
-      missing: [],
-    });
-    const native = controllerTrialCheckpointSchema.parse({
-      org_id: org,
-      evaluation_id: evaluation,
-      execution_id: execution,
-      request_id: executeRequest,
-      controller_id: controllerId,
-      trial_id: trialId,
-      attempt: 1,
-      action_revision: 1,
-      controller_epoch: 1,
-      owner_epoch: 1,
-      protocol: 'trial_capture_v1',
-      schema_version: 1,
-      sequence: 1,
-      status: 'completed',
-      config_sha256: canonicalJson(toJsonValue(config)).hash,
-      input_sha256: inputManifest.sha256,
-      preparation_sha256: canonicalJson(toJsonValue(candidate)).hash,
-      release_hash: artifact,
-      redaction_checked: true,
-      attempts: [
-        {
-          trial_id: trialId,
-          attempt: 1,
-          status: 'completed',
-          record: trialFile.path,
-          grade: originalGradeFile.path,
-          judge_state: { path: statePath, sha256: state.sha256 },
-          recovery: { status: 'complete', envelope: recoveryPath, missing: [] },
-        },
-      ],
-      files: [...files].map(([path, body]) => ({
-        path,
-        bytes: body.length,
-        sha256: sha256(body),
-      })),
-    });
-    const nativeHash = canonicalJson(toJsonValue(native)).hash;
-    const selected = {
-      trial_id: trialId,
-      scenario_id: trial.scenario_id,
-      coding_agent_index: trial.coding_agent_index,
-      repetition: trial.repetition,
-      attempt: trial.attempt,
-    };
-    validateNativeFileScope(native, [selected]);
-    const uploaded = [];
-    for (const [index, file] of native.files.entries()) {
-      const body = files.get(file.path);
-      expect.assert(body);
-      const transfer_id = randomUUID();
-      const key = trialCaptureStaging(native, nativeHash, index, transfer_id);
-      await store.writeStaging({ ...file, bucket, key }, Readable.from([body]));
-      uploaded.push({ index, transfer_id });
-    }
-    const { reference: nativeRef, outcome } = await verifyTrialCapture(
+      originalGradeFile,
+    } = await seedNativeCapture({
       store,
       bucket,
-      native,
-      {
-        evaluation_id: evaluation,
-        config,
-        selected,
-        selection: [selected],
-        selection_manifest: selection,
-        input_manifest: inputManifest,
-        resources,
-        work_request: workRequest,
-        candidate,
-        prepared_image: null,
-        plan_auth: null,
-      },
-      nativeHash,
-      uploaded,
-      AbortSignal.timeout(30_000),
-    );
+      org,
+      evaluation,
+      execution,
+      executeRequest,
+      controllerId,
+      config,
+      candidate,
+      selection,
+      inputManifest,
+      resources,
+      workRequest,
+    });
     expect(outcome).toMatchObject({
       grade_sha256: originalGradeFile.sha256,
       verdict: 'passed',
@@ -671,7 +425,9 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
     await mkdir(trialDirectory, { recursive: true, mode: 0o700 });
     await chown(trialDirectory, 0, 2000);
 
-    await runControllerSaved(runtime, controller, store, action, AbortSignal.timeout(120_000));
+    await runControllerSaved({ config: runtime, pool: controller, store }, action, {
+      signal: AbortSignal.timeout(120_000),
+    });
     expect(savedReviewChildExecutions()).toBe(1);
 
     const [saved] = (

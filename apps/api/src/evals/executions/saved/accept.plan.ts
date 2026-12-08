@@ -1,5 +1,6 @@
 import { v7 as randomUUID } from 'uuid';
 import type { Transaction } from '../../../database/connection.ts';
+import { executionResourcesFor } from '../admission.ts';
 import { executionResourcesSchema, workRequestSchema } from '@malm/eval-contracts';
 import { admissionCodes, refusal } from './accept.refusal.ts';
 import { readReviewSourceStates } from './accept.reads.ts';
@@ -42,13 +43,11 @@ export const planRerun = (ctx: AdmissionContext): AdmissionPlan => {
       repetition: attempt.repetition,
     };
   });
-  const resources = executionResourcesSchema.parse({
-    ...row.resources,
-    concurrency: Math.min(row.config.settings.concurrency, body.trials.length),
-    timeout_seconds: 0,
-    model_calls: 0,
-    model_tokens: 0,
-  });
+  // A rerun launches task pods, so it takes the submit profile, not the saved-action profile
+  // the current request may carry after grade, review or render.
+  const resources = executionResourcesSchema.parse(
+    executionResourcesFor(row.config, body.trials.length),
+  );
   const work = workRequestSchema.parse({
     request_id: body.request_id,
     request_hash: ctx.hash,

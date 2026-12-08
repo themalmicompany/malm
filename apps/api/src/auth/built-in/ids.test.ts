@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { actorPrincipalSchema, newId, uuidSchema } from '@malm/contracts';
-import { authAdvanced } from './index.ts';
+import { authAdvanced } from './auth-config.ts';
 
 test('new ids are UUID v7 and never repeat', () => {
   const ids = [newId(), newId(), newId()];
