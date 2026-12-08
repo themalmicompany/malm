@@ -85,8 +85,7 @@
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/main.ts": {
-    "judge": 2,
-    "judge-type": 6
+    "judge": 1
   },
   "apps/api/src/evals/executions/controller/materialization.ts": {
     "coding-agent": 1
@@ -114,6 +113,10 @@
   "apps/api/src/evals/executions/controller/observation.test.ts": {
     "coding-agent": 1,
     "runs-path": 1
+  },
+  "apps/api/src/evals/executions/controller/parent-claims.ts": {
+    "judge": 1,
+    "judge-type": 6
   },
   "apps/api/src/evals/executions/controller/preparation/builder.ts": {
     "coding-agent": 2
