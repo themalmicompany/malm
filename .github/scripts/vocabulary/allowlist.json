@@ -160,11 +160,17 @@
     "judge": 3,
     "judge-type": 2
   },
-  "apps/api/src/evals/executions/controller/runtime/child-pod.test.ts": {
-    "judge": 5
-  },
-  "apps/api/src/evals/executions/controller/runtime/child-pod.ts": {
+  "apps/api/src/evals/executions/controller/runtime/child-pod-names.ts": {
     "judge": 2
+  },
+  "apps/api/src/evals/executions/controller/runtime/child-pod-online.fixture.ts": {
+    "judge": 1
+  },
+  "apps/api/src/evals/executions/controller/runtime/child-pod.manifests.test.ts": {
+    "judge": 3
+  },
+  "apps/api/src/evals/executions/controller/runtime/child-pod.online.test.ts": {
+    "judge": 1
   },
   "apps/api/src/evals/executions/controller/runtime/child.schema.ts": {
     "judge": 1
