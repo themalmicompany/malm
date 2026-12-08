@@ -10,7 +10,8 @@
 # copied with the CLI's pinned skopeo. Without --push the copy goes to a local
 # directory, which yields the same manifest digest a push would, and nothing
 # leaves the runner. With --push each image goes to ghcr.io/themalmicompany
-# (the caller has already logged in to ghcr.io).
+# (the caller has already logged in to ghcr.io). --push refuses to overwrite a
+# tag that already exists (IMAGE_TAG_EXISTS); a failed release ships the next patch.
 set -euo pipefail
 # A failed copy inside $(...) must stop the script, not yield an empty digest.
 shopt -s inherit_errexit
@@ -93,11 +94,13 @@ skopeo() {
     --volume "$work/images:/images" --volume "$pki:/etc/malm-push:ro" "${authfile[@]}" \
     "$skopeo_image" "$@"
 }
+source "$root/.github/scripts/image-tag-guard.sh"
 # copy_out REPOSITORY TAG SOURCE [skopeo flags...]: prints the copied manifest digest.
 copy_out() {
   local repository=$1 tag=$2 source=$3 destination
   shift 3
   if [ "$push" = 1 ]; then
+    refuse_existing_tag "$repository" "$tag"
     destination=docker://$owner/$repository:$tag
   else
     destination=dir:/images/out
@@ -119,6 +122,11 @@ copy_built() {
   rm -f -- "$work/images/image.tar"
   printf '%s/malm-%s@%s\n' "$owner" "$1" "$digest"
 }
+
+# Fail before the long builds if a release tag is already published.
+if [ "$push" = 1 ]; then
+  for name in controller compute preparation-builder api; do refuse_existing_tag "malm-$name" "$version-$arch"; done
+fi
 
 # --- Runtime catalog, published to the CI-local registry exactly as the CLI does.
 bundle=$work/runtime-bundle

@@ -264,7 +264,7 @@ test('connect --container-token saves the pasted token without printing it', asy
   );
   const status = await runCli(['plan', 'status', 'claude']);
   expect(parseJson(status.stdout)).toMatchObject({
-    data: { container_token_present: true },
+    data: { state: 'connected', container_token_present: true },
   });
   expect(status.stdout.includes(containerToken)).toStrictEqual(false);
   await runCli(['plan', 'disconnect', 'claude', '--yes']);
