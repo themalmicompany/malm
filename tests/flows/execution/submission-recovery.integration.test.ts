@@ -33,6 +33,22 @@ const id = (number: number) => `50000000-0000-4000-8000-${String(number).padStar
 const org = id(1),
   evaluation = id(2);
 
+const expectedApiError = (status: number) => ({
+  apiCode: status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMITED' : 'SERVICE_UNAVAILABLE',
+  apiMessage:
+    status === 404
+      ? 'Evaluation not found.'
+      : status === 429
+        ? 'Identity verification is busy.'
+        : 'Request could not be processed.',
+  apiHint:
+    status === 404
+      ? 'Check the resource ID within the selected organization.'
+      : status === 429
+        ? 'Wait for identity verification capacity.'
+        : 'Read the current operation state before retrying a write. Preserve its request ID and report this correlation ID if the failure persists.',
+});
+
 describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () => {
   let admin: Database, api: Database;
   let closeDatabase: (() => Promise<void>) | undefined;
@@ -286,20 +302,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         expect(result.stderr).toBe('');
         expect(result.stdout + result.stderr).not.toContain('fixture-private-upstream-secret');
         const uncertain = status === 503;
-        const apiCode =
-          status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMITED' : 'SERVICE_UNAVAILABLE';
-        const apiMessage =
-          status === 404
-            ? 'Evaluation not found.'
-            : status === 429
-              ? 'Identity verification is busy.'
-              : 'Request could not be processed.';
-        const apiHint =
-          status === 404
-            ? 'Check the resource ID within the selected organization.'
-            : status === 429
-              ? 'Wait for identity verification capacity.'
-              : 'Read the current operation state before retrying a write. Preserve its request ID and report this correlation ID if the failure persists.';
+        const { apiCode, apiMessage, apiHint } = expectedApiError(status);
         const resume = `Resume the same request with malm --api-origin ${origin} --profile default --org ${org} --allow-loopback-http eval execute --evaluation ${id(9)} --resume ${receiptPath}.`;
         const output = jsonObjectSchema.parse(parseJson(result.stdout));
         const detail = jsonObjectSchema.parse(jsonObjectSchema.parse(output['error'])['details']);
