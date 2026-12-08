@@ -1,15 +1,25 @@
 import { describe, expect, test } from 'vitest';
 // Registers the host mocks, so it loads before any controller module.
 import { host } from './controller-capture.host.fixture.ts';
-import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { ObjectStoreError } from '@malm/contracts';
-import { nativeCheckpointLimits } from '@malm/eval-contracts';
+import {
+  controllerTrialExecutionFailureSchema,
+  nativeCheckpointLimits,
+} from '@malm/eval-contracts';
+import type { ControllerScope } from '@malm/eval-contracts';
 import {
   finishTrialCaptureVerification,
   reserveTrialCaptureVerification,
 } from '../../apps/api/src/evals/executions/controller/capture/plans.ts';
+import {
+  boundCaptureFailures,
+  captureFailureLimit,
+} from '../../apps/api/src/evals/executions/controller/capture/failure.ts';
+import { CaptureWaitingError } from '../../apps/api/src/evals/executions/controller/runtime/compute-capture.ts';
+import { trialCaptureStateSchema } from '../../apps/api/src/evals/executions/controller/capture/trial-capture.schema.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
 import {
@@ -24,6 +34,19 @@ import { trialId } from './controller-capture.constants.fixture.ts';
 
 describe.skipIf(!dbUrl)('controller capture from files to object storage', () => {
   const { suite, seed, capture } = useCaptureSuite();
+  const captureLoop = () => ({
+    config: suite.config,
+    pool: suite.controller,
+    shutdown: new AbortController(),
+    captureFailures: new Map<string, number>(),
+    report: () => Promise.resolve(),
+  });
+  const attemptFailure = async (scope: ControllerScope) =>
+    (
+      await suite.admin.execute(
+        sql`SELECT status,retention_state,failure,released_at IS NOT NULL AS released FROM malm.attempts WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id} AND trial_id=${scope.trial_id} AND attempt=${scope.attempt}`,
+      )
+    ).rows[0];
 
   test('collects, verifies, uploads and applies one sealed trial capture', async () => {
     const seeded = await seed();
@@ -80,6 +103,64 @@ describe.skipIf(!dbUrl)('controller capture from files to object storage', () =>
     expect(retried).toStrictEqual(expected);
     expect(await captureRow(suite, scope)).toStrictEqual(row);
     expect(host.runBoundedChild).toHaveBeenCalledTimes(1);
+  });
+
+  test('a trial with more than 128 files captures every file', async () => {
+    const { scope, run } = await seed();
+    host.evidence = Array.from({ length: 127 }, (_, index) => `evidence/${String(index)}.txt`);
+    await mkdir(join(run, 'evidence'));
+    await Promise.all(host.evidence.map((path) => writeFile(join(run, path), path)));
+
+    const applied = await capture(scope);
+    expect(applied.completed.map((entry) => entry.index).sort((a, b) => a - b)).toStrictEqual([
+      ...Array(129).keys(),
+    ]);
+    const { status, retention_state } = await captureRow(suite, scope);
+    expect({ status, retention_state }).toStrictEqual({
+      status: 'failed',
+      retention_state: 'captured',
+    });
+    // Each of the 129 files is its own reserved, uploaded and finished transfer.
+  }, 180000);
+
+  test('a capture that keeps failing ends the trial failed with its real cause', async () => {
+    const { scope } = await seed();
+    host.tamper = 'execution.json';
+    const loop = captureLoop();
+    for (let call = 1; call < captureFailureLimit; call++) {
+      await expect(boundCaptureFailures(loop, scope, () => capture(scope))).rejects.toMatchObject({
+        code: 'object_hash_mismatch',
+      });
+    }
+    expect((await captureRow(suite, scope)).status).toBe('finalizing');
+
+    expect(await boundCaptureFailures(loop, scope, () => capture(scope))).toBe(false);
+    const row = await attemptFailure(scope);
+    expect(row).toMatchObject({ status: 'failed', retention_state: 'lost', released: true });
+    const failure = controllerTrialExecutionFailureSchema.parse(row?.['failure']);
+    expect(failure.scope).toStrictEqual(scope);
+    expect(failure.cause.code).toBe('TRIAL_CAPTURE_FAILED');
+    expect(failure.cause.message).toContain(
+      `could not be captured after ${String(captureFailureLimit)} attempts`,
+    );
+  });
+
+  test('a schema violation fails the trial at once and a waiting capture pod never counts', async () => {
+    const { scope } = await seed();
+    const loop = captureLoop();
+    for (let call = 0; call < captureFailureLimit * 2; call++) {
+      await expect(
+        boundCaptureFailures(loop, scope, () => Promise.reject(new CaptureWaitingError('waiting'))),
+      ).rejects.toBeInstanceOf(CaptureWaitingError);
+    }
+    expect((await captureRow(suite, scope)).status).toBe('finalizing');
+
+    expect(
+      await boundCaptureFailures(loop, scope, () =>
+        Promise.resolve().then(() => trialCaptureStateSchema.parse({})),
+      ),
+    ).toBe(false);
+    expect(await attemptFailure(scope)).toMatchObject({ status: 'failed', released: true });
   });
 
   test('one changed byte fails the upload hash without applying or committing the checkpoint', async () => {

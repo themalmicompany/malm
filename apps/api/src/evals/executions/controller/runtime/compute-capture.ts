@@ -168,16 +168,44 @@ const mountsWorkspaceClaim = (pod: ReturnType<typeof podSchema.parse>, claimName
       ),
   );
 
+/** The capture pod is waiting for a node slot; the capture is not failing and the retry is free. */
+export class CaptureWaitingError extends Error {}
+
+/** An unscheduled pod waits for a node slot, not failing: the retry costs no capture failure. */
+const waitForCapturePod = async ({ config, identity }: CaptureContext) => {
+  const { namespace, name } = identity;
+  try {
+    await controllerKubectl(config, [
+      '-n',
+      namespace,
+      'wait',
+      '--for=condition=Ready',
+      'pod/' + name,
+      '--timeout=20s',
+    ]);
+  } catch (error) {
+    const scheduled = await controllerKubectl(config, [
+      '-n',
+      namespace,
+      'get',
+      'pod',
+      name,
+      '-o',
+      'jsonpath={.status.conditions[?(@.type=="PodScheduled")].status}',
+    ]);
+    // Only an unscheduled pod waits; a scheduled pod that never gets Ready (bad image) is failing.
+    if (scheduled.stdout.trim() === 'False') {
+      throw new CaptureWaitingError('The capture pod is waiting for a free node slot.', {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+};
+
 const assertCapturePodReady = async (context: CaptureContext, uid: string) => {
-  const { config, allocation, identity } = context;
-  await controllerKubectl(config, [
-    '-n',
-    identity.namespace,
-    'wait',
-    '--for=condition=Ready',
-    'pod/' + identity.name,
-    '--timeout=20s',
-  ]);
+  const { allocation, identity } = context;
+  await waitForCapturePod(context);
   const pod = podSchema.parse(await getCapturePod(context));
   if (
     ownedComputeUid(pod, identity) !== uid ||
