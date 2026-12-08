@@ -59,8 +59,8 @@ const inspectorRuntimeScope = async () => {
  * stays inside that mount. There is no in-child absence check for online kinds;
  * the controller verifies the pod spec, RBAC scope and egress policy.
  */
-const assertProjectedToken = async () => {
-  const exact = join(controllerChildServiceAccount, 'token');
+export const assertProjectedToken = async (mount = controllerChildServiceAccount) => {
+  const exact = join(mount, 'token');
   const token = await stat(exact).catch(() => {
     throw new Error('Online child pod requires its projected service-account token.');
   });
@@ -70,7 +70,11 @@ const assertProjectedToken = async () => {
   const target = await realpath(exact).catch(() => {
     throw new Error('Online child pod requires its projected service-account token.');
   });
-  if (!target.startsWith(controllerChildServiceAccount + '/')) {
+  // The mount path itself may cross a symlink (`/var/run` -> `/run`), so compare resolved paths.
+  const resolvedMount = await realpath(mount).catch(() => {
+    throw new Error('Online child pod requires its projected service-account token.');
+  });
+  if (!target.startsWith(resolvedMount + '/')) {
     throw new Error('Online child pod token escapes its projected mount.');
   }
 };
