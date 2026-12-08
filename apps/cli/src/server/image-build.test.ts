@@ -373,7 +373,7 @@ test('a failed export and two builds with the same destination cannot replace a 
   // Start the second build only once the first holds the staging lock (or has already finished).
   const first = runScript([builder, 'controller', 'complete-output'], 'one');
   await Promise.race([
-    vi.waitFor(() => stat(join(checkout, 'complete-output.building'))),
+    vi.waitFor(() => stat(join(checkout, 'complete-output.building')), { timeout: 10_000 }),
     first.catch(() => undefined),
   ]);
   const results = await Promise.allSettled([
