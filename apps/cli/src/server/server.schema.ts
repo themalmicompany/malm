@@ -202,7 +202,7 @@ export const serverStatusSchema = z.strictObject({
   }),
   // Null unless the install finished and the cluster is running, since the record alone cannot vouch for a stopped server.
   readiness: serverReadinessSchema.nullable(),
-  // Present only when the install recorded a warning, such as trials running without AppArmor.
+  // Present only when the install recorded a warning (such as trials running without AppArmor) or a node reports pressure.
   warnings: z.array(z.string().min(1)).min(1).optional(),
 });
 
@@ -290,6 +290,18 @@ export const podListSchema = z.object({
 });
 
 export type PodList = z.infer<typeof podListSchema>;
+
+/** The node conditions `malm server status` reads from kubectl. */
+export const nodeListSchema = z.object({
+  items: z.array(
+    z.object({
+      metadata: z.object({ name: z.string() }),
+      status: z
+        .object({ conditions: z.array(z.object({ type: z.string(), status: z.string() })) })
+        .optional(),
+    }),
+  ),
+});
 
 /** The controller Deployment fields the trial namespace lookup reads. */
 export const controllerDeploymentSchema = z.object({
