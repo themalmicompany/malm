@@ -1,17 +1,25 @@
-# Run one real execution per distinct interface kind, source kind and plugin format, wait until its
-# preparation has finished (the trials then reach for a model), and cancel it. Preparation does not
-# depend on the agent, so the first eval of each kind stands in for the other agents.
+# Run one real execution per distinct interface kind, source kind and plugin format, and per agent
+# kind not yet covered (preparation builds a runtime per agent). Wait until its preparation has
+# finished (the trials then reach for a model), and cancel it.
 kinds=$(node -e '
-const fs = require("fs"), dir = process.argv[1], seen = new Set();
-for (const name of fs.readdirSync(dir).sort()) {
-  const config = JSON.parse(fs.readFileSync(`${dir}/${name}/eval.json`, "utf8"));
-  const kind = [config.interface.kind, config.source?.kind, config.interface.format].join(":");
-  if (!seen.has(kind)) { seen.add(kind); console.log(name); }
-}' "$EVALS")
+const fs = require("fs"), dir = process.argv[1], seen = new Set(), picked = [];
+const configs = fs.readdirSync(dir).sort().filter((name) => fs.statSync(`${dir}/${name}`).isDirectory())
+  .map((name) => [name, JSON.parse(fs.readFileSync(`${dir}/${name}/eval.json`, "utf8"))]);
+const pick = (key, name, config) => {
+  if (seen.has(key)) return;
+  if (!picked.includes(name)) picked.push(name);
+  [[config.interface.kind, config.source?.kind, config.interface.format].join(":"),
+    ...config.agents.map((agent) => `agent:${agent.kind}`)].forEach((covered) => seen.add(covered));
+};
+for (const [name, config] of configs) pick([config.interface.kind, config.source?.kind, config.interface.format].join(":"), name, config);
+for (const [name, config] of configs) for (const agent of config.agents) pick(`agent:${agent.kind}`, name, config);
+console.log(picked.join("\n"));' "$EVALS") && [ -n "$kinds" ] || row "preparation kinds" listed unreadable bad
 
 execution_stage() { # execution_stage <evaluation> <execution>: stage, then the preparation failure
+  # A preparation that failed without a recorded cause never requests a trial, so no request time
+  # counts as a failure too.
   MA execution watch --evaluation "$1" --execution "$2" --once 2>/dev/null |
-    jv '[d.data.execution.kubernetes_status?.stage ?? d.data.execution.status, JSON.stringify(d.data.execution.kubernetes_status?.preparation_failure ?? null)].join(" ")'
+    jv 'const k = d.data.execution.kubernetes_status; [k?.stage ?? d.data.execution.status, k && !k.preparation_failure && !k.timings.requested_at ? "no-trial-requested" : JSON.stringify(k?.preparation_failure ?? null)].join(" ")'
 }
 
 for name in $kinds; do

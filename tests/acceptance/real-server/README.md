@@ -12,7 +12,7 @@ and `Release CLI` calls it before its approval gate. It does not run on pull req
 2. `server up` again with placeholder keys (a fixed string no provider accepts). That installs the
    controller and the sealed runtime, which preparation needs. Then every provider route in the
    `malm-model-config` Secret is pointed at [`fake-model.ts`](fake-model.ts), added as a sidecar of the
-   model gateway pod: the gateway accepts plain HTTP only on loopback. No call leaves the runner, and
+   model gateway pod: the gateway accepts plain HTTP only on loopback. No model call reaches a vendor, and
    the job prints how many calls the fake answered. `server up` does not check provider keys today.
 3. Every file in `checks/`, in name order:
    - `10-dry-run.sh`: setup and `eval execute --dry-run` for every canary eval, every agent included. A blocker fails it.
@@ -23,9 +23,9 @@ and `Release CLI` calls it before its approval gate. It does not run on pull req
 `run.sh` works on a copy of the canary evals. On an x86_64 host it swaps the arm64 jq download in
 `claude-cli-download` for the amd64 build and its checksum.
 
-Preparation does not depend on the agent, so an eval of another agent is prepared only when its
-interface or source kind has no earlier eval. That is why `codex-plugin`, `codex-plugin-agent-plugins`
-and `opencode-plugin` run and `codex-cli-npm` does not.
+`20-preparation.sh` prepares the first eval of each interface kind, source kind and plugin format,
+then the first eval of any agent kind still missing (preparation builds a runtime per agent). Today
+that is 11 executions, and every agent is covered.
 
 ## Add a test
 
