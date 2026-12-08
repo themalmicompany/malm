@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
+import { ApiHttpError, readIdentity } from '../../../api-client/client.ts';
 import { readServerApiKey, writeServerApiKey } from '../../api-key-file.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
 import { createAdmin, generateAdminPassword } from '../admin.ts';
@@ -81,15 +82,32 @@ const passwordNotShown = [
   'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
 ];
 
+/** False when there is no saved key or the server refuses it (expired, deleted, or a rebuilt database). */
+const savedKeyAccepted = async (port: number) => {
+  const key = await readServerApiKey();
+  if (key === undefined) {
+    return false;
+  }
+  try {
+    await readIdentity(serverOrigin(port), key);
+    return true;
+  } catch (error) {
+    if (error instanceof ApiHttpError && error.status === 401) {
+      return false;
+    }
+    throw error;
+  }
+};
+
 /**
  * The admin and its one printed password, or nothing when the admin already has a
  * sign-in. The organization API key the CLI signs in with is saved before the
  * install is marked ready, so an interrupted run saves a fresh one on the retry.
  */
 const createFirstAdmin = async (context: InstallContext) => {
-  const { admin: identity, target, run, existing } = context;
-  // A finished install already has its admin and key; its password is never shown again.
-  if (existing?.status === 'ready' && existing.admin && (await readServerApiKey())) {
+  const { admin: identity, target, run, existing, port } = context;
+  // A finished install keeps a key the server still accepts; its password is never shown again.
+  if (existing?.status === 'ready' && existing.admin && (await savedKeyAccepted(port))) {
     return { admin: null, next: [] };
   }
   const password = generateAdminPassword();
