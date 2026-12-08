@@ -146,11 +146,10 @@
   "apps/api/src/evals/executions/controller/reviews.test.ts": {
     "coding-agent": 10
   },
-  "apps/api/src/evals/executions/controller/runtime.group.test.ts": {
+  "apps/api/src/evals/executions/controller/runtime-group.fixture.ts": {
     "coding-agent": 2
   },
   "apps/api/src/evals/executions/controller/runtime.ts": {
-    "coding-agent": 1,
     "runs-path": 1
   },
   "apps/api/src/evals/executions/controller/runtime/capacity.test.ts": {
@@ -185,6 +184,9 @@
     "runs-path": 1
   },
   "apps/api/src/evals/executions/controller/runtime/compute-placement.test.ts": {
+    "coding-agent": 1
+  },
+  "apps/api/src/evals/executions/controller/runtime/members.ts": {
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/runtime/paths.ts": {
@@ -267,15 +269,15 @@
   "apps/api/src/evals/executions/saved/accept.guards.ts": {
     "judge": 1
   },
+  "apps/api/src/evals/executions/saved/accept.plan.test.ts": {
+    "coding-agent": 1
+  },
   "apps/api/src/evals/executions/saved/accept.plan.ts": {
     "coding-agent": 1,
     "judge": 6
   },
   "apps/api/src/evals/executions/saved/accept.reads.ts": {
     "judge": 4
-  },
-  "apps/api/src/evals/executions/saved/accept.plan.test.ts": {
-    "coding-agent": 1
   },
   "apps/api/src/evals/executions/saved/accept.test.ts": {
     "coding-agent": 6

@@ -45,8 +45,8 @@ with a CLI login (`malm api-keys`). Members and API keys cannot. The routes are 
   account. The client IP is the public listener's `request.ip`: the socket peer,
   or the address a trusted proxy forwarded, never a client-supplied header.
   IPv6 is keyed by /64.
-- Rate limits are on in every environment and stored in the database; sign-in
-  allows 3 requests per 10 seconds (`index.ts`).
+- Rate limits are on in every environment and stored in the database; email
+  sign-in allows 30 requests per minute per address (`auth-config.ts`).
 - Origin checks stay on even when `NODE_ENV=test` (`index.ts`). Cookies use
   Better Auth's defaults: `HttpOnly`, `SameSite=Lax` and host-only.
 - CLI access tokens last one hour and refresh tokens 30 days. Only SHA-256 hashes

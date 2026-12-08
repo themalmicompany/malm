@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { z } from 'zod';
 import { parseJson } from '@malm/contracts';
 import { apiKeySchema, savedAccountSchema } from './account.schema.ts';
-import { apiClientError, readIdentity, registerKeyRefresh } from './client.ts';
+import { ApiHttpError, apiClientError, readIdentity, registerKeyRefresh } from './client.ts';
 import { refreshDeviceTokens } from './device-login.ts';
 import { readServerApiKey } from '../server/api-key-file.ts';
 import { CliError } from '../errors.ts';
@@ -155,7 +155,7 @@ const savedAccountKey = async (
  * The local server never uses the keychain: `malm server up` saved its organization
  * API key in a user-only file. Undefined when `origin` is some other server.
  */
-const localServerKey = async (origin: string) => {
+const localServerKey = async (origin: string, organization: string | undefined) => {
   if ((await localServerProfile(origin)) === undefined) {
     return undefined;
   }
@@ -167,7 +167,7 @@ const localServerKey = async (origin: string) => {
       hint: 'Run malm server up to create a new one.',
     });
   }
-  return { key, organization: undefined, deviceProfile: false };
+  return { key, organization, deviceProfile: false };
 };
 
 /** The key a command runs with: MALM_API_KEY when set, else the local server's key file, else the saved profile. */
@@ -183,13 +183,27 @@ const accountKey = async (options: AccountOptions, signal?: AbortSignal) => {
       message: 'MALM_API_KEY requires an organization API key.',
     });
   }
+  const local = envKey === undefined ? await localServerKey(origin, options.org) : undefined;
   const chosen =
     envKey === undefined
-      ? ((await localServerKey(origin)) ??
-        (await savedAccountKey(options, { origin, profile }, signal)))
+      ? (local ?? (await savedAccountKey(options, { origin, profile }, signal)))
       : { key: envKey, organization: options.org, deviceProfile: false };
-  return { profile, origin, ...chosen };
+  return { profile, origin, localServer: local !== undefined, ...chosen };
 };
+
+/** The local server's key expires after 90 days or can be deleted; only `up` can save a new one. */
+const localKeyRefused = (error: unknown) =>
+  error instanceof ApiHttpError && error.status === 401
+    ? new CliError(
+        {
+          code: error.code,
+          message: error.message,
+          hint: 'The local server refused its saved API key. Run malm server up to save a new one.',
+          ...(error.details ? { details: error.details } : {}),
+        },
+        'external',
+      )
+    : error;
 
 export const loadAccount = async (
   options: AccountOptions,
@@ -197,7 +211,10 @@ export const loadAccount = async (
   identityDetails = false,
 ) => {
   signal?.throwIfAborted();
-  const { profile, origin, key, organization, deviceProfile } = await accountKey(options, signal);
+  const { profile, origin, key, organization, deviceProfile, localServer } = await accountKey(
+    options,
+    signal,
+  );
   signal?.throwIfAborted();
   if (!apiKeySchema.safeParse(key).success) {
     throw await credentialError(options, {
@@ -210,7 +227,11 @@ export const loadAccount = async (
       refreshedDeviceKey(options, { origin, organization, reused: spent }, requestSignal),
     );
   }
-  const identity = await readIdentity(origin, key, signal, identityDetails);
+  const identity = await readIdentity(origin, key, signal, identityDetails).catch(
+    (error: unknown) => {
+      throw localServer ? localKeyRefused(error) : error;
+    },
+  );
   assertOrganization(organization, identity.organization.id);
   return { profile, origin, key, identity };
 };

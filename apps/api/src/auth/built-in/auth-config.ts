@@ -154,12 +154,13 @@ export const builtInAuthConfig = ({
       // Reset tokens are stored as SHA-256 hashes, so a database read cannot replay one.
       storeIdentifier: { default: 'plain', overrides: { 'reset-password:': 'hashed' } },
     },
-    // Database storage keeps one counter across API instances; defaults apply
-    // (3 sign-ins per 10 seconds) and Redis is not involved.
+    // One database counter across API instances. Users behind one address share the
+    // sign-in budget, so allow 30 per minute; the per-email lockout stops guessing.
     rateLimit: {
       enabled: true,
       storage: 'database',
       fields: { lastRequest: 'last_request' },
+      customRules: { '/sign-in/email': { window: 60, max: 30 } },
     },
     hooks: authHooks(database),
     plugins: [

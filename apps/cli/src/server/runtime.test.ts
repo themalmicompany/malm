@@ -9,6 +9,8 @@ import {
   controllerArtifactDir,
   engineReply,
   firstReply,
+  fixtureAdminApiKey,
+  localApi,
   registryCreateBinds,
   serverRunner,
 } from './registry.fixture.ts';
@@ -86,10 +88,11 @@ afterEach(() => {
 
 describe('runtime selection', () => {
   test('Docker defaults to k3d on macOS and Linux', async () => {
+    const { port } = await localApi(fixtureAdminApiKey);
     for (const platform of ['darwin', 'linux'] as const) {
       const { calls, run } = runner(defaultRespond);
       const result = await serverUp(
-        { source },
+        { source, port },
         {
           run,
           platform: { platform },
