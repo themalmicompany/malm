@@ -350,6 +350,43 @@ const containerExists = async (run: typeof runProcess, name: string): Promise<bo
 export const clusterOwned = async (run: typeof runProcess): Promise<boolean> =>
   (await containerLabel(run, serverHost)) === ownershipValue;
 
+/** Docker's view of a node container: its state, whether it is restarting, and how often it has. */
+export const nodeHealthFormat = '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}}';
+const nodeRestartLimit = 3;
+
+/**
+ * A crash-looping node otherwise first shows up as a misleading AppArmor or API
+ * error later in `up`, so name it, with its last fatal log line, before any work.
+ */
+const assertClusterNodesHealthy = async (run: typeof runProcess) => {
+  for (const node of nodeHosts) {
+    const health = await inspectContainer(run, node, nodeHealthFormat);
+    if (health === undefined) {
+      continue;
+    }
+    const [status = '', restarting = '', restarts = ''] = health.split(' ');
+    const count = Number(restarts);
+    if (status === 'running' && restarting !== 'true' && !(count >= nodeRestartLimit)) {
+      continue;
+    }
+    const logs = await run(['docker', 'logs', '--tail', '200', node]);
+    const fatalLine = `${logs.stdout}\n${logs.stderr}`
+      .split('\n')
+      .filter((line) => line.includes('level=fatal'))
+      .at(-1);
+    const fatal = fatalLine ? redactToolOutput(fatalLine).slice(0, 500) : undefined;
+    throw serverError(
+      'CLUSTER_NODE_UNHEALTHY',
+      `The local cluster node ${node} is not healthy (state ${status}, restarted ${restarts} times).` +
+        (fatal ? ` Its last fatal log line: ${fatal}` : ''),
+      fatal?.includes('failed to find interface with specified node ip')
+        ? 'The node got a new Docker IP address after a restart, and this cluster was created without a fixed one, so it cannot start again. Run malm server down, then malm server up. This deletes the local server data; clusters created by this version keep their address across restarts.'
+        : `Read docker logs ${node} for the cause. If the node cannot recover, run malm server down, then malm server up; this deletes the local server data.`,
+      { node, state: status, restarting: restarting === 'true', restart_count: count },
+    );
+  }
+};
+
 export const requirePreparationPool = async (run: typeof runProcess): Promise<void> => {
   if (
     !(await containerExists(run, preparationAgentHost)) ||
@@ -912,6 +949,9 @@ const activateCluster = async (options: {
           '--agents',
           String(childPools.length),
           '--no-lb',
+          // A managed subnet pins the server node's IP; k3s dies when it changes after a Docker restart.
+          '--subnet',
+          'auto',
           '--kubeconfig-update-default=false',
           '--wait',
           '--api-port',
@@ -1943,6 +1983,9 @@ export const installServer = async (
       'A k3d cluster named malm already exists but this CLI did not create it.',
       'Remove it with Docker (for example docker rm -f k3d-malm-server-0) if you no longer need it, then retry. This command will not delete a cluster it does not own.',
     );
+  }
+  if (clusterExists) {
+    await assertClusterNodesHealthy(run);
   }
   const registryExists = await containerExists(run, registryHost);
   if (registryExists && existing?.registry_created !== true) {

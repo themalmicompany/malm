@@ -438,7 +438,7 @@ describe('server down', () => {
       await seedState();
       const { calls, run } = runner((argv) => {
         if (argv[1] === 'inspect' && argv.at(-1) === agent) {
-          return { stdout: argv[3] === '{{.State.Status}}' ? 'running' : 'malm-cli' };
+          return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'malm-cli' };
         }
         return absentContainer(argv);
       });
@@ -465,7 +465,7 @@ describe('server down', () => {
     await seedState();
     const { calls, run } = runner((argv) => {
       if (argv[1] === 'inspect' && argv.at(-1) === 'k3d-malm-agent-0') {
-        return { stdout: argv[3] === '{{.State.Status}}' ? 'running' : 'another-owner' };
+        return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'another-owner' };
       }
       return absentContainer(argv);
     });
@@ -508,7 +508,7 @@ describe('server down', () => {
     await seedState();
     const { calls, run } = runner((argv) => {
       if (argv[1] === 'inspect' && argv.at(-1) === 'k3d-malm-server-0') {
-        return { stdout: argv[3] === '{{.State.Status}}' ? 'running' : 'another-owner' };
+        return { stdout: argv[3]?.startsWith('{{.State.Status}}') ? 'running' : 'another-owner' };
       }
       return absentContainer(argv);
     });
