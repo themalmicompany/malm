@@ -25,20 +25,7 @@ const organization: Organization = {
   status: 'active',
 };
 
-const servers = async (
-  config: {
-    minimumCliVersion?: string;
-    verifyBuiltInApiKey?: MeVerify;
-    builtInCli?: {
-      verify: (token: string) => Promise<ActorPrincipal & { oauth_role: string }>;
-      userIdentity: (userId: string) => Promise<{ email?: string }>;
-      requireAdmin: (organizationId: string, userId: string) => Promise<void>;
-    };
-    connections?: ReturnType<typeof connectionCipher>;
-    connectionRedirectUri?: string;
-    builtInAuth?: { handler: (request: Request) => Promise<Response> };
-  } = {},
-) => {
+const servers = async (config: Partial<Omit<Parameters<typeof buildServers>[0], 'pool'>> = {}) => {
   vi.mocked(inOrganization).mockImplementation(
     (
       _pool: unknown,
@@ -48,18 +35,7 @@ const servers = async (
   );
   const pool = openDatabase('postgresql://unused:unused@127.0.0.1:1/unused');
   const connect = vi.spyOn(pool.$client, 'connect');
-  const app = await buildServers({
-    ...unusedBuiltIn,
-    pool,
-    ...(config.verifyBuiltInApiKey ? { verifyBuiltInApiKey: config.verifyBuiltInApiKey } : {}),
-    ...(config.minimumCliVersion ? { minimumCliVersion: config.minimumCliVersion } : {}),
-    ...(config.builtInCli ? { builtInCli: config.builtInCli } : {}),
-    ...(config.connections ? { connections: config.connections } : {}),
-    ...(config.connectionRedirectUri
-      ? { connectionRedirectUri: config.connectionRedirectUri }
-      : {}),
-    ...(config.builtInAuth ? { builtInAuth: config.builtInAuth } : {}),
-  });
+  const app = await buildServers({ ...unusedBuiltIn, ...config, pool });
   onTestFinished(async () => {
     await Promise.all([app.publicApi.close(), app.privateApi.close()]);
     await app.telemetry.shutdown();
