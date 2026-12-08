@@ -37,11 +37,10 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     Export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` (or enter one at the prompt), or add `--claude-plan`, then run `malm server up` again. It keeps your data.
     If you cancel the key prompt, `up` stops with `MODEL_KEY_CANCELLED`: run it again and enter a key.
   </Accordion>
-  <Accordion title="APPARMOR_LOAD_FAILED or APPARMOR_FALLBACK_REFUSED: trials need AppArmor profiles">
-    On a Docker host with AppArmor, trials need two profiles in enforce mode. `up` loads them itself.
-    `APPARMOR_LOAD_FAILED` means the Docker host kernel refused them: check that it allows AppArmor profile loading, then run `up` again.
-    `APPARMOR_FALLBACK_REFUSED` means a cluster node can't load or verify them, usually a cluster created by an older Malm. Back up anything you need, then run `malm server down` and `malm server up`. `down` deletes the server's data.
-    To start fresh without trials, run `down`, then `up` with no keys and skip the key prompt.
+  <Accordion title="Trials run without AppArmor">
+    `up` and `malm server status` warn when the Docker host can't use AppArmor, and the warning names the specific reason.
+    Trials still run, without that extra layer, and keep their other isolation.
+    To turn AppArmor on, follow the warning's last sentence. If a cluster created by an older Malm lacks the AppArmor parser, back up anything you need, then run `malm server down` and `malm server up`. `down` deletes the server's data.
   </Accordion>
   <Accordion title="SERVER_NOT_READY: login or another command won't use the local server">
     The recorded local server hasn't finished starting, or a previous `up` stopped early.

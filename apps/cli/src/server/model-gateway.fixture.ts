@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, vi } from 'vitest';
+import { kernelDisabled, trialApparmorWarning } from './apparmor.ts';
 import { modelGatewayTlsSecretName } from './lifecycle.ts';
 import {
   buildModelGatewayConfig,
@@ -22,6 +23,9 @@ import {
 } from './images.ts';
 import { localRegistryAddress } from './pki.ts';
 import { serverDirectory, serverKubeconfigPath, serverStatePath } from './state.ts';
+
+/** The fake nodes report AppArmor turned off, so keyed installs warn with this text. */
+export const disabledApparmorWarning = trialApparmorWarning(kernelDisabled);
 import { registryCreateBinds } from './registry.fixture.ts';
 import { removeCredentialProfile } from '../credentials/credentials.ts';
 

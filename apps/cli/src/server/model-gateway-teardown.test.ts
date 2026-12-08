@@ -36,6 +36,7 @@ import {
   runningServer,
   helmReleaseList,
   gatewayRespond,
+  disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
@@ -172,35 +173,6 @@ describe('model gateway teardown', () => {
     ).toStrictEqual([]);
   });
 
-  test('keyed reset refuses stock AppArmor nodes before uninstalling', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
-    await seedKubeconfig();
-    await seedState({ admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' } });
-    const { calls, run } = runner((argv) => {
-      if (argv.includes(helmImage) && argv.includes('list')) {
-        return helmReleaseList('deployed');
-      }
-      if (argv.at(-1) === '/sys/module/apparmor/parameters/enabled') {
-        return { stdout: 'Y\n' };
-      }
-      if (argv.at(-1) === '/sys/kernel/security/apparmor/profiles') {
-        return {
-          stdout:
-            'cri-containerd.apparmor.d (enforce)\nmalm-kubernetes-trial-v1 (enforce)\nmalm-buildkit-userns-v1 (unconfined)\n',
-        };
-      }
-      if (argv[3] === '/sbin/apparmor_parser') {
-        return { code: 127 };
-      }
-      return runningServer(argv);
-    });
-    await expect(serverReset({ yes: true, source }, { run })).rejects.toMatchObject({
-      code: 'APPARMOR_FALLBACK_REFUSED',
-    });
-    expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
-    expect((await readServerState())?.status).toBe('ready');
-  });
-
   test('keyed reset checks for runtime inputs before uninstalling an unsealed release', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     await seedKubeconfig();
@@ -260,7 +232,7 @@ describe('model gateway teardown', () => {
     });
 
     const result = await serverReset({ yes: true, source }, { run, stdinIsTty: false });
-    expect(result.warnings).toStrictEqual([]);
+    expect(result.warnings).toStrictEqual([disabledApparmorWarning]);
     const publish = calls.findIndex((argv) =>
       argv.includes('infra/images/publish-local-runtime-images.py'),
     );
