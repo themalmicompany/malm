@@ -32,7 +32,7 @@ const containerState = (argv: string[]) => {
   return argv[3]?.startsWith('{{.State.Status}}') ? { stdout: 'running' } : { stdout: 'malm-cli' };
 };
 
-export const runningServer = (argv: string[]) => {
+export const runningServer = (argv: string[]): { stdout?: string } => {
   if (argv[0] === 'docker' && argv[1] === 'network' && argv[2] === 'inspect') {
     return { stdout: 'k3d|0' };
   }
