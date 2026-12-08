@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import {
   activeRoleResponseSchema,
   adminCreateOutputSchema,
-  adminInviteOutputSchema,
+  apiErrorBodySchema,
   adminResetOutputSchema,
   errorResponseSchema,
   invitationResponseSchema,
@@ -24,6 +24,7 @@ import {
   adminEnv,
   adminOutput,
   tokenFromLink,
+  inviteWithOperator,
   resetPasswordWith,
   setActiveOrganization,
   cliPairFor,
@@ -63,13 +64,7 @@ test.skipIf(!dbUrl)(
       ),
     );
     const inviteeEmail = `limits-life-invitee-${suffix}@example.test`;
-    const invited = adminOutput(
-      adminInviteOutputSchema,
-      await runAuthAdmin(
-        ['invite', '--org', created.organization.slug, '--email', inviteeEmail, '--role', 'member'],
-        adminEnv(),
-      ),
-    );
+    const invited = await inviteWithOperator(created.organization.id, inviteeEmail);
     const invitationLifetime = await db.execute<{ seconds: number }>(
       sql`SELECT round(extract(epoch FROM expires_at - created_at))::int AS seconds
         FROM auth.invitation WHERE id = ${invited.invitation.id}`,
@@ -77,7 +72,7 @@ test.skipIf(!dbUrl)(
     expect(invitationLifetime.rows).toStrictEqual([{ seconds: 48 * 60 * 60 }]);
 
     await db.execute(
-      sql`UPDATE auth.invitation SET expires_at = now() - interval '1 second' WHERE id = ${invited.invitation.id}`,
+      sql`UPDATE auth.invitation SET expires_at = ${new Date(Date.now() - 1000)} WHERE id = ${invited.invitation.id}`,
     );
     const invitee = await signUpAs(inviteeEmail, 'life-invitee');
     const lateAccept = await post(
@@ -104,10 +99,13 @@ test.skipIf(!dbUrl)(
     expect(resetLifetime.rows).toStrictEqual([{ seconds: 60 * 60 }]);
 
     await db.execute(
-      sql`UPDATE auth.verification SET expires_at = now() - interval '1 second' WHERE identifier = ${identifier}`,
+      sql`UPDATE auth.verification SET expires_at = ${new Date(Date.now() - 1000)} WHERE identifier = ${identifier}`,
     );
     const lateReset = await resetPasswordWith(token, 'too-late-password');
-    expect({ status: lateReset.status }).toStrictEqual({ status: 400 });
+    expect({
+      status: lateReset.status,
+      code: errorResponseSchema.parse(lateReset.body).code,
+    }).toStrictEqual({ status: 400, code: 'INVALID_TOKEN' });
     await resetRateLimits();
     const oldPassword = await post('sign-in/email', {
       email: inviteeEmail,
@@ -118,7 +116,7 @@ test.skipIf(!dbUrl)(
 );
 
 test.skipIf(!dbUrl)(
-  'owner, admin and member roles gate invite, remove, reset and API keys, and an admin cannot remove the only owner',
+  'owner, admin and member roles gate invite, remove, reset and API keys, and an admin cannot remove an owner',
   async () => {
     const owner = await signUp('matrix-owner');
     const org = await createOrganizationFor(
@@ -150,9 +148,11 @@ test.skipIf(!dbUrl)(
     };
     const admin = await join('matrix-admin', 'admin');
     const member = await join('matrix-member', 'member');
-    const victims = await Promise.all(
-      ['one', 'two', 'three'].map((label) => join(`matrix-victim-${label}`, 'member')),
-    );
+    const [victimOne, victimTwo, victimThree] = await Promise.all([
+      join('matrix-victim-one', 'member'),
+      join('matrix-victim-two', 'member'),
+      join('matrix-victim-three', 'member'),
+    ]);
 
     const attempt = async (actor: { token: string }, victim: { email: string }, tag: string) => {
       const pair = await cliPairFor(actor.token, org.id);
@@ -181,31 +181,35 @@ test.skipIf(!dbUrl)(
         { memberIdOrEmail: victim.email, organizationId: org.id },
         { token: actor.token },
       );
+      const code = (body: unknown) => errorResponseSchema.safeParse(body).data?.code;
       return {
-        apiKey: key.status,
-        invite: invite.status,
-        reset: { status: reset.status, code: errorResponseSchema.safeParse(reset.body).data?.code },
-        remove: remove.status,
+        apiKey: {
+          status: key.status,
+          code: apiErrorBodySchema.safeParse(await key.json()).data?.error.code,
+        },
+        invite: { status: invite.status, code: code(invite.body) },
+        reset: { status: reset.status, code: code(reset.body) },
+        remove: { status: remove.status, code: code(remove.body) },
       };
     };
 
-    expect(await attempt(member, victims[0], 'member')).toStrictEqual({
-      apiKey: 403,
-      invite: 403,
+    expect(await attempt(member, victimOne, 'member')).toStrictEqual({
+      apiKey: { status: 403, code: 'ORG_ADMIN_REQUIRED' },
+      invite: { status: 403, code: 'YOU_ARE_NOT_ALLOWED_TO_INVITE_USERS_TO_THIS_ORGANIZATION' },
       reset: { status: 400, code: 'RESET_PASSWORD_DISABLED' },
-      remove: 401,
+      remove: { status: 401, code: 'YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_MEMBER' },
     });
-    expect(await attempt(admin, victims[1], 'admin')).toStrictEqual({
-      apiKey: 201,
-      invite: 200,
+    expect(await attempt(admin, victimTwo, 'admin')).toStrictEqual({
+      apiKey: { status: 201, code: undefined },
+      invite: { status: 200, code: undefined },
       reset: { status: 400, code: 'RESET_PASSWORD_DISABLED' },
-      remove: 200,
+      remove: { status: 200, code: undefined },
     });
-    expect(await attempt(owner, victims[2], 'owner')).toStrictEqual({
-      apiKey: 201,
-      invite: 200,
+    expect(await attempt(owner, victimThree, 'owner')).toStrictEqual({
+      apiKey: { status: 201, code: undefined },
+      invite: { status: 200, code: undefined },
       reset: { status: 400, code: 'RESET_PASSWORD_DISABLED' },
-      remove: 200,
+      remove: { status: 200, code: undefined },
     });
 
     const removeOwner = await post(
@@ -222,5 +226,22 @@ test.skipIf(!dbUrl)(
     });
     const ownerRole = await activeRole(owner.token);
     expect(ownerRole).toStrictEqual({ status: 200, body: { role: 'owner' } });
+
+    const { db } = fixture();
+    const remaining = await db.execute<{ email: string }>(
+      sql`SELECT u.email FROM auth.member m JOIN auth.user u ON u.id = m.user_id
+        WHERE m.organization_id = ${org.id} ORDER BY u.email`,
+    );
+    expect(remaining.rows).toStrictEqual(
+      [admin, member, owner.user, victimOne]
+        .map(({ email }) => ({ email }))
+        .sort((left, right) => left.email.localeCompare(right.email)),
+    );
+    // Invitations made in the app use the plugin's lifetime, not the operator CLI's.
+    const httpLifetimes = await db.execute<{ seconds: number }>(
+      sql`SELECT DISTINCT round(extract(epoch FROM expires_at - created_at))::int AS seconds
+        FROM auth.invitation WHERE organization_id = ${org.id}`,
+    );
+    expect(httpLifetimes.rows).toStrictEqual([{ seconds: 48 * 60 * 60 }]);
   },
 );
