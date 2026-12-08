@@ -13,7 +13,7 @@ const builderProfile = 'malm-buildkit-userns-v1';
 const profileDirectory = 'infra/kubernetes/trials';
 const apparmorNodeImage = 'malm-local/k3s:apparmor';
 
-export const buildApparmorNodeImage = async (run: typeof runProcess, source: string) => {
+const buildNodeImage = async (run: typeof runProcess, source: string) => {
   const image = apparmorNodeImage;
   const dockerfile = 'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile';
   const input = await readFile(join(source, dockerfile), 'utf8').catch(() => undefined);
@@ -103,11 +103,12 @@ const inspectNode = async (
 const loadProfiles = async (
   run: typeof runProcess,
   source: string,
+  names: readonly string[],
 ): Promise<Unavailable | undefined> => {
   // Rebuild (cached) because a cluster created by an older Malm keeps the tag's old parser,
   // which cannot parse the builder profile's AppArmor 4 userns rule.
-  const image = await buildApparmorNodeImage(run, source);
-  for (const name of [profile, defaultProfile, builderProfile]) {
+  const image = await buildNodeImage(run, source);
+  for (const name of names) {
     const path = join(source, profileDirectory, name);
     const input = await readFile(path, 'utf8').catch(() => undefined);
     if (!input) {
@@ -143,6 +144,23 @@ const loadProfiles = async (
     }
   }
   return undefined;
+};
+
+/**
+ * The parser in this image turns on containerd's AppArmor support, so every pod gets
+ * containerd's default profile. containerd loads it only when it is missing, and it cannot
+ * load it through the node's read-only securityfs, so Malm loads it before nodes start.
+ */
+export const buildApparmorNodeImage = async (run: typeof runProcess, source: string) => {
+  const refused = await loadProfiles(run, source, [defaultProfile]);
+  if (refused) {
+    throw serverError(
+      'CLUSTER_CREATE_FAILED',
+      `Malm did not create the local cluster because its pods could not start: ${refused.reason}.`,
+      refused.fix,
+    );
+  }
+  return apparmorNodeImage;
 };
 
 export type TrialApparmor = { mode: 'required' } | { mode: 'local-unavailable'; warning: string };
@@ -186,7 +204,7 @@ export const detectTrialApparmor = async (
         }),
       };
     }
-    const refused = await loadProfiles(run, source);
+    const refused = await loadProfiles(run, source, [profile, defaultProfile, builderProfile]);
     if (refused) {
       return { mode: 'local-unavailable', warning: trialApparmorWarning(refused) };
     }
