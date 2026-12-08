@@ -27,7 +27,6 @@ import { localRegistryAddress } from '../../apps/cli/src/server/pki.ts';
 
 import {
   useServerEnvironment,
-  adminLink,
   registryId,
   registrySnapshotFormat,
   contentTag,
@@ -60,31 +59,19 @@ import {
   kubectlBase,
   kubectlStdinBase,
   kubectlCommand,
+  generatedOrg,
+  generatedSlug,
 } from './server.fixture.ts';
 
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
-
 useServerEnvironment();
+
+const anyString: unknown = expect.any(String);
 
 describe('server up', () => {
   test('runs the documented sequence, writes the kubeconfig and records the local profile', async () => {
     const { calls, run } = runner(defaultRespond);
     const result = await serverUp(
-      {
-        source,
-        adminEmail: 'admin@example.com',
-        adminName: 'Ada Admin',
-        adminOrg: 'Acme',
-      },
+      { source },
       { run, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
     );
 
@@ -197,7 +184,12 @@ describe('server up', () => {
       origin: 'http://127.0.0.1:3100',
       profile: 'local',
       image_tag: contentTag,
-      admin: { email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' },
+      admin: {
+        email: 'admin@malm.local',
+        name: 'Malm Admin',
+        org: generatedOrg,
+        slug: generatedSlug,
+      },
       pki_created: true,
       registry_secrets_created: true,
       controller_images: {
@@ -214,9 +206,9 @@ describe('server up', () => {
       origin: 'http://127.0.0.1:3100',
       port: 3100,
       profile: 'local',
-      admin: { email: 'admin@example.com', set_password_url: adminLink },
+      admin: { email: 'admin@malm.local', password: anyString },
       warnings: [modelKeyMissingWarning],
-      next: ['Open the set-password link once, then sign in with malm login.'],
+      next: [],
     });
   });
 
@@ -324,25 +316,84 @@ describe('server up', () => {
     ]);
   });
 
-  test('keyless startup on an AppArmor host builds the AppArmor-ready node image but loads no profiles', async () => {
-    await mkdir(join(source, 'infra/kubernetes/trials'), { recursive: true });
+  const trials = 'infra/kubernetes/trials';
+  /** A keyless `up` on an AppArmor host whose host-side parser run answers `parser`. */
+  const upOnApparmorHost = async (parser: { code?: number; stderr?: string }) => {
+    const defaultProfile = await readFile(
+      new URL(`../../${trials}/cri-containerd.apparmor.d`, import.meta.url),
+      'utf8',
+    );
+    await mkdir(join(source, trials), { recursive: true });
     await writeFile(
-      join(source, 'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile'),
+      join(source, trials, 'local-k3s-apparmor.Dockerfile'),
       'ARG K3S_IMAGE\nFROM ${K3S_IMAGE}\n',
     );
-    const { calls, run } = runner((argv, seen) =>
-      argv.join(' ') === 'docker info --format {{range .SecurityOptions}}{{println .}}{{end}}'
-        ? { stdout: 'name=apparmor\nname=seccomp,profile=builtin\n' }
-        : defaultRespond(argv, seen),
-    );
-    await serverUp(
+    await writeFile(join(source, trials, 'cri-containerd.apparmor.d'), defaultProfile);
+    const { calls, inputs, run } = runner((argv, seen) => {
+      if (
+        argv.join(' ') === 'docker info --format {{range .SecurityOptions}}{{println .}}{{end}}'
+      ) {
+        return { stdout: 'name=apparmor\nname=seccomp,profile=builtin\n' };
+      }
+      return argv.includes('/sbin/apparmor_parser') ? parser : defaultRespond(argv, seen);
+    });
+    const failure = await serverUp(
       { source },
       { run, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
     );
+    const clusterCreate = calls.findIndex(
+      (argv) => argv.includes('cluster') && argv.includes('create'),
+    );
+    return { calls, inputs, failure, clusterCreate, defaultProfile };
+  };
+
+  test("keyless startup on an AppArmor host loads containerd's default profile before the cluster starts", async () => {
+    const { calls, inputs, failure, clusterCreate, defaultProfile } = await upOnApparmorHost({});
+    expect(failure).toBeUndefined();
     // Nodes are fixed at creation, so the image is right from the first keyless `up` (FOUND-446).
-    expect(calls.some((argv) => argv.includes('malm-local/k3s:apparmor'))).toBe(true);
-    // Profiles are only needed once the trial controller exists, which needs a key.
-    expect(calls.some((argv) => argv.some((arg) => arg.includes('apparmor_parser')))).toBe(false);
+    expect(calls[clusterCreate]).toContain('malm-local/k3s:apparmor');
+    // The image's parser makes containerd confine every pod with this profile, and the
+    // node's securityfs is read-only, so only this host-side load lets any pod start.
+    const loads = calls.flatMap((argv, index) =>
+      argv.includes('/sbin/apparmor_parser') ? [{ argv, input: inputs[index], index }] : [],
+    );
+    expect(loads.map(({ argv, input }) => ({ argv, input }))).toStrictEqual([
+      {
+        argv: [
+          'docker',
+          'run',
+          '--rm',
+          '-i',
+          '--privileged',
+          '--volume',
+          '/sys/kernel/security:/sys/kernel/security',
+          '--entrypoint',
+          '/sbin/apparmor_parser',
+          'malm-local/k3s:apparmor',
+          '--skip-cache',
+          '--replace',
+        ],
+        input: defaultProfile,
+      },
+    ]);
+    expect(loads[0]?.index).toBeLessThan(clusterCreate);
+  });
+
+  test('keyless startup stops before creating the cluster when the kernel refuses that profile', async () => {
+    const { failure, clusterCreate } = await upOnApparmorHost({
+      code: 1,
+      stderr: 'apparmor_parser: Access denied. You need policy admin privileges',
+    });
+    expect(failure).toMatchObject({
+      code: 'CLUSTER_CREATE_FAILED',
+      message:
+        'Malm did not create the local cluster because its pods could not start: the Docker host kernel refused to load the cri-containerd.apparmor.d profile (apparmor_parser: Access denied. You need policy admin privileges).',
+      hint: 'Check that the host allows loading AppArmor profiles from a privileged container (for example read sudo dmesg | grep -i apparmor), then run malm server up again.',
+    });
+    expect(clusterCreate).toBe(-1);
   });
 
   test('mounts a rootless DOCKER_HOST socket at the standard container path', async () => {
@@ -406,15 +457,7 @@ describe('server up', () => {
 
   test('passes the kubeconfig and context to every Helm and kubectl call', async () => {
     const { calls, run } = runner(defaultRespond);
-    await serverUp(
-      {
-        source,
-        adminEmail: 'admin@example.com',
-        adminName: 'Ada Admin',
-        adminOrg: 'Acme',
-      },
-      { run, portInUse: () => Promise.resolve(false) },
-    );
+    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
     const tools = calls.filter((argv) => argv.includes(helmImage) || argv.includes(kubectlImage));
     expect(tools).toHaveLength(7);
     for (const argv of tools) {

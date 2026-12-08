@@ -2,7 +2,6 @@ import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, vi } from 'vitest';
-import { removeCredentialProfile } from '../credentials/credentials.ts';
 import { serverKubeconfigPath, serverStatePath } from './state.ts';
 import { controllerArtifactDir, serverRunner, type Reply } from './registry.fixture.ts';
 import {
@@ -89,6 +88,7 @@ const createSource = async (root: string): Promise<string> => {
   const nodeDockerfile = join(directory, 'infra/kubernetes/trials/local-k3s-apparmor.Dockerfile');
   await mkdir(dirname(nodeDockerfile), { recursive: true });
   await writeFile(nodeDockerfile, 'FROM scratch\n');
+  await writeFile(join(dirname(nodeDockerfile), 'cri-containerd.apparmor.d'), 'profile x {}\n');
   return directory;
 };
 
@@ -134,8 +134,6 @@ export const captureOutput =
 /** Registers the per-test home, environment and mock reset the gateway suites share. */
 export const useGatewayEnvironment = () => {
   beforeEach(async () => {
-    vi.mocked(removeCredentialProfile).mockReset();
-    vi.mocked(removeCredentialProfile).mockResolvedValue(false);
     home = await mkdtemp(join(tmpdir(), 'malm-gateway-home-'));
     source = await createSource(home);
     vi.stubEnv('MALM_HOME', join(home, 'state'));

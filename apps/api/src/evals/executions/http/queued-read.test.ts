@@ -97,16 +97,15 @@ test('the status watch reads a queued execution before the controller observes i
     // The controller has not written its first execution_states row yet.
     .mockResolvedValueOnce(rows([]));
   const api = Fastify();
-  executionRoutes(
-    api,
-    (_request, work) =>
+  executionRoutes(api, {
+    withTenant: (_request, work) =>
       work(client, organization, {
         kind: 'api-key',
         id: 'fixture-key',
       }),
     store,
-    'fixture-bucket',
-  );
+    bucket: 'fixture-bucket',
+  });
   await api.ready();
   try {
     const response = await api.inject({

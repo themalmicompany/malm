@@ -9,17 +9,11 @@ import {
   controllerArtifactDir,
   engineReply,
   firstReply,
+  fixtureAdminApiKey,
+  localApi,
   registryCreateBinds,
   serverRunner,
 } from './registry.fixture.ts';
-
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
 
 const pushDigest = `sha256:${'d'.repeat(64)}`;
 const builderContentImage = `${preparationBuilderRepository}:sha-${'1'.repeat(12)}`;
@@ -77,8 +71,6 @@ const createSource = async (root: string): Promise<string> => {
 };
 
 beforeEach(async () => {
-  boundary.remove.mockReset();
-  boundary.remove.mockResolvedValue(false);
   home = await mkdtemp(join(tmpdir(), 'malm-runtime-home-'));
   source = await createSource(home);
   vi.stubEnv('MALM_HOME', join(home, 'state'));
@@ -96,10 +88,11 @@ afterEach(() => {
 
 describe('runtime selection', () => {
   test('Docker defaults to k3d on macOS and Linux', async () => {
+    const { port } = await localApi(fixtureAdminApiKey);
     for (const platform of ['darwin', 'linux'] as const) {
       const { calls, run } = runner(defaultRespond);
       const result = await serverUp(
-        { source },
+        { source, port },
         {
           run,
           platform: { platform },

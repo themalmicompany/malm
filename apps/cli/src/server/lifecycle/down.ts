@@ -1,11 +1,9 @@
-import { profileEntryName } from '../../api-client/account.ts';
-import { listCredentialProfiles, removeCredentialProfile } from '../../credentials/credentials.ts';
-import { withCredentialProfileLock } from '../../credentials/lock.ts';
 import { required, serverError } from '../failures.ts';
 import { registryHost } from '../pki.ts';
 import { dockerSocketPath } from '../platform.ts';
 import { runProcess } from '../process.ts';
 import type { ServerState } from '../server.schema.ts';
+import { removeServerApiKey } from '../api-key-file.ts';
 import {
   hasServerKubeconfig,
   readServerState,
@@ -31,38 +29,6 @@ import {
 } from './names.ts';
 import { deleteOwnedSecrets } from './secrets/owned.ts';
 import { k3d, kubectlContainer } from './tools.ts';
-
-/**
- * Remove every saved sign-in for the local server origin: the `local` entry and
- * any other profile bound to it. `down` and `reset` invalidate the tokens with
- * the database, so nothing is revoked; the profile lock keeps a refresh in
- * another process from writing a pair back after removal.
- */
-export const removeLocalSignIn = async (
-  state: ServerState,
-): Promise<{ removed: boolean; warning?: string }> => {
-  const localName = profileEntryName(state.origin, state.profile);
-  const prefix = profileEntryName(state.origin, '');
-  try {
-    const names = new Set([
-      localName,
-      ...(await listCredentialProfiles()).filter((name) => name.startsWith(prefix)),
-    ]);
-    let removed = false;
-    for (const name of names) {
-      removed =
-        (await withCredentialProfileLock(name, () => removeCredentialProfile(name))) || removed;
-    }
-    return { removed };
-  } catch (error) {
-    return {
-      removed: false,
-      warning: `The local profile could not be removed from the credential store: ${
-        error instanceof Error ? error.message : 'unknown error'
-      }`,
-    };
-  }
-};
 
 export const chartPvcNames = async (
   run: typeof runProcess,
@@ -186,14 +152,6 @@ const removeRegistry = async (options: {
 const recordedRegistryId = (run: typeof runProcess, state: ServerState) =>
   state.registry_created ? registryContainerId(run) : Promise.resolve(undefined);
 
-const removeSignIn = async (state: ServerState, warnings: string[]) => {
-  const signIn = await removeLocalSignIn(state);
-  if (signIn.warning) {
-    warnings.push(signIn.warning);
-  }
-  return signIn.removed;
-};
-
 const removeWithoutRecord = async (run: typeof runProcess, removeImages: boolean | undefined) => {
   await removeServerFiles();
   const warnings: string[] = [];
@@ -229,8 +187,8 @@ const removeServer = async (
   if (!foreignNode) {
     await removeOwnedNetwork(run, warnings);
   }
+  const profileRemoved = await removeServerApiKey();
   await removeServerFiles();
-  const profileRemoved = await removeSignIn(state, warnings);
   return {
     cluster: serverCluster,
     removed: clusterRemoved || registryRemoved,

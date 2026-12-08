@@ -29,6 +29,8 @@ const createAdminArgsSchema = z
       .max(50)
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
       .optional(),
+    // The password itself is never a flag; this says it arrives on stdin.
+    'password-source': z.literal('stdin').optional(),
   })
   .strict();
 const inviteArgsSchema = z

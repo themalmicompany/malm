@@ -21,10 +21,11 @@ export type AuthAdminResult =
 const runCommand = (
   args: AdminCommand,
   context: CommandContext,
+  password: string | undefined,
 ): Promise<Record<string, unknown>> => {
   switch (args.command) {
     case 'create-admin':
-      return createAdmin(context, args);
+      return createAdmin(context, args, password);
     case 'invite':
       return invite(context, args);
     case 'reset-link':
@@ -70,15 +71,29 @@ const failure = (error: unknown): AuthAdminResult => {
   };
 };
 
+/** The password a create-admin run reads from stdin, as one line without its newline. */
+const readStdinPassword = async () => {
+  let input = '';
+  for await (const chunk of process.stdin) {
+    input += String(chunk);
+  }
+  return input.replace(/\r?\n$/u, '');
+};
+
 /** Runs one operator command and returns its JSON output or a stable error. */
 export const runAuthAdmin = async (
   argv: string[],
   env: NodeJS.ProcessEnv,
+  readPassword: () => Promise<string> = readStdinPassword,
 ): Promise<AuthAdminResult> => {
   try {
     const { command, flags } = parseArgs(argv);
     const args = parseCommand(command, flags);
     const config = readConfig(env);
+    const password =
+      args.command === 'create-admin' && args['password-source'] === 'stdin'
+        ? await readPassword()
+        : undefined;
 
     let resetToken: string | undefined;
     const instance = await createBuiltInAuth({
@@ -91,15 +106,19 @@ export const runAuthAdmin = async (
       },
     });
     try {
-      const output = await runCommand(args, {
-        instance,
-        baseUrl: config.BETTER_AUTH_URL,
-        takeResetToken: () => {
-          const token = resetToken;
-          resetToken = undefined;
-          return token;
+      const output = await runCommand(
+        args,
+        {
+          instance,
+          baseUrl: config.BETTER_AUTH_URL,
+          takeResetToken: () => {
+            const token = resetToken;
+            resetToken = undefined;
+            return token;
+          },
         },
-      });
+        password,
+      );
       return { ok: true, output };
     } finally {
       await instance.close();

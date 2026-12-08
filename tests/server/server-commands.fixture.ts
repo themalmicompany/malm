@@ -207,20 +207,29 @@ export const helmBase = () => [
   'k3d-malm',
 ];
 
+/** The generated organization name and slug differ on every install. */
+export const generatedOrg: unknown = expect.stringMatching(/^Malm [a-f0-9]{6}$/u);
+export const generatedSlug: unknown = expect.stringMatching(/^malm-[a-f0-9]{6}$/u);
+
 export const kubectlCommand = () => [
-  ...kubectlBase(),
+  ...kubectlStdinBase(),
   'exec',
+  '--stdin',
   'deploy/malm-api',
   '--',
   'node',
   'dist/auth/built-in/admin.js',
   'create-admin',
   '--email',
-  'admin@example.com',
+  'admin@malm.local',
   '--name',
-  'Ada Admin',
+  'Malm Admin',
   '--org',
-  'Acme',
+  generatedOrg,
+  '--slug',
+  generatedSlug,
+  '--password-source',
+  'stdin',
 ];
 
 export const serverInspection = inspectContainer('k3d-malm-server-0');

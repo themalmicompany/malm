@@ -43,7 +43,7 @@ export type InstallContext = {
   progress: (phase: ServerPhase) => void;
   log: (message: string) => void;
   options: z.infer<typeof serverUpOptionsSchema>;
-  admin: ServerAdminIdentity | undefined;
+  admin: ServerAdminIdentity;
   source: string;
   existing: ServerState | undefined;
   port: number;

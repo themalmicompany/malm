@@ -6,10 +6,14 @@ const claude = (model: string): Pick<EvalConfig, 'agents'> => ({
   agents: [{ kind: 'claude', model, auth: { kind: 'api-key', key_env: 'ANTHROPIC_API_KEY' } }],
 });
 
-test('blocks when the server declares no gateway models', () => {
-  const blockers = modelAccessBlockers([], claude('claude-sonnet-5-5'));
-  expect(blockers.map((blocker) => blocker.code)).toStrictEqual(['MODEL_ACCESS_UNAVAILABLE']);
-  expect(blockers[0]?.message).toContain('no trial controller or model gateway');
+test('blocks with AI_PROVIDER_MISSING when the server serves no models', () => {
+  expect(modelAccessBlockers([], claude('claude-sonnet-5-5'))).toStrictEqual([
+    {
+      code: 'AI_PROVIDER_MISSING',
+      message:
+        'No AI provider credential is set for anthropic, so this server cannot run trials. Run malm ai-providers to add an API key or a Claude plan.',
+    },
+  ]);
 });
 
 test('blocks a model the gateway does not serve and names the served ones', () => {

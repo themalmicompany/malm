@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import { onTestFinished } from 'vitest';
 import { k3dImage } from './images.ts';
 
 export const registryCreateBinds = (calls: string[][]): string[] => {
@@ -127,6 +129,22 @@ const nodeListingReply: Responder = (argv) => {
   return listing === undefined ? undefined : { stdout: listing };
 };
 
+/** The organization API key the fixture's `create-admin` returns. */
+export const fixtureAdminApiKey = 'malm_fixture-admin-key';
+
+/** What the API pod's `create-admin` exec prints for a new admin with a password. */
+export const createAdminReply: Responder = (argv) =>
+  argv.includes('create-admin')
+    ? {
+        stdout: `${JSON.stringify({
+          command: 'create-admin',
+          organization: { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' },
+          passwordSet: true,
+          apiKey: fixtureAdminApiKey,
+        })}\n`,
+      }
+    : undefined;
+
 const kubeconfigReply =
   (kubeconfig: string): Responder =>
   (argv) =>
@@ -139,6 +157,7 @@ export const engineReply = (kubeconfig = k3dKubeconfig): Responder =>
     imageInspectReply,
     containerInspectReply,
     nodeListingReply,
+    createAdminReply,
     kubeconfigReply(kubeconfig),
   ]);
 
@@ -148,4 +167,48 @@ export const controllerArtifactDir = (argv: string[]): string | undefined => {
   const isControllerBuild =
     argv[0] === 'bash' && argv[1]?.endsWith('/build-controller-image.sh') === true;
   return isControllerBuild && artifactIndex !== -1 ? argv[artifactIndex + 1] : undefined;
+};
+
+const localIdentity = {
+  actor: { kind: 'api-key', id: 'key_fixture' },
+  organization: { id: '20000000-0000-4000-8000-000000000001', name: 'Malm', status: 'active' },
+};
+
+/** A loopback local API that answers /v1/me for `accepted` and `refusedStatus` (401 by default) for any other key. */
+export const localApi = async (accepted: string, refusedStatus = 401) => {
+  const authorizations: Array<string | undefined> = [];
+  const api = createServer((request, response) => {
+    authorizations.push(request.headers.authorization);
+    response.setHeader('content-type', 'application/json');
+    if (request.headers.authorization === `Bearer ${accepted}`) {
+      response.end(JSON.stringify(localIdentity));
+      return;
+    }
+    response.statusCode = refusedStatus;
+    response.end(
+      JSON.stringify({
+        error: {
+          code: 'ORG_API_KEY_INVALID',
+          message: 'Invalid organization API key.',
+          retryable: false,
+          request_id: 'req_fixture',
+          hint: 'Run malm login.',
+        },
+      }),
+    );
+  });
+  await new Promise<void>((listening) => api.listen(0, '127.0.0.1', listening));
+  onTestFinished(
+    () =>
+      new Promise<void>((closed) => {
+        api.close(() => {
+          closed();
+        });
+      }),
+  );
+  const address = api.address();
+  if (!address || typeof address !== 'object') {
+    throw new Error('The local API fixture has no port.');
+  }
+  return { port: address.port, authorizations };
 };

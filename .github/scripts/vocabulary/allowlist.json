@@ -369,7 +369,7 @@
   "apps/cli/src/api-client/evals/saved/saved.schema.ts": {
     "judge": 1
   },
-  "apps/cli/src/api-client/evals/submission/execute.ts": {
+  "apps/cli/src/api-client/evals/submission/execute-plan-secret.ts": {
     "runs-identifier": 2
   },
   "apps/cli/src/api-client/evals/submission/plan-secret-create-failure.test.ts": {
@@ -1076,7 +1076,7 @@
   "tests/flows/execution/startup-failure.test.ts": {
     "coding-agent": 3
   },
-  "tests/flows/execution/submission.integration.test.ts": {
+  "tests/flows/execution/submission-acceptance.fixture.ts": {
     "coding-agent": 1
   },
   "tests/flows/publication/credential-provenance.test.ts": {
