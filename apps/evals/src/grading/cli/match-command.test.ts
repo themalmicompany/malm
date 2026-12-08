@@ -97,7 +97,23 @@ test('the first matching alternative wins; otherwise the closest one is reported
     alternative: 1,
     differences: [],
   });
-  const miss = compareCommandMatch(['a', 'b'], required);
-  expect(miss.matched).toBe(false);
-  expect(miss.alternative).toBe(1);
+  expect(compareCommandMatch(['a', 'b'], required)).toStrictEqual({
+    matched: false,
+    alternative: 1,
+    differences: [
+      {
+        kind: 'prefix',
+        expected: 'c',
+        observed: 'b',
+        explanation: 'Expected command word 2 to be "c"; recorded "b".',
+      },
+    ],
+  });
+});
+
+test('a null command word never matches a literal word or an option', () => {
+  const required = match({ prefix: ['app'], options: { '--env': 'prod' } });
+  expect(matchCommand(['app', null, '--env=prod'], required)).toBe(true);
+  expect(matchCommand([null, '--env=prod'], required)).toBe(false);
+  expect(matchCommand(['app', null], required)).toBe(false);
 });

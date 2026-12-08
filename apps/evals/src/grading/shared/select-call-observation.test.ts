@@ -76,8 +76,12 @@ test('same-as reads the referenced call output and arguments', () => {
     value: 'abc',
     evidence: [{ path: 'calls/c1.json', pointer: '/' }],
   });
-  expect(resolveExpectedField(sameAs('arguments', ['name']), [create], observations)).toMatchObject(
-    { status: 'known', value: 'demo' },
+  expect(resolveExpectedField(sameAs('arguments', ['name']), [create], observations)).toStrictEqual(
+    {
+      status: 'known',
+      value: 'demo',
+      evidence: [{ path: 'calls/c1.json', pointer: '/' }],
+    },
   );
 });
 
@@ -100,7 +104,11 @@ test('same-as is unknown when the referenced call is missing or ambiguous', () =
   ]);
   expect(
     resolveExpectedField(sameAs('output', ['id']), [], observe([call('c1', ['app', 'create'])])),
-  ).toMatchObject({ status: 'unknown' });
+  ).toStrictEqual({
+    status: 'unknown',
+    reason: 'Reference create needs one unambiguous call.',
+    evidence: [],
+  });
 });
 
 test('same-as from output needs complete, valid JSON output', () => {
@@ -147,7 +155,7 @@ test('selectCallObservation returns every match but exposes only a single call',
   expect(two.call).toBeUndefined();
 });
 
-test('expect.output equals and same-as compare the whole value', () => {
+test('expect.output equals and same-as from output compare each field', () => {
   const show: CliRequirement = {
     id: 'show',
     kind: 'cli',
@@ -165,6 +173,30 @@ test('expect.output equals and same-as compare the whole value', () => {
         call('c2', ['app', 'show'], { output: showOutput, ...over }),
       ]),
     ).map((entry) => entry.verdict);
+  expect(
+    compareJsonFields(
+      show,
+      [create, show],
+      observe([
+        call('c1', ['app', 'create'], { output: { id: 'abc' } }),
+        call('c2', ['app', 'show'], { output: { state: 'READY', id: 'zzz' } }),
+      ]),
+    ),
+  ).toStrictEqual([
+    {
+      verdict: 'pass',
+      explanation: 'JSON field ["state"] matches the configured expectation.',
+      evidence: [{ path: 'calls/c2.json', pointer: '/' }],
+    },
+    {
+      verdict: 'fail',
+      explanation: 'JSON field ["id"] does not match the configured expectation.',
+      evidence: [
+        { path: 'calls/c2.json', pointer: '/' },
+        { path: 'calls/c1.json', pointer: '/' },
+      ],
+    },
+  ]);
   expect(verdicts({ state: 'READY', id: 'abc' })).toStrictEqual(['pass', 'pass']);
   expect(verdicts({ state: 'READY', id: 'zzz' })).toStrictEqual(['pass', 'fail']);
   expect(verdicts({ state: 'DOWN', id: 'abc' })).toStrictEqual(['fail', 'pass']);
@@ -177,4 +209,23 @@ test('expect.output equals and same-as compare the whole value', () => {
     'ungradable',
     'ungradable',
   ]);
+});
+
+test('same-as in expect.output compares call arguments and needs one referenced call', () => {
+  const show: CliRequirement = {
+    id: 'show',
+    kind: 'cli',
+    match: { any_of: [{ prefix: ['app', 'show'] }] },
+    expect: { output: [sameAs('arguments', ['name'])] },
+  };
+  const verdicts = (created: CliObservation[], id: string) =>
+    compareJsonFields(
+      show,
+      [create, show],
+      observe([...created, call('c9', ['app', 'show'], { output: { id } })]),
+    ).map((entry) => entry.verdict);
+  const named = (id: string) => call(id, ['app', 'create'], { arguments: { name: 'demo' } });
+  expect(verdicts([named('c1')], 'demo')).toStrictEqual(['pass']);
+  expect(verdicts([named('c1')], 'other')).toStrictEqual(['fail']);
+  expect(verdicts([named('c1'), named('c2')], 'demo')).toStrictEqual(['ungradable']);
 });
