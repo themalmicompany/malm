@@ -33,6 +33,14 @@ export const adminCreateOutputSchema = z.object({
   setPasswordUrl: z.string(),
   expiresInSeconds: z.number(),
 });
+/** `create-admin` with a password on stdin: the identity, whether this run set the password and the organization API key. */
+export const adminPasswordOutputSchema = z.object({
+  command: z.literal('create-admin'),
+  organization: adminOrganizationSchema,
+  membership: z.object({ role: z.string() }),
+  passwordSet: z.boolean(),
+  apiKey: z.string(),
+});
 export const adminInviteOutputSchema = z.object({
   command: z.literal('invite'),
   organization: adminOrganizationSchema,

@@ -30,14 +30,6 @@ import {
   disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
 
 describe('model gateway install', () => {
@@ -179,7 +171,10 @@ describe('model gateway install', () => {
         ]),
       }),
     ]);
-    expect(calls.filter((argv) => argv.includes(kubectlImage))).toStrictEqual([
+    // The admin exec is covered by the server-up admin tests.
+    expect(
+      calls.filter((argv) => argv.includes(kubectlImage) && !argv.includes('create-admin')),
+    ).toStrictEqual([
       [...kubectlBase(), 'get', 'namespace', 'malm', '--ignore-not-found', '--output', 'name'],
       [...kubectlBase(), 'create', 'namespace', 'malm'],
       [...kubectlBase({ stdin: true }), 'create', '-f', '-'],

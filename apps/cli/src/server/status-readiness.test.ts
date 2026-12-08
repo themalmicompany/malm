@@ -45,7 +45,7 @@ describe('server status readiness', () => {
     expect(readiness).toStrictEqual({
       admin_created: {
         ready: false,
-        next: [...up, '--admin-email', '<email>', '--admin-name', '<name>', '--admin-org', '<org>'],
+        next: up,
       },
       trials_enabled: { ready: false, reason: 'MODEL_KEY_MISSING', next: up },
       node_image: { image: 'not-ready', apparmor: 'not-ready', next: up },

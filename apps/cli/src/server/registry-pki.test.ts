@@ -9,15 +9,7 @@ import { ensureServerPki, serverPkiDirectory } from './pki.ts';
 import { helmImage, kubectlImage } from './images.ts';
 import { serverKubeconfigPath, serverStatePath, writeServerState } from './state.ts';
 import type { ServerState } from './server.schema.ts';
-import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
-
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
+import { createAdminReply, engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 
 const registryId = 'c'.repeat(64);
 const contentTag = `sha-${'a'.repeat(12)}`;
@@ -126,8 +118,6 @@ const seed = async (extra: Partial<ServerState> = {}): Promise<void> => {
 };
 
 beforeEach(async () => {
-  boundary.remove.mockReset();
-  boundary.remove.mockResolvedValue(false);
   home = await mkdtemp(join(tmpdir(), 'malm-registry-pki-home-'));
   source = await createSource(home);
   vi.stubEnv('MALM_HOME', join(home, 'state'));
@@ -292,13 +282,9 @@ describe('registry PKI on k3d', () => {
           stdout: JSON.stringify([{ name: 'malm', revision: '1', status: 'deployed' }]),
         };
       }
-      if (argv.includes(kubectlImage) && argv.includes('exec')) {
-        return {
-          stdout: `${JSON.stringify({
-            command: 'create-admin',
-            setPasswordUrl: 'http://127.0.0.1:3100/set-password?token=fixture',
-          })}\n`,
-        };
+      const admin = createAdminReply(argv, calls);
+      if (admin) {
+        return admin;
       }
       return runningServer(argv, calls);
     });

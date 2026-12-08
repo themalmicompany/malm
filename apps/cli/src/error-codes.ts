@@ -8,7 +8,7 @@ export const cliErrorCodes = {
     'The local server could not list its running executions before changing the controller release.',
   ADMIN_CREATE_FAILED: 'Creating the first local server admin failed.',
   ADMIN_ENTRY_MISSING: 'The local server API image does not contain the built-in admin command.',
-  ADMIN_RESPONSE_INVALID: 'The local server admin command did not print a set-password link.',
+  ADMIN_RESPONSE_INVALID: 'The local server admin command did not report the created admin.',
   AI_PROVIDER_MISSING: 'No AI provider credential is set for the models this evaluation needs.',
   ANALYSIS_AUTHORIZATION_REQUIRED:
     'Preview the analysis with --dry-run before authorizing it with --yes.',
@@ -218,8 +218,6 @@ export const cliErrorCodes = {
   RERUN_SELECTION_INVALID: 'The selected rerun trials are not valid for the verified checkpoint.',
   RERUN_UNAVAILABLE: 'Could not validate the saved rerun selection or receipt.',
   RERUN_UNCERTAIN: 'The API may have accepted the rerun; do not create a replacement request.',
-  RESET_ADMIN_REQUIRED:
-    'Reset needs the first admin identity, and the local server record has none.',
   RESET_CANCELLED: 'Local server reset was cancelled and nothing was changed.',
   RESET_CONFIRMATION_REQUIRED:
     'Resetting the local server deletes its data and needs confirmation.',

@@ -16,7 +16,7 @@ ROOT=$(git rev-parse --show-toplevel)
 OUT=${LIVE_CHECKS_OUT:-$ROOT/live-checks-out}
 MALM=${MALM_BIN:-malm}
 ORIGIN=http://127.0.0.1:3100
-EMAIL=live-checks@example.test
+EMAIL=admin@malm.local
 NODE=k3d-malm-server-0
 PROFILES=$ROOT/infra/kubernetes/trials
 TRIAL=malm-kubernetes-trial-v1 RUNTIME=cri-containerd.apparmor.d BUILDER=malm-buildkit-userns-v1
@@ -46,52 +46,18 @@ MA() { MALM_API_KEY=$(<"$WORK/api-key") "$MALM" --json --api-origin "$ORIGIN" --
 first() { head -n 1 | cut -c1-300; }
 redact() { sed -E 's/((token|key|secret|password)[=:" ]+)[^ "&,]+/\1<redacted>/Ig'; }
 
-# `up` prints a one-time set-password link, so its output stays in $WORK; only AppArmor lines are kept.
+# `up` prints the admin password on stderr, so its output stays in $WORK; only AppArmor lines are kept.
 up() { # up <label>
-  "$MALM" server up --admin-email "$EMAIL" --admin-name 'Live Checks' --admin-org 'Live Checks Org' \
-    --admin-slug live-checks </dev/null >"$WORK/$1.out" 2>"$WORK/$1.err"
+  "$MALM" server up </dev/null >"$WORK/$1.out" 2>"$WORK/$1.err"
   local rc=$?
   cat "$WORK/$1.out" "$WORK/$1.err" | grep -i apparmor | redact >"$OUT/$1.apparmor.txt"
   tail -n 8 "$WORK/$1.err" | redact >"$OUT/$1.stderr-tail.txt"
   return $rc
 }
 
-# Set the admin password from the link `up` printed, then mint an API key the way the CLI's device
-# login does (the same steps as tests/acceptance/canary/run.sh).
+# `up` saved an organization API key under MALM_HOME; checks that run `malm` with MALM_API_KEY read this copy.
 bootstrap_auth() {
-  openssl rand -hex 18 >"$WORK/password"
-  UP_OUT="$WORK/up-1.out" PW_FILE="$WORK/password" KEY_FILE="$WORK/api-key" ORIGIN="$ORIGIN" EMAIL="$EMAIL" node --input-type=module - <<'JS'
-import { readFileSync, writeFileSync } from 'node:fs';
-const { UP_OUT, PW_FILE, KEY_FILE, ORIGIN, EMAIL } = process.env;
-const password = readFileSync(PW_FILE, 'utf8').trim();
-let cookies = [];
-const call = async (path, body, headers = {}) => {
-  const res = await fetch(ORIGIN + path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: cookies.join('; '), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  cookies = [...cookies, ...res.headers.getSetCookie().map((c) => c.split(';')[0])];
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
-};
-const link = readFileSync(UP_OUT, 'utf8').match(/https?:\/\/[^\s"]+token=[^\s"]+/u)?.[0];
-if (!link) throw new Error('no set-password link in the up output');
-const url = new URL(link);
-const token = url.searchParams.get('token') ?? new URLSearchParams(url.hash.slice(1)).get('token');
-let r = await call('/api/auth/reset-password', { newPassword: password, token });
-if (r.status !== 200) throw new Error(`reset-password ${r.status}`);
-const start = (await call('/api/auth/device/code', { client_id: 'malm-cli' })).body;
-await call('/api/auth/sign-in/email', { email: EMAIL, password });
-const org = (await call('/api/auth/organization/list')).body[0].id;
-r = await call('/api/auth/cli/device/approve', { userCode: start.user_code, organizationId: org });
-if (r.status !== 200) throw new Error(`device approve ${r.status}`);
-await new Promise((done) => setTimeout(done, ((start.interval ?? 5) + 1) * 1000));
-const tok = (await call('/api/auth/cli/token', { device_code: start.device_code, client_id: 'malm-cli' })).body;
-r = await call(`/v1/orgs/${org}/api-keys`, { name: 'live-checks' }, { authorization: `Bearer ${tok.access_token}`, 'malm-credential-type': 'oauth' });
-if (r.status >= 300) throw new Error(`api-key ${r.status}`);
-writeFileSync(KEY_FILE, r.body.key ?? r.body.api_key ?? r.body.secret, { mode: 0o600 });
-JS
+  (umask 077; cp "$MALM_HOME/server/api-key" "$WORK/api-key")
 }
 
 # Kubelet's own words: pods that carry a status reason and AppArmor events, from the node.

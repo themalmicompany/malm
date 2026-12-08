@@ -4,12 +4,12 @@ import { modelKeyMissingWarning } from '../../apps/cli/src/server/lifecycle.ts';
 import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
 import { resetConfirmationMessage, serverReset } from '../../apps/cli/src/server/operations.ts';
 import { apiImageRepository, helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
+import { readServerApiKey, writeServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
-import { profileEntryName } from '../../apps/cli/src/api-client/account.ts';
+import { fixtureAdminApiKey } from '../../apps/cli/src/server/registry.fixture.ts';
 
 import {
   useServerEnvironment,
-  adminLink,
   adminLine,
   replacementRegistryId,
   contentTag,
@@ -28,18 +28,9 @@ import {
   helmBase,
 } from './server.fixture.ts';
 
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
-
 useServerEnvironment();
+
+const anyString: unknown = expect.any(String);
 
 describe('server reset', () => {
   const imageTag = contentTag;
@@ -82,8 +73,9 @@ describe('server reset', () => {
     org: string;
     slug?: string;
   }): string[] => [
-    ...kubectlBase(),
+    ...kubectlStdinBase(),
     'exec',
+    '--stdin',
     'deploy/malm-api',
     '--',
     'node',
@@ -96,6 +88,8 @@ describe('server reset', () => {
     '--org',
     admin.org,
     ...(admin.slug ? ['--slug', admin.slug] : []),
+    '--password-source',
+    'stdin',
   ];
 
   test('names the data the reset destroys in its confirmation prompt', () => {
@@ -143,17 +137,6 @@ describe('server reset', () => {
     await expect(serverReset({ yes: true }, { run })).rejects.toMatchObject({
       code: 'RESET_NOT_OWNED',
     });
-    expect(calls).toStrictEqual([]);
-  });
-
-  test('refuses before confirming when no admin identity is recorded or given', async () => {
-    await seedState({ admin: null });
-    const { calls, run } = runner(resetRespond);
-    const confirm = vi.fn(() => Promise.resolve(true));
-    await expect(serverReset({}, { run, stdinIsTty: true, confirm })).rejects.toMatchObject({
-      code: 'RESET_ADMIN_REQUIRED',
-    });
-    expect(confirm).not.toHaveBeenCalled();
     expect(calls).toStrictEqual([]);
   });
 
@@ -219,16 +202,7 @@ describe('server reset', () => {
     await seedState();
     await seedKubeconfig();
     const { calls, run } = runner(resetRespond);
-    const result = await serverReset(
-      {
-        source,
-        yes: true,
-        adminEmail: 'admin@example.com',
-        adminName: 'Ada Admin',
-        adminOrg: 'Acme',
-      },
-      { run },
-    );
+    const result = await serverReset({ source, yes: true }, { run });
 
     expect(calls).toStrictEqual([
       inspectContainer('k3d-malm-server-0'),
@@ -302,10 +276,13 @@ describe('server reset', () => {
       runtime: 'k3d',
       origin: 'http://127.0.0.1:3100',
       profile: 'local',
-      admin: { email: 'admin@example.com', set_password_url: adminLink },
+      admin: {
+        email: 'admin@example.com',
+        password: anyString,
+      },
       sign_in_removed: false,
       warnings: [modelKeyMissingWarning],
-      next: ['Open the set-password link once, then sign in with malm login.'],
+      next: [],
     });
   });
 
@@ -323,7 +300,7 @@ describe('server reset', () => {
     });
   });
 
-  test('reuses the identity recorded by up when reset has no admin flags', async () => {
+  test('reuses the identity recorded by up and issues a new password', async () => {
     await seedState({
       admin: {
         email: 'reuse@example.com',
@@ -355,49 +332,15 @@ describe('server reset', () => {
     });
   });
 
-  test('explicit admin flags override the recorded identity', async () => {
-    await seedState({
-      admin: { email: 'old@example.com', name: 'Old Admin', org: 'Old Org' },
-    });
-    await seedKubeconfig();
-    const { calls, run } = runner(resetRespond);
-    await serverReset(
-      {
-        source,
-        yes: true,
-        adminEmail: 'admin@example.com',
-        adminName: 'Ada Admin',
-        adminOrg: 'Acme',
-      },
-      { run },
-    );
-    expect(calls.at(-1)).toStrictEqual(
-      adminCommand({ email: 'admin@example.com', name: 'Ada Admin', org: 'Acme' }),
-    );
-  });
-
-  test('removes the stored local sign-in and never stores or logs the link', async () => {
+  test('removes the old API key file, saves the new one and never stores the password', async () => {
     await seedState();
     await seedKubeconfig();
-    boundary.remove.mockResolvedValue(true);
-    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await writeServerApiKey('malm_old-key-from-the-wiped-server');
     const { run } = runner(resetRespond);
     const result = await serverReset({ source, yes: true }, { run });
-    expect(boundary.remove).toHaveBeenCalledWith(
-      profileEntryName('http://127.0.0.1:3100', 'local'),
-    );
     expect(result.sign_in_removed).toBe(true);
-    expect(result.next).toContain(
-      'The stored local sign-in was removed; run malm login to sign in again.',
-    );
-    expect(JSON.stringify(result).split(adminLink)).toHaveLength(2);
-    expect(stderr).not.toHaveBeenCalled();
-    expect(stdout).not.toHaveBeenCalled();
-    const stored = await readFile(serverStatePath(), 'utf8');
-    expect(stored).toContain('admin@example.com');
-    expect(stored).not.toContain(adminLink);
-    expect(stored).not.toContain('private-fixture-token');
+    expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
+    expect(await readFile(serverStatePath(), 'utf8')).not.toContain(result.admin?.password ?? '');
   });
 
   test('leaves an in-progress record when interrupted and resumes on rerun', async () => {

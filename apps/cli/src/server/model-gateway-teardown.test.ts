@@ -32,30 +32,12 @@ import {
   gatewayRespond,
   disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
-import { firstReply, memoryReply } from './registry.fixture.ts';
-
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
+import { createAdminReply, firstReply, memoryReply } from './registry.fixture.ts';
 
 useGatewayEnvironment();
 
 const deployedReleaseReply = (argv: string[]) =>
   argv.includes(helmImage) && argv.includes('list') ? helmReleaseList('deployed') : undefined;
-
-const createAdminReply = (argv: string[]) =>
-  argv.includes(kubectlImage) && argv.includes('exec')
-    ? {
-        stdout: `${JSON.stringify({
-          command: 'create-admin',
-          setPasswordUrl: 'http://127.0.0.1:3100/set-password?token=fixture',
-        })}\n`,
-      }
-    : undefined;
 
 const kubectlReply = (argv: string[]) => (argv.includes(kubectlImage) ? {} : undefined);
 

@@ -1,8 +1,9 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { pathExists } from '../../apps/cli/src/files.ts';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { serverDown } from '../../apps/cli/src/server/lifecycle.ts';
 import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
+import { serverApiKeyPath } from '../../apps/cli/src/server/api-key-file.ts';
 import {
   serverKubeconfigPath,
   serverStatePath,
@@ -19,6 +20,7 @@ import {
   inspectContainer,
   absentContainer,
   runningServer,
+  seedApiKey,
   seedState,
   seedKubeconfig,
   k3dCommand,
@@ -32,17 +34,6 @@ import {
   registryInspection,
   networkInspection,
 } from './server.fixture.ts';
-
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
 
 useServerEnvironment();
 
@@ -74,6 +65,7 @@ describe('server down preserves state', () => {
     'preserves local state and issues no deletes on %s failure',
     async (_label, inspections, failure) => {
       await seedState();
+      await seedApiKey();
       await seedKubeconfig();
       await mkdir(serverPkiDirectory(), { recursive: true });
       const state = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
@@ -94,7 +86,7 @@ describe('server down preserves state', () => {
       expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
       expect(await readFile(serverKubeconfigPath(), 'utf8')).toBe(kubeconfig);
       expect(await pathExists(serverPkiDirectory())).toBe(true);
-      expect(boundary.remove).not.toHaveBeenCalled();
+      expect(await pathExists(serverApiKeyPath())).toBe(true);
     },
   );
 
@@ -138,6 +130,7 @@ describe('server down preserves state', () => {
     ],
   ])('stops teardown and preserves local state on %s', async (code, deletions) => {
     await seedState();
+    await seedApiKey();
     await seedKubeconfig();
     await mkdir(serverPkiDirectory(), { recursive: true });
     const record = await readFile(serverStatePath(), 'utf8');
@@ -152,7 +145,7 @@ describe('server down preserves state', () => {
     expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
     expect(await readFile(serverKubeconfigPath(), 'utf8')).toBe(kubeconfig);
     expect(await pathExists(serverPkiDirectory())).toBe(true);
-    expect(boundary.remove).not.toHaveBeenCalled();
+    expect(await pathExists(serverApiKeyPath())).toBe(true);
   });
 
   test('leaves an unowned agent node alone and reports it', async () => {
@@ -182,6 +175,7 @@ describe('server down preserves state', () => {
 
   test('preserves the owned cluster when its 128-PID node has a different owner', async () => {
     await seedState();
+    await seedApiKey();
     const record = await readFile(serverStatePath(), 'utf8');
     const { calls, run } = runner((argv) =>
       argv.join(' ') === preparationAgentOwnership.join(' ')
@@ -195,7 +189,7 @@ describe('server down preserves state', () => {
     });
     expect(calls).toStrictEqual(ownedNodeInspections);
     expect(await readFile(serverStatePath(), 'utf8')).toBe(record);
-    expect(boundary.remove).not.toHaveBeenCalled();
+    expect(await pathExists(serverApiKeyPath())).toBe(true);
   });
 
   test('leaves a foreign cluster alone and reports it', async () => {

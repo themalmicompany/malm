@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { serverLogs, serverStatus } from '../../apps/cli/src/server/operations.ts';
 import { serverStatusSchema } from '../../apps/cli/src/server/server.schema.ts';
 import { helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
@@ -16,17 +16,6 @@ import {
   logsKubectlBase,
   helmBase,
 } from './server.fixture.ts';
-
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
 
 useServerEnvironment();
 

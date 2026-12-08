@@ -13,14 +13,6 @@ import {
   serverRunner,
 } from './registry.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 const pushDigest = `sha256:${'d'.repeat(64)}`;
 const builderContentImage = `${preparationBuilderRepository}:sha-${'1'.repeat(12)}`;
 const runtimeSha256 = 'f'.repeat(64);
@@ -77,8 +69,6 @@ const createSource = async (root: string): Promise<string> => {
 };
 
 beforeEach(async () => {
-  boundary.remove.mockReset();
-  boundary.remove.mockResolvedValue(false);
   home = await mkdtemp(join(tmpdir(), 'malm-runtime-home-'));
   source = await createSource(home);
   vi.stubEnv('MALM_HOME', join(home, 'state'));

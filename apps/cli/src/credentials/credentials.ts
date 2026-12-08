@@ -35,11 +35,6 @@ const saveProfileNames = async (names: string[]): Promise<void> => {
   await writeFileAtomic(profileIndexPath(), formatJson([...new Set(names)].sort()));
 };
 
-/** List saved profile names without reading their secret values. */
-export const listCredentialProfiles = (): Promise<string[]> => {
-  return profileNames();
-};
-
 const boundedStore = async <T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
   const controller = new AbortController();
   const timeout = setTimeout(() => {
