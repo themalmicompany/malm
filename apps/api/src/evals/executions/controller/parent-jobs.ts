@@ -104,7 +104,7 @@ export const launchParentAction = async (
   const concurrency = await reserveParentAction(loop, { action, held, key });
   const job = (
     action.phase === 'preparation'
-      ? runControllerPreparation(config, pool, store, action, shutdown.signal)
+      ? runControllerPreparation({ config, pool, store, action, signal: shutdown.signal })
       : action.phase === 'saved'
         ? runControllerSaved(config, pool, store, action, shutdown.signal, concurrency)
         : runControllerReport(config, pool, store, action, shutdown.signal)
