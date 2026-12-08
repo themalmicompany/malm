@@ -14,7 +14,7 @@ import { renewControllerAction } from '../actions/ownership.ts';
 import { renewAutomaticJudge } from '../actions/automatic-judge.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { pinnedControllerRuntime } from '../release.ts';
-import { isUnrecoverableControllerError } from '../diagnostics.ts';
+import { isUnrecoverableControllerError, reportControllerError } from '../diagnostics.ts';
 import { childHostProof } from '../runtime/child-pod.ts';
 import { runSavedReviewers } from './parallel.ts';
 import { discardExhaustedReviewer } from '../reviewers/runtime.ts';
@@ -55,16 +55,17 @@ const savedStopProof = async (
 /**
  * Without its sealed release nothing can start or release a reviewer, so end the action as
  * failed (or cancelled) instead of retrying forever. A trial that already placed a reviewer
- * stays held: its release needs the runtime.
+ * stays held: its release needs the runtime. `abandonHeld` closes it anyway.
  */
 const settleWithoutRuntime = async (
-  config: ExecutionControllerConfig,
-  pool: Database,
+  { config, pool }: Pick<SavedHost, 'config' | 'pool'>,
   action: SavedAction,
+  abandonHeld = false,
 ) => {
   const scope = action.scope;
   const work = await readControllerSavedWork(pool, scope, action.automatic_trial_id);
   if (
+    !abandonHeld &&
     work.trials.some(
       (trial) => trial.reviewer?.placement_requested && !trial.reviewer.release_proof,
     )
@@ -100,20 +101,27 @@ export const closeExhaustedAutomaticReview = async (
       ? [{ trial: trial.trial_id, reviewer: trial.reviewer }]
       : [],
   );
+  let discardFailed = false;
   if (held.length) {
     const { runtime } = await pinnedControllerRuntime(config, action.artifact_sha256);
     for (const { trial, reviewer } of held) {
-      await discardExhaustedReviewer(
-        runtime,
-        savedReviewerOwner(pool),
-        action.scope,
-        trial,
-        reviewer,
-        config,
-      );
+      // A stale grant or a retained pod must not stop the close: a failed close restarts the review.
+      try {
+        await discardExhaustedReviewer(
+          runtime,
+          savedReviewerOwner(pool),
+          action.scope,
+          trial,
+          reviewer,
+          config,
+        );
+      } catch (error) {
+        discardFailed = true;
+        await reportControllerError(config, error, { ...action.scope, trial_id: trial });
+      }
     }
   }
-  return settleWithoutRuntime(config, pool, action);
+  return settleWithoutRuntime({ config, pool }, action, discardFailed);
 };
 
 /** Pin the sealed release; a release that is gone for good settles the action first. */
@@ -122,7 +130,7 @@ const pinSavedRuntime = async (host: SavedHost, action: SavedAction) => {
     return await pinnedControllerRuntime(host.config, action.artifact_sha256);
   } catch (error) {
     if (isUnrecoverableControllerError(error)) {
-      await settleWithoutRuntime(host.config, host.pool, action);
+      await settleWithoutRuntime(host, action);
     }
     throw error;
   }
