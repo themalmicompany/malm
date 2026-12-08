@@ -398,7 +398,7 @@ test.skipIf(!dbUrl)('two instances share one database rate-limit counter', async
 });
 
 /** Sends one email sign-in through the auth handler from a chosen client address. */
-const signInAt = async (clientIp: string, email: string, password: string) => {
+const signInAt = async (email: string, password: string, clientIp: string) => {
   const { builtInAuth } = fixture();
   const response = await builtInAuth.handler(
     new Request(`${baseUrl}/api/auth/sign-in/email`, {
@@ -419,15 +419,15 @@ test.skipIf(!dbUrl)(
     const statuses = [];
     for (let attempt = 0; attempt < 30; attempt += 1) {
       statuses.push(
-        (await signInAt(sharedIp, user.user.email, 'correct horse battery staple')).status,
+        (await signInAt(user.user.email, 'correct horse battery staple', sharedIp)).status,
       );
     }
     expect(statuses).toStrictEqual(Array.from({ length: 30 }, () => 200));
-    expect(await signInAt(sharedIp, user.user.email, 'correct horse battery staple')).toStrictEqual(
+    expect(await signInAt(user.user.email, 'correct horse battery staple', sharedIp)).toStrictEqual(
       { status: 429, body: { message: 'Too many requests. Please try again later.' } },
     );
     expect(
-      (await signInAt('198.51.100.31', user.user.email, 'correct horse battery staple')).status,
+      (await signInAt(user.user.email, 'correct horse battery staple', '198.51.100.31')).status,
     ).toBe(200);
   },
 );
@@ -440,10 +440,10 @@ test.skipIf(!dbUrl)(
     await resetRateLimits();
     const statuses = [];
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      statuses.push((await signInAt(clientIp, user.user.email, 'wrong password')).status);
+      statuses.push((await signInAt(user.user.email, 'wrong password', clientIp)).status);
     }
     expect(statuses).toStrictEqual([401, 401, 401, 401, 401]);
-    const locked = await signInAt(clientIp, user.user.email, 'correct horse battery staple');
+    const locked = await signInAt(user.user.email, 'correct horse battery staple', clientIp);
     expect(lockedResponse(locked)).toStrictEqual({
       status: 423,
       code: 'ACCOUNT_LOCKED',
