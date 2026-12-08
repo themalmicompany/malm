@@ -29,5 +29,5 @@ Add `checks/NN-name.sh`. It is sourced by `run.sh`, so it can use `check`, `row`
 logs to `$WORK/log/`: they are printed when any row fails. Never print a secret.
 
 To try it on a branch before the workflow is on `main`, run `bash tests/acceptance/real-server/run.sh`
-on a Docker host with the CLI built (`pnpm --filter @malmhq/malm build`) and `MALM_BIN=apps/cli/dist/index.js`.
+on a Docker host with the CLI built (`pnpm --filter "@malmhq/malm..." build`) and `MALM_BIN=apps/cli/dist/index.js`.
 It runs `server down` and `up` itself, so do not start it while another `malm server` run uses the cluster.
