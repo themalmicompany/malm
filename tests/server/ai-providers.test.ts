@@ -21,8 +21,8 @@ vi.mock('../../apps/cli/src/server/process.ts', async (original) => ({
 useServerEnvironment();
 
 const signingKey = 's'.repeat(43);
-const firstKey = 'sk-sentinel-first-0123456789';
-const rotatedKey = 'sk-sentinel-rotated-0123456789';
+const firstKey = 'sk-fake-openai-first';
+const rotatedKey = 'sk-fake-openai-rotated';
 const sonnet = 'claude-sonnet-5-5';
 const openaiModels = ['gpt-5.5', 'gpt-5.6-sol'];
 
