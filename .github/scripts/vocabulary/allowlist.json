@@ -1107,8 +1107,11 @@
     "judge": 3
   },
   "tests/kubernetes/controller-saved-review.integration.test.ts": {
+    "judge": 1
+  },
+  "tests/kubernetes/controller-saved-review.seed.fixture.ts": {
     "coding-agent": 4,
-    "judge": 7,
+    "judge": 6,
     "judge-type": 2
   },
   "tests/kubernetes/downloads.integration.test.ts": {
