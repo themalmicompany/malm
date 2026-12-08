@@ -1055,7 +1055,7 @@
   "tests/flows/analysis/download-report.test.ts": {
     "coding-agent": 1
   },
-  "tests/flows/analysis/drain.integration.test.ts": {
+  "tests/flows/analysis/drain-suite.fixture.ts": {
     "coding-agent": 2
   },
   "tests/flows/analysis/inventory.test.ts": {

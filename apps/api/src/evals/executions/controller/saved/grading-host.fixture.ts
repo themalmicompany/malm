@@ -179,7 +179,11 @@ wire(host.verifyNative, 'verify-native', {
   answer: () => ({ outcomes: [verifiedGrade] }),
 });
 wire(host.credential, 'model-credential', {
-  show: (args) => [field(args[2], 'purpose'), args[4], args[5]],
+  show: ([request]) => [
+    field(field(request, 'owner'), 'purpose'),
+    field(request, 'directory'),
+    field(request, 'existingOnly'),
+  ],
   answer: () => model,
 });
 wire(host.plan, 'plan-reviewer', {

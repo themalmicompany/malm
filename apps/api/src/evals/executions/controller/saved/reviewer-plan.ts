@@ -10,10 +10,10 @@ type SavedAgent = NonNullable<SavedTrialSite['work']['review_agents'][number]>;
 
 const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
   const { run, trial, directory } = site;
-  return controllerModelCredential(
-    run.runtime,
-    run.pool,
-    {
+  return controllerModelCredential({
+    config: run.runtime,
+    pool: run.pool,
+    owner: {
       org_id: run.scope.org_id,
       execution_id: run.scope.execution_id,
       request_id: run.scope.request_id,
@@ -25,8 +25,8 @@ const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
     },
     agent,
     directory,
-    trial.state !== 'queued',
-  );
+    existingOnly: trial.state !== 'queued',
+  });
 };
 
 /** Plan the reviewer pod. Undefined once an unrecoverable plan error closed the trial. */

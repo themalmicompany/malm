@@ -48,7 +48,14 @@ const claimAndStartAnalysis = async (
   // The drain covers an analyst launched before or during this controller; the
   // shutdown signal separately refuses any placement or launch after SIGTERM.
   const drain = drainControllerAnalysis(shutdown.signal);
-  const job = runControllerAnalysis(config, pool, store, claimed, drain.signal, shutdown.signal)
+  const job = runControllerAnalysis({
+    config,
+    pool,
+    store,
+    row: claimed,
+    signal: drain.signal,
+    shutdown: shutdown.signal,
+  })
     .catch((error: unknown) => report(error, scope))
     .finally(() => {
       drain.dispose();
