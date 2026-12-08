@@ -93,14 +93,12 @@ const deletePlanSecrets = async ({ run, target, warnings }: Cleanup, namespace: 
  * from cluster data beyond the plan label. Best effort: a failure is reported
  * as a warning and never blocks removing the cluster.
  */
-export const deleteOwnedSecrets = async (
-  ...[run, target, state, warnings]: [
-    run: typeof runProcess,
-    target: ToolTarget,
-    state: ServerState,
-    warnings: string[],
-  ]
-): Promise<boolean> => {
+export const deleteOwnedSecrets = async ({
+  run,
+  target,
+  state,
+  warnings,
+}: Cleanup & { state: ServerState }): Promise<boolean> => {
   const cleanup = { run, target, warnings };
   const namedRemoved = await deleteNamedSecrets(cleanup, recordedSecretNames(state));
   const namespace = await planSecretNamespace(run, target, state);

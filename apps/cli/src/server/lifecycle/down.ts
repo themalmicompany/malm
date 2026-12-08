@@ -146,7 +146,7 @@ const removeClusterNodes = async (options: {
   // Delete the recorded Secrets by name first; the cluster delete would
   // remove them anyway, but a warning keeps this step non-blocking.
   if (nodes.some(({ name }) => name === serverHost) && (await hasServerKubeconfig())) {
-    await deleteOwnedSecrets(run, k3dTarget(), state, warnings);
+    await deleteOwnedSecrets({ run, target: k3dTarget(), state, warnings });
   }
   required(
     await k3d(run, { args: ['cluster', 'delete', serverCluster], socket: dockerSocketPath() }),
