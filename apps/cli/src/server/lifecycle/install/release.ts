@@ -35,6 +35,8 @@ export const importImage = async (context: InstallContext, tag: string) => {
   await importApiImage(context.run, {
     image: `${apiImageRepository}:${tag}`,
     socket: context.socket,
+    // Only a pulled release image has a digest reference; a build or an explicit tag is local.
+    pulled: context.dependencies.imageTag === undefined ? context.released?.api : undefined,
     delayMs: context.dependencies.importRetryDelayMs,
   });
   context.progress('install');
