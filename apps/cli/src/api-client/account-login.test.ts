@@ -236,7 +236,11 @@ test('logout removes a stored API key without a server call and a second logout 
     ],
   ]);
   boundary.credential.mockImplementation((name: string) =>
-    Promise.resolve({ status: 'available', value: profiles.get(name) }),
+    Promise.resolve(
+      profiles.has(name)
+        ? { status: 'available', value: profiles.get(name) }
+        : { status: 'missing' },
+    ),
   );
   boundary.remove.mockImplementation((name: string) => Promise.resolve(profiles.delete(name)));
   expect(await logoutAccount(builtInOptions)).toStrictEqual({
@@ -245,7 +249,7 @@ test('logout removes a stored API key without a server call and a second logout 
   });
   expect(profiles.size).toBe(0);
   expect(boundary.revoke).not.toHaveBeenCalled();
-  await expect(whoAmI(builtInOptions)).rejects.toMatchObject({ code: 'CREDENTIAL_UNAVAILABLE' });
+  await expect(whoAmI(builtInOptions)).rejects.toMatchObject({ code: 'NOT_SIGNED_IN' });
   expect(await logoutAccount(builtInOptions)).toStrictEqual({
     profile: 'built-in',
     signed_out: false,
@@ -303,7 +307,7 @@ test('retrying logout removes the profile after a successful revoke and failed l
 
 test('login checks the credential store before the browser step', async () => {
   vi.stubEnv('MALM_API_KEY', undefined);
-  boundary.probe.mockRejectedValue(cliErrors.credentialStoreUnavailable());
+  boundary.probe.mockRejectedValue(cliErrors.credentialStoreUnavailable('Error'));
   await expect(loginAccount(builtInOptions, vi.fn())).rejects.toMatchObject({
     code: 'CREDENTIAL_STORE_UNAVAILABLE',
   });
