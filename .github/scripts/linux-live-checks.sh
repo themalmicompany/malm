@@ -28,28 +28,31 @@ export MALM_HOME="$WORK/home"
 mkdir -p "$OUT"
 : >"$OUT/results.txt"
 FAILED=0
-trap '"$MALM" server down >/dev/null 2>&1 || true; rm -rf "$WORK"; exit $FAILED' EXIT
+# A crash exits non-zero, and so does any FAIL or a 458 NOT RUN (the check this job exists to show).
+trap 'rc=$?; "$MALM" server down >/dev/null 2>&1 || true; rm -rf "$WORK"; [ "$FAILED" = 0 ] || rc=1; exit $rc' EXIT
 
 res() { # res <ticket> <PASS|FAIL|NOT RUN|OBSERVED> <one line>
   printf '%-14s %-9s %s\n' "$1" "$2" "$3" | tee -a "$OUT/results.txt"
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '| %s | %s | %s |\n' "$1" "$2" "${3//|/\\|}" >>"$GITHUB_STEP_SUMMARY"
-  [ "$2" != FAIL ] || FAILED=1
+  [ "$2" != FAIL ] && ! { [ "$1" = 458 ] && [ "$2" = 'NOT RUN' ]; } || FAILED=1
 }
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '| Check | Result | Observed |\n| --- | --- | --- |\n' >>"$GITHUB_STEP_SUMMARY"
 
-loaded() { sudo cat /sys/kernel/security/apparmor/profiles | grep -q "^$1 "; }
+# Read the file once: `cat | grep -q` can die of SIGPIPE under pipefail and report a loaded profile as missing.
+loaded() { local p; p=$(sudo cat /sys/kernel/security/apparmor/profiles) && grep -q "^$1 " <<<"$p"; }
 all_loaded() { loaded "$TRIAL" && loaded "$RUNTIME" && loaded "$BUILDER"; }
 K() { docker exec "$NODE" kubectl --request-timeout=20s "$@"; }
 MA() { MALM_API_KEY=$(<"$WORK/api-key") "$MALM" --json --api-origin "$ORIGIN" --allow-loopback-http "$@"; }
 first() { head -n 1 | cut -c1-300; }
+redact() { sed -E 's/((token|key|secret|password)[=:" ]+)[^ "&,]+/\1<redacted>/Ig'; }
 
 # `up` prints a one-time set-password link, so its output stays in $WORK; only AppArmor lines are kept.
 up() { # up <label>
   "$MALM" server up --admin-email "$EMAIL" --admin-name 'Live Checks' --admin-org 'Live Checks Org' \
     --admin-slug live-checks </dev/null >"$WORK/$1.out" 2>"$WORK/$1.err"
   local rc=$?
-  cat "$WORK/$1.out" "$WORK/$1.err" | grep -i apparmor | sed -E 's/token=[^ "&]+/token=<redacted>/g' >"$OUT/$1.apparmor.txt"
-  tail -n 8 "$WORK/$1.err" >"$OUT/$1.stderr-tail.txt"
+  cat "$WORK/$1.out" "$WORK/$1.err" | grep -i apparmor | redact >"$OUT/$1.apparmor.txt"
+  tail -n 8 "$WORK/$1.err" | redact >"$OUT/$1.stderr-tail.txt"
   return $rc
 }
 
@@ -99,7 +102,7 @@ kdump() { # kdump <run>
     "\(.involvedObject.name) \(.reason): \(.message)"' >>"$OUT/$1.reasons.txt" 2>&1
   { K get pods -A -o wide; K get events -A --sort-by=.lastTimestamp
     for p in $(K -n malm get pods -o name); do echo "== $p"; K -n malm logs "$p" --all-containers --tail=200; done
-  } >"$OUT/$1.cluster.txt" 2>&1
+  } 2>&1 | redact >"$OUT/$1.cluster.txt"
 }
 
 # Execute the prepared eval and wait for the outcome. RUN=ran when an execution was admitted.
@@ -110,13 +113,13 @@ run_eval() { # run_eval <run>
   if [ -z "$id" ]; then RUN=rejected; return; fi
   MA execution watch --evaluation "$EVAL" --execution "$id" --interval 10 --timeout 600 >>"$f" 2>&1
   MA execution results --evaluation "$EVAL" --execution "$id" >>"$f" 2>&1
+  kdump "$1" # before cancel, while the pods and their statuses still exist
   MA execution cancel --evaluation "$EVAL" --execution "$id" >/dev/null 2>&1
-  kdump "$1"
   RUN=ran
 }
 # The error a user sees: the first output lines that carry a code or an AppArmor message.
 user_sees() { grep -E 'PREPARATION_[A-Z_]+|TRIAL_APPARMOR_PROFILE_NOT_LOADED|[Aa]pp[Aa]rmor' "$OUT/$1.txt" | first; }
-clean_run() { [ "$RUN" = ran ] && ! grep -qE 'PREPARATION_[A-Z_]+|TRIAL_APPARMOR_PROFILE_NOT_LOADED' "$OUT/$1.txt" && ! grep -q 'reason=AppArmor' "$OUT/$1.reasons.txt"; }
+clean_run() { [ "$RUN" = ran ] && ! grep -qE 'PREPARATION_[A-Z_]+|TRIAL_APPARMOR_PROFILE_NOT_LOADED' "$OUT/$1.txt" && ! grep -qE 'reason=AppArmor| AppArmor: ' "$OUT/$1.reasons.txt"; }
 
 # ---------------------------------------------------------------------------
 # 458: sysctl, first up, second up
@@ -125,13 +128,17 @@ restriction=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>&1)
 echo "kernel.apparmor_restrict_unprivileged_userns = $restriction" | tee "$OUT/sysctl.txt"
 uname -r | tee -a "$OUT/sysctl.txt"
 sudo cat /sys/kernel/security/apparmor/profiles | grep -E "^($TRIAL|$RUNTIME|$BUILDER) " >"$OUT/profiles-before.txt" || true
-[ ! -s "$OUT/profiles-before.txt" ] || echo 'profiles were already loaded before up' >>"$OUT/sysctl.txt"
+already=$(wc -l <"$OUT/profiles-before.txt")
 
 if [ "$restriction" != 1 ]; then
   res 458 'NOT RUN' "sysctl is '$restriction', not 1, so the check does not apply"
   exit 0
 fi
 cd "$ROOT" || exit 1
+if [ "$already" != 0 ]; then
+  res 458 'NOT RUN' "$already of the 3 profiles were already loaded before up, so loading is not proved"
+  exit 0
+fi
 if ! up up-1; then
   res 458 FAIL "first up failed: $(first <"$OUT/up-1.stderr-tail.txt")"
   for t in 459 465 452 464; do res "$t" 'NOT RUN' 'first up failed'; done
@@ -143,8 +150,8 @@ if ! all_loaded; then
 else
   up up-2; rc=$?
   sudo cat /sys/kernel/security/apparmor/profiles | grep -E "^($TRIAL|$RUNTIME|$BUILDER) " | sort >"$OUT/profiles-after-up-2.txt"
-  if [ $rc = 0 ] && diff -q "$OUT/profiles-after-up-1.txt" "$OUT/profiles-after-up-2.txt" >/dev/null && ! grep -q APPARMOR_LOAD_FAILED "$OUT/up-2.apparmor.txt"; then
-    res 458 PASS "restriction=1; first up loaded all 3 profiles with no manual step; second up exited 0, profile list unchanged"
+  if [ $rc = 0 ] && diff -q "$OUT/profiles-after-up-1.txt" "$OUT/profiles-after-up-2.txt" >/dev/null && ! grep -q 'Trials run without AppArmor' "$OUT/up-2.apparmor.txt" "$OUT/up-1.apparmor.txt"; then
+    res 458 PASS "restriction=1; first up loaded all 3 profiles with no manual step and no without-AppArmor warning; second up exited 0 with the profile list unchanged"
   else
     res 458 FAIL "second up exit $rc; $(first <"$OUT/up-2.stderr-tail.txt")"
   fi
@@ -224,9 +231,16 @@ sudo systemctl restart docker
 if ! docker info -f '{{.DriverStatus}}' | tee "$OUT/driver-status.txt" | grep -q 'io.containerd.snapshotter.v1'; then
   res 464 'NOT RUN' "the containerd image store did not turn on: $(first <"$OUT/driver-status.txt")"
 elif up up-4; then
-  nodes=$(docker ps --filter name=k3d-malm --format '{{.Names}}' | grep -E 'server|agent' || true)
-  for n in $nodes; do docker exec "$n" crictl images 2>&1 | grep -i malm; done >"$OUT/crictl-images.txt"
-  res 464 PASS "up exited 0 with the containerd store on; imported images listed on nodes: $(echo "$nodes" | wc -w) node(s), $(wc -l <"$OUT/crictl-images.txt") malm image line(s)"
+  nodes=$(docker ps --format '{{.Names}}' | grep -E '^k3d-malm-(server|agent)-[0-9]+$' || true)
+  bare=''
+  for n in $nodes; do
+    docker exec "$n" crictl images 2>&1 | grep -i malm | sed "s/^/$n /" >>"$OUT/crictl-images.txt" || bare="$bare $n"
+  done
+  if [ -n "$nodes" ] && [ -z "$bare" ]; then
+    res 464 PASS "up exited 0 with the containerd store on; every node ($(echo "$nodes" | wc -w)) lists a malm image in crictl"
+  else
+    res 464 FAIL "up exited 0 but no malm image is listed on:${bare:- any node (none found)}"
+  fi
 else
   res 464 FAIL "up on the containerd store: $(grep -m1 -oE 'IMAGE_[A-Z_]+' "$WORK/up-4.err" "$WORK/up-4.out" || first <"$OUT/up-4.stderr-tail.txt")"
 fi

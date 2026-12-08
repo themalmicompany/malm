@@ -15,6 +15,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.21.0
@@ -30,6 +32,7 @@ jobs:
           printf '#!/bin/sh\nexec node "%s/apps/cli/dist/index.js" "$@"\n' "$PWD" >"$RUNNER_TEMP/bin/malm"
           chmod +x "$RUNNER_TEMP/bin/malm"
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/malm" --version
       - name: Run the live checks
         run: bash .github/scripts/linux-live-checks.sh
       - name: Upload the observations
