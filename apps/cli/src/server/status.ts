@@ -2,6 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { parseJson } from '@malm/contracts';
 import { createHttpClient } from '@malm/http-client';
 import { claudePlanContainerTokenPath } from '../claude-plan/connection.ts';
+import { missingProfilesWarning } from './apparmor.ts';
 import {
   clusterOwned,
   containerStatus,
@@ -253,6 +254,9 @@ const warningsOf = async (
 ): Promise<Pick<ServerStatus, 'warnings'>> => {
   const warnings = [
     ...(state?.trial_apparmor_warning ? [state.trial_apparmor_warning] : []),
+    ...(running && state?.trial_apparmor === 'required'
+      ? await missingProfilesWarning(run, `k3d-${serverCluster}-server-0`)
+      : []),
     ...(await nodePressureWarnings(run, running)),
   ];
   return warnings.length ? { warnings } : {};
