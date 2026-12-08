@@ -70,9 +70,10 @@ rules:
     resources: [persistentvolumeclaims]
     verbs: [create, delete, get, list]
   # One ServiceAccount per compute runtime (owner-referenced by its PVC).
+  # delete: releaseChildAccess removes it with the child's other grants.
   - apiGroups: ['']
     resources: [serviceaccounts]
-    verbs: [create, get]
+    verbs: [create, delete, get]
   # FOUND-228: read exactly the CLI-owned plan Secret before mounting it. The
   # controller never lists or watches secrets and never reads any other one.
   # Only a local server turns plan Secrets on, so the grant is absent by default.
