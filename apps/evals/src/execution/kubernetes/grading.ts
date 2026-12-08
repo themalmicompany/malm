@@ -312,7 +312,12 @@ try {
   } finally {
     await source.close();
   }
-} catch {
-  process.stderr.write(JSON.stringify({ error: 'CONTROLLER_SAVED_GRADE_FAILED' }) + '\n');
+} catch (error) {
+  process.stderr.write(
+    JSON.stringify({
+      error: 'CONTROLLER_SAVED_GRADE_FAILED',
+      message: error instanceof Error ? error.message : String(error),
+    }) + '\n',
+  );
   process.exitCode = 1;
 }

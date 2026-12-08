@@ -1,7 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import type * as fsPromises from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { sha256 } from '@malm/contracts';
-import { childPodGreeting, isCredentialFreeChild, secretEnvironment } from './child-profile.ts';
+import {
+  assertProjectedToken,
+  childPodGreeting,
+  isCredentialFreeChild,
+  secretEnvironment,
+} from './child-profile.ts';
 
 const host = vi.hoisted(() => ({
   scope: vi.fn(),
@@ -121,7 +129,11 @@ test('the inspector pod refuses the offline or an unbounded profile', async () =
 test('an online pod proves its own projected token and the bounded compute rule', async () => {
   host.lstat.mockResolvedValue({ isDirectory: () => true });
   host.stat.mockResolvedValue({ isFile: () => true });
-  host.realpath.mockResolvedValue('/var/run/secrets/kubernetes.io/serviceaccount/..data/token');
+  host.realpath.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith('/token') ? '/var/run/secrets/kubernetes.io/serviceaccount/..data/token' : path,
+    ),
+  );
   host.readFile.mockResolvedValue(manifest);
   host.scope.mockResolvedValue(scope);
 
@@ -144,11 +156,46 @@ test('an online pod proves its own projected token and the bounded compute rule'
 test('an online pod refuses a token that escapes its projected mount', async () => {
   host.lstat.mockResolvedValue({ isDirectory: () => true });
   host.stat.mockResolvedValue({ isFile: () => true });
-  host.realpath.mockResolvedValue('/var/lib/malm-controller/kubeconfig/child.kubeconfig');
+  host.realpath.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith('/token') ? '/var/lib/malm-controller/kubeconfig/child.kubeconfig' : path,
+    ),
+  );
 
   await expect(
     childPodGreeting({ module: import.meta.url, uid: 2000, env, profiles: ['online'] }),
   ).rejects.toThrow('Online child pod token escapes its projected mount.');
+});
+
+const sandbox = (outside: boolean) => {
+  const root = mkdtempSync(join(tmpdir(), 'malm-token-'));
+  const data = join(root, 'run/secrets/sa/..2026_01_01');
+  mkdirSync(data, { recursive: true });
+  mkdirSync(join(root, 'var'));
+  symlinkSync(join(root, 'run'), join(root, 'var/run'));
+  writeFileSync(join(root, 'elsewhere'), 'x');
+  writeFileSync(join(data, 'token'), 'x');
+  symlinkSync(
+    outside ? join(root, 'elsewhere') : '..2026_01_01/token',
+    join(root, 'run/secrets/sa/token'),
+  );
+  return join(root, 'var/run/secrets/sa');
+};
+
+test('a projected token passes when the mount path itself crosses a symlink', async () => {
+  const actual = await vi.importActual<typeof fsPromises>('node:fs/promises');
+  host.stat.mockImplementation(actual.stat);
+  host.realpath.mockImplementation(actual.realpath);
+  await expect(assertProjectedToken(sandbox(false))).resolves.toBeUndefined();
+});
+
+test('a token symlinked outside the resolved mount is still refused', async () => {
+  const actual = await vi.importActual<typeof fsPromises>('node:fs/promises');
+  host.stat.mockImplementation(actual.stat);
+  host.realpath.mockImplementation(actual.realpath);
+  await expect(assertProjectedToken(sandbox(true))).rejects.toThrow(
+    'Online child pod token escapes its projected mount.',
+  );
 });
 
 test('an online pod requires its projected token', async () => {
