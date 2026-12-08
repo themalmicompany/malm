@@ -207,3 +207,17 @@ export const detectTrialApparmor = async (
   }
   return { mode: 'required' };
 };
+
+/**
+ * Profiles live in kernel memory, so a Docker VM restart drops them. Only a host that recorded
+ * AppArmor is warned. One node is enough: every node shares the host kernel.
+ */
+export const missingProfilesWarning = async (
+  run: typeof runProcess,
+  node: string,
+): Promise<string[]> =>
+  (await inspectNode(run, node)) === 'enabled'
+    ? [
+        'AppArmor profiles are not loaded on the Docker host, which a Docker VM restart causes, so trials and preparation will fail to start. Run malm server up to reload them.',
+      ]
+    : [];
