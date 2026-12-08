@@ -861,18 +861,29 @@
   "apps/evals/src/storage/review/state-reference.schema.ts": {
     "judge": 1
   },
+  "apps/evals/src/supervision/capture/attempt.ts": {
+    "coding-agent": 2,
+    "judge": 1
+  },
   "apps/evals/src/supervision/capture/closure.ts": {
     "judge": 10,
     "judge-type": 2
   },
-  "apps/evals/src/supervision/capture/collect.ts": {
-    "coding-agent": 5,
-    "judge": 1,
-    "runs-path": 2
+  "apps/evals/src/supervision/capture/collect.fixture.ts": {
+    "runs-path": 1
+  },
+  "apps/evals/src/supervision/capture/execution-record.ts": {
+    "coding-agent": 2
   },
   "apps/evals/src/supervision/capture/minimum/recovery.ts": {
     "judge": 3,
     "runs-identifier": 2
+  },
+  "apps/evals/src/supervision/capture/result-revision.ts": {
+    "coding-agent": 1
+  },
+  "apps/evals/src/supervision/capture/scope.ts": {
+    "runs-path": 2
   },
   "docs/site/docs.json": {
     "coding-agent": 1

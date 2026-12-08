@@ -80,8 +80,8 @@ const pythonHandoff = (outcome: 'completed' | 'failed', exception: unknown) =>
   );
 
 test('a failed task step keeps the diagnostic tail instead of the command echo', async () => {
-  const cause = await readTrialExecutionFailure(
-    (path) =>
+  const cause = await readTrialExecutionFailure({
+    read: (path) =>
       Promise.resolve(
         path === `${harbor}/steps/task/malm-outcome.json`
           ? pythonHandoff('failed', {
@@ -93,9 +93,9 @@ test('a failed task step keeps the diagnostic tail instead of the command echo',
             })
           : null,
       ),
-    trial('failed'),
+    trial: trial('failed'),
     harbor,
-  );
+  });
   expect(cause).toStrictEqual({
     code: 'TRIAL_TASK_EXECUTION_FAILED',
     message: 'NetworkConnectionError: stdout: None stderr: connect ECONNREFUSED 10.43.0.10:3110',
@@ -117,14 +117,14 @@ test('the exception text is redacted with the per-trial secrets before it is bou
 });
 
 test('a trial that failed outside the task step falls back to its recorded reason', async () => {
-  const cause = await readTrialExecutionFailure(
-    (path) =>
+  const cause = await readTrialExecutionFailure({
+    read: (path) =>
       Promise.resolve(
         path === `${harbor}/steps/task/malm-outcome.json` ? pythonHandoff('completed', null) : null,
       ),
-    trial('failed'),
+    trial: trial('failed'),
     harbor,
-  );
+  });
   expect(cause).toStrictEqual({
     code: 'TRIAL_EXECUTION_FAILED',
     message: 'The runtime recorded an execution exception.',
@@ -134,7 +134,11 @@ test('a trial that failed outside the task step falls back to its recorded reaso
 
 test('a missing task handoff still names the failed trial', async () => {
   await expect(
-    readTrialExecutionFailure(() => Promise.resolve(null), trial('failed'), harbor),
+    readTrialExecutionFailure({
+      read: () => Promise.resolve(null),
+      trial: trial('failed'),
+      harbor,
+    }),
   ).resolves.toStrictEqual({
     code: 'TRIAL_EXECUTION_FAILED',
     message: 'The runtime recorded an execution exception.',
@@ -144,7 +148,11 @@ test('a missing task handoff still names the failed trial', async () => {
 
 test('a completed or unreadable trial has no execution failure', async () => {
   await expect(
-    readTrialExecutionFailure(() => Promise.resolve(null), trial('completed'), harbor),
+    readTrialExecutionFailure({
+      read: () => Promise.resolve(null),
+      trial: trial('completed'),
+      harbor,
+    }),
   ).resolves.toBeUndefined();
 });
 
