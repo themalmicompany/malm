@@ -7,6 +7,7 @@ import {
 } from '../../support/disposable-postgres.fixture.ts';
 import { sql } from 'drizzle-orm';
 import { evaluations as evaluationsTable } from '../../../apps/api/src/evals/database/tables/evaluations.ts';
+import { connections } from '../../../apps/api/src/evals/database/tables/connections.ts';
 import { config } from '../../../apps/evals/src/execution/rerun.fixture.ts';
 import { executionPreviewSchema } from '@malm/eval-contracts';
 import { previewExecution } from '../../../apps/api/src/evals/executions/service.ts';
@@ -32,6 +33,22 @@ import { unusedBuiltIn } from '../../../apps/api/src/auth/built-in/unused.fixtur
 const id = (number: number) => `50000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 const org = id(1),
   evaluation = id(2);
+
+const expectedApiError = (status: number) => ({
+  apiCode: status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMITED' : 'SERVICE_UNAVAILABLE',
+  apiMessage:
+    status === 404
+      ? 'Evaluation not found.'
+      : status === 429
+        ? 'Identity verification is busy.'
+        : 'Request could not be processed.',
+  apiHint:
+    status === 404
+      ? 'Check the resource ID within the selected organization.'
+      : status === 429
+        ? 'Wait for identity verification capacity.'
+        : 'Read the current operation state before retrying a write. Preserve its request ID and report this correlation ID if the failure persists.',
+});
 
 describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () => {
   let admin: Database, api: Database;
@@ -178,6 +195,49 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
     ).toStrictEqual([{ count: 1 }]);
   });
 
+  test('a preview of an eval that uses a connection matches the preview contract', async () => {
+    const connection = id(7);
+    await admin.insert(connections).values({
+      id: connection,
+      org_id: org,
+      name: 'inventory',
+      kind: 'static',
+      auth: { type: 'static', fields: ['token'] },
+      destinations: ['https://example.invalid'],
+      encrypted_token: 'encrypted',
+      key_id: 'key',
+      check_status: 'authorized',
+    });
+    await admin.execute(
+      sql`UPDATE malm.evaluations SET config=${JSON.stringify({
+        ...savedConfig({ repetitions: 1, concurrency: 1 }),
+        env: {
+          MODEL_KEY: { kind: 'env', from_env: 'MODEL_KEY' },
+          INVENTORY_TOKEN: {
+            kind: 'connection',
+            name: 'inventory',
+            field: 'token',
+            id: connection,
+            revision: 1,
+          },
+        },
+      })}::jsonb WHERE id=${evaluation}::uuid`,
+    );
+    const preview = executionPreviewSchema.parse(
+      await tenant((client, organization) =>
+        previewExecution(client, organization, { body: {}, evaluationId: evaluation }),
+      ),
+    );
+    expect(
+      preview.credentials.find((item) => item.reference === 'inventory')?.connection,
+    ).toStrictEqual({
+      name: 'inventory',
+      revision: 1,
+      field: 'token',
+      check_status: 'authorized',
+    });
+  });
+
   test.each([3, 8])('concurrency %i is accepted by preview and submission', async (concurrency) => {
     const reference = {
       key: 'inputs/manifest',
@@ -286,20 +346,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         expect(result.stderr).toBe('');
         expect(result.stdout + result.stderr).not.toContain('fixture-private-upstream-secret');
         const uncertain = status === 503;
-        const apiCode =
-          status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMITED' : 'SERVICE_UNAVAILABLE';
-        const apiMessage =
-          status === 404
-            ? 'Evaluation not found.'
-            : status === 429
-              ? 'Identity verification is busy.'
-              : 'Request could not be processed.';
-        const apiHint =
-          status === 404
-            ? 'Check the resource ID within the selected organization.'
-            : status === 429
-              ? 'Wait for identity verification capacity.'
-              : 'Read the current operation state before retrying a write. Preserve its request ID and report this correlation ID if the failure persists.';
+        const { apiCode, apiMessage, apiHint } = expectedApiError(status);
         const resume = `Resume the same request with malm --api-origin ${origin} --profile default --org ${org} --allow-loopback-http eval execute --evaluation ${id(9)} --resume ${receiptPath}.`;
         const output = jsonObjectSchema.parse(parseJson(result.stdout));
         const detail = jsonObjectSchema.parse(jsonObjectSchema.parse(output['error'])['details']);

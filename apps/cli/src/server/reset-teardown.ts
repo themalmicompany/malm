@@ -100,7 +100,7 @@ export const wipeServer = async (
     await verifyLocalControllerTeardown(run, target);
   }
   await deleteChartData(context);
-  await deleteOwnedSecrets(run, target, state, warnings);
+  await deleteOwnedSecrets({ run, target, state, warnings });
   await clearControllerRecord();
   return warnings;
 };

@@ -204,3 +204,17 @@ a documentation file. Reviewers should require this explanation and resolve stal
 instructions before approving the PR.
 
 Malm is maintained by Malm Wealth Oy. Contributions are accepted under the Apache License 2.0 (documentation under CC-BY-4.0); see the [README](README.md#license).
+
+## Releasing the CLI
+
+Only the release owner publishes, and only through `.github/workflows/release.yml`.
+
+1. On the Release Please PR's branch, run **Release dry run** by hand and wait for green.
+   (Release Please PRs don't trigger it automatically.)
+2. Merge the release PR, then tag its commit on `main` as `vX.Y.Z` and push the tag.
+3. Run **Release CLI** from `main` with the tag and the full commit SHA.
+4. Approve the `publish` job when it asks.
+5. Check `npm view @malmhq/malm@X.Y.Z` and the GitHub release assets.
+
+If a release fails before `publish`, don't reuse or move the tag: fix `main` and release
+the next patch version. If only `publish` fails, re-run that job within a day.

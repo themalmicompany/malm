@@ -308,7 +308,7 @@ describe('server recovery', () => {
 
 describe('local origin resolution', () => {
   test('the recorded local server is the default origin with loopback allowed', async () => {
-    await seedState(3100);
+    await seedState();
     expect(await resolveApiOrigin({ allowLoopbackHttp: false })).toBe('http://127.0.0.1:3100');
     expect(await accountOptionArguments()).toStrictEqual([
       '--api-origin',
@@ -320,7 +320,7 @@ describe('local origin resolution', () => {
   });
 
   test('the explicit flag and the environment still win', async () => {
-    await seedState(3100);
+    await seedState();
     expect(
       await resolveApiOrigin({
         apiOrigin: 'https://explicit.invalid',
