@@ -14,12 +14,12 @@ Part 1: install
 1. Check that docker works, that node is 22.14 or newer, and that Docker has at least 6 GiB of memory. If not, tell me what to fix and stop.
 2. Run \`malm server status\`. If malm is missing, or it rejects the command (an old CLI without server commands): run: npm install -g @malmhq/malm
 3. Run \`malm server status\`. If a server is running and reachable, skip to Part 2.
-4. Ask me for my email, name and company. Then ask me: "Claude plan or API keys?"
+4. Ask me: "Claude plan or API keys?" Then suggest my admin email, name and company, and ask me to confirm or correct all three in one question. Do not read git config unless I say yes.
    - Claude plan: Claude Code trials run on my Claude plan. The command gets --claude-plan. Codex and OpenCode still need their keys.
    - API keys: I need one key for each agent I test: ANTHROPIC_API_KEY for Claude Code, OPENAI_API_KEY for Codex, DEEPSEEK_API_KEY for OpenCode. I export them or type them at its hidden prompt.
    Then build ONE command from my answers and give it to me to run in MY OWN terminal, from any folder, and wait until I say it is done:
    malm server up --admin-email <email> --admin-name "<name>" --admin-org "<company>" [--claude-plan]
-   Explain: the first run downloads about 3.3 GB of images, so it depends on my connection (about 3.5 minutes after the downloads on an 8-core machine), and it prints a one-time link where I set my password. Do not run it yourself: its output contains that secret link. If the AppArmor profiles are needed, it loads them itself.
+   Explain: the first run downloads about 3.3 GB of images, so it depends on my connection (about 3.5 minutes after the downloads on an 8-core machine), and it prints a one-time link where I set my password. Do not run it yourself: its output contains that secret link.
    If I chose the plan, then give me \`malm plan connect claude --container-token\` to run in MY OWN terminal (it runs \`claude setup-token\` and asks me to paste the token); check it with \`malm plan status claude\`.
 5. When I confirm, run \`malm server status\` and check the API is reachable.
 
