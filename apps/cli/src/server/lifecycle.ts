@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { CliError } from '../errors.ts';
 import { listCredentialProfiles, removeCredentialProfile } from '../credentials/credentials.ts';
 import { withCredentialProfileLock } from '../credentials/lock.ts';
@@ -350,23 +351,60 @@ const containerExists = async (run: typeof runProcess, name: string): Promise<bo
 export const clusterOwned = async (run: typeof runProcess): Promise<boolean> =>
   (await containerLabel(run, serverHost)) === ownershipValue;
 
-/** Docker's view of a node container: its state, whether it is restarting, and how often it has. */
-export const nodeHealthFormat = '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}}';
-const nodeRestartLimit = 3;
+/** Docker's view of a node container: state, restarting, restart count and k3d's pinned IP label. */
+export const nodeHealthFormat =
+  '{{.State.Status}} {{.State.Restarting}} {{.RestartCount}} {{index .Config.Labels "k3d.node.staticIP"}}';
+const nodeHealthPollMs = 5000;
+// About 90 s: k3s on an agent that got a new IP fails a few times, then re-registers by itself.
+const nodeHealthPolls = 18;
+
+const readNodeHealth = async (run: typeof runProcess, node: string) => {
+  const health = await inspectContainer(run, node, nodeHealthFormat);
+  if (health === undefined) {
+    return undefined;
+  }
+  const [status = '', restarting = '', restarts = '', ...label] = health.split(' ');
+  // Docker prints a missing label as `<no value>`.
+  const staticIp = label.join(' ');
+  return {
+    status,
+    restarting: restarting === 'true',
+    restarts: Number(restarts) || 0,
+    pinned: staticIp !== '' && staticIp !== '<no value>',
+  };
+};
 
 /**
  * A crash-looping node otherwise first shows up as a misleading AppArmor or API
  * error later in `up`, so name it, with its last fatal log line, before any work.
+ * The restart count is cumulative, so a node only fails while it is still down
+ * or still restarting after a bounded wait.
  */
-const assertClusterNodesHealthy = async (run: typeof runProcess) => {
+const assertClusterNodesHealthy = async (
+  run: typeof runProcess,
+  sleep: (ms: number) => Promise<unknown>,
+) => {
   for (const node of nodeHosts) {
-    const health = await inspectContainer(run, node, nodeHealthFormat);
+    let health = await readNodeHealth(run, node);
     if (health === undefined) {
       continue;
     }
-    const [status = '', restarting = '', restarts = ''] = health.split(' ');
-    const count = Number(restarts);
-    if (status === 'running' && restarting !== 'true' && !(count >= nodeRestartLimit)) {
+    let settled = false;
+    for (let poll = 0; ; poll += 1) {
+      const up = health.status === 'running' && !health.restarting;
+      // A node that has restarted before must keep its count across one poll to count as settled.
+      if (up && (health.restarts === 0 || settled)) {
+        break;
+      }
+      if (poll === nodeHealthPolls) {
+        break;
+      }
+      const previous = health.restarts;
+      await sleep(nodeHealthPollMs);
+      health = (await readNodeHealth(run, node)) ?? { ...health, status: 'removed' };
+      settled = up && health.restarts === previous;
+    }
+    if (health.status === 'running' && !health.restarting) {
       continue;
     }
     const logs = await run(['docker', 'logs', '--tail', '200', node]);
@@ -375,14 +413,25 @@ const assertClusterNodesHealthy = async (run: typeof runProcess) => {
       .filter((line) => line.includes('level=fatal'))
       .at(-1);
     const fatal = fatalLine ? redactToolOutput(fatalLine).slice(0, 500) : undefined;
+    // Only an unpinned server node cannot recover a changed IP; agents re-register by themselves.
+    const unrecoverable =
+      node === serverHost &&
+      !health.pinned &&
+      fatal?.includes('failed to find interface with specified node ip') === true;
     throw serverError(
       'CLUSTER_NODE_UNHEALTHY',
-      `The local cluster node ${node} is not healthy (state ${status}, restarted ${restarts} times).` +
+      `The local cluster node ${node} is not healthy after ${String((nodeHealthPolls * nodeHealthPollMs) / 1000)} seconds (state ${health.status}, ${health.restarting ? 'restarting' : 'not restarting'}).` +
         (fatal ? ` Its last fatal log line: ${fatal}` : ''),
-      fatal?.includes('failed to find interface with specified node ip')
-        ? 'The node got a new Docker IP address after a restart, and this cluster was created without a fixed one, so it cannot start again. Run malm server down, then malm server up. This deletes the local server data; clusters created by this version keep their address across restarts.'
-        : `Read docker logs ${node} for the cause. If the node cannot recover, run malm server down, then malm server up; this deletes the local server data.`,
-      { node, state: status, restarting: restarting === 'true', restart_count: count },
+      unrecoverable
+        ? 'The server node got a new Docker IP address after a restart, and this cluster was created by an older Malm without a fixed one, so it cannot start again. Back up anything you need, then run malm server down and malm server up. down deletes the local server data; clusters created by this version keep their address.'
+        : `Wait a minute and run malm server up again; a node often recovers by itself after a restart. If it keeps failing, read docker logs ${node} for the cause.`,
+      {
+        node,
+        state: health.status,
+        restarting: health.restarting,
+        restart_count: health.restarts,
+        pinned: health.pinned,
+      },
     );
   }
 };
@@ -1940,6 +1989,8 @@ export const installServer = async (
     providerPrompt?: (message: string) => Promise<ProviderKeyAnswer>;
     /** Reset preflights its requested keys before touching an older release. */
     providerKeys?: ModelProviderKeys;
+    /** Test-only override for the node health wait. */
+    sleep?: (ms: number) => Promise<unknown>;
   } = {},
 ) => {
   const run = dependencies.run ?? runProcess;
@@ -1988,7 +2039,7 @@ export const installServer = async (
     );
   }
   if (clusterExists) {
-    await assertClusterNodesHealthy(run);
+    await assertClusterNodesHealthy(run, dependencies.sleep ?? delay);
   }
   const registryExists = await containerExists(run, registryHost);
   if (registryExists && existing?.registry_created !== true) {
