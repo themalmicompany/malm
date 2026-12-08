@@ -344,7 +344,7 @@ export const computeBuildCommand = (directory: string) => [
   join(directory, '.local/eval-artifact'),
 ];
 
-export const helmCommand = () => [
+export const helmCommand = (port = 3100) => [
   'docker',
   'run',
   '--rm',
@@ -379,9 +379,9 @@ export const helmCommand = () => [
   '--set',
   'api.service.nodePort=31300',
   '--set',
-  'api.publicOrigin=http://127.0.0.1:3100',
+  `api.publicOrigin=http://127.0.0.1:${String(port)}`,
   '--set',
-  'api.connectionOauthRedirectUri=http://127.0.0.1:3100/v1/connections/oauth/callback',
+  `api.connectionOauthRedirectUri=http://127.0.0.1:${String(port)}/v1/connections/oauth/callback`,
   '--set',
   'connections.existingSecret=malm-connections',
   '--set',

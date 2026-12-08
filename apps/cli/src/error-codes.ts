@@ -13,6 +13,7 @@ export const cliErrorCodes = {
   AI_PROVIDER_CANCELLED: 'The AI provider change was cancelled and nothing was changed.',
   AI_PROVIDER_CONFIRMATION_REQUIRED: 'Removing an AI provider key needs confirmation.',
   AI_PROVIDER_CONTROLLER_MISSING: 'The local server has no model gateway for AI provider keys.',
+  AI_PROVIDER_MISSING: 'No AI provider credential is set for the models this evaluation needs.',
   AI_PROVIDER_REMOTE_UNSUPPORTED: 'AI providers can be managed only on the local server.',
   ANALYSIS_AUTHORIZATION_REQUIRED:
     'Preview the analysis with --dry-run before authorizing it with --yes.',

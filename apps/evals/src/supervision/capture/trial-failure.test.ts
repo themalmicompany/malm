@@ -183,3 +183,30 @@ test.each([
     next: 'Set a valid model key and run malm server down and malm server up, or reconnect the Claude plan with malm plan connect claude --container-token. Retrying will not help.',
   });
 });
+
+/** Claude Code 2.1.308's result fields, from is_error on, when the gateway answers 402. */
+const noCreditResult =
+  '{"is_error":true,"num_turns":1,"subtype":"success","api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":128,"uuid":"00000000-0000-4000-8000-000000000402","queued_turn_count":0,"result_index":0}';
+
+test('a Claude 402 result maps to no credit even when stderr follows it', () => {
+  const cause = trialExecutionFailureCause({
+    exception: {
+      exception_type: 'NonZeroAgentExitCodeError',
+      exception_message: `${noCreditResult}\nstderr: ${'x'.repeat(500)}`,
+    },
+  });
+  expect(cause).toStrictEqual({
+    code: 'MODEL_PROVIDER_CREDIT_EXHAUSTED',
+    message: `The model provider account has no credit left: "api_error_status":402,"result":"Credit balance is too low","type":"result","duration_ms":128,"uuid":"00000000-0000-4000-8000-000000000402","queued_turn_count":0,"result_index":0} stderr: ${'x'.repeat(213)}`,
+    next: 'Add credit to the provider account and run the execution again, or export another key and run malm server up.',
+  });
+});
+
+test('credit words in the agent result text do not stop retries', () => {
+  const message =
+    '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"Added the credit balance is too low banner"}';
+  const cause = trialExecutionFailureCause({
+    exception: { exception_type: 'NonZeroAgentExitCodeError', exception_message: message },
+  });
+  expect(cause.code).toBe('TRIAL_TASK_EXECUTION_FAILED');
+});

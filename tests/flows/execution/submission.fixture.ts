@@ -63,7 +63,7 @@ export const reference = {
 };
 
 /** Serves one disposable PostgreSQL, the HTTP API and the CLI runner to the calling test file. */
-export const useSubmissionServer = () => {
+export const useSubmissionServer = (options: { executionModels?: string[] } = {}) => {
   let admin: Database, controller: Database, api: Database;
   let store: ReturnType<typeof createObjectStore> | undefined;
   let servers: Awaited<ReturnType<typeof buildServers>> | undefined;
@@ -110,6 +110,7 @@ export const useSubmissionServer = () => {
     });
     servers = await buildServers({
       ...unusedBuiltIn,
+      ...options,
       pool: api,
       storage: { store, bucket },
       verifyBuiltInApiKey: (secret) => {

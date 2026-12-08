@@ -1,10 +1,9 @@
-import { createServer, type IncomingMessage } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { printAdminPassword } from '../../apps/cli/src/server/commands.ts';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { loadAccount } from '../../apps/cli/src/api-client/account.ts';
-import { fixtureAdminApiKey } from '../../apps/cli/src/server/registry.fixture.ts';
+import { fixtureAdminApiKey, localApi } from '../../apps/cli/src/server/registry.fixture.ts';
 import { kubectlImage } from '../../apps/cli/src/server/images.ts';
 import { readServerApiKey, serverApiKeyPath } from '../../apps/cli/src/server/api-key-file.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
@@ -53,29 +52,62 @@ describe('server up admin', () => {
   });
 
   test('the CLI sends the saved key to the local server without the keychain', async () => {
-    const authorizations: Array<string | undefined> = [];
-    const identity = {
-      actor: { kind: 'api-key', id: 'key_fixture' },
-      organization: { id: '20000000-0000-4000-8000-000000000001', name: 'Malm', status: 'active' },
-    };
-    const api = createServer((request: IncomingMessage, response) => {
-      authorizations.push(request.headers.authorization);
-      response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify(identity));
+    const { port, authorizations } = await localApi(fixtureAdminApiKey);
+    const { run } = runner(defaultRespond);
+    await serverUp({ source, port }, { run, portInUse: () => Promise.resolve(false) });
+    const account = await loadAccount(localOptions);
+    expect(account.key).toBe(fixtureAdminApiKey);
+    expect(authorizations).toStrictEqual([`Bearer ${fixtureAdminApiKey}`]);
+  });
+
+  test('the local key is checked against --org', async () => {
+    const { port } = await localApi(fixtureAdminApiKey);
+    const { run } = runner(defaultRespond);
+    await serverUp({ source, port }, { run, portInUse: () => Promise.resolve(false) });
+    await expect(
+      loadAccount({ ...localOptions, org: '20000000-0000-4000-8000-000000000002' }),
+    ).rejects.toMatchObject({ code: 'ORGANIZATION_MISMATCH' });
+  });
+
+  test('a refused local key points at server up, and up replaces it without a new password', async () => {
+    const { port } = await localApi(fixtureAdminApiKey);
+    await seedApiKey();
+    await seedState({
+      port,
+      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
     });
-    await new Promise<void>((listening) => api.listen(0, '127.0.0.1', listening));
-    try {
-      const address = api.address();
-      expect.assert(address && typeof address === 'object');
-      const { port } = address;
-      const { run } = runner(defaultRespond);
-      await serverUp({ source, port }, { run, portInUse: () => Promise.resolve(false) });
-      const account = await loadAccount(localOptions);
-      expect(account.key).toBe(fixtureAdminApiKey);
-      expect(authorizations).toStrictEqual([`Bearer ${fixtureAdminApiKey}`]);
-    } finally {
-      await new Promise((closed) => api.close(closed));
-    }
+    await expect(loadAccount(localOptions)).rejects.toMatchObject({
+      code: 'ORG_API_KEY_INVALID',
+      hint: 'The local server refused its saved API key. Run malm server up to save a new one.',
+    });
+
+    const { calls, run } = runner((argv, seen) =>
+      isAdminExec(argv)
+        ? { stdout: `${JSON.stringify({ ...JSON.parse(adminLine), passwordSet: false })}\n` }
+        : defaultRespond(argv, seen),
+    );
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    expect(calls.filter(isAdminExec)).toHaveLength(1);
+    expect(result.admin).toBeNull();
+    expect(JSON.stringify(calls)).not.toContain(fixtureAdminApiKey);
+    expect((await stat(serverApiKeyPath())).mode & 0o777).toBe(0o600);
+    expect((await loadAccount(localOptions)).key).toBe(fixtureAdminApiKey);
+  });
+
+  test('up fails without minting a key when the local API answers 500', async () => {
+    const { port } = await localApi(fixtureAdminApiKey, 500);
+    await seedApiKey();
+    await seedState({
+      port,
+      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+    });
+    const before = await readFile(serverApiKeyPath());
+    const { calls, run } = runner(defaultRespond);
+    await expect(
+      serverUp({ source }, { run, portInUse: () => Promise.resolve(false) }),
+    ).rejects.toThrow();
+    expect(calls.some(isAdminExec)).toBe(false);
+    expect(await readFile(serverApiKeyPath())).toStrictEqual(before);
   });
 
   test('a lost key file is reported, not replaced by a keychain sign-in', async () => {
@@ -86,8 +118,10 @@ describe('server up admin', () => {
   });
 
   test('a rerun on a finished install creates no second admin and keeps its key', async () => {
+    const { port } = await localApi('malm_fixture-saved-key');
     await seedApiKey();
     await seedState({
+      port,
       admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
     });
     const { calls, run } = runner(defaultRespond);
@@ -97,19 +131,28 @@ describe('server up admin', () => {
     expect(await readServerApiKey()).toBe('malm_fixture-saved-key');
   });
 
-  test('a ready install that lost its key file gets a new key without a new password', async () => {
-    await seedState({
-      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
-    });
-    const { run } = runner((argv, calls) =>
-      isAdminExec(argv)
-        ? { stdout: `${JSON.stringify({ ...JSON.parse(adminLine), passwordSet: false })}\n` }
-        : defaultRespond(argv, calls),
-    );
-    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
-    expect(result.admin).toBeNull();
-    expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
-  });
+  test.each([
+    ['lost', undefined],
+    ['emptied', ''],
+  ])(
+    'a ready install that %s its key file gets a new key without a new password',
+    async (_, file) => {
+      await seedState({
+        admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+      });
+      if (file !== undefined) {
+        await writeFile(serverApiKeyPath(), file);
+      }
+      const { run } = runner((argv, calls) =>
+        isAdminExec(argv)
+          ? { stdout: `${JSON.stringify({ ...JSON.parse(adminLine), passwordSet: false })}\n` }
+          : defaultRespond(argv, calls),
+      );
+      const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+      expect(result.admin).toBeNull();
+      expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
+    },
+  );
 
   test('resumes an interrupted admin step without printing a password the admin already holds', async () => {
     await seedState({
