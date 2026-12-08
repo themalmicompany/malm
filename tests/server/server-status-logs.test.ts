@@ -193,7 +193,7 @@ describe('server status', () => {
   });
 
   test('shows an in-progress record as in progress', async () => {
-    await seedState(3100, 'in_progress');
+    await seedState({ status: 'in_progress' });
     await seedKubeconfig();
     const { run } = runner(statusRespond(podJson([])));
     const result = await serverStatus({ run, probe: () => Promise.resolve(200) });
@@ -250,6 +250,9 @@ describe('server logs', () => {
       },
     });
 
+  const kubectlGet = (argv: string[], noun: string) =>
+    argv.includes(kubectlImage) && argv.includes('get') && argv.includes(noun);
+
   const streamRecorder = () => {
     const calls: string[][] = [];
     return {
@@ -271,9 +274,7 @@ describe('server logs', () => {
 
   test('checks the controller Deployment, then passes a custom tail and follow', async () => {
     const { calls, run } = runner((argv) =>
-      argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')
-        ? { stdout: controllerDeployment() }
-        : {},
+      kubectlGet(argv, 'deployment') ? { stdout: controllerDeployment() } : {},
     );
     const streamed = streamRecorder();
     await serverLogs(
@@ -334,16 +335,16 @@ describe('server logs', () => {
     const statusLine = `${pod}   Running\n`;
     const eventLine = '0s Normal Started pod/example\n';
     const { calls, run } = runner((argv) => {
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
+      if (kubectlGet(argv, 'deployment')) {
         return { stdout: controllerDeployment() };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
+      if (kubectlGet(argv, 'pods')) {
         return { stdout: JSON.stringify({ items: [{ metadata: { name: pod } }] }) };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pod')) {
+      if (kubectlGet(argv, 'pod')) {
         return { stdout: statusLine };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('events')) {
+      if (kubectlGet(argv, 'events')) {
         return { stdout: eventLine };
       }
       return {};
@@ -393,10 +394,10 @@ describe('server logs', () => {
   test('accepts a child pod id and looks it up exactly', async () => {
     const pod = `child-${'b'.repeat(32)}`;
     const { calls, run } = runner((argv) => {
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
+      if (kubectlGet(argv, 'deployment')) {
         return { stdout: controllerDeployment() };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
+      if (kubectlGet(argv, 'pods')) {
         return { stdout: JSON.stringify({ items: [{ metadata: { name: pod } }] }) };
       }
       return {};
@@ -429,10 +430,10 @@ describe('server logs', () => {
 
   test('reports a missing trial pod with a next step', async () => {
     const { run } = runner((argv) => {
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('deployment')) {
+      if (kubectlGet(argv, 'deployment')) {
         return { stdout: controllerDeployment() };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
+      if (kubectlGet(argv, 'pods')) {
         return { stdout: JSON.stringify({ items: [] }) };
       }
       return {};
