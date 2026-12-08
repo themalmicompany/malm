@@ -96,19 +96,14 @@ export const serverRunner = (respond: (argv: string[], calls: string[][]) => Rep
   const run = (argv: string[], options: { input?: string } = {}) => {
     calls.push(argv);
     inputs.push(options.input);
-    const reply = respond(argv, calls);
-    const result = {
-      code: reply.code ?? 0,
-      stdout: reply.stdout ?? '',
-      stderr: reply.stderr ?? '',
-    };
+    const result = response(respond(argv, calls));
     results.push(result);
     return Promise.resolve(result);
   };
   return { calls, inputs, results, run };
 };
 
-const memoryReply: Responder = (argv) =>
+export const memoryReply: Responder = (argv) =>
   argv.join(' ') === 'docker info --format {{.MemTotal}}'
     ? { stdout: `${String(memory)}\n` }
     : undefined;

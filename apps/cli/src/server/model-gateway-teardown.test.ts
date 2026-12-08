@@ -11,7 +11,6 @@ import {
   anthropicKey,
   clusterIp,
   dockerIpFormat,
-  memory,
   registryId,
   contentTag,
   catalogSha256,
@@ -33,7 +32,7 @@ import {
   gatewayRespond,
   disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
-import { firstReply } from './registry.fixture.ts';
+import { firstReply, memoryReply } from './registry.fixture.ts';
 
 const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
 vi.mock('../credentials/credentials.ts', () => ({
@@ -44,11 +43,6 @@ vi.mock('../credentials/credentials.ts', () => ({
 }));
 
 useGatewayEnvironment();
-
-const memoryReply = (argv: string[]) =>
-  argv.join(' ') === 'docker info --format {{.MemTotal}}'
-    ? { stdout: `${String(memory)}\n` }
-    : undefined;
 
 const deployedReleaseReply = (argv: string[]) =>
   argv.includes(helmImage) && argv.includes('list') ? helmReleaseList('deployed') : undefined;
