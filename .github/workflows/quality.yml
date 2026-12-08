@@ -48,7 +48,7 @@ jobs:
       - run: |
           pnpm --filter @malm/api db:generate
           test -z "$(git status --porcelain -- apps/api/migrations-next)" || { git status --short apps/api/migrations-next; exit 1; }
-      # gitleaks 8.30.1 scans the checked-out tree; reviewed false positives are in .gitleaksignore.
+      # gitleaks 8.30.1 scans the tracked files only (node_modules is installed by now); reviewed false positives are in .gitleaksignore.
       - run: |
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
           curl --fail --silent --show-error --location --output "$archive" \
@@ -56,6 +56,9 @@ jobs:
           printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$archive" |
             sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          mkdir "$RUNNER_TEMP/tracked"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/tracked"
+          cd "$RUNNER_TEMP/tracked"
           "$RUNNER_TEMP/gitleaks" dir . --no-banner --redact --exit-code 1
       # rhysd/actionlint 1.7.12 via mirror.gcr.io (Docker Hub rate-limits CI), pinned by digest.
       - run: docker run --rm -v "$PWD:/repo" -w /repo mirror.gcr.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color

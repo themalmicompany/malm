@@ -282,7 +282,7 @@ test('the message names the file, line, word, replacement and the glossary', () 
 });
 
 test('Helm in a CLI user-facing string fails; comments, tests and other apps do not', () => {
-  const text = "// Helm key\nconst message = 'Helm could not install.';\n";
+  const text = "// Helm key\nconst message = 'Helm could not install.';\nrun('x'); // Helm note\n";
   const helm = (path: string) =>
     findViolations([file(path, text)], patterns, {}).flatMap((violation) =>
       violation.matches.map((match) => [match.path, match.line, match.patternId]),
