@@ -208,7 +208,9 @@ test('staging cleanup deletes every completed transfer before the acknowledgemen
     ['test', '0/transfer-a'],
     ['test', '1/transfer-b'],
   ]);
-  expect(host.acknowledgeTrialReleaseReceipt).toHaveBeenCalledTimes(1);
+  expect(host.deleteStaging.mock.invocationCallOrder.at(-1)).toBeLessThan(
+    host.acknowledgeTrialReleaseReceipt.mock.invocationCallOrder[0] ?? 0,
+  );
 });
 
 test('staging cleanup refuses a capture that is still open', async () => {
@@ -242,12 +244,17 @@ test('a release refuses a retained disk proof with another acknowledgement', asy
 });
 
 test('a release whose commit fails returns the release another run committed', async () => {
-  host.releaseCapturedTrial.mockRejectedValue(new Error('Commit conflict.'));
+  let savedBeforeCommit: string[] = [];
+  host.releaseCapturedTrial.mockImplementation(() => {
+    savedBeforeCommit = [...host.saved];
+    return Promise.reject(new Error('Commit conflict.'));
+  });
 
   expect(await release()).toStrictEqual({
     capture: { ...capture, release_receipt_pending: false },
     status: 'completed',
   });
+  expect(savedBeforeCommit).toStrictEqual(['disk-released.json']);
   expect(host.acknowledgeTrialReleaseReceipt).toHaveBeenCalledTimes(1);
 });
 

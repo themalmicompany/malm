@@ -72,7 +72,7 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
     expect(
       await resumeControllerRelease(
         suite.config,
-        { pool: suite.controller, store: suite.store, scope: scope },
+        { pool: suite.controller, store: suite.store, scope },
         new AbortController().signal,
       ),
     ).toStrictEqual({ capture: released, status: 'failed' });
@@ -84,7 +84,7 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
     expect(
       await resumeControllerRelease(
         suite.config,
-        { pool: suite.controller, store: suite.store, scope: scope },
+        { pool: suite.controller, store: suite.store, scope },
         new AbortController().signal,
       ),
     ).toStrictEqual({ capture: released, status: 'failed' });
