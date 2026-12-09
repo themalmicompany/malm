@@ -1154,9 +1154,14 @@
   "tests/kubernetes/controller-ownership.fixture.ts": {
     "coding-agent": 3
   },
+  "tests/kubernetes/controller-report-evidence.fixture.ts": {
+    "coding-agent": 2
+  },
   "tests/kubernetes/controller-report-evidence.integration.test.ts": {
-    "coding-agent": 11,
     "judge": 3
+  },
+  "tests/kubernetes/controller-report-evidence.seed.fixture.ts": {
+    "coding-agent": 9
   },
   "tests/kubernetes/controller-saved-review.fixture.ts": {
     "judge": 3
