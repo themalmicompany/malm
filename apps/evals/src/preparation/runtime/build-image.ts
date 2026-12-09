@@ -29,11 +29,18 @@ export const runtimeImageRecipe = async (config: Pick<EvalConfig, 'agents'>) => 
         .map(({ installation }) => [installation.id, installation]),
     ).values(),
   ].sort((a, b) => a.id.localeCompare(b.id));
-  const base = await readFile(
-    evaluationRuntimeFile('preparation/runtime/agents.Dockerfile'),
-    'utf8',
+  const [base, agent] = await Promise.all(
+    ['runtime-base.Dockerfile', 'agents.Dockerfile'].map((file) =>
+      readFile(evaluationRuntimeFile(`preparation/runtime/${file}`), 'utf8'),
+    ),
   );
-  const recipe = `${base}\n${agentInstallations.map(({ dockerfile }) => dockerfile).join('\n')}\nUSER malm\nWORKDIR /workspace\n`;
+  const recipe = [
+    base,
+    ...agentInstallations.map(({ stage }) => stage),
+    agent,
+    ...agentInstallations.flatMap(({ layer, setup }) => [layer, setup]),
+    'USER malm\nWORKDIR /workspace\n',
+  ].join('\n');
   const readiness = evaluationRuntimeFile('preparation/interfaces/mcp-readiness');
   for (const script of ['inspect-http.mjs', 'inspect-stdio.mjs']) {
     await readFile(join(readiness, script));

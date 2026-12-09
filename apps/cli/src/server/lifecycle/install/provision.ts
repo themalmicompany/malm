@@ -144,8 +144,8 @@ const buildLocalImages = async (
   { run, source, log }: InstallContext,
   { tag, sealRuntime }: BuildRequest,
 ) => {
-  // The runtime bundle script builds its tool image, the agent image and one reviewer per agent kind.
-  const step = trackBuild((tag === undefined ? 1 : 0) + (sealRuntime ? 5 : 0) + 3, log);
+  // The runtime bundle script builds its tool image, four agent images and one reviewer per agent kind.
+  const step = trackBuild((tag === undefined ? 1 : 0) + (sealRuntime ? 8 : 0) + 3, log);
   let resolved = tag;
   if (resolved === undefined) {
     await step('malm-api', 1, () => buildApiImage(run, source));

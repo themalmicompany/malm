@@ -236,7 +236,7 @@ export const buildAndPushControllerImages = async (options: {
   try {
     const { step } = options;
     const catalog = options.sealRuntime
-      ? await step('runtime tool, agent runtime and 3 reviewer images', 5, () =>
+      ? await step('runtime tool, 4 agent and 3 reviewer images', 8, () =>
           buildRuntimeCatalog(options.run, {
             source: options.source,
             directory: artifacts,
