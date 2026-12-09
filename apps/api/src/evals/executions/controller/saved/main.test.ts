@@ -49,6 +49,10 @@ vi.mock('../diagnostics.ts', async (original) => ({
   reportControllerError: host.reportControllerError,
 }));
 vi.mock('../model.ts', () => ({ controllerModelCredential: host.controllerModelCredential }));
+vi.mock('../../../analysis/controller/plan-secret.ts', () => ({
+  copyAnalysisPlanSecret: vi.fn(() => Promise.resolve()),
+  removeAnalysisPlanSecret: vi.fn(() => Promise.resolve()),
+}));
 vi.mock('../reviewers/plan.ts', () => ({ planControllerReviewer: host.planControllerReviewer }));
 vi.mock('../reviewers/runtime.ts', () => ({
   releaseSavedReviewer: vi.fn(),
@@ -319,7 +323,9 @@ test('a plan execution plans its reviewer on the plan token and the plan Secret'
 
   expect(host.controllerModelCredential.mock.lastCall?.[0]).toMatchObject({ planAuth: true });
   expect(host.planControllerReviewer.mock.lastCall?.[2]).toMatchObject({
-    network: { plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id } },
+    network: {
+      plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id, analysis_id: gradeId },
+    },
   });
 });
 

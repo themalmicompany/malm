@@ -117,9 +117,12 @@ test('a queued review of a plan execution runs on its own copy of the plan token
   await run();
 
   expect(
-    seen().filter((entry) => /^(copy-plan|remove-plan|child|place-reviewer)\b/u.test(entry)),
+    seen().filter((entry) =>
+      /^(copy-plan|remove-plan|child|plan-reviewer|place-reviewer)\b/u.test(entry),
+    ),
   ).toStrictEqual([
     `copy-plan ${gradeId}`,
+    `plan-reviewer ${gradeId} <dir> claude`,
     `place-reviewer ${queuedTrialId}`,
     expect.stringMatching(/^child /u),
     `remove-plan ${gradeId}`,

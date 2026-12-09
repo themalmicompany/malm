@@ -24,10 +24,6 @@ import { stageControllerObservation } from '../observation-grading.ts';
 import { controllerSavedIntentSchema } from './saved.schema.ts';
 import { stageControllerSavedFiles } from './files.ts';
 import { closeSavedTrial, type SavedTrialSite } from './context.ts';
-import {
-  copyAnalysisPlanSecret,
-  removeAnalysisPlanSecret,
-} from '../../../analysis/controller/plan-secret.ts';
 import { planSavedReviewer } from './reviewer-plan.ts';
 
 /** The sealed inputs one trial is graded from. */
@@ -268,25 +264,6 @@ export const launchQueuedTrial = async (
     throw new Error('Saved launch grant is uncertain; inspect the original revision.');
   }
   await saveControllerFact(join(site.directory, 'launch-requested.json'), launch.expected);
-  // The reviewer reads this run's own copy of the server plan token; it ends with the child.
-  const planSecret = launch.planAuth
-    ? { config: run.runtime, analysisId: trial.grade_id, orgId: run.scope.org_id }
-    : undefined;
-  if (planSecret) {
-    await copyAnalysisPlanSecret(planSecret);
-  }
-  try {
-    await runReviewChild(site, inputs, launch);
-  } finally {
-    if (planSecret) {
-      await removeAnalysisPlanSecret(planSecret).catch(() => undefined);
-    }
-  }
-  return true;
-};
-
-const runReviewChild = async (site: SavedTrialSite, inputs: SavedInputs, launch: SavedLaunch) => {
-  const { run } = site;
   const review = await reviewInvocationFor(site, inputs, launch);
   const result = await runBoundedChild(
     run.runtime,
@@ -309,4 +286,5 @@ const runReviewChild = async (site: SavedTrialSite, inputs: SavedInputs, launch:
   );
   await saveControllerFact(join(site.directory, `grade-exit-${randomUUID()}.json`), result);
   await run.confirm(site.unit);
+  return true;
 };
