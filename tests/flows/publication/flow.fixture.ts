@@ -78,8 +78,8 @@ export const usePublicationFlow = () => {
   let orgA: string;
   let orgB: string;
   const secretsByEvaluation = new Map<string, string[]>();
-  const resolveSecrets = (_orgId: string, evaluation: string) =>
-    Promise.resolve(secretsByEvaluation.get(evaluation) ?? []);
+  const resolveSecrets = ({ evaluationId }: { evaluationId: string }) =>
+    Promise.resolve(secretsByEvaluation.get(evaluationId) ?? []);
   const s3 = () => {
     expect.assert(fake);
     return fake;
@@ -161,7 +161,12 @@ export const usePublicationFlow = () => {
       storage: { store: s3().store, bucket: privateBucket },
       publication: {
         bucket: publicationBucket,
-        resolveSecrets: publicationSecretResolver(api, s3().store, privateBucket, cipher),
+        resolveSecrets: publicationSecretResolver({
+          tenant: api,
+          store: s3().store,
+          bucket: privateBucket,
+          connections: cipher,
+        }),
       },
     });
   }, 60000);

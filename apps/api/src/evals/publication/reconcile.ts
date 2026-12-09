@@ -13,10 +13,10 @@ import { SpanStatusCode, type Span } from '@opentelemetry/api';
 type ReconcilerInput = {
   operator: Database;
   apiPool: Database;
-  store: Parameters<typeof publicationRoutes>[2];
+  store: Parameters<typeof publicationRoutes>[2]['store'];
   privateBucket: string;
   publicationBucket: string;
-  options: Parameters<typeof publicationRoutes>[5];
+  options: Pick<Parameters<typeof publicationRoutes>[2], 'resolveSecrets' | 'purge'>;
   telemetry?: ServiceTelemetry;
 };
 type PendingRow = z.infer<typeof pendingPublicationRowSchema>;
@@ -62,12 +62,12 @@ const reconcileRow = async (input: ReconcilerInput, row: PendingRow) => {
       pending: row.state,
       secrets: () =>
         options.resolveSecrets
-          ? options.resolveSecrets(
-              row.org_id,
-              row.evaluation_id,
-              row.execution_id ?? undefined,
-              row.state.source,
-            )
+          ? options.resolveSecrets({
+              orgId: row.org_id,
+              evaluationId: row.evaluation_id,
+              ...(row.execution_id ? { executionId: row.execution_id } : {}),
+              source: row.state.source,
+            })
           : Promise.reject(new Error('Publication secret resolver is required.')),
       tenant,
     });

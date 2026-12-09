@@ -21,36 +21,28 @@ import type { createObjectStore } from '@malm/object-storage';
 import type { evaluationRoutes } from '../definitions/routes.ts';
 import { orgParamsSchema } from '../../request-handling/request.schema.ts';
 
-export const publicationRoutes = (
+const root = '/v1/orgs/:orgId/publications';
+type WithTenant = Parameters<typeof evaluationRoutes>[1];
+type PublicationRouteOptions = {
+  store: ReturnType<typeof createObjectStore>;
+  privateBucket: string;
+  publicationBucket: string;
+  traceparent?: (request: Parameters<WithTenant>[0]) => string | undefined;
+  /** Redaction values for the publication's evaluation, and its execution when it has one. */
+  resolveSecrets?: (scope: {
+    orgId: string;
+    evaluationId: string;
+    executionId?: string;
+    source?: z.infer<typeof checkpointReferenceSchema> | null;
+  }) => Promise<string[]>;
+  purge: (paths: string[]) => Promise<void>;
+};
+
+const createPublicationRoute = (
   api: FastifyInstance,
-  withTenant: Parameters<typeof evaluationRoutes>[1],
-  store: ReturnType<typeof createObjectStore>,
-  privateBucket: string,
-  publicationBucket: string,
-  options: {
-    traceparent?: (request: Parameters<typeof withTenant>[0]) => string | undefined;
-    resolveSecrets?: (
-      orgId: string,
-      evaluationId: string,
-      executionId?: string,
-      source?: z.infer<typeof checkpointReferenceSchema> | null,
-    ) => Promise<string[]>;
-    purge: (paths: string[]) => Promise<void>;
-  },
+  withTenant: WithTenant,
+  options: PublicationRouteOptions,
 ) => {
-  if (privateBucket === publicationBucket) {
-    throw new Error('Publication storage must use a separate private bucket.');
-  }
-  const root = '/v1/orgs/:orgId/publications';
-  api.get(root, { config: { access: 'organization' } }, (request) => {
-    const query = publicationListQuerySchema.parse(request.query);
-    return withTenant(request, (client, org) =>
-      listPublications(client, org, {
-        limit: query.limit,
-        ...(query.cursor ? { cursor: query.cursor } : {}),
-      }),
-    );
-  });
   // No bodyLimit override: Fastify's 1 MiB default is the public JSON transport limit
   // for this request. The stored publication manifest is a separate artifact with its
   // own 1 MiB cap in `copyPublication` (`putJson(..., 1024 ** 2)`); admission under the
@@ -91,30 +83,32 @@ export const publicationRoutes = (
         phase: admitted.pending.phase,
       };
     }
+    const execution = definition ? {} : { executionId: subjectId };
     return promotePublication({
-      store,
-      privateBucket,
-      publicationBucket,
+      store: options.store,
+      privateBucket: options.privateBucket,
+      publicationBucket: options.publicationBucket,
       orgId,
       evaluationId: admitted.evaluationId,
-      ...(definition ? {} : { executionId: subjectId }),
+      ...execution,
       pending: admitted.pending,
       secrets: () =>
-        resolveSecrets(
+        resolveSecrets({
           orgId,
-          admitted.evaluationId,
-          definition ? undefined : subjectId,
-          admitted.pending.source,
-        ),
+          evaluationId: admitted.evaluationId,
+          ...execution,
+          source: admitted.pending.source,
+        }),
       tenant: (work) => withTenant(request, work),
     });
   });
-  api.get(`${root}/:publicationId`, { config: { access: 'organization' } }, (request) => {
-    const params = publicationResourceParamsSchema.parse(request.params);
-    return withTenant(request, (client, org) =>
-      readPublicationById(client, org, params.publicationId),
-    );
-  });
+};
+
+const withdrawPublicationRoute = (
+  api: FastifyInstance,
+  withTenant: WithTenant,
+  options: PublicationRouteOptions,
+) => {
   api.delete(
     `${root}/:publicationId`,
     { config: { access: 'organization_admin' } },
@@ -146,4 +140,31 @@ export const publicationRoutes = (
       }
     },
   );
+};
+
+export const publicationRoutes = (
+  api: FastifyInstance,
+  withTenant: WithTenant,
+  options: PublicationRouteOptions,
+) => {
+  if (options.privateBucket === options.publicationBucket) {
+    throw new Error('Publication storage must use a separate private bucket.');
+  }
+  api.get(root, { config: { access: 'organization' } }, (request) => {
+    const query = publicationListQuerySchema.parse(request.query);
+    return withTenant(request, (client, org) =>
+      listPublications(client, org, {
+        limit: query.limit,
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+      }),
+    );
+  });
+  createPublicationRoute(api, withTenant, options);
+  api.get(`${root}/:publicationId`, { config: { access: 'organization' } }, (request) => {
+    const params = publicationResourceParamsSchema.parse(request.params);
+    return withTenant(request, (client, org) =>
+      readPublicationById(client, org, params.publicationId),
+    );
+  });
+  withdrawPublicationRoute(api, withTenant, options);
 };

@@ -28,7 +28,12 @@ const reconcile = createPublicationReconciler({
   privateBucket: config.S3_BUCKET,
   publicationBucket: config.S3_PUBLICATION_BUCKET,
   options: {
-    resolveSecrets: publicationSecretResolver(apiPool, store, config.S3_BUCKET, connections),
+    resolveSecrets: publicationSecretResolver({
+      tenant: apiPool,
+      store,
+      bucket: config.S3_BUCKET,
+      ...(connections ? { connections } : {}),
+    }),
     purge: () => Promise.resolve(),
   },
   telemetry,
