@@ -238,7 +238,8 @@ jobs:
       - name: Verify controller report evidence staging with PostgreSQL
         env:
           MALM_KUBERNETES_REHEARSAL: '1'
-        run: pnpm exec vitest run tests/kubernetes/controller-report-evidence.integration.test.ts
+        # Both suites log the controller role in, so they run one at a time.
+        run: pnpm exec vitest run --no-file-parallelism tests/kubernetes/controller-report-evidence
       - name: Verify built-in auth with PostgreSQL
         # The suites share one cluster and each one creates and alters its roles, so they run one at a time.
         run: pnpm exec vitest run --no-file-parallelism tests/api/built-in-auth
