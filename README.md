@@ -1,4 +1,4 @@
-![Malm: Agents are users too. Open-source evals that show where coding agents get stuck using your CLI, MCP server or plugin.](docs/assets/malm-banner.png)
+![Malm: Agents are users too. Open-source evals that show where agents get stuck using your CLI, MCP server or plugin.](docs/assets/malm-banner.png)
 
 <p align="center">
   <a href="https://github.com/themalmicompany/malm/actions/workflows/quality.yml"><img alt="Checks run with GitHub Actions" src="https://img.shields.io/badge/checks-GitHub%20Actions-5369D8?style=flat-square&labelColor=2D2D2D&logo=githubactions&logoColor=white"></a>
@@ -11,7 +11,7 @@
 
 ---
 
-Malm shows how AI agents use your product.
+Malm is open-source evals for agents. It shows whether AI agents can finish real tasks with your MCP server, CLI, plugin or docs.
 
 - **Evals** give agents like Claude Code, Codex and OpenCode real tasks through your CLI, MCP server or plugin, record every call, and grade what they did.
 
