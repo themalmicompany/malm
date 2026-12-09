@@ -98,10 +98,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const copies = (calls: string[][]) =>
-  calls
+// Compute is copied first; the images after it are copied concurrently, so their order is sorted.
+const copies = (calls: string[][]) => {
+  const [lead, ...rest] = calls
     .filter((argv) => argv.includes(pushToolImage) && argv.includes('copy'))
     .map((argv) => argv.slice(-2));
+  return lead ? [lead, ...rest.sort(([a = ''], [b = '']) => a.localeCompare(b))] : [];
+};
 
 describe('server up with a bundled release manifest', () => {
   test('pulls the engine platform by digest and builds nothing', async () => {
