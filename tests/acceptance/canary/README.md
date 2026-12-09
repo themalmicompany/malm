@@ -34,7 +34,7 @@ unexpected result. Skipped rows don't fail it. It leaves the server running.
 | Phase | Steps                                                                                                                  |
 | ----- | ---------------------------------------------------------------------------------------------------------------------- |
 | 1     | `server up` with no provider keys; the gateway has no routes.                                                          |
-| 2     | `server up` again with keys; the gateway gains the routes for every key set.                               |
+| 2     | `malm ai-providers add` for every key set; the gateway gains their routes.                                 |
 | 3     | Every eval below, one trial each. Must-fail evals must grade fail (`results --check` exit 2, not 3).                   |
 | 4     | On `claude-cli-npm`: grade, review, render, rerun, report download, cancel while queued, cancel while running.        |
 | 5     | In-place upgrade (`up` again): the API answers, evaluations and gateway routes are kept.                               |

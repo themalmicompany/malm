@@ -112,13 +112,14 @@ echo "== Phase 1: first up without provider keys"
 server_up keyless "${NOKEYS[@]}" -- || { echo "no server, stopping"; exit 1; }
 check "gateway has no routes" none "$(gateway_providers)"
 
-echo "== Phase 2: up with keys adds routes (FOUND-390)"
+echo "== Phase 2: ai-providers add adds routes"
 keys=()
 [ -n "${ANTHROPIC_API_KEY:-}" ] && keys+=(anthropic)
 [ -n "${DEEPSEEK_API_KEY:-}" ] && keys+=(deepseek)
 [ -n "${OPENAI_API_KEY:-}" ] && keys+=(openai)
 if [ ${#keys[@]} -eq 0 ]; then echo "set at least one provider key"; exit 1; fi
-server_up keyed env -- || exit 1
+add_providers() { for k in "${keys[@]}"; do M ai-providers add "$k" --from-env >/dev/null 2>&1; check "ai-providers add $k" 0 $?; done; }
+add_providers
 check "gateway routes added" "$(IFS=,; echo "${keys[*]}")" "$(gateway_providers)"
 if bootstrap_auth; then check "API key" ok ok; else check "API key" ok failed; exit 1; fi
 
@@ -177,6 +178,7 @@ fi
 echo "== Phase 7: down, then up again"
 M server down >/dev/null 2>&1; check "server down" 0 $?
 server_up final env -- && {
+  add_providers
   if bootstrap_auth; then run_eval claude-cli-npm pass; else row "API key (final)" ok failed bad; fi
 }
 
