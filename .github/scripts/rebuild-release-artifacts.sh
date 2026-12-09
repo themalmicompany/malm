@@ -102,15 +102,11 @@ docker build --label "org.opencontainers.image.revision=$final_sha" \
   -f apps/api/Dockerfile -t "$api_image" "$scratch/api/api-artifact"
 mkdir "$scratch/controller"
 apps/api/scripts/build-controller-image.sh --image "$controller_image" \
+  --compute-image "$compute_image" \
   --no-runtime-images --artifact-dir "$scratch/controller"
 apps/api/scripts/smoke-test-controller-image.sh "$controller_image"
 eval_artifact="$scratch/controller/.local/eval-artifact"
 runtime_sha256=$(cat "$eval_artifact/build-manifest.sha256")
-[[ "$runtime_sha256" =~ ^[a-f0-9]{64}$ ]] ||
-  fail "the sealed eval runtime manifest is not a SHA-256 digest"
-docker build --label "org.opencontainers.image.revision=$final_sha" \
-  --build-arg "MALM_EVAL_RELEASE_SHA256=$runtime_sha256" \
-  -f infra/kubernetes/trials/runtime/Dockerfile -t "$compute_image" "$eval_artifact"
 builder_tag=$(infra/kubernetes/preparation/build-preparation-builder.sh \
   --artifact-dir "$scratch/controller" \
   --image "$builder_image" \

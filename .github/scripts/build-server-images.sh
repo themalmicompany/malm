@@ -159,14 +159,13 @@ done < <(jq -r '.images[] | [(if .kind == "agent" then "agent" else "reviewer" e
 # --- Controller (catalog sealed), compute and preparation builder.
 artifacts=$work/artifacts
 mkdir "$artifacts"
-bash apps/api/scripts/build-controller-image.sh --image malm/controller:ci --platform "$platform" \
+bash apps/api/scripts/build-controller-image.sh --image malm/controller:ci \
+  --compute-image malm/eval/compute:ci --platform "$platform" \
   --runtime-images "$catalog" --artifact-dir "$artifacts"
 cmp "$artifacts/.local/eval-artifact/dist/eval-runtime/preparation/runtime/runtime-images.json" "$catalog"
 eval_artifact=$artifacts/.local/eval-artifact
 runtime_sha=$(tr -d '[:space:]' < "$eval_artifact/build-manifest.sha256")
 [[ $runtime_sha =~ ^[a-f0-9]{64}$ ]]
-docker build --platform "$platform" --build-arg "MALM_EVAL_RELEASE_SHA256=$runtime_sha" \
-  --file infra/kubernetes/trials/runtime/Dockerfile --tag malm/eval/compute:ci "$eval_artifact"
 # stdout is only the content tag.
 builder_image=$(bash infra/kubernetes/preparation/build-preparation-builder.sh \
   --artifact-dir "$artifacts" --platform "$platform" --image malm/preparation-builder:ci \

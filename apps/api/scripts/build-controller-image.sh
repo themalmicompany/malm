@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Build the Kubernetes trial controller image.
 #
-#   apps/api/scripts/build-controller-image.sh [--image TAG] [--platform PLATFORM]
+#   apps/api/scripts/build-controller-image.sh [--image TAG] [--compute-image TAG] [--platform PLATFORM]
 #                                              [--import-k3d CLUSTER]
 #                                              [--runtime-images PATH | --no-runtime-images]
 #
 # The controller and evaluation artifacts are built together in a fresh context.
+# The compute image is built first from the evaluation artifact; the controller
+# image is built on top of it, so both are tagged by this script.
 set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-usage: build-controller-image.sh [--image TAG] [--platform PLATFORM] [--import-k3d CLUSTER]
+usage: build-controller-image.sh [--image TAG] [--compute-image TAG] [--platform PLATFORM]
+                                 [--import-k3d CLUSTER]
                                  [--runtime-images PATH | --no-runtime-images]
                                  [--artifact-dir PATH]
 
   --image TAG           image tag (default: malm/controller:dev)
+  --compute-image TAG   compute image tag (default: malm/eval/compute:dev)
   --platform PLATFORM   final image platform (default: the Docker host's native platform)
   --import-k3d CLUSTER  import the image into a local k3d cluster
   --runtime-images PATH seal an existing runtime-images.json into the evaluation runtime
@@ -25,6 +29,7 @@ USAGE
 }
 
 image=malm/controller:dev
+compute_image=malm/eval/compute:dev
 platform=""
 cluster=''
 runtime_images=''
@@ -34,6 +39,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --image)
       image=${2:?--image requires a tag}
+      shift 2
+      ;;
+    --compute-image)
+      compute_image=${2:?--compute-image requires a tag}
       shift 2
       ;;
     --platform)
@@ -113,8 +122,22 @@ else
 fi
 bash apps/api/scripts/build-local-artifacts.sh controller "$artifact_dir/.local" "$runtime_images"
 
+eval_artifact="$artifact_dir/.local/eval-artifact"
+runtime_sha256=$(tr -d '[:space:]' < "$eval_artifact/build-manifest.sha256")
+if [[ ! $runtime_sha256 =~ ^[a-f0-9]{64}$ ]]; then
+  echo "error: the sealed eval runtime manifest is not a SHA-256 digest." >&2
+  exit 1
+fi
+echo "Building ${compute_image} for ${platform:-the native platform}..." >&2
+docker build ${platform:+--platform "$platform"} \
+  --build-arg "MALM_EVAL_RELEASE_SHA256=$runtime_sha256" \
+  --file "$root/infra/kubernetes/trials/runtime/Dockerfile" \
+  --tag "$compute_image" \
+  "$eval_artifact"
+
 echo "Building ${image} for ${platform:-the native platform}..." >&2
 docker build ${platform:+--platform "$platform"} \
+  --build-arg "COMPUTE_IMAGE=$compute_image" \
   --file "$root/apps/api/controller.Dockerfile" \
   --tag "$image" \
   "$artifact_dir"
