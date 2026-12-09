@@ -7,7 +7,8 @@ import { openDatabase } from '../../../../database/connection.ts';
 import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
 import { createObjectStore } from '@malm/object-storage';
 import type * as ReportActions from '../actions/report.ts';
-import { commitControllerReport } from '../actions/report.ts';
+import type * as ReportCommit from '../actions/report-commit.ts';
+import { commitControllerReport } from '../actions/report-commit.ts';
 import { controllerExecutionActionSchema } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import { runtimeHost } from '../runtime-host.fixture.ts';
@@ -60,13 +61,18 @@ vi.mock('../actions/ownership.ts', () => ({
 // file never spells their retired names.
 vi.mock('../actions/report.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof ReportActions>()),
-  acknowledgeControllerReportPage: vi.fn(),
-  commitControllerReport: vi.fn(),
   controllerReportKey: vi.fn(),
-  grantControllerReportEvidenceTransfer: vi.fn(),
-  grantControllerReportTransfer: vi.fn(),
   handleControllerReportFailure: host.handleControllerReportFailure,
+}));
+vi.mock('../actions/report-pages.ts', () => ({
+  acknowledgeControllerReportPage: vi.fn(),
+  grantControllerReportTransfer: vi.fn(),
   readControllerReportPage: host.readControllerReportPage,
+}));
+vi.mock('../actions/report-commit.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReportCommit>()),
+  commitControllerReport: vi.fn(),
+  grantControllerReportEvidenceTransfer: vi.fn(),
   readControllerReportSummary: host.readControllerReportSummary,
 }));
 vi.mock('../release.ts', () => ({ pinnedControllerRuntime: host.pinnedControllerRuntime }));
@@ -301,7 +307,11 @@ test('a restarted report commits its saved render without starting a new child',
   };
   const body = canonicalJson(toJsonValue(manifest));
   expect(vi.mocked(commitControllerReport).mock.calls).toStrictEqual([
-    [pool, scope, manifest, { key: undefined, sha256: body.hash, bytes: body.bytes.length }],
+    [
+      pool,
+      scope,
+      { manifest, reference: { key: undefined, sha256: body.hash, bytes: body.bytes.length } },
+    ],
   ]);
   expect(putJson).toHaveBeenCalledOnce();
   expect(host.readControllerReportSummary).not.toHaveBeenCalled();

@@ -25,14 +25,18 @@ import {
 import { buildServers } from '../../apps/api/src/server.ts';
 import { dbUrl, runCli } from '../support/disposable-postgres.fixture.ts';
 import {
-  acknowledgeControllerReportPage,
   claimControllerReport,
-  commitControllerReport,
   controllerReportKey,
+} from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+import {
+  acknowledgeControllerReportPage,
   grantControllerReportTransfer,
   readControllerReportPage,
+} from '../../apps/api/src/evals/executions/controller/actions/report-pages.ts';
+import {
+  commitControllerReport,
   readControllerReportSummary,
-} from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+} from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 import {
   claimControllerSavedAction,
   commitControllerSavedGrade,
@@ -261,7 +265,12 @@ describe.skipIf(!dbUrl)(
             return { key, sha256: bytes.hash, bytes: bytes.bytes.byteLength };
           };
           const pageRef = retain(page, 'page');
-          await grantControllerReportTransfer(controller, target, pageRef, 'page', 0, 1);
+          await grantControllerReportTransfer(controller, target, {
+            reference: pageRef,
+            kind: 'page',
+            nextOrdinal: 0,
+            entries: 1,
+          });
           await acknowledgeControllerReportPage(controller, target, pageRef);
           const html = '<html>Saved-review fixture</html>';
           const manifest = controllerExecutionCheckpointSchema.parse({
@@ -276,8 +285,13 @@ describe.skipIf(!dbUrl)(
             ],
           });
           const ref = retain(manifest, 'manifest');
-          await grantControllerReportTransfer(controller, target, ref, 'manifest', 0, 0);
-          await commitControllerReport(controller, target, manifest, ref);
+          await grantControllerReportTransfer(controller, target, {
+            reference: ref,
+            kind: 'manifest',
+            nextOrdinal: 0,
+            entries: 0,
+          });
+          await commitControllerReport(controller, target, { manifest, reference: ref });
           return { ref, page };
         };
         const initial = await publishReport(scope);

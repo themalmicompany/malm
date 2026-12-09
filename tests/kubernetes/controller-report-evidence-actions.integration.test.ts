@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
 import { controllerExecutionCheckpointSchema, nativeCheckpointLimits } from '@malm/eval-contracts';
+import { controllerReportKey } from '../../apps/api/src/evals/executions/controller/actions/report.ts';
 import {
   acknowledgeControllerReportPage,
-  commitControllerReport,
-  controllerReportKey,
   grantControllerReportTransfer,
-} from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+} from '../../apps/api/src/evals/executions/controller/actions/report-pages.ts';
+import { commitControllerReport } from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import {
   controller,
@@ -33,15 +33,20 @@ describe.skipIf(!dbUrl)('controller report actions refuse writes off their curso
     const hash = 'e'.repeat(64);
     const manifest = { key: controllerReportKey(scope, hash, 'manifest'), bytes: 64, sha256: hash };
     const page = { key: controllerReportKey(scope, hash, 'page'), bytes: 64, sha256: hash };
-    const refused: [typeof manifest, 'page' | 'manifest', number, number][] = [
-      [page, 'page', 0, 1],
-      [page, 'manifest', 0, 0],
-      [manifest, 'manifest', 1, 0],
-      [{ ...manifest, bytes: nativeCheckpointLimits.metadata + 1 }, 'manifest', 0, 0],
+    const refused: Parameters<typeof grantControllerReportTransfer>[2][] = [
+      { reference: page, kind: 'page', nextOrdinal: 0, entries: 1 },
+      { reference: page, kind: 'manifest', nextOrdinal: 0, entries: 0 },
+      { reference: manifest, kind: 'manifest', nextOrdinal: 1, entries: 0 },
+      {
+        reference: { ...manifest, bytes: nativeCheckpointLimits.metadata + 1 },
+        kind: 'manifest',
+        nextOrdinal: 0,
+        entries: 0,
+      },
     ];
-    for (const [reference, kind, nextOrdinal, entries] of refused) {
+    for (const transfer of refused) {
       await expect(
-        grantControllerReportTransfer(controller, scope, reference, kind, nextOrdinal, entries),
+        grantControllerReportTransfer(controller, scope, transfer),
       ).rejects.toMatchObject(conflict);
     }
   });
@@ -62,7 +67,7 @@ describe.skipIf(!dbUrl)('controller report actions refuse writes off their curso
       bytes: body.bytes.length,
     };
     await expect(
-      commitControllerReport(controller, scope, manifest, reference),
+      commitControllerReport(controller, scope, { manifest, reference }),
     ).rejects.toMatchObject(conflict);
   });
 });

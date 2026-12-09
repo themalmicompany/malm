@@ -11,11 +11,11 @@ import {
   controllerTrialCheckpointSchema,
 } from '@malm/eval-contracts';
 import { capturePrefix } from '../../../execution-workers/evidence/allocation.ts';
+import { controllerReportKey } from '../actions/report.ts';
 import {
-  controllerReportKey,
   grantControllerReportEvidenceTransfer,
   readControllerReportJudgeFailures,
-} from '../actions/report.ts';
+} from '../actions/report-commit.ts';
 import { readControllerSavedMetadata } from '../../../results/controller-saved.ts';
 import type { z } from 'zod';
 import { stageCapturedFiles } from '../capture/transfers.ts';
@@ -31,7 +31,7 @@ export const controllerReportTransfer = (
   }),
   staging: 'report/' + scope.request_id,
   grant: (bytes: number, operations: number) =>
-    grantControllerReportEvidenceTransfer(pool, scope, bytes, operations),
+    grantControllerReportEvidenceTransfer(pool, scope, { bytes, operations }),
 });
 
 type ReportEvidenceInput = {

@@ -55,9 +55,11 @@
     "judge": 2,
     "judge-type": 8
   },
-  "apps/api/src/evals/executions/controller/actions/report.ts": {
-    "coding-agent": 2,
+  "apps/api/src/evals/executions/controller/actions/report-commit.ts": {
     "judge-type": 3
+  },
+  "apps/api/src/evals/executions/controller/actions/report-pages.ts": {
+    "coding-agent": 2
   },
   "apps/api/src/evals/executions/controller/actions/reviewer.ts": {
     "judge": 2
