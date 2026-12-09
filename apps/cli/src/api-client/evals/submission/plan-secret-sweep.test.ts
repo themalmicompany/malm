@@ -27,7 +27,6 @@ vi.mock('../execution/access.ts', async (original) => ({
 }));
 
 import {
-  deleteRecordedPlanSecret,
   planSecretName,
   readPlanSecretRecord,
   sweepTerminalPlanSecrets,
@@ -129,7 +128,7 @@ test('the sweep never reads or deletes a Secret recorded for another organizatio
   await writeServerState(serverState());
   await record(foreign, otherOrg);
   await record(terminal);
-  boundary.read.mockRejectedValue(statusError(404));
+  boundary.read.mockResolvedValue({ status: 'completed' });
   const { calls, run } = runner([planSecretName(foreign), planSecretName(terminal)]);
   expect(await sweepTerminalPlanSecrets(account, { run })).toStrictEqual({ deleted: 1 });
   expect(calls).toStrictEqual([
@@ -156,50 +155,27 @@ test('the sweep never reads or deletes a Secret recorded for another organizatio
   });
 });
 
-test('every existing execution keeps its plan Secret for its AI analysis', async () => {
-  await writeServerState(serverState());
-  const cancelled = '00000000-0000-4000-8000-000000000007';
-  const completed = '00000000-0000-4000-8000-000000000008';
-  const statuses = new Map([
-    [terminal, 'failed'],
-    [cancelled, 'cancelled'],
-    [completed, 'completed'],
-    [running, 'running'],
-  ]);
-  for (const execution of statuses.keys()) {
-    await record(execution);
-  }
-  boundary.read.mockImplementation((_account: unknown, ids: { execution: string }) =>
-    Promise.resolve({ status: statuses.get(ids.execution) ?? 'unknown' }),
-  );
-  const sweep = runner([...statuses.keys(), unrecorded].map(planSecretName));
-  expect(await sweepTerminalPlanSecrets(account, { run: sweep.run })).toStrictEqual({
-    deleted: 0,
-  });
-  // `malm execution watch` releases a finished execution's Secret through the same rule.
-  const watch = runner([]);
-  expect(await deleteRecordedPlanSecret(account, completed, { run: watch.run })).toStrictEqual(
-    false,
-  );
-  expect([...sweep.deleted(), ...watch.deleted()]).toStrictEqual([]);
-  for (const kept of statuses.keys()) {
-    expect(await readPlanSecretRecord(kept)).toStrictEqual({
-      schema_version: 1,
-      execution_id: kept,
-      evaluation_id: evaluation,
-      org_id: org,
-    });
-  }
-});
-
-test('watch releases the recorded Secret of a definitely missing execution', async () => {
+test('the sweep deletes only recorded, definitely terminal plan Secrets', async () => {
   await writeServerState(serverState());
   await record(terminal);
-  boundary.read.mockRejectedValue(statusError(404));
-  const { run, deleted } = runner([]);
-  expect(await deleteRecordedPlanSecret(account, terminal, { run })).toStrictEqual(true);
+  await record(running);
+  boundary.read.mockImplementation((_account: unknown, ids: { execution: string }) =>
+    Promise.resolve(ids.execution === terminal ? { status: 'completed' } : { status: 'running' }),
+  );
+  const { run, deleted } = runner([
+    planSecretName(terminal),
+    planSecretName(running),
+    planSecretName(unrecorded),
+  ]);
+  expect(await sweepTerminalPlanSecrets(account, { run })).toStrictEqual({ deleted: 1 });
   expect(deleted()).toStrictEqual([planSecretName(terminal)]);
   expect(await readPlanSecretRecord(terminal)).toStrictEqual(undefined);
+  expect(await readPlanSecretRecord(running)).toStrictEqual({
+    schema_version: 1,
+    execution_id: running,
+    evaluation_id: evaluation,
+    org_id: org,
+  });
 });
 
 test('a definitely missing execution releases its recorded Secret', async () => {

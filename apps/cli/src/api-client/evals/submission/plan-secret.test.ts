@@ -7,6 +7,8 @@ import {
   deleteRecordedPlanSecret,
   planSecretManifest,
   planSecretName,
+  readPlanSecretRecord,
+  writePlanSecretRecord,
 } from './plan-secret.ts';
 import { executeEvaluation } from './execute.ts';
 import { deleteOwnedSecrets } from '../../../server/lifecycle.ts';
@@ -116,6 +118,25 @@ test('creating a Secret sends the token over stdin, never argv', async () => {
   expect(calls[0]?.argv).toContain('-i');
   expect(calls[0]?.argv).toContain('create');
   expect(calls[0]?.argv).not.toContain('apply');
+});
+
+test('a recorded plan Secret is deleted in the trial namespace', async () => {
+  await writeServerState(serverState());
+  await writePlanSecretRecord({
+    schema_version: 1,
+    execution_id: executionId,
+    evaluation_id: evaluationId,
+    org_id: orgId,
+  });
+  const { calls, run } = runner();
+  expect(
+    await deleteRecordedPlanSecret({ profile: 'local', allowLoopbackHttp: false }, executionId, {
+      run,
+    }),
+  ).toStrictEqual(true);
+  expect(calls.some((call) => call.argv.includes(planSecretName(executionId)))).toStrictEqual(true);
+  expect(calls.some((call) => call.argv.includes('malm-trials'))).toStrictEqual(true);
+  expect(await readPlanSecretRecord(executionId)).toStrictEqual(undefined);
 });
 
 test('an execution without a recorded plan Secret touches no cluster', async () => {
