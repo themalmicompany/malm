@@ -87,12 +87,12 @@ test('reading an upload returns its plan', async () => {
 });
 
 test('a file upload that is not an octet stream is refused before any reservation', async () => {
-  mocks.readUploadPlan.mockResolvedValue({ evaluationId: evaluation, plan: plan('open') });
   const response = await (
     await publicApi()
   ).inject({ method: 'PUT', url: `${uploadUrl}/files/0`, headers, payload: { file: 'x' } });
   expect(response.statusCode).toBe(415);
   expect(errorCode(response.body)).toBe('UNSUPPORTED_MEDIA_TYPE');
+  expect(mocks.readUploadPlan).not.toHaveBeenCalled();
 });
 
 test('completing a sealed upload returns the current inputs without sealing again', async () => {
