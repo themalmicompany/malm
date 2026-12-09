@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { serverLogs, serverStatus } from '../../apps/cli/src/server/operations.ts';
 import { serverStatusResultSchema } from '../../apps/cli/src/server/status.ts';
-import { helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
+import { helmImage, kubectlEntrypoint } from '../../apps/cli/src/server/images.ts';
 
 import {
   useServerEnvironment,
@@ -69,7 +69,9 @@ describe('server status', () => {
       }
       const reads: Record<string, string> = { pods, nodes: JSON.stringify({ items: [] }) };
       const read =
-        argv.includes(kubectlImage) && argv.includes('get') ? reads[argv.at(-3) ?? ''] : undefined;
+        argv.includes(kubectlEntrypoint) && argv.includes('get')
+          ? reads[argv.at(-3) ?? '']
+          : undefined;
       if (read !== undefined) {
         return { stdout: read };
       }
@@ -230,7 +232,7 @@ describe('server status', () => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: pending };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get')) {
+      if (argv.includes(kubectlEntrypoint) && argv.includes('get')) {
         return { stdout: argv.includes('nodes') ? JSON.stringify({ items: [] }) : podJson([]) };
       }
       return runningServer(argv);

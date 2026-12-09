@@ -16,7 +16,7 @@ import {
   controllerImageRepository,
   helmImage,
   k3dImage,
-  kubectlImage,
+  kubectlEntrypoint,
   preparationBuilderBuildImage,
   preparationBuilderRepository,
   pushToolImage,
@@ -507,7 +507,9 @@ describe('server up', () => {
   test('passes the kubeconfig and context to every Helm and kubectl call', async () => {
     const { calls, run } = runner(defaultRespond);
     await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
-    const tools = calls.filter((argv) => argv.includes(helmImage) || argv.includes(kubectlImage));
+    const tools = calls.filter(
+      (argv) => argv.includes(helmImage) || argv.includes(kubectlEntrypoint),
+    );
     expect(tools).toHaveLength(7);
     for (const argv of tools) {
       expect(argv).toContain('--kubeconfig');

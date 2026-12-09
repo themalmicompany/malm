@@ -8,7 +8,7 @@ import {
 } from './model-gateway.ts';
 import { modelConfigSchema } from '@malm/eval-contracts';
 import { modelConfigManifestSchema } from './model-gateway.fixture.schema.ts';
-import { helmImage, kubectlImage } from './images.ts';
+import { helmImage, kubectlEntrypoint } from './images.ts';
 import { readServerState, serverStatePath } from './state.ts';
 import {
   useGatewayEnvironment,
@@ -360,7 +360,7 @@ describe('model gateway secret', () => {
       { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
     );
 
-    expect(calls.some((argv) => argv.includes(kubectlImage) && argv.includes('delete'))).toBe(
+    expect(calls.some((argv) => argv.includes(kubectlEntrypoint) && argv.includes('delete'))).toBe(
       false,
     );
     // Both phases keep the gateway address before the first controller activation.
@@ -387,7 +387,7 @@ describe('model gateway secret', () => {
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({ code: 'MODEL_GATEWAY_TLS_NOT_OWNED' });
-    expect(calls.some((argv) => argv.includes(kubectlImage) && argv.includes('delete'))).toBe(
+    expect(calls.some((argv) => argv.includes(kubectlEntrypoint) && argv.includes('delete'))).toBe(
       false,
     );
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));

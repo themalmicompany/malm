@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { serverUp } from './lifecycle.ts';
 import { buildModelGatewayConfig, modelConfigSecretName } from './model-gateway.ts';
-import { helmImage, kubectlImage } from './images.ts';
+import { helmImage, kubectlEntrypoint } from './images.ts';
 import { serverStatePath } from './state.ts';
 import {
   useGatewayEnvironment,
@@ -188,7 +188,7 @@ describe('model gateway without a key', () => {
       }),
     ]);
     // The stored Secret is kept as is: no provider key was passed, so nothing replaces it.
-    expect(calls.some((argv) => argv.includes(kubectlImage) && argv.includes('replace'))).toBe(
+    expect(calls.some((argv) => argv.includes(kubectlEntrypoint) && argv.includes('replace'))).toBe(
       false,
     );
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({

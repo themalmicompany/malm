@@ -5,7 +5,7 @@ import { printResult } from '../../apps/cli/src/presentation.ts';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { loadAccount } from '../../apps/cli/src/api-client/account.ts';
 import { fixtureAdminApiKey, localApi } from '../../apps/cli/src/server/registry.fixture.ts';
-import { kubectlImage } from '../../apps/cli/src/server/images.ts';
+import { kubectlEntrypoint } from '../../apps/cli/src/server/images.ts';
 import { readServerApiKey, serverApiKeyPath } from '../../apps/cli/src/server/api-key-file.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
 
@@ -23,7 +23,7 @@ useServerEnvironment();
 
 const localOptions = { profile: 'default', allowLoopbackHttp: false };
 
-const isAdminExec = (argv: string[]) => argv.includes(kubectlImage) && argv.includes('exec');
+const isAdminExec = (argv: string[]) => argv.includes(kubectlEntrypoint) && argv.includes('exec');
 
 describe('server up admin', () => {
   test('creates the generated admin with its password on stdin, saves the API key user-only and prints the password once', async () => {
