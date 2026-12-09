@@ -1,202 +1,74 @@
-import { jsonObjectSchema, parseJson } from '@malm/contracts';
-import { modelConfigSchema } from '@malm/eval-contracts';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { releaseValuesSchema } from '../../apps/cli/src/ai-providers/ai-providers.schema.ts';
-import { createCli } from '../../apps/cli/src/cli.ts';
-import { printError } from '../../apps/cli/src/presentation.ts';
 import { helmImage } from '../../apps/cli/src/server/images.ts';
-import {
-  dockerIpFormat,
-  gatewayRespond,
-  keylessControllerImages,
-  runner,
-  runningServer,
-  seedKubeconfig,
-  seedState,
-  source,
-  useGatewayEnvironment,
-} from '../../apps/cli/src/server/model-gateway.fixture.ts';
-import { modelConfigManifestSchema } from '../../apps/cli/src/server/model-gateway.fixture.schema.ts';
-import type { ModelGatewayConfig } from '../../apps/cli/src/server/model-gateway.ts';
+import { source, useGatewayEnvironment } from '../../apps/cli/src/server/model-gateway.fixture.ts';
+import { pricePageSchema } from '@malm/eval-contracts';
+import type * as Account from '../../apps/cli/src/api-client/account.ts';
+import type * as Client from '../../apps/cli/src/api-client/client.ts';
 import type * as Process from '../../apps/cli/src/server/process.ts';
 import { readServerState } from '../../apps/cli/src/server/state.ts';
+import { cli, cluster, output, seedServer, signingKey, sonnet } from './ai-providers.fixture.ts';
 
-const fake = vi.hoisted(() => ({ run: vi.fn<typeof Process.runProcess>() }));
+const fake = vi.hoisted(() => ({
+  run: vi.fn<typeof Process.runProcess>(),
+  account: vi.fn(),
+  read: vi.fn(),
+}));
 vi.mock('../../apps/cli/src/server/process.ts', async (original) => ({
   ...(await original<typeof Process>()),
   runProcess: fake.run,
 }));
+// The local API's priced model catalog, which `--model` checks.
+vi.mock('../../apps/cli/src/api-client/account.ts', async (original) => ({
+  ...(await original<typeof Account>()),
+  loadAccount: fake.account,
+}));
+vi.mock('../../apps/cli/src/api-client/client.ts', async (original) => ({
+  ...(await original<typeof Client>()),
+  readApiJson: fake.read,
+}));
 
 useGatewayEnvironment();
 
-const signingKey = 's'.repeat(43);
 const firstKey = 'sk-fake-openai-first';
 const rotatedKey = 'sk-fake-openai-rotated';
-const sonnet = 'claude-sonnet-5-5';
 const openaiModels = ['gpt-5.5', 'gpt-5.6-sol'];
+const haiku = 'claude-haiku-5-5';
+const org = '00000000-0000-4000-8000-0000000000b1';
 
-type ClusterState = {
-  config: ModelGatewayConfig;
-  values: {
-    controller?: { enabled: boolean };
-    api: { executionModels: string[]; reviewModels: string[] };
-    modelGateway: { podAnnotations: Record<string, string> };
-  };
-  secretInputs: string[];
-  release: 'deployed' | 'failed';
-  failNextUpgrade: boolean;
-};
-
-const replaceSecret = (state: ClusterState, input: string) => {
-  state.secretInputs.push(input);
-  const manifest = modelConfigManifestSchema.parse(JSON.parse(input));
-  state.config = modelConfigSchema.parse(JSON.parse(manifest.stringData['gateway.json'] ?? ''));
-};
-
-/** `helm upgrade --reuse-values` keeps every value except the ones it sets. */
-const upgradeRelease = (state: ClusterState, argv: string[]) => {
-  const value = (prefix: string) =>
-    argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length) ?? '';
-  state.values.modelGateway.podAnnotations['malm.io/model-config-revision'] = value(
-    'modelGateway.podAnnotations.malm\\.io/model-config-revision=',
-  );
-  const api = releaseValuesSchema.parse({
-    api: {
-      executionModels: parseJson(value('api.executionModels=')),
-      reviewModels: parseJson(value('api.reviewModels=')),
-    },
-  }).api;
-  state.values.api = {
-    executionModels: api?.executionModels ?? [],
-    reviewModels: api?.reviewModels ?? [],
-  };
-  // A failed upgrade still records its values as the newest release.
-  state.release = state.failNextUpgrade ? 'failed' : 'deployed';
-  state.failNextUpgrade = false;
-  return state.release === 'failed'
-    ? { code: 1, stderr: 'timed out waiting for the condition' }
-    : {};
-};
-
-const helmReply = (state: ClusterState, argv: string[]) => {
-  if (argv.includes('values')) {
-    return { stdout: JSON.stringify(state.values) };
-  }
-  if (argv.includes('list')) {
-    return { stdout: JSON.stringify([{ name: 'malm', status: state.release, revision: 2 }]) };
-  }
-  if (argv.includes('--reuse-values')) {
-    return upgradeRelease(state, argv);
-  }
-  // The install's chart upgrades; the enabling one turns the trial controller on.
-  if (argv.includes('controller.enabled=true')) {
-    state.values.controller = { enabled: true };
-  }
-  return {};
-};
-
-/** The gateway Secret: written from stdin only, read back as kubectl prints it. */
-const writesSecret = (argv: string[]) => argv.includes('replace') || argv.includes('create');
-
-const modelConfigReply = (state: ClusterState, argv: string[], input: string | undefined) => {
-  if (input?.includes('gateway.json') && writesSecret(argv)) {
-    replaceSecret(state, input);
-    return {};
-  }
-  if (!argv.includes('get') || !argv.includes('malm-model-config')) {
-    return undefined;
-  }
-  return argv.includes('--ignore-not-found')
-    ? { stdout: state.secretInputs.length > 0 ? 'secret/malm-model-config\n' : '' }
-    : { stdout: Buffer.from(JSON.stringify(state.config)).toString('base64') };
-};
-
-/**
- * A running local cluster. With the controller, it is the cluster a
- * Claude-plan-only server leaves: a gateway Secret with no routes, and the
- * plan's model served but not reviewed. Without it, the install's tool calls
- * get the model gateway fixture's replies.
- */
-const cluster = (active = '', controller = true) => {
-  const state: ClusterState = {
-    config: { signingKey, providers: [] },
-    values: {
-      ...(controller ? { controller: { enabled: true } } : {}),
-      api: { executionModels: controller ? [sonnet] : [], reviewModels: [] },
-      modelGateway: { podAnnotations: {} },
-    },
-    secretInputs: [],
-    release: 'deployed',
-    failNextUpgrade: false,
-  };
-  const install = gatewayRespond({ namespaceExists: true });
-  const tools = runner((argv, calls) => {
-    const input = tools.inputs[calls.length - 1];
-    if (argv.includes(helmImage)) {
-      return helmReply(state, argv);
-    }
-    if (argv.includes('deploy/malm-postgresql')) {
-      return { stdout: active };
-    }
-    return (
-      modelConfigReply(state, argv, input) ??
-      (argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat
-        ? runningServer(argv)
-        : install(argv, calls))
-    );
+/** One page of the local API's price catalog: `model` is priced, or nothing is. */
+const pricePage = (model?: string) =>
+  pricePageSchema.parse({
+    schema_version: 1,
+    items: model
+      ? [
+          {
+            id: '00000000-0000-4000-8000-0000000000b2',
+            provider: 'anthropic',
+            model,
+            currency: 'USD',
+            unit: 'token',
+            rates: {
+              input: '0.000001',
+              output: '0.000005',
+              cache_read: null,
+              cache_write: null,
+              cache_write_1h: null,
+            },
+            context_rates: [],
+            time_dependent: false,
+            observed_at: '2026-12-01T00:00:00.000Z',
+            source_revision: 'fixture',
+            source_url: 'https://example.com/prices.json',
+          },
+        ]
+      : [],
+    next_cursor: null,
+    last_checked_at: null,
+    last_success_at: null,
+    sync_status: 'ok',
   });
-  fake.run.mockImplementation(tools.run);
-  return { state, calls: tools.calls, inputs: tools.inputs };
-};
 
-const seedServer = async (gateway = true) => {
-  await seedState(
-    gateway
-      ? {
-          model_config_secret: 'malm-model-config',
-          model_config_secret_created: true,
-          controller_id: 'a0000000-0000-4000-8000-000000000090',
-          trial_apparmor: 'local-unavailable',
-        }
-      : // A server `up` started with no provider: unsealed images, no gateway or controller.
-        { controller_images: keylessControllerImages },
-  );
-  await seedKubeconfig();
-};
-
-const collect = (target: string[]) => (chunk: string | Uint8Array) => {
-  target.push(String(chunk));
-  return true;
-};
-
-const output: string[] = [];
 const anyString: unknown = expect.any(String);
-
-const cli = async (argv: string[], json = true) => {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const out = vi.spyOn(process.stdout, 'write').mockImplementation(collect(stdout));
-  const err = vi.spyOn(process.stderr, 'write').mockImplementation(collect(stderr));
-  // Without --json, a terminal on both ends selects human output.
-  const tty = { stdin: process.stdin.isTTY, stdout: process.stdout.isTTY };
-  Object.defineProperty(process.stdin, 'isTTY', { value: !json, configurable: true });
-  Object.defineProperty(process.stdout, 'isTTY', { value: !json, configurable: true });
-  try {
-    await createCli('/unused').parseAsync([...(json ? ['--json'] : []), ...argv], {
-      from: 'user',
-    });
-  } catch (error) {
-    printError(error instanceof Error ? error : new Error('non-error failure'), 'json');
-  } finally {
-    Object.defineProperty(process.stdin, 'isTTY', { value: tty.stdin, configurable: true });
-    Object.defineProperty(process.stdout, 'isTTY', { value: tty.stdout, configurable: true });
-    out.mockRestore();
-    err.mockRestore();
-  }
-  output.push(...stdout, ...stderr);
-  process.exitCode = undefined;
-  return json ? jsonObjectSchema.parse(JSON.parse(stdout.join(''))) : {};
-};
 
 beforeEach(() => {
   vi.stubGlobal('MALM_CLI_VERSION', 'fixture');
@@ -206,7 +78,7 @@ beforeEach(() => {
 describe('malm ai-providers on a running local server', () => {
   test('adds, lists, rotates and removes a key without the key leaving stdin', async () => {
     await seedServer();
-    const { state, calls } = cluster();
+    const { state, calls } = cluster(fake.run);
     vi.stubEnv('FIRST_KEY', firstKey);
     vi.stubEnv('OPENAI_API_KEY', rotatedKey);
 
@@ -234,7 +106,24 @@ describe('malm ai-providers on a running local server', () => {
           { provider: 'anthropic', state: 'not_configured', models: [] },
           { provider: 'openai', state: 'configured', models: openaiModels },
           { provider: 'deepseek', state: 'not_configured', models: [] },
+          { provider: 'claude-plan', state: 'configured', models: [sonnet] },
         ],
+        review_models: openaiModels,
+      },
+    });
+    // `server status` reports what `list` reads, and the plan's state.
+    expect(await cli(['server', 'status'])).toMatchObject({
+      data: {
+        ai_providers: {
+          providers: [
+            { provider: 'anthropic', state: 'not_configured', models: [] },
+            { provider: 'openai', state: 'configured', models: openaiModels },
+            { provider: 'deepseek', state: 'not_configured', models: [] },
+            { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+          ],
+          review_models: openaiModels,
+        },
+        readiness: { claude_plan: { connected: true, next: null } },
       },
     });
 
@@ -270,9 +159,80 @@ describe('malm ai-providers on a running local server', () => {
     }
   });
 
+  test('--model serves a priced model with the stored key and keeps it when the key rotates', async () => {
+    await seedServer();
+    const { state, calls } = cluster(fake.run);
+    fake.account.mockResolvedValue({
+      origin: 'http://127.0.0.1:3100',
+      key: 'malm_fixture_key',
+      identity: { organization: { id: org } },
+    });
+    vi.stubEnv('ANTHROPIC_API_KEY', firstKey);
+    await cli(['ai-providers', 'add', 'anthropic', '--from-env']);
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+
+    fake.read.mockResolvedValue(pricePage(haiku));
+    expect(await cli(['ai-providers', 'add', 'anthropic', '--model', haiku])).toStrictEqual({
+      schema_version: '2.0.0',
+      ok: true,
+      data: {
+        provider: 'anthropic',
+        action: 'updated',
+        models: [sonnet, haiku],
+        gateway: 'reloaded',
+        controller: 'present',
+      },
+    });
+    expect(fake.read.mock.lastCall?.[2]).toBe(
+      `/v1/orgs/${org}/models?provider=anthropic&model=${haiku}&limit=1`,
+    );
+    expect(state.values.api).toStrictEqual({
+      executionModels: [sonnet, haiku],
+      reviewModels: [sonnet, haiku],
+    });
+    expect(await cli(['ai-providers', 'list'])).toMatchObject({
+      data: {
+        providers: [
+          { provider: 'anthropic', state: 'configured', models: [sonnet, haiku] },
+          { provider: 'openai', state: 'not_configured', models: [] },
+          { provider: 'deepseek', state: 'not_configured', models: [] },
+          { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+        ],
+        review_models: [sonnet, haiku],
+      },
+    });
+
+    vi.stubEnv('ANTHROPIC_API_KEY', rotatedKey);
+    expect(await cli(['ai-providers', 'add', 'anthropic', '--from-env'])).toMatchObject({
+      data: { action: 'replaced', models: [sonnet, haiku] },
+    });
+    expect(state.config.providers.map((route) => route.providerKey)).toStrictEqual([rotatedKey]);
+    expect([...calls.flat(), ...output].join('\n')).not.toContain(firstKey);
+  });
+
+  test('--model refuses an unpriced model before reading a key, and the Claude plan', async () => {
+    await seedServer();
+    const { state } = cluster(fake.run);
+    fake.account.mockResolvedValue({
+      origin: 'http://127.0.0.1:3100',
+      key: 'malm_fixture_key',
+      identity: { organization: { id: org } },
+    });
+    fake.read.mockResolvedValue(pricePage());
+
+    expect(await cli(['ai-providers', 'add', 'openai', '--model', 'gpt-unknown'])).toMatchObject({
+      error: { code: 'AI_PROVIDER_MODEL_UNKNOWN' },
+    });
+    expect(await cli(['ai-providers', 'add', 'claude-plan', '--model', haiku])).toMatchObject({
+      error: { code: 'INVALID_ARGUMENTS' },
+    });
+    expect(state.secretInputs).toStrictEqual([]);
+    expect(output.join('')).not.toContain('gpt-unknown');
+  });
+
   test('a rerun after a failed reload reloads instead of reporting it unchanged', async () => {
     await seedServer();
-    const { state, calls } = cluster();
+    const { state, calls } = cluster(fake.run);
     state.failNextUpgrade = true;
     vi.stubEnv('OPENAI_API_KEY', firstKey);
 
@@ -288,7 +248,7 @@ describe('malm ai-providers on a running local server', () => {
 
   test('refuses while an execution is active, before reading the key', async () => {
     await seedServer();
-    const { state, calls } = cluster('ev-1 ex-1\n');
+    const { state, calls } = cluster(fake.run, { active: 'ev-1 ex-1\n' });
 
     expect(await cli(['ai-providers', 'add', 'openai', '--from-env', 'UNSET_KEY'])).toMatchObject({
       error: { code: 'AI_PROVIDER_ACTIVE_EXECUTIONS', details: { executions: 'ev-1/ex-1' } },
@@ -299,7 +259,7 @@ describe('malm ai-providers on a running local server', () => {
 
   test('never echoes a key passed in place of the provider or variable name', async () => {
     await seedServer();
-    const { calls } = cluster();
+    const { calls } = cluster(fake.run);
     const pastedKey = 'sk_fixture_pasted_key';
 
     expect(await cli(['ai-providers', 'add', pastedKey])).toMatchObject({
@@ -314,7 +274,7 @@ describe('malm ai-providers on a running local server', () => {
 
   test('refuses another server origin without touching the cluster', async () => {
     await seedServer();
-    const { calls } = cluster();
+    const { calls } = cluster(fake.run);
     vi.stubEnv('OPENAI_API_KEY', firstKey);
 
     expect(
@@ -330,9 +290,22 @@ describe('malm ai-providers on a running local server', () => {
     expect(calls).toStrictEqual([]);
   });
 
+  test('a Claude plan added to a server with no provider installs the trial controller', async () => {
+    await seedServer(false);
+    const { state } = cluster(fake.run, { controller: false });
+    vi.spyOn(process, 'cwd').mockReturnValue(source);
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', `sk-ant-oat01-${'p'.repeat(80)}`);
+
+    expect(await cli(['ai-providers', 'add', 'claude-plan', '--from-env'])).toMatchObject({
+      data: { provider: 'claude-plan', action: 'added', controller: 'installed' },
+    });
+    expect(state.values.controller).toStrictEqual({ enabled: true });
+    expect(state.values.api).toStrictEqual({ executionModels: [sonnet], reviewModels: [] });
+  });
+
   test('the first add installs the trial controller and run images, the second finds them', async () => {
     await seedServer(false);
-    const { state, calls } = cluster('', false);
+    const { state, calls } = cluster(fake.run, { controller: false });
     vi.spyOn(process, 'cwd').mockReturnValue(source);
     vi.stubEnv('OPENAI_API_KEY', firstKey);
     const builds = () => calls.filter((argv) => argv[0] === 'bash').length;
@@ -380,7 +353,7 @@ describe('malm ai-providers on a running local server', () => {
 
   test('an interrupted install saves no key, and each rerun resumes until it converges', async () => {
     await seedServer(false);
-    const { state, calls } = cluster('', false);
+    const { state, calls } = cluster(fake.run, { controller: false });
     vi.spyOn(process, 'cwd').mockReturnValue(source);
     vi.stubEnv('OPENAI_API_KEY', firstKey);
     const tools = fake.run.getMockImplementation();
@@ -424,7 +397,7 @@ describe('malm ai-providers on a running local server', () => {
 
   test('remove on a server with no AI provider changes nothing', async () => {
     await seedServer(false);
-    const { calls } = cluster('', false);
+    const { calls } = cluster(fake.run, { controller: false });
 
     expect(await cli(['ai-providers', 'remove', 'openai', '--yes'])).toStrictEqual({
       schema_version: '2.0.0',

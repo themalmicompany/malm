@@ -85,11 +85,12 @@ status_of() { # status_of <evaluation> <execution>
 }
 
 # run_eval <name> <pass|fail> [execute args...]: setup, execute, watch, grade with --check, download.
+# ON_PLAN=1 runs a Claude agent with no key: execute uses the added Claude plan.
 # --check exits 0 when every check passed and 2 when a check failed (3 means incomplete).
 LAST_EVAL="" LAST_EXEC=""
 run_eval() {
   local name=$1 want=$2 agent=${1%%-*}; shift 2
-  if ! have_key "$agent" && [[ " $* " != *" --claude-plan "* ]]; then
+  if ! have_key "$agent" && [ -z "${ON_PLAN:-}" ]; then
     row "$name" "$want" "no $(key_name "$agent")" skip; return 0
   fi
   local dir="$HERE/evals/$name" e x rc
@@ -161,13 +162,13 @@ server_up upgrade env -- && {
   check "gateway routes kept" "$(IFS=,; echo "${keys[*]}")" "$(gateway_providers)"
 }
 
-echo "== Phase 6: Claude plan only (down, then up --claude-plan without keys)"
+echo "== Phase 6: Claude plan only (down, then up without keys, then add claude-plan)"
 if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   M server down >/dev/null 2>&1; check "server down" 0 $?
-  server_up plan "${NOKEYS[@]}" -- --claude-plan && {
+  server_up plan "${NOKEYS[@]}" -- && {
     bootstrap_auth || row "API key (plan)" ok failed bad
-    M plan connect claude --container-token >/dev/null 2>&1; check "plan connect" 0 $?
-    run_eval claude-cli-npm pass --claude-plan
+    M ai-providers add claude-plan --from-env >/dev/null 2>&1; check "add claude-plan" 0 $?
+    ON_PLAN=1 run_eval claude-cli-npm pass
   }
 else
   row "claude plan only" ok "no CLAUDE_CODE_OAUTH_TOKEN" skip

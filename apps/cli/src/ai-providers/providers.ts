@@ -4,8 +4,10 @@ import { parseJson } from '@malm/contracts';
 import { apiOrigin } from '../api-client/client.ts';
 import { resolveApiOrigin, type OriginSelection } from '../api-client/origin.ts';
 import type { z } from 'zod';
-import { releaseValuesSchema } from './ai-providers.schema.ts';
-import { aiProviders, providerLabels, readProviderKey, type AiProvider } from './provider-key.ts';
+import { aiProviderListSchema, releaseValuesSchema } from './ai-providers.schema.ts';
+import { claudePlanModels, claudePlanSecretExists } from './plan-secret.ts';
+import { keyFor, requirePricedModels, type AddSource } from './served-models.ts';
+import { aiProviders, providerLabels, type AiProvider } from './provider-key.ts';
 import { listActiveExecutions } from '../server/active-executions.ts';
 import { required, serverError } from '../server/failures.ts';
 import { serverNamespace, serverRelease, k3dTarget } from '../server/lifecycle/names.ts';
@@ -74,7 +76,7 @@ const refuseActiveExecutions = async (run: Run) => {
   }
 };
 
-const prepareChange = async (selection: AiProviderSelection): Promise<ServerState> => {
+export const prepareChange = async (selection: AiProviderSelection): Promise<ServerState> => {
   const record = await requireLocalServer(selection);
   await refuseActiveExecutions(selection.run);
   return record;
@@ -119,13 +121,15 @@ const readReleaseValues = async (run: Run) => {
   return parsed.data;
 };
 
-/** The newest release is deployed and already carries this revision. */
+/** The newest release is deployed and already carries this revision and these models. */
 const releaseCurrent = async (
   run: Run,
   values: z.infer<typeof releaseValuesSchema>,
-  revision: string,
+  wanted: { revision: string; executionModels: string[] },
 ) =>
-  values.modelGateway?.podAnnotations?.[revisionAnnotation] === revision &&
+  values.modelGateway?.podAnnotations?.[revisionAnnotation] === wanted.revision &&
+  JSON.stringify([...(values.api?.executionModels ?? [])].sort()) ===
+    JSON.stringify([...wanted.executionModels].sort()) &&
   (await listHelmReleases(run, k3dTarget())).some(
     (release) => release.name === serverRelease && release.status === 'deployed',
   );
@@ -136,7 +140,7 @@ const releaseCurrent = async (
  * it: when that release failed, the reload's `--reuse-values` upgrade applies
  * them again. An install interrupted earlier runs again and converges.
  */
-const ensureController = async (selection: AiProviderSelection, record: ServerState) => {
+export const ensureController = async (selection: AiProviderSelection, record: ServerState) => {
   const { run } = selection;
   if (
     record.model_config_secret_created === true &&
@@ -159,17 +163,16 @@ const ensureController = async (selection: AiProviderSelection, record: ServerSt
  * Only a deployed release with this revision is current: `helm get values` also
  * returns a failed upgrade's values, so a rerun after a failed reload reloads.
  */
-const reloadGateway = async (run: Run, config: ModelGatewayConfig) => {
+export const reloadGateway = async (run: Run, config: ModelGatewayConfig) => {
   const values = await readReleaseValues(run);
   const revision = modelConfigRevision(config);
-  if (await releaseCurrent(run, values, revision)) {
+  const served = config.providers.flatMap((route) => route.allowedModels);
+  // A Claude plan's models are served but never reviewed.
+  const plan = (await claudePlanSecretExists(run)) ? claudePlanModels : [];
+  const executionModels = [...new Set([...served, ...plan])];
+  if (await releaseCurrent(run, values, { revision, executionModels })) {
     return 'unchanged' as const;
   }
-  const served = config.providers.flatMap((route) => route.allowedModels);
-  // A Claude plan's models are served but never reviewed; keep them.
-  // shortcut: a plan model that is also a key's model is dropped with the key; #90 item 3 records plan state.
-  const reviewed = new Set(values.api?.reviewModels ?? []);
-  const planModels = (values.api?.executionModels ?? []).filter((model) => !reviewed.has(model));
   required(
     await run([
       ...helmContainer(k3dTarget(), { chart: join(serverDirectory(), 'chart') }),
@@ -182,7 +185,7 @@ const reloadGateway = async (run: Run, config: ModelGatewayConfig) => {
       '--set',
       `modelGateway.podAnnotations.malm\\.io/model-config-revision=${revision}`,
       '--set-json',
-      `api.executionModels=${JSON.stringify([...new Set([...served, ...planModels])])}`,
+      `api.executionModels=${JSON.stringify(executionModels)}`,
       '--set-json',
       `api.reviewModels=${JSON.stringify(served)}`,
       '--wait',
@@ -205,66 +208,91 @@ const applyConfig = async (run: Run, stored: ModelGatewayConfig, effective: Mode
   return reloadGateway(run, effective);
 };
 
-export const listAiProviders = async (selection: AiProviderSelection) => {
-  const record = await requireLocalServer(selection);
-  const stored =
-    record.model_config_secret_created === true
-      ? await readModelConfigSecret(selection.run, k3dTarget())
-      : undefined;
-  return {
-    providers: aiProviders.map((provider) => {
-      const route = stored?.providers.find((candidate) => candidate.provider === provider);
-      return {
-        provider,
-        state: route ? ('configured' as const) : ('not_configured' as const),
-        models: route?.allowedModels ?? [],
-      };
-    }),
-  };
+/** Each provider's state and the review models, with no guard, so `server status` reads it too. */
+export const readAiProviders = async (run: Run, record: ServerState) => {
+  const gateway = record.model_config_secret_created === true;
+  const stored = gateway ? await readModelConfigSecret(run, k3dTarget()) : undefined;
+  const plan = await claudePlanSecretExists(run);
+  return aiProviderListSchema.parse({
+    providers: [
+      ...aiProviders.map((provider) => {
+        const route = stored?.providers.find((candidate) => candidate.provider === provider);
+        return {
+          provider,
+          state: route ? 'configured' : 'not_configured',
+          models: route?.allowedModels ?? [],
+        };
+      }),
+      {
+        provider: 'claude-plan',
+        state: plan ? 'configured' : 'not_configured',
+        models: plan ? [...claudePlanModels] : [],
+      },
+    ],
+    review_models: gateway ? ((await readReleaseValues(run)).api?.reviewModels ?? []) : [],
+  });
 };
 
-/** Add or replace one provider's key. A same-key rerun changes nothing but finishes a failed reload. */
+export const listAiProviders = async (selection: AiProviderSelection) =>
+  readAiProviders(selection.run, await requireLocalServer(selection));
+
+/**
+ * Add or replace one provider's key, or add served models. The models it
+ * already serves are kept. A same-key rerun changes nothing but finishes a
+ * failed reload.
+ */
 export const addAiProvider = (
   provider: AiProvider,
   selection: AiProviderSelection,
-  source: { fromEnv: string | true | undefined; interactive: boolean },
+  source: AddSource,
 ) =>
   withServerMutationLock(async () => {
     const { run } = selection;
     const change = await prepareChange(selection);
-    const key = await readProviderKey(provider, source);
+    await requirePricedModels(change, provider, source.models);
+    const key = await keyFor(provider, source, { run, record: change });
     const controller = await ensureController(selection, change);
     const stored = await readModelConfigSecret(run, k3dTarget());
-    const effective = mergeModelConfig(stored, buildModelGatewayConfig({ [provider]: key }));
+    const current = stored.providers.find((route) => route.provider === provider);
+    const built = buildModelGatewayConfig({ [provider]: key });
+    const routes = built.providers.map((route) => ({
+      ...route,
+      allowedModels: [
+        ...new Set([...route.allowedModels, ...(current?.allowedModels ?? []), ...source.models]),
+      ],
+    }));
+    const effective = mergeModelConfig(stored, { ...built, providers: routes });
     const gateway = await applyConfig(run, stored, effective);
     return {
       provider,
-      action: stored.providers.some((route) => route.provider === provider)
-        ? ('replaced' as const)
-        : ('added' as const),
-      models: effective.providers.find((route) => route.provider === provider)?.allowedModels ?? [],
+      action: !current
+        ? ('added' as const)
+        : // Only models were added; the stored key was kept.
+          source.models.length > 0 && key === current.providerKey
+          ? ('updated' as const)
+          : ('replaced' as const),
+      models: routes.flatMap((route) => route.allowedModels),
       gateway,
       controller,
     };
   });
 
-const confirmRemoval = async (
-  provider: AiProvider,
+export const confirmRemoval = async (
+  removal: { provider: string; label: string },
   confirmation: { yes: boolean; interactive: boolean },
 ) => {
+  const { provider, label } = removal;
   if (confirmation.yes) {
     return;
   }
   if (!confirmation.interactive) {
     throw serverError(
       'AI_PROVIDER_CONFIRMATION_REQUIRED',
-      `Removing the ${providerLabels[provider]} key needs confirmation.`,
+      `Removing the ${label} needs confirmation.`,
       `Run malm ai-providers remove ${provider} --yes.`,
     );
   }
-  const approved = await confirm({
-    message: `Remove the ${providerLabels[provider]} API key from the local server?`,
-  });
+  const approved = await confirm({ message: `Remove the ${label} from the local server?` });
   if (approved !== true) {
     throw serverError(
       'AI_PROVIDER_CANCELLED',
@@ -287,7 +315,10 @@ export const removeAiProvider = (
     }
     const stored = await readModelConfigSecret(run, k3dTarget());
     if (stored.providers.some((route) => route.provider === provider)) {
-      await confirmRemoval(provider, confirmation);
+      await confirmRemoval(
+        { provider, label: `${providerLabels[provider]} API key` },
+        confirmation,
+      );
     }
     const effective = {
       ...stored,

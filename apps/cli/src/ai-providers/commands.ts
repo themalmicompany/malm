@@ -2,7 +2,8 @@ import type { Command } from 'commander';
 import { printResult, type OutputMode } from '../presentation.ts';
 import { phaseLines, serverProgress } from '../server/commands.ts';
 import { runProcess } from '../server/process.ts';
-import { aiProvider, aiProviders, providerLabels } from './provider-key.ts';
+import { addClaudePlan, removeClaudePlan } from './claude-plan.ts';
+import { aiProvider, aiProviders, invalidArguments, providerLabels } from './provider-key.ts';
 import {
   addAiProvider,
   listAiProviders,
@@ -10,9 +11,106 @@ import {
   type AiProviderSelection,
 } from './providers.ts';
 
-const providerArgument = aiProviders.join(', ');
+const providerArgument = [...aiProviders, 'claude-plan'].join(', ');
 const gatewayLine = { reloaded: 'Reloaded', unchanged: 'Unchanged' };
 const controllerLine = { installed: 'Installed', present: 'Already installed' };
+
+type AiProviderCommandContext = {
+  providers: Command;
+  selection: () => AiProviderSelection;
+  interactive: () => boolean;
+  mode: () => OutputMode;
+};
+
+const registerList = ({ providers, selection, mode }: AiProviderCommandContext) => {
+  providers
+    .command('list')
+    .description('List each AI provider, whether it is configured and the models it serves')
+    .action(async () => {
+      const result = await listAiProviders(selection());
+      printResult(result, mode(), {
+        title: 'AI providers',
+        fields: [
+          ...result.providers.map(
+            ({ provider, state, models }) =>
+              [provider, state === 'configured' ? models.join(', ') : 'not configured'] as const,
+          ),
+          ['Reviews', result.review_models.join(', ') || 'off, they need an API key'],
+        ],
+        next: `Add or replace a key or the Claude plan with malm ai-providers add <${[...aiProviders, 'claude-plan'].join('|')}>.`,
+      });
+    });
+};
+
+const registerAdd = ({ providers, selection, interactive, mode }: AiProviderCommandContext) => {
+  providers
+    .command('add')
+    .argument('<provider>', providerArgument)
+    .description(
+      'Add or replace an AI provider API key or the Claude plan token; the value is never printed',
+    )
+    .option(
+      '--from-env [variable]',
+      'Read the key from this environment variable (default: <PROVIDER>_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt',
+    )
+    .option(
+      '--model <id>',
+      'Also serve this priced model (API key providers only); repeat for more',
+      (value: string, previous: string[]) => [...previous, value],
+      [],
+    )
+    .action(async (rawProvider: string, raw: { fromEnv?: string | true; model: string[] }) => {
+      const source = { fromEnv: raw.fromEnv, interactive: interactive() };
+      if (rawProvider === 'claude-plan' && raw.model.length > 0) {
+        throw invalidArguments(
+          'The Claude plan serves its own models, so --model applies only to API key providers.',
+          'Run malm ai-providers add claude-plan without --model.',
+        );
+      }
+      const result =
+        rawProvider === 'claude-plan'
+          ? await addClaudePlan(selection(), source)
+          : await addAiProvider(aiProvider(rawProvider), selection(), {
+              ...source,
+              models: raw.model,
+            });
+      printResult(result, mode(), {
+        title:
+          result.action === 'updated'
+            ? `${providerLabels[result.provider]} models updated`
+            : `${result.provider === 'claude-plan' ? 'Claude plan' : `${providerLabels[result.provider]} key`} ${result.action}`,
+        fields: [
+          ['Models', result.models.join(', ')],
+          ['Gateway', gatewayLine[result.gateway]],
+          ['Trial controller', controllerLine[result.controller]],
+        ],
+      });
+    });
+};
+
+const registerRemove = ({ providers, selection, interactive, mode }: AiProviderCommandContext) => {
+  providers
+    .command('remove')
+    .argument('<provider>', providerArgument)
+    .description(
+      'Remove an AI provider API key, or the Claude plan token from the server and this machine',
+    )
+    .option('--yes', 'Skip the confirmation prompt')
+    .action(async (rawProvider: string, raw: { yes?: boolean }) => {
+      const confirmation = { yes: raw.yes === true, interactive: interactive() };
+      const result =
+        rawProvider === 'claude-plan'
+          ? await removeClaudePlan(selection(), confirmation)
+          : await removeAiProvider(aiProvider(rawProvider), selection(), confirmation);
+      printResult(result, mode(), {
+        title:
+          result.provider === 'claude-plan'
+            ? `Claude plan ${result.removed ? 'removed' : 'was not added'}`
+            : `${providerLabels[result.provider]} ${result.removed ? 'key removed' : 'had no key'}`,
+        fields: [['Gateway', gatewayLine[result.gateway]]],
+      });
+    });
+};
 
 export const registerAiProviderCommands = (
   program: Command,
@@ -22,7 +120,7 @@ export const registerAiProviderCommands = (
   const providers = program
     .command('ai-providers')
     .description(
-      'Manage the AI provider API keys of the local server without running malm server up',
+      'Manage the AI provider API keys and Claude plan of the local server without running malm server up',
     );
   const selection = (): AiProviderSelection => {
     const options = program.opts<{ apiOrigin?: string; allowLoopbackHttp?: boolean }>();
@@ -40,59 +138,13 @@ export const registerAiProviderCommands = (
       },
     };
   };
-  const interactive = () => mode() === 'human' && process.stdin.isTTY;
-
-  providers
-    .command('list')
-    .description('List each AI provider, whether it has a key and the models it serves')
-    .action(async () => {
-      const result = await listAiProviders(selection());
-      printResult(result, mode(), {
-        title: 'AI providers',
-        fields: result.providers.map(
-          ({ provider, state, models }) =>
-            [provider, state === 'configured' ? models.join(', ') : 'not configured'] as const,
-        ),
-        next: `Add or replace a key with malm ai-providers add <${aiProviders.join('|')}>.`,
-      });
-    });
-
-  providers
-    .command('add')
-    .argument('<provider>', providerArgument)
-    .description('Add or replace an AI provider API key; the key is never printed')
-    .option(
-      '--from-env [variable]',
-      'Read the key from this environment variable (default: <PROVIDER>_API_KEY) instead of a hidden prompt',
-    )
-    .action(async (rawProvider: string, raw: { fromEnv?: string | true }) => {
-      const result = await addAiProvider(aiProvider(rawProvider), selection(), {
-        fromEnv: raw.fromEnv,
-        interactive: interactive(),
-      });
-      printResult(result, mode(), {
-        title: `${providerLabels[result.provider]} key ${result.action}`,
-        fields: [
-          ['Models', result.models.join(', ')],
-          ['Gateway', gatewayLine[result.gateway]],
-          ['Trial controller', controllerLine[result.controller]],
-        ],
-      });
-    });
-
-  providers
-    .command('remove')
-    .argument('<provider>', providerArgument)
-    .description('Remove an AI provider API key from the local server')
-    .option('--yes', 'Skip the confirmation prompt')
-    .action(async (rawProvider: string, raw: { yes?: boolean }) => {
-      const result = await removeAiProvider(aiProvider(rawProvider), selection(), {
-        yes: raw.yes === true,
-        interactive: interactive(),
-      });
-      printResult(result, mode(), {
-        title: `${providerLabels[result.provider]} ${result.removed ? 'key removed' : 'had no key'}`,
-        fields: [['Gateway', gatewayLine[result.gateway]]],
-      });
-    });
+  const context = {
+    providers,
+    selection,
+    interactive: () => mode() === 'human' && process.stdin.isTTY,
+    mode,
+  };
+  registerList(context);
+  registerAdd(context);
+  registerRemove(context);
 };

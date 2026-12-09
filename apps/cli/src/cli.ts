@@ -13,8 +13,8 @@ import { registerApiKeyCommands } from './api-client/api-keys.ts';
 
 declare const MALM_CLI_VERSION: string;
 
-export const createCli = (packageRoot: string): Command => {
-  const program = new Command()
+const createProgram = () =>
+  new Command()
     .name('malm')
     .description(
       'Malm: API-based evaluations\n\nStart in an evaluation project: malm eval setup --init\nInspect local progress: malm status',
@@ -48,6 +48,8 @@ export const createCli = (packageRoot: string): Command => {
         }
       },
     });
+export const createCli = (packageRoot: string): Command => {
+  const program = createProgram();
   const mode = () => outputMode(program.opts()['json'] === true);
   const options = () => {
     const result = accountOptionsSchema.safeParse(program.opts());
@@ -62,7 +64,7 @@ export const createCli = (packageRoot: string): Command => {
   registerAccountCommands(program, options, mode);
   registerStatusCommand(program, { options, mode, packageRoot });
   registerConnectionCommands(program, options, mode);
-  registerEvaluationCommands(program, options, mode, packageRoot);
+  registerEvaluationCommands({ program, account: options, mode, packageRoot });
   registerModelUsageCommands(program, options, mode);
   registerApiKeyCommands(program, options, mode);
   registerCommands(program, packageRoot);

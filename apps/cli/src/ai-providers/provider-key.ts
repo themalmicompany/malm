@@ -17,7 +17,7 @@ export const aiProvider = (value: string): AiProvider => {
     throw new CliError({
       code: 'INVALID_ARGUMENTS',
       // The value is never echoed: it may be a key passed in place of the name.
-      message: `The AI provider must be one of: ${aiProviders.join(', ')}.`,
+      message: `The AI provider must be one of: ${[...aiProviders, 'claude-plan'].join(', ')}.`,
       hint: 'Pass the provider name, such as malm ai-providers add anthropic, not the key.',
       exitCode: 2,
     });
@@ -31,17 +31,20 @@ export const providerLabels: Record<AiProvider, string> = {
   deepseek: 'DeepSeek',
 };
 
-const invalidArguments = (message: string, hint: string) =>
+export const invalidArguments = (message: string, hint: string) =>
   new CliError({ code: 'INVALID_ARGUMENTS', message, hint, exitCode: 2 });
 
+/** What a credential is called and where it is read from by default. */
+export type CredentialSource = { label: string; variable: string; command: string };
+
 /** Errors name the variable, never its value. */
-const readKeyFromEnv = (provider: AiProvider, fromEnv: string | true): string => {
-  const name = fromEnv === true ? keyVariables[provider] : fromEnv;
+export const readCredentialFromEnv = (credential: CredentialSource, fromEnv: string | true) => {
+  const name = fromEnv === true ? credential.variable : fromEnv;
   // A key pasted in place of a name must not be echoed back in the error.
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) {
     throw invalidArguments(
       'The --from-env value is not an environment variable name.',
-      `Pass the variable name, such as --from-env ${keyVariables[provider]}, not the key.`,
+      `Pass the variable name, such as --from-env ${credential.variable}, not the value.`,
     );
   }
   const value = process.env[name]?.trim();
@@ -50,7 +53,7 @@ const readKeyFromEnv = (provider: AiProvider, fromEnv: string | true): string =>
     const variable = fromEnv === true ? `The ${name}` : 'The --from-env';
     throw invalidArguments(
       `${variable} environment variable is unset or empty.`,
-      `Export the ${providerLabels[provider]} API key as ${keyVariables[provider]}, then run malm ai-providers add ${provider} --from-env.`,
+      `Export the ${credential.label} as ${credential.variable}, then run ${credential.command} --from-env.`,
     );
   }
   return value;
@@ -62,7 +65,14 @@ export const readProviderKey = async (
   source: { fromEnv: string | true | undefined; interactive: boolean },
 ): Promise<string> => {
   if (source.fromEnv !== undefined) {
-    return readKeyFromEnv(provider, source.fromEnv);
+    return readCredentialFromEnv(
+      {
+        label: `${providerLabels[provider]} API key`,
+        variable: keyVariables[provider],
+        command: `malm ai-providers add ${provider}`,
+      },
+      source.fromEnv,
+    );
   }
   if (!source.interactive) {
     throw invalidArguments(

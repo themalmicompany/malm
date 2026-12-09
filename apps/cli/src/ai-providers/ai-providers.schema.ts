@@ -13,3 +13,16 @@ export const releaseValuesSchema = z.looseObject({
     .looseObject({ podAnnotations: z.record(z.string(), z.string()).optional() })
     .optional(),
 });
+
+/** What `malm ai-providers list` and `malm server status` report about AI providers. */
+export const aiProviderListSchema = z.strictObject({
+  providers: z.array(
+    z.strictObject({
+      provider: z.string(),
+      state: z.enum(['configured', 'not_configured']),
+      models: z.array(z.string()),
+    }),
+  ),
+  // Reviews run only on these models; a Claude plan's models are served but never reviewed.
+  review_models: z.array(z.string()),
+});

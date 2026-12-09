@@ -1,7 +1,8 @@
-import { lstat } from 'node:fs/promises';
 import { parseJson } from '@malm/contracts';
 import { createHttpClient } from '@malm/http-client';
-import { claudePlanContainerTokenPath } from '../claude-plan/connection.ts';
+import type { z } from 'zod';
+import { aiProviderListSchema } from '../ai-providers/ai-providers.schema.ts';
+import { readAiProviders } from '../ai-providers/providers.ts';
 import { missingProfilesWarning } from './apparmor.ts';
 import {
   clusterOwned,
@@ -43,21 +44,9 @@ const podSummary = (pod: PodList['items'][number]) => {
 const upArgv = ['malm', 'server', 'up'];
 const addProviderArgv = ['malm', 'ai-providers', 'add', '<provider>'];
 
-const claudePlanConnectArgv = [
-  'malm',
-  'plan',
-  'connect',
-  'claude',
-  '--container-token',
-  '--profile',
-  'default',
-];
+const addPlanArgv = ['malm', 'ai-providers', 'add', 'claude-plan'];
 
-// A file check, not `malm plan status`, which spawns `claude` and could hang this read-only command.
-const claudePlanConnected = async (): Promise<boolean> => {
-  const info = await lstat(claudePlanContainerTokenPath('default')).catch(() => undefined);
-  return info?.isFile() === true && info.size > 0;
-};
+type AiProviderList = z.infer<typeof aiProviderListSchema>;
 
 const adminReadiness = (state: ServerState): Readiness['admin_created'] =>
   state.admin ? { ready: true, next: null } : { ready: false, next: upArgv };
@@ -74,8 +63,10 @@ const nodeImageReadiness = (state: ServerState): Readiness['node_image'] => {
   };
 };
 
-const readinessOf = async (state: ServerState): Promise<Readiness> => {
-  const planConnected = await claudePlanConnected();
+const readinessOf = (state: ServerState, providers: AiProviderList): Readiness => {
+  const plan = providers.providers.some(
+    (item) => item.provider === 'claude-plan' && item.state === 'configured',
+  );
   return {
     admin_created: adminReadiness(state),
     trials_enabled:
@@ -83,18 +74,22 @@ const readinessOf = async (state: ServerState): Promise<Readiness> => {
         ? { ready: true, reason: null, next: null }
         : { ready: false, reason: 'AI_PROVIDER_MISSING', next: addProviderArgv },
     node_image: nodeImageReadiness(state),
-    claude_plan: planConnected
-      ? { connected: true, next: null }
-      : { connected: false, next: claudePlanConnectArgv },
+    claude_plan: plan ? { connected: true, next: null } : { connected: false, next: addPlanArgv },
   };
 };
 
-/** Readiness describes a finished install only. */
+/** Readiness and AI providers describe a finished install only. */
 const readinessFor = async (
+  run: typeof runProcess,
   state: ServerState | undefined,
   running: boolean,
-): Promise<ServerStatus['readiness']> =>
-  state?.status === 'ready' && running ? await readinessOf(state) : null;
+) => {
+  if (state?.status !== 'ready' || !running) {
+    return { readiness: null, ai_providers: null };
+  }
+  const providers = await readAiProviders(run, state);
+  return { readiness: readinessOf(state, providers), ai_providers: providers };
+};
 
 const probeApi = async (origin: string): Promise<number> => {
   const response = await createHttpClient(origin)('/v1/public/oauth-client', { timeoutMs: 5000 });
@@ -285,13 +280,19 @@ const recordSummary = (state: ServerState | undefined): Pick<ServerStatus, 'runt
   };
 };
 
+/** The stable JSON result of `malm server status`, with what `malm ai-providers list` reads. */
+export const serverStatusResultSchema = serverStatusSchema.extend({
+  ai_providers: aiProviderListSchema.nullable(),
+});
+export type ServerStatusResult = z.infer<typeof serverStatusResultSchema>;
+
 /** `malm server status`: a read-only snapshot built from the recorded runtime's tools. */
 export const serverStatus = async (
   dependencies: {
     run?: typeof runProcess;
     probe?: (origin: string) => Promise<number>;
   } = {},
-): Promise<ServerStatus> => {
+): Promise<ServerStatusResult> => {
   const run = dependencies.run ?? runProcess;
   const state = await readServerState();
   const cluster = await clusterSnapshot(run, state);
@@ -301,12 +302,13 @@ export const serverStatus = async (
     state?.origin ?? null,
     cluster.running && workload.release !== null,
   );
-  return serverStatusSchema.parse({
+  return serverStatusResultSchema.parse({
     ...recordSummary(state),
     ...(await warningsOf(run, state, cluster.running)),
     cluster,
     ...workload,
     api,
-    readiness: await readinessFor(state, cluster.running),
+    // Provider reads need the release, so a cluster without one reports none.
+    ...(await readinessFor(run, state, cluster.running && workload.release !== null)),
   });
 };
