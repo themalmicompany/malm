@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   controllerComputePlacementSchema,
+  controllerFailureCauseSchema,
   controllerRuntimeGroupSchema,
   controllerScopeSchema,
   kubernetesReleaseProofSchema,
@@ -173,5 +174,14 @@ export const computeNoStartReadySchema = z
     scope: controllerScopeSchema,
     compute_name: computeAllocationSchema.shape.name,
     placement: z.enum(['not_requested', 'removed']),
+  })
+  .strict();
+
+/** A started member whose capture ended failed; its evidence is lost, so its share of the group is free. */
+export const computeCaptureFailedSchema = z
+  .object({
+    scope: controllerScopeSchema,
+    compute_name: computeAllocationSchema.shape.name,
+    cause: controllerFailureCauseSchema,
   })
   .strict();
