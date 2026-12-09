@@ -235,16 +235,13 @@ const browserSessionRoute = <Params extends { orgId: string }>(
           if (mode === 'reader') {
             return await sendReaderPage(reply, loaded.reader);
           }
-          return await sendInteractiveReportFile(
-            reply,
-            options.store,
-            options.bucket,
-            loaded,
-            loaded.file,
-            transfer.signal,
-            mode,
-            loaded.downloadName,
-          );
+          return await sendInteractiveReportFile(reply, options, {
+            prefix: loaded.prefix,
+            file: loaded.file,
+            signal: transfer.signal,
+            disposition: mode,
+            filename: loaded.downloadName,
+          });
         } finally {
           transfer.close();
         }
@@ -270,12 +267,7 @@ export const browserReportRoutes = (api: FastifyInstance, options: BrowserReport
       if (!row) {
         throw notFound();
       }
-      const file = await readInteractiveReportFile(
-        options.store,
-        options.bucket,
-        row,
-        signal,
-      ).catch(deny);
+      const file = await readInteractiveReportFile(options, row, signal).catch(deny);
       if (!file) {
         throw notFound();
       }
