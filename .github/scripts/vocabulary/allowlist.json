@@ -20,10 +20,17 @@
   "apps/api/src/evals/execution-workers/evidence/allocation.ts": {
     "judge": 2
   },
-  "apps/api/src/evals/execution-workers/evidence/grading.test.ts": {
-    "coding-agent": 3,
-    "judge": 24,
+  "apps/api/src/evals/execution-workers/evidence/grading.fixture.ts": {
+    "coding-agent": 2,
+    "judge": 12,
     "judge-type": 2
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading.observation.test.ts": {
+    "judge": 1
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading.test.ts": {
+    "coding-agent": 1,
+    "judge": 12
   },
   "apps/api/src/evals/execution-workers/evidence/grading/checks.ts": {
     "coding-agent": 1,

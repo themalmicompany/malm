@@ -15,25 +15,25 @@ type Reviewing = RetainedGrading & {
 const verifyReview = async (
   context: Reviewing,
   review: Review,
-  revision: NonNullable<Review['judgment']>,
+  attemptRef: NonNullable<Review['judgment']>,
 ) => {
   const { reader, grade, basis, trial, snapshot } = context;
-  const reviewDirectory = `judgments/${trial.trial_id}/${revision.judgment_id}`;
+  const reviewDirectory = `judgments/${trial.trial_id}/${attemptRef.judgment_id}`;
   if (
     !snapshot ||
     !basis.evidence ||
     !basis.checks ||
     !isDeepStrictEqual(
-      { attempt: revision.path, evidence: snapshot.directory },
+      { attempt: attemptRef.path, evidence: snapshot.directory },
       {
-        attempt: `${reviewDirectory}/attempts/${revision.attempt_id}/attempt.json`,
+        attempt: `${reviewDirectory}/attempts/${attemptRef.attempt_id}/attempt.json`,
         evidence: `${reviewDirectory}/evidence`,
       },
     )
   ) {
     throw invalid();
   }
-  const attempt = await reader.read(revision.path, reviewAttemptSchema, revision.sha256);
+  const attempt = await reader.read(attemptRef.path, reviewAttemptSchema, attemptRef.sha256);
   if (attempt.status !== 'completed') {
     throw invalid();
   }
@@ -61,8 +61,8 @@ const verifyReview = async (
         trial_id: trial.trial_id,
         task_execution_id: basis.task_execution_id,
         evidence_sha256: basis.evidence.sha256,
-        attempt_id: revision.attempt_id,
-        review_id: revision.judgment_id,
+        attempt_id: attemptRef.attempt_id,
+        review_id: attemptRef.judgment_id,
         expectation_id: review.expectation_id,
         expectation: review.expectation,
         expectation_sha256: createHash('sha256').update(review.expectation).digest('hex'),
@@ -94,9 +94,9 @@ export const verifyReviews = async (context: Reviewing) => {
     reader.fileAt(ref.path);
   }
   for (const review of grade.reviews) {
-    const revision = review.judgment;
-    if (revision) {
-      await verifyReview(context, review, revision);
+    const attemptRef = review.judgment;
+    if (attemptRef) {
+      await verifyReview(context, review, attemptRef);
     }
   }
 };
