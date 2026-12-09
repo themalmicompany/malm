@@ -35,7 +35,7 @@ import {
 let suiteDatabase: SuiteDatabase | undefined;
 const connections: Database[] = [];
 let closeServer: (() => Promise<void>) | undefined;
-let controller: Database;
+export let controller: Database;
 export let directory = '';
 export let store: ObjectStore;
 export let summary: z.infer<typeof controllerExecutionSummarySchema>;
@@ -81,17 +81,17 @@ export const stage = (
   path: string,
   diskBytes = resources.disk_mib * 1024 ** 2,
 ) =>
-  stageControllerReportEvidence(
-    controller,
+  stageControllerReportEvidence({
+    pool: controller,
     store,
     bucket,
-    input,
-    path,
+    summary: input,
+    directory: path,
     diskBytes,
-    AbortSignal.timeout(30000),
-  );
+    signal: AbortSignal.timeout(30000),
+  });
 
-const storePage = async (variant: z.infer<typeof controllerResultPageSchema>) => {
+export const storePage = async (variant: z.infer<typeof controllerResultPageSchema>) => {
   const encoded = canonicalJson(toJsonValue(variant));
   const saved = await store.putJson(
     { bucket, key: controllerReportKey(scope, encoded.hash, 'page') },

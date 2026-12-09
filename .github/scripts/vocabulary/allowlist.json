@@ -57,9 +57,11 @@
     "judge": 2,
     "judge-type": 8
   },
-  "apps/api/src/evals/executions/controller/actions/report.ts": {
-    "coding-agent": 2,
+  "apps/api/src/evals/executions/controller/actions/report-commit.ts": {
     "judge-type": 3
+  },
+  "apps/api/src/evals/executions/controller/actions/report-pages.ts": {
+    "coding-agent": 2
   },
   "apps/api/src/evals/executions/controller/actions/reviewer.ts": {
     "judge": 2
@@ -1130,7 +1132,7 @@
   "tests/flows/publication/credential-provenance.test.ts": {
     "coding-agent": 4
   },
-  "tests/flows/publication/flow.integration.test.ts": {
+  "tests/flows/publication/results.fixture.ts": {
     "coding-agent": 3
   },
   "tests/kubernetes/controller-capture.constants.fixture.ts": {
@@ -1155,11 +1157,14 @@
     "judge": 4,
     "judge-type": 4
   },
+  "tests/kubernetes/controller-ownership-report-heads.integration.test.ts": {
+    "coding-agent": 1
+  },
   "tests/kubernetes/controller-ownership-report-status.integration.test.ts": {
     "coding-agent": 3
   },
   "tests/kubernetes/controller-ownership-reports.integration.test.ts": {
-    "coding-agent": 2
+    "coding-agent": 1
   },
   "tests/kubernetes/controller-ownership-review-claims.integration.test.ts": {
     "coding-agent": 2,
@@ -1176,9 +1181,13 @@
     "judge": 5,
     "judge-type": 10
   },
+  "tests/kubernetes/controller-ownership-saved-review-retry.integration.test.ts": {
+    "coding-agent": 1,
+    "judge": 10
+  },
   "tests/kubernetes/controller-ownership-saved-review.integration.test.ts": {
-    "coding-agent": 6,
-    "judge": 17
+    "coding-agent": 5,
+    "judge": 7
   },
   "tests/kubernetes/controller-ownership.fixture.ts": {
     "coding-agent": 3
