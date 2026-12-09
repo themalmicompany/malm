@@ -21,5 +21,6 @@ RUN apt-get update \
                 > /opt/malm/reviewer-tools/package.json \
             && (cd /opt/malm/reviewer-tools && npm install --no-audit --no-fund) \
             ;; \
-    esac
+    esac \
+    && rm -rf /root/.npm
 ENV HOME=/review/home REWARDKIT_LOG_DIR=/review/logs LITELLM_LOCAL_MODEL_COST_MAP=True
