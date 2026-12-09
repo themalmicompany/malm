@@ -176,6 +176,22 @@ test('a token file left without the cluster Secret never runs a Claude agent on 
   expect(state.executionSecrets).toStrictEqual({});
 });
 
+test('an eval with no Claude agent runs with the plan added and no token file on this machine', async () => {
+  await seedServer();
+  const { state } = cluster(fake.run, { plan: true });
+  const bodies = acceptRequests();
+  fake.definition.mockResolvedValue({
+    id: evaluation,
+    org_id: org,
+    revision: 1,
+    config: { agents: [{ kind: 'codex' }] },
+  });
+
+  expect(await execute()).toMatchObject({ ok: true });
+  expect(bodies[0]?.auth).toBeUndefined();
+  expect(state.executionSecrets).toStrictEqual({});
+});
+
 test('the old plan commands and the execute flag are gone', async () => {
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   for (const argv of [

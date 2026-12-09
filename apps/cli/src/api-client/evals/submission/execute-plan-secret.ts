@@ -30,29 +30,41 @@ type PlanSecretUpload = {
 type Cluster = { target: ReturnType<typeof k3dTarget>; namespace: string };
 
 /**
- * The plan token when Claude Code agents run on the Claude plan: the local
- * server has the plan added and no Anthropic key, which would otherwise win.
+ * Whether Claude Code agents run on the Claude plan: the local server has the
+ * plan added and no Anthropic key, which would otherwise win.
  */
-export const readPlanToken = async (
+export const claudePlanSelected = async (
   accountOptions: AccountOptions,
   { resume, run }: { resume: string | undefined; run: typeof runProcess },
-): Promise<string | undefined> => {
+): Promise<boolean> => {
   // A resumed request keeps its saved auth and never creates a plan Secret again.
   if (resume !== undefined || !(await selectedLocalServer(accountOptions))) {
-    return undefined;
+    return false;
   }
   // The cluster Secret, not the token file, says the plan is added; an Anthropic key wins over it.
   if (!(await claudePlanSecretExists(run))) {
-    return undefined;
+    return false;
   }
   if ((await readServerState())?.model_config_secret_created === true) {
     const { providers } = await readModelConfigSecret(run, k3dTarget());
     if (providers.some((route) => route.provider === 'anthropic')) {
-      return undefined;
+      return false;
     }
   }
-  return readClaudeContainerTokenForRun(claudePlanProfile);
+  return true;
 };
+
+/**
+ * The token only for a new request that runs on the plan, so an eval with no
+ * Claude Code agent never needs the token file.
+ */
+export const readPlanToken = async (
+  claudePlan: boolean,
+  request: { auth?: { method: string } | undefined },
+): Promise<string | undefined> =>
+  claudePlan && request.auth?.method === 'claude-plan'
+    ? readClaudeContainerTokenForRun(claudePlanProfile)
+    : undefined;
 
 const planSecretHint = (
   { cancelled, removed }: { cancelled: boolean; removed: boolean },

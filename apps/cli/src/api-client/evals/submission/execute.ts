@@ -5,7 +5,7 @@ import { runProcess } from '../../../server/process.ts';
 import type { z } from 'zod';
 import { submissionFailure, isReportedAsIs } from './execute-failure.ts';
 import { dryRunOutput, submittedOutput } from './execute-output.ts';
-import { readPlanToken, storePlanSecret } from './execute-plan-secret.ts';
+import { claudePlanSelected, readPlanToken, storePlanSecret } from './execute-plan-secret.ts';
 import {
   createReceipt,
   loadSavedReceipt,
@@ -31,10 +31,11 @@ const submitEvaluation = async (
   if (options.dryRun) {
     return dryRunOutput(target, await requestPreview(target, selection));
   }
-  const planToken = await readPlanToken(accountOptions, { resume: options.resume, run });
+  const claudePlan = await claudePlanSelected(accountOptions, { resume: options.resume, run });
   const saved = options.resume
     ? await loadSavedReceipt(options.resume, target)
-    : await createReceipt(target, { ...options, claudePlan: planToken !== undefined }, selection);
+    : await createReceipt(target, { ...options, claudePlan }, selection);
+  const planToken = await readPlanToken(claudePlan, saved.receipt.request);
   const submission = { ...target, ...saved };
   try {
     const execution = await acceptExecution(submission);
