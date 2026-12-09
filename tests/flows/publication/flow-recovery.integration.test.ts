@@ -115,17 +115,17 @@ describe.skipIf(!dbUrl)('publication replay and recovery over real PostgreSQL', 
     });
     expect(stateOf(replayedState, report.slug)).toStrictEqual(pendingState);
 
-    const reconcile = createPublicationReconciler(
-      flow.operator,
-      flow.api,
-      s3().store,
+    const reconcile = createPublicationReconciler({
+      operator: flow.operator,
+      apiPool: flow.api,
+      store: s3().store,
       privateBucket,
       publicationBucket,
-      {
+      options: {
         resolveSecrets,
         purge: () => Promise.resolve(),
       },
-    );
+    });
     await expect(reconcile()).resolves.toStrictEqual({ completed: 1, pending: 0 });
 
     const publishedState = await flow.servers.publicApi.inject({
@@ -176,21 +176,21 @@ describe.skipIf(!dbUrl)('publication replay and recovery over real PostgreSQL', 
         WHERE org_id=${flow.orgA} AND slug=${report.slug}`,
     );
     const purged: string[][] = [];
-    const reconcile = createPublicationReconciler(
-      flow.operator,
-      flow.api,
-      s3().store,
+    const reconcile = createPublicationReconciler({
+      operator: flow.operator,
+      apiPool: flow.api,
+      store: s3().store,
       privateBucket,
       publicationBucket,
-      {
+      options: {
         resolveSecrets,
         purge: (paths) => {
           purged.push(paths);
           return Promise.resolve();
         },
       },
-      flow.servers.telemetry,
-    );
+      telemetry: flow.servers.telemetry,
+    });
     await expect(reconcile()).resolves.toStrictEqual({ completed: 1, pending: 0 });
     expect(purged).toStrictEqual([[`/v1/public/publications/${report.slug}`]]);
     const withdrawn = await flow.servers.publicApi.inject({
@@ -214,14 +214,14 @@ describe.skipIf(!dbUrl)('publication replay and recovery over real PostgreSQL', 
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       // No secret resolver: promotion cannot run, so the row must stay pending.
-      const reconcile = createPublicationReconciler(
-        flow.operator,
-        flow.api,
-        s3().store,
+      const reconcile = createPublicationReconciler({
+        operator: flow.operator,
+        apiPool: flow.api,
+        store: s3().store,
         privateBucket,
         publicationBucket,
-        { purge: () => Promise.resolve() },
-      );
+        options: { purge: () => Promise.resolve() },
+      });
       await expect(Promise.all([reconcile(), reconcile()])).resolves.toStrictEqual([
         { completed: 0, pending: 1 },
         { completed: 0, pending: 0 },
