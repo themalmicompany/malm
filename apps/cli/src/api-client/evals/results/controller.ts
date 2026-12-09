@@ -205,6 +205,9 @@ export const downloadControllerTrials = async (
       };
       reportTrials.push(reportTrial);
       if (!entry.checkpoint) {
+        if (entry.task_may_have_started) {
+          throw apiClientError('RESULT_INCOMPLETE', 'Started trial evidence is missing.');
+        }
         continue;
       }
       const root = `${context.root}/trials/${encodeURIComponent(entry.trial_id)}/attempts/${String(entry.attempt)}`;
