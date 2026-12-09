@@ -7,8 +7,6 @@ import type * as Account from './api-client/account.ts';
 import { loadAccount, saveAccount } from './api-client/account.ts';
 import type * as Definition from './api-client/evals/setup/definition.ts';
 import { readDefinition } from './api-client/evals/setup/definition.ts';
-import type * as ClaudeConnection from './claude-plan/connection.ts';
-import type * as ClaudeToken from './claude-plan/container-token.ts';
 import type * as PlanSecret from './api-client/evals/submission/plan-secret.ts';
 import { createCli } from './cli.ts';
 import { printError } from './presentation.ts';
@@ -21,17 +19,6 @@ vi.mock('./api-client/account.ts', async (original) => ({
 vi.mock('./api-client/evals/setup/definition.ts', async (original) => ({
   ...(await original<typeof Definition>()),
   readDefinition: vi.fn(),
-}));
-// The command guards are the subject here; never spawn a real agent CLI.
-vi.mock('./claude-plan/connection.ts', async (original) => ({
-  ...(await original<typeof ClaudeConnection>()),
-  disconnectClaudePlan: vi.fn(),
-  statusClaudePlan: vi.fn(),
-}));
-vi.mock('./claude-plan/container-token.ts', async (original) => ({
-  ...(await original<typeof ClaudeToken>()),
-  readClaudeContainerToken: vi.fn(),
-  saveClaudeContainerToken: vi.fn(),
 }));
 const planSecret = vi.hoisted(() => ({ sweep: vi.fn(() => Promise.resolve({ deleted: 0 })) }));
 vi.mock('./api-client/evals/submission/plan-secret.ts', async (original) => ({
@@ -105,12 +92,6 @@ test('--version reports the version under a version key', async () => {
     ok: true,
     data: { version: 'fixture' },
   });
-});
-
-test('plan rejects an agent other than claude before touching a credential', async () => {
-  const result = await runCli(['plan', 'connect', 'codex', '--container-token']);
-  expect(failure(result.stdout)).toMatchObject({ code: 'INVALID_ARGUMENTS' });
-  expect(result.stderr).toBe('');
 });
 
 test('analysis commands leave terminal plan Secrets to execute, watch and cancel', async () => {

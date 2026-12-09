@@ -1,4 +1,5 @@
 import { constants } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { chmod, mkdir, open } from 'node:fs/promises';
 import { CliError } from '../errors.ts';
 import { writeFileAtomic } from '../files.ts';
@@ -10,23 +11,30 @@ import {
 
 const tokenInvalid = () =>
   new CliError({
-    code: 'CLAUDE_PLAN_TOKEN_INVALID',
+    code: 'AI_PROVIDER_TOKEN_INVALID',
     message: 'The pasted Claude setup token is not valid.',
     hint: 'Run claude setup-token again and paste the value it prints; it starts with sk-ant-oat.',
   });
 
 const cancelled = () =>
   new CliError({
-    code: 'CLAUDE_PLAN_TOKEN_CANCELLED',
-    message: 'No Claude container token was saved.',
-    hint: 'Run malm plan connect claude --container-token again and paste the token from claude setup-token.',
+    code: 'AI_PROVIDER_CANCELLED',
+    message: 'No Claude setup token was entered, so nothing was changed.',
+    hint: 'Run malm ai-providers add claude-plan again and paste the token from claude setup-token.',
   });
 
 const writeFailed = () =>
   new CliError({
-    code: 'CLAUDE_PLAN_TOKEN_WRITE_FAILED',
-    message: 'The Claude container token could not be saved to the profile directory.',
-    hint: 'Check that your MALM_HOME directory is writable by your user, then retry malm plan connect claude --container-token.',
+    code: 'AI_PROVIDER_TOKEN_WRITE_FAILED',
+    message: 'The Claude setup token could not be saved to the profile directory.',
+    hint: 'Check that your MALM_HOME directory is writable by your user, then retry malm ai-providers add claude-plan.',
+  });
+
+const tokenMissing = () =>
+  new CliError({
+    code: 'AI_PROVIDER_TOKEN_MISSING',
+    message: 'No Claude plan token is saved on this machine.',
+    hint: 'Run malm ai-providers add claude-plan, then retry.',
   });
 
 /** The stdin surface the token reader needs. */
@@ -71,36 +79,37 @@ const readHidden = (stream: ContainerTokenStream): Promise<string> =>
       }
       return text;
     };
+    // True when the character ends the read.
+    const ends = (character: string) => {
+      if (character === '\u0003' || (character === '\u0004' && value === '')) {
+        cleanup();
+        reject(cancelled());
+        return true;
+      }
+      if (character === '\r' || character === '\n' || character === '\u0004') {
+        cleanup();
+        resolve(value);
+        return true;
+      }
+      return false;
+    };
+    const edit = (character: string) => {
+      if (character === '\u007f' || character === '\b') {
+        value = value.slice(0, -1);
+        return;
+      }
+      // A stray escape or other control character is not part of a token.
+      if (character === '\u001b' || character < ' ') {
+        return;
+      }
+      value += character;
+    };
     const onData = (chunk: Buffer | string) => {
       for (const character of takeText(chunk)) {
-        if (character === '\u0003') {
-          cleanup();
-          reject(cancelled());
+        if (ends(character)) {
           return;
         }
-        if (character === '\r' || character === '\n') {
-          cleanup();
-          resolve(value);
-          return;
-        }
-        if (character === '\u0004') {
-          cleanup();
-          if (value === '') {
-            reject(cancelled());
-          } else {
-            resolve(value);
-          }
-          return;
-        }
-        if (character === '\u007f' || character === '\b') {
-          value = value.slice(0, -1);
-          continue;
-        }
-        // A stray escape or other control character is not part of a token.
-        if (character === '\u001b' || character < ' ') {
-          continue;
-        }
-        value += character;
+        edit(character);
       }
     };
     stream.on('data', onData);
@@ -112,41 +121,36 @@ const readHidden = (stream: ContainerTokenStream): Promise<string> =>
 /** Read a pasted Claude setup token from a TTY without echoing it. */
 export const readClaudeContainerToken = readHidden;
 
-/** Read a connected profile's setup token for a local server Secret, never logging it. */
+const checkTokenFile = (info: Stats, path: string) => {
+  if (!info.isFile() || info.size === 0) {
+    throw tokenMissing();
+  }
+  if (info.size > 4096) {
+    throw tokenInvalid();
+  }
+  if (
+    process.platform !== 'win32' &&
+    (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600)
+  ) {
+    throw new CliError({
+      code: 'AI_PROVIDER_TOKEN_PERMISSIONS',
+      message: 'The saved Claude plan token is not owned by this user with mode 0600.',
+      hint: `Run chmod 600 ${path}, then retry.`,
+    });
+  }
+};
+
+/** Read the saved setup token for a local server Secret, never logging it. */
 export const readClaudeContainerTokenForRun = async (profile: string): Promise<string> => {
   const path = claudePlanContainerTokenPath(profile);
   const handle = await open(
     path,
     process.platform === 'win32' ? 'r' : constants.O_RDONLY | constants.O_NOFOLLOW,
   ).catch(() => {
-    throw new CliError({
-      code: 'CLAUDE_PLAN_TOKEN_MISSING',
-      message: `The Claude plan profile "${profile}" has no container token file.`,
-      hint: `Run malm plan connect claude --container-token --profile ${profile}, then retry.`,
-    });
+    throw tokenMissing();
   });
   try {
-    const info = await handle.stat();
-    if (!info.isFile() || info.size === 0) {
-      throw new CliError({
-        code: 'CLAUDE_PLAN_TOKEN_MISSING',
-        message: `The Claude plan profile "${profile}" has no container token file.`,
-        hint: `Run malm plan connect claude --container-token --profile ${profile}, then retry.`,
-      });
-    }
-    if (info.size > 4096) {
-      throw tokenInvalid();
-    }
-    if (
-      process.platform !== 'win32' &&
-      (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600)
-    ) {
-      throw new CliError({
-        code: 'CLAUDE_PLAN_PERMISSIONS',
-        message: `The Claude plan token for "${profile}" is not owned by this user with mode 0600.`,
-        hint: `Run chmod 600 ${path}, then retry.`,
-      });
-    }
+    checkTokenFile(await handle.stat(), path);
     const token = (await handle.readFile('utf8')).trim();
     if (!claudeOauthTokenPattern.test(token)) {
       throw tokenInvalid();

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { serverLogs, serverStatus } from '../../apps/cli/src/server/operations.ts';
-import { serverStatusSchema } from '../../apps/cli/src/server/server.schema.ts';
+import { serverStatusResultSchema } from '../../apps/cli/src/server/status.ts';
 import { helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
 
 import {
@@ -37,6 +37,16 @@ describe('server status', () => {
       })),
     });
 
+  // A server with no provider: nothing served, reviews off.
+  const noProviders = {
+    providers: ['anthropic', 'openai', 'deepseek', 'claude-plan'].map((provider) => ({
+      provider,
+      state: 'not_configured',
+      models: [],
+    })),
+    review_models: [],
+  };
+
   const releaseList = JSON.stringify([
     {
       name: 'malm',
@@ -54,9 +64,14 @@ describe('server status', () => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: releaseList };
       }
-      const kind = argv.includes(kubectlImage) && argv.includes('get') ? argv.at(-3) : undefined;
-      if (kind === 'pods' || kind === 'nodes') {
-        return { stdout: kind === 'pods' ? pods : JSON.stringify({ items: [] }) };
+      if (argv.includes('malm-claude-plan')) {
+        return { stdout: '' };
+      }
+      const reads: Record<string, string> = { pods, nodes: JSON.stringify({ items: [] }) };
+      const read =
+        argv.includes(kubectlImage) && argv.includes('get') ? reads[argv.at(-3) ?? ''] : undefined;
+      if (read !== undefined) {
+        return { stdout: read };
       }
       return runningServer(argv);
     };
@@ -80,8 +95,17 @@ describe('server status', () => {
       [...helmBase(), 'list', '--namespace', 'malm', '--output', 'json', '--all'],
       [...kubectlBase(), 'get', 'pods', '--output', 'json'],
       [...kubectlBase(), 'get', 'nodes', '--output', 'json'],
+      [
+        ...kubectlBase(),
+        'get',
+        'secret',
+        'malm-claude-plan',
+        '--ignore-not-found',
+        '--output',
+        'name',
+      ],
     ]);
-    expect(serverStatusSchema.parse(result)).toStrictEqual(result);
+    expect(serverStatusResultSchema.parse(result)).toStrictEqual(result);
     expect(result).toStrictEqual({
       runtime: 'k3d',
       state: {
@@ -106,11 +130,9 @@ describe('server status', () => {
           next: ['malm', 'ai-providers', 'add', '<provider>'],
         },
         node_image: { image: 'not-ready', apparmor: 'not-ready', next: ['malm', 'server', 'up'] },
-        claude_plan: {
-          connected: false,
-          next: ['malm', 'plan', 'connect', 'claude', '--container-token', '--profile', 'default'],
-        },
+        claude_plan: { connected: false, next: ['malm', 'ai-providers', 'add', 'claude-plan'] },
       },
+      ai_providers: noProviders,
     });
   });
 
@@ -125,6 +147,7 @@ describe('server status', () => {
       pods: [],
       api: { origin: null, reachable: false },
       readiness: null,
+      ai_providers: null,
     });
     expect(calls).toStrictEqual([inspectContainer('k3d-malm-server-0')]);
   });
@@ -139,6 +162,7 @@ describe('server status', () => {
       pods: [],
       api: { origin: null, reachable: false },
       readiness: null,
+      ai_providers: null,
     });
   });
 
@@ -175,13 +199,11 @@ describe('server status', () => {
           next: ['malm', 'ai-providers', 'add', '<provider>'],
         },
         node_image: { image: 'not-ready', apparmor: 'not-ready', next: ['malm', 'server', 'up'] },
-        claude_plan: {
-          connected: false,
-          next: ['malm', 'plan', 'connect', 'claude', '--container-token', '--profile', 'default'],
-        },
+        claude_plan: { connected: false, next: ['malm', 'ai-providers', 'add', 'claude-plan'] },
       },
+      ai_providers: noProviders,
     });
-    expect(serverStatusSchema.parse(result)).toStrictEqual(result);
+    expect(serverStatusResultSchema.parse(result)).toStrictEqual(result);
   });
 
   test('shows an in-progress record as in progress', async () => {

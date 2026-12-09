@@ -14,21 +14,13 @@ export const executeOptionsSchema = z
     trial: z.array(z.string().min(1).max(120)).default([]),
     receipt: z.string().min(1).optional(),
     resume: z.string().min(1).optional(),
-    claudePlan: z.union([z.literal(true), z.string().min(1)]).optional(),
   })
   .strict()
   .superRefine((value, context) => {
-    if (value.resume && (value.receipt || value.dryRun || value.trial.length || value.claudePlan)) {
+    if (value.resume && (value.receipt || value.dryRun || value.trial.length)) {
       context.addIssue({
         code: 'custom',
-        message:
-          'Resume only the original request, without new receipt, dry-run, trial or plan flags.',
-      });
-    }
-    if (value.dryRun && value.claudePlan) {
-      context.addIssue({
-        code: 'custom',
-        message: 'A dry-run preview does not create an execution or a Claude plan Secret.',
+        message: 'Resume only the original request, without new receipt, dry-run or trial flags.',
       });
     }
   });

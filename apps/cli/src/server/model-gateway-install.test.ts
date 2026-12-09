@@ -222,6 +222,15 @@ describe('model gateway install', () => {
         'name',
       ],
       [...kubectlBase(), 'delete', 'secret', '--ignore-not-found', modelGatewayTlsSecretName],
+      [
+        ...kubectlBase(),
+        'get',
+        'secret',
+        'malm-claude-plan',
+        '--ignore-not-found',
+        '--output',
+        'name',
+      ],
     ]);
     expect(calls.filter((argv) => argv[3] === dockerIpFormat)).toStrictEqual(
       Object.keys(dockerAddresses).map((name) => [
