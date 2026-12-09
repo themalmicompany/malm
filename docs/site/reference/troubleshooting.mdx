@@ -52,7 +52,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
   </Accordion>
   <Accordion title="SERVER_IMAGES_INVALID or SERVER_IMAGE_PULL_FAILED: server images">
     `SERVER_IMAGES_INVALID`: the image list bundled with the CLI is unreadable or is for another release. Reinstall with `npm install -g @malmhq/malm`.
-    `SERVER_IMAGE_PULL_FAILED`: an image couldn't be pulled from `ghcr.io` or copied to the local registry. Check your network connection and that Docker is running, then run `malm server up` again.
+    `SERVER_IMAGE_PULL_FAILED`: an image couldn't be pulled from `ghcr.io` or copied to the local registry. Check your network connection and that Docker is running, then run the command again. Background downloads log to `~/.malm/server/runtime-images.log`.
   </Accordion>
   <Accordion title="up stops before it starts: Docker, memory, ports, existing cluster">
     - `DOCKER_UNAVAILABLE`: install Docker and start it, then run `up` again.
