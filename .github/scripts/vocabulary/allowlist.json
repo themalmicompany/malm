@@ -1067,6 +1067,9 @@
   "packages/eval-contracts/src/results/verdict.ts": {
     "judge": 1
   },
+  "tests/acceptance/malm-on-malm/eval.json": {
+    "runs-identifier": 1
+  },
   "tests/api/model-usage.integration.test.ts": {
     "run-id": 1
   },
