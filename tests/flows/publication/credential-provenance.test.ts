@@ -156,6 +156,22 @@ test('a durable redaction fingerprint without an approved connection is refused'
   );
 });
 
+test('the resolver returns nothing for a definition and refuses an execution without its own checkpoint', async () => {
+  const retained = fixture([hash(nonce)], [hash(nonce)]);
+  const resolve = publicationSecretResolver(database(), retained.store, 'evidence');
+  await expect(resolve(id, id)).resolves.toStrictEqual([]);
+  for (const call of [
+    () => resolve(id, id, id),
+    () => resolve(id, id, id, null),
+    () => resolve('10000000-0000-4000-8000-000000000009', id, id, retained.source),
+  ]) {
+    await expect(call()).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+    );
+  }
+});
+
 test('saved grading cannot change capability provenance and reruns retain both source sets', () => {
   const retained = fixture([hash(nonce)], [hash(nonce)]);
   const baseline = retained.manifest;
