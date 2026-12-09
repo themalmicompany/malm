@@ -227,7 +227,9 @@ test.each([
   expect(markup).toContain(`<span>Authentication</span><p>${label}</p>`);
   expect(markup).toContain(`<span>Cost (USD)</span><p class="mono">${cost}</p>`);
   if (plan) {
-    expect(markup).toContain('eval execute --evaluation &lt;evaluation_id&gt; --claude-plan');
+    expect(markup).toContain(
+      'with the Claude plan added: <code>malm --profile local eval execute --evaluation &lt;evaluation_id&gt;</code>',
+    );
     expect(markup).not.toContain('data-copy-rerun=');
   } else {
     const trials = attempts.map(({ trial_id }) => ` --trial &#39;${trial_id}&#39;`).join('');

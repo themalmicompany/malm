@@ -1,8 +1,7 @@
-import { CliError } from '../errors.ts';
 import { readFile } from 'node:fs/promises';
-import { describe, expect, test, vi } from 'vitest';
-import { modelKeyMissingWarning, serverUp } from './lifecycle.ts';
-import { modelConfigSecretName, readProviderKeys } from './model-gateway.ts';
+import { describe, expect, test } from 'vitest';
+import { serverUp } from './lifecycle.ts';
+import { buildModelGatewayConfig, modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, kubectlImage } from './images.ts';
 import { serverStatePath } from './state.ts';
 import {
@@ -16,6 +15,9 @@ import {
   runner,
   helmCommand,
   baseValues,
+  configuredValues,
+  storedRevisionValues,
+  controllerValues,
   source,
   seedState,
   seedKubeconfig,
@@ -28,19 +30,12 @@ useGatewayEnvironment();
 const anyString: unknown = expect.any(String);
 
 describe('model gateway without a key', () => {
-  test('finishes up with one warning and no gateway values', async () => {
+  test('finishes up with no warning and no gateway values', async () => {
     const { calls, inputs, run } = runner(gatewayRespond());
 
-    const result = await serverUp(
-      { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-    );
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
 
-    expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
-    expect(result.warnings[0]).toContain('MODEL_KEY_MISSING');
-    expect(result.warnings[0]).toContain('ANTHROPIC_API_KEY');
-    expect(result.warnings[0]).toContain('OPENAI_API_KEY');
-    expect(result.warnings[0]).toContain('malm server up');
+    expect(result.warnings).toStrictEqual([]);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
     expect(helmCalls).toStrictEqual([helmCommand(baseValues, { network: 'k3d-malm' })]);
     expect(calls.some((argv) => argv.includes('modelGateway.enabled=true'))).toBe(false);
@@ -58,7 +53,7 @@ describe('model gateway without a key', () => {
     });
     const { run } = runner(gatewayRespond({ namespaceExists: true, secretExists: true }));
 
-    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false });
+    await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
 
     // Nothing installs a gateway this run, so the stale address must not survive:
     // a later keyed run sees no recorded address and reissues the certificate.
@@ -103,12 +98,9 @@ describe('model gateway without a key', () => {
         : respond(argv, calls),
     );
 
-    const result = await serverUp(
-      { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-    );
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
 
-    expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
+    expect(result.warnings).toStrictEqual([]);
     expect(calls.filter((argv) => argv.includes(helmImage))).toStrictEqual([
       helmCommand(baseValues, { network: 'k3d-malm' }),
     ]);
@@ -132,7 +124,7 @@ describe('model gateway without a key', () => {
     });
 
     await expect(
-      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false }),
+      serverUp({ source }, { run, portInUse: () => Promise.resolve(false) }),
     ).rejects.toMatchObject({ code: 'SERVER_STATE_INVALID' });
     // A missing record never mints a fresh owner against an existing volume.
     expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
@@ -151,12 +143,9 @@ describe('model gateway without a key', () => {
         : respond(argv, calls),
     );
 
-    const result = await serverUp(
-      { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-    );
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
 
-    expect(result.warnings).toStrictEqual([modelKeyMissingWarning]);
+    expect(result.warnings).toStrictEqual([]);
     expect(calls.filter((argv) => argv.includes(helmImage))).toStrictEqual([
       helmCommand(baseValues, { network: 'k3d-malm' }),
     ]);
@@ -165,9 +154,12 @@ describe('model gateway without a key', () => {
     });
   });
 
-  test('refuses a no-key re-run while the controller is enabled, before any Helm call', async () => {
+  test('a no-key re-run keeps an enabled controller and its stored gateway routes', async () => {
     const controllerId = 'a0000000-0000-4000-8000-000000000030';
+    await seedKubeconfig();
     await seedState({
+      model_config_secret: modelConfigSecretName,
+      model_config_secret_created: true,
       controller_images: controllerImages,
       controller_id: controllerId,
       trial_apparmor: 'local-unavailable',
@@ -180,94 +172,64 @@ describe('model gateway without a key', () => {
         : respond(argv, calls),
     );
 
-    const failure = await serverUp(
+    await serverUp(
       { source },
-      { run, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-    ).catch((error: unknown) => error);
+      { run, imageTag: contentTag, portInUse: () => Promise.resolve(false) },
+    );
 
-    expect(failure).toBeInstanceOf(CliError);
-    if (!(failure instanceof CliError)) {
-      throw failure;
-    }
-    expect({
-      code: failure.code,
-      message: failure.message,
-      hint: failure.hint,
-    }).toStrictEqual({
-      code: 'CONTROLLER_RETRY_REQUIRES_MODEL_KEY',
-      message:
-        'The running local cluster already has the trial controller enabled, and no provider key is set.',
-      hint: 'Export ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY (or enter one at the prompt), or pass --claude-plan to run on a Claude plan, then run malm server up again.',
-    });
-    // The refusal precedes every Helm call, so no upgrade can prune the trials
-    // Namespace, and the recorded activation survives for the next keyed run.
-    expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
-    expect(calls.some((argv) => argv.includes(kubectlImage))).toBe(false);
+    // The upgrade keeps the controller values; chart defaults would remove the trials Namespace.
+    expect(
+      calls.filter((argv) => argv.includes(helmImage) && argv.includes('upgrade')),
+    ).toStrictEqual([
+      helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
+        phase: 'upgrade',
+        network: 'k3d-malm',
+        controller: controllerValues(controllerId),
+      }),
+    ]);
+    // The stored Secret is kept as is: no provider key was passed, so nothing replaces it.
+    expect(calls.some((argv) => argv.includes(kubectlImage) && argv.includes('replace'))).toBe(
+      false,
+    );
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({
+      status: 'ready',
       controller_id: controllerId,
       trial_apparmor: 'local-unavailable',
       model_gateway_address: clusterIp,
     });
   });
-});
 
-describe('model gateway key prompt', () => {
-  test('a cancelled prompt aborts up before anything is installed', async () => {
-    const { calls, run } = runner(gatewayRespond());
+  test('a re-run on a plan-only server keeps serving the plan model, never for reviews', async () => {
+    await seedKubeconfig();
+    await seedState({
+      model_config_secret: modelConfigSecretName,
+      model_config_secret_created: true,
+      controller_images: controllerImages,
+      controller_id: 'a0000000-0000-4000-8000-000000000031',
+      trial_apparmor: 'local-unavailable',
+      model_gateway_address: clusterIp,
+    });
+    const respond = gatewayRespond({
+      namespaceExists: true,
+      secretExists: true,
+      storedConfig: buildModelGatewayConfig({}),
+    });
+    const { calls, run } = runner((argv, calls) => {
+      if (argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat) {
+        return runningServer(argv);
+      }
+      return argv.includes('malm-claude-plan') && argv.includes('get')
+        ? { stdout: 'secret/malm-claude-plan\n' }
+        : respond(argv, calls);
+    });
 
-    const failure = await serverUp(
+    await serverUp(
       { source },
-      {
-        run,
-        portInUse: () => Promise.resolve(false),
-        stdinIsTty: true,
-        providerPrompt: () => Promise.resolve({ cancelled: true }),
-      },
-    ).catch((error: unknown) => error);
+      { run, imageTag: contentTag, portInUse: () => Promise.resolve(false) },
+    );
 
-    expect(failure).toMatchObject({ code: 'MODEL_KEY_CANCELLED', exitCode: 1 });
-    expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
-    expect(calls.some((argv) => argv.includes('-f'))).toBe(false);
-  });
-
-  test('--claude-plan skips only the Anthropic prompt and says why', async () => {
-    const asked: string[] = [];
-    const log = vi.fn();
-
-    const keys = await readProviderKeys({
-      env: {},
-      stdinIsTty: true,
-      claudePlan: true,
-      log,
-      prompt: (message) => {
-        asked.push(message);
-        return Promise.resolve({ value: 'typed' });
-      },
-    });
-
-    expect(asked).toStrictEqual([
-      'OpenAI API key (hidden; leave empty to skip)',
-      'DeepSeek API key (hidden; leave empty to skip)',
-    ]);
-    expect(keys).toStrictEqual({ openai: 'typed', deepseek: 'typed' });
-    expect(log.mock.calls).toStrictEqual([
-      ['Skipping the Anthropic key prompt: the Claude plan covers Claude Code trials.'],
-    ]);
-  });
-
-  test('without --claude-plan the Anthropic prompt is still asked', async () => {
-    const asked: string[] = [];
-
-    await readProviderKeys({
-      env: {},
-      stdinIsTty: true,
-      prompt: (message) => {
-        asked.push(message);
-        return Promise.resolve({ value: '' });
-      },
-    });
-
-    expect(asked[0]).toBe('Anthropic API key (hidden; leave empty to skip)');
-    expect(asked).toHaveLength(3);
+    const upgrade = calls.find((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
+    expect(upgrade).toContain('api.executionModels=["claude-sonnet-5-5"]');
+    expect(upgrade).toContain('api.reviewModels=[]');
   });
 });

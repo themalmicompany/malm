@@ -71,13 +71,22 @@ const failure = (error: unknown): AuthAdminResult => {
   };
 };
 
+/**
+ * Stops reading stdin past this many characters. Far above better-auth's password maximum,
+ * so the length check after the read still owns the rule and refuses an overlong input.
+ */
+const STDIN_PASSWORD_LIMIT = 4096;
+
 /** The password a create-admin run reads from stdin, as one line without its newline. */
-const readStdinPassword = async () => {
-  let input = '';
-  for await (const chunk of process.stdin) {
-    input += String(chunk);
+export const readStdinPassword = async (input: AsyncIterable<unknown> = process.stdin) => {
+  let text = '';
+  for await (const chunk of input) {
+    text += String(chunk);
+    if (text.length > STDIN_PASSWORD_LIMIT) {
+      break;
+    }
   }
-  return input.replace(/\r?\n$/u, '');
+  return text.replace(/\r?\n$/u, '');
 };
 
 /** Runs one operator command and returns its JSON output or a stable error. */

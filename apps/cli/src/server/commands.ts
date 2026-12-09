@@ -6,7 +6,7 @@ import { serverLogs, serverReset, serverStatus } from './operations.ts';
 import { serverStatusView } from './status-output.ts';
 
 /** Server phases take minutes; a --json run still gets one plain line per phase on stderr. */
-const serverProgress = (mode: OutputMode, message: string): void => {
+export const serverProgress = (mode: OutputMode, message: string): void => {
   if (mode === 'json') {
     process.stderr.write(`${message}\n`);
   } else {
@@ -14,7 +14,7 @@ const serverProgress = (mode: OutputMode, message: string): void => {
   }
 };
 
-const phaseLines: Record<ServerPhase, string> = {
+export const phaseLines: Record<ServerPhase, string> = {
   preflight: 'Preflight: Docker, checkout and ports',
   build: 'Build: local images',
   cluster: 'Cluster: prepare the runtime',
@@ -24,16 +24,16 @@ const phaseLines: Record<ServerPhase, string> = {
   profile: 'Profile: save the local profile',
 };
 
-/** The password is shown once, on stderr, so stdout stays the result; --json carries it in the result. */
-export const printAdminPassword = (
-  mode: OutputMode,
-  admin: { email: string; password: string } | null,
-): void => {
-  if (admin && mode === 'human') {
+/** The password is shown once, on stderr in every mode, so stdout and --json never carry it. */
+export const printAdminPassword = <T extends { admin: { email: string; password: string } | null }>(
+  result: T,
+): Omit<T, 'admin'> & { admin: { email: string } | null } => {
+  if (result.admin) {
     process.stderr.write(
-      `Admin email: ${admin.email}\nAdmin password: ${admin.password}\nSave the password now. It is not shown again.\n`,
+      `Admin email: ${result.admin.email}\nAdmin password: ${result.admin.password}\nSave the password now. It is not shown again.\n`,
     );
   }
+  return { ...result, admin: result.admin && { email: result.admin.email } };
 };
 
 const imagesKeptNote =
@@ -63,44 +63,36 @@ const registerUp = (server: Command, mode: () => OutputMode, packageRoot: string
     )
     .option('--port <port>', 'Loopback port for the API', '3100')
     .option('--runtime <runtime>', 'Local runtime (k3d)')
-    .option(
-      '--claude-plan',
-      'Install the trial controller for Claude plan runs without a provider key',
-    )
-    .action(
-      async (raw: { source?: string; port?: string; runtime?: string; claudePlan?: boolean }) => {
-        const selectedMode = mode();
-        const result = await serverUp(
-          {
-            ...raw,
-            portExplicit: up.getOptionValueSource('port') === 'cli',
+    .action(async (raw: { source?: string; port?: string; runtime?: string }) => {
+      const selectedMode = mode();
+      const result = await serverUp(
+        {
+          ...raw,
+          portExplicit: up.getOptionValueSource('port') === 'cli',
+        },
+        {
+          packageRoot,
+          progress: (phase) => {
+            serverProgress(selectedMode, phaseLines[phase]);
           },
-          {
-            packageRoot,
-            stdinIsTty: selectedMode === 'human' && process.stdin.isTTY,
-            progress: (phase) => {
-              serverProgress(selectedMode, phaseLines[phase]);
-            },
-            log: (message) => {
-              serverProgress(selectedMode, message);
-            },
+          log: (message) => {
+            serverProgress(selectedMode, message);
           },
-        );
-        const fields: Array<readonly [string, string]> = [
-          ['API', result.origin],
-          ['Runtime', result.runtime],
-          ['Cluster', `${result.cluster} (${result.context})`],
-          ['Profile', result.profile],
-        ];
-        printAdminPassword(selectedMode, result.admin);
-        printResult(result, selectedMode, {
-          title: 'Local Malm server is running',
-          fields,
-          next: [...result.next, ...result.warnings].join('\n'),
-          ...(result.warnings.length ? { tone: 'warning' as const } : {}),
-        });
-      },
-    );
+        },
+      );
+      const fields: Array<readonly [string, string]> = [
+        ['API', result.origin],
+        ['Runtime', result.runtime],
+        ['Cluster', `${result.cluster} (${result.context})`],
+        ['Profile', result.profile],
+      ];
+      printResult(printAdminPassword(result), selectedMode, {
+        title: 'Local Malm server is running',
+        fields,
+        next: [...result.next, ...result.warnings].join('\n'),
+        ...(result.warnings.length ? { tone: 'warning' as const } : {}),
+      });
+    });
 };
 
 const registerDown = (server: Command, mode: () => OutputMode): void => {
@@ -174,11 +166,7 @@ const registerReset = (server: Command, mode: () => OutputMode, packageRoot: str
       'Malm source checkout with the chart (default: nearest parent containing charts/malm)',
     )
     .option('--yes', 'Skip the confirmation prompt')
-    .option(
-      '--claude-plan',
-      'Reinstall the trial controller for Claude plan runs without a provider key',
-    )
-    .action(async (raw: { source?: string; yes?: boolean; claudePlan?: boolean }) => {
+    .action(async (raw: { source?: string; yes?: boolean }) => {
       const selectedMode = mode();
       const result = await serverReset(raw, {
         packageRoot,
@@ -196,8 +184,7 @@ const registerReset = (server: Command, mode: () => OutputMode, packageRoot: str
         ['Cluster', `${result.cluster} (${result.runtime})`],
         ['Profile', result.profile],
       ];
-      printAdminPassword(selectedMode, result.admin);
-      printResult(result, selectedMode, {
+      printResult(printAdminPassword(result), selectedMode, {
         title: 'Local Malm server was reset',
         fields,
         next: [...result.next, ...result.warnings].join('\n'),

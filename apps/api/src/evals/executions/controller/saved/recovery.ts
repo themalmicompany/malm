@@ -10,7 +10,8 @@ import { controllerInClusterTokenPath } from '../control.ts';
 import { saveControllerFact } from '../state.ts';
 import { runBoundedChild } from '../runtime/child.ts';
 import { reclaimTreeFromRuntime } from '../runtime-directory.ts';
-import { captureSavedReviewer, stopSavedReviewer } from '../reviewers/runtime.ts';
+import { captureSavedReviewer } from '../reviewers/capture.ts';
+import { stopSavedReviewer } from '../reviewers/runtime.ts';
 import { savedReviewerOwner } from './reviewer-owner.ts';
 import { stageControllerSavedFiles } from './files.ts';
 import { savedOutput, type SavedReviewer, type SavedTrialSite } from './context.ts';
@@ -47,11 +48,8 @@ const recoveryTarget = async (directory: string) => {
 export const inspectLaunchedReviewer = async (site: SavedTrialSite, reviewer: SavedReviewer) => {
   const { run, trial } = site;
   await stopSavedReviewer(
-    run.runtime,
-    savedReviewerOwner(run.pool),
-    run.scope,
-    trial.trial_id,
-    reviewer,
+    { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
+    { trial: trial.trial_id, reviewer },
   );
   // The stopped reviewer owned this tree; reclaim it before inspecting
   // the output it left behind.

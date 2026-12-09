@@ -76,6 +76,14 @@ export const loadSavedReceipt = async (resume: string, target: Target) => {
   return { receipt, receiptPath };
 };
 
+// The plan covers only Claude Code agents; a request without one stays on API keys.
+const hasClaudeAgent = (evaluation: Awaited<ReturnType<typeof readDefinition>>) =>
+  evaluation.config.agents.some((agent) => agent.kind === 'claude');
+
+/** Whether a new request for this evaluation would run on the Claude plan. */
+export const previewOnPlan = async (target: Target, claudePlan: boolean) =>
+  claudePlan && hasClaudeAgent(await readDefinition(target.account, target.id));
+
 const sealedRequest = async (target: Target, selection: Selection, claudePlan: boolean) => {
   const { account, binding, id } = target;
   const evaluation = await readDefinition(account, id);
@@ -97,16 +105,18 @@ const sealedRequest = async (target: Target, selection: Selection, claudePlan: b
     expected_revision: evaluation.revision,
     input_sha256: inputs.sha256,
     ...selection,
-    ...(claudePlan ? { auth: { method: 'claude-plan' as const } } : {}),
+    ...(claudePlan && hasClaudeAgent(evaluation)
+      ? { auth: { method: 'claude-plan' as const } }
+      : {}),
   });
 };
 
 export const createReceipt = async (
   target: Target,
-  options: ExecuteOptions,
+  options: ExecuteOptions & { claudePlan: boolean },
   selection: Selection,
 ) => {
-  const request = await sealedRequest(target, selection, Boolean(options.claudePlan));
+  const request = await sealedRequest(target, selection, options.claudePlan);
   const receipt = submissionReceiptSchema.parse({
     schema_version: 1,
     ...target.binding,

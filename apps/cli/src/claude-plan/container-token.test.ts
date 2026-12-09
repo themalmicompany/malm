@@ -41,7 +41,7 @@ test('Ctrl-C cancels without saving', async () => {
   const read = readClaudeContainerToken(stdin);
   stdin.write(`${token}\u0003`);
   await expect(read).rejects.toMatchObject({
-    code: 'CLAUDE_PLAN_TOKEN_CANCELLED',
+    code: 'AI_PROVIDER_CANCELLED',
   });
 });
 
@@ -63,7 +63,7 @@ test('Ctrl-D on empty input cancels without saving', async () => {
   const read = readClaudeContainerToken(stdin);
   stdin.write('\u0004');
   await expect(read).rejects.toMatchObject({
-    code: 'CLAUDE_PLAN_TOKEN_CANCELLED',
+    code: 'AI_PROVIDER_CANCELLED',
   });
 });
 
@@ -110,7 +110,7 @@ test.each([
   { name: 'an empty value', value: '' },
 ])('$name is refused before anything is written', async ({ value }) => {
   await expect(saveClaudeContainerToken('default', value)).rejects.toMatchObject({
-    code: 'CLAUDE_PLAN_TOKEN_INVALID',
+    code: 'AI_PROVIDER_TOKEN_INVALID',
   });
   await expect(stat(tokenPath())).rejects.toThrow();
 });

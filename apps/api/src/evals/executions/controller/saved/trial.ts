@@ -21,7 +21,10 @@ import { launchQueuedTrial, planSavedLaunch, readSavedInputs } from './launch.ts
 import { publishSavedGrade } from './publish.ts';
 
 const releaseReviewer = (run: SavedActionContext, trial: string) =>
-  releaseSavedReviewer(run.runtime, savedReviewerOwner(run.pool), run.scope, trial);
+  releaseSavedReviewer(
+    { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
+    trial,
+  );
 
 const settleTerminalTrial = async (run: SavedActionContext, trial: SavedTrialRow, unit: string) => {
   if (run.parallel) {
@@ -100,11 +103,8 @@ const resumeStartedTrial = async (site: SavedTrialSite) => {
   }
   if (trial.reviewer) {
     await recoverUnstartedReviewer(
-      run.runtime,
-      savedReviewerOwner(run.pool),
-      run.scope,
-      trial.trial_id,
-      trial.reviewer,
+      { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
+      { trial: trial.trial_id, reviewer: trial.reviewer },
       run.config,
     );
   }

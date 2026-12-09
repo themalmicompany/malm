@@ -31,8 +31,8 @@ test('a key-only execution never carries plan_auth', () => {
   expect(controllerModelScope(owner, agent('claude'), false)).not.toHaveProperty('plan_auth');
 });
 
-test('a plan agent reviewer scope uses the resolved provider route and never plan_auth', () => {
-  const reviewer = resolveReviewAgent(agent('claude'), ['deepseek-flash'], true);
+test('an unserved agent reviewer scope uses the resolved provider route and never plan_auth', () => {
+  const reviewer = resolveReviewAgent(agent('claude'), ['deepseek-flash'], false);
   if (!reviewer) {
     throw new Error('Expected a review agent.');
   }

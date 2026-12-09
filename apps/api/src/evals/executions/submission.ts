@@ -4,6 +4,7 @@ import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import type { EvalAgent, executionSubmissionSchema } from '@malm/eval-contracts';
 import {
   resolveReviewAgent,
+  planReviewAgent,
   inputManifestSchema,
   sealTrialSelection,
   trialSelectionBatch,
@@ -12,7 +13,6 @@ import {
 import {
   executionResourcesFor,
   executionCredentialReadiness,
-  noReviewModelMessage,
   modelAccessBlockers,
   requireDeclaredSource,
   requireSupportedProfile,
@@ -35,15 +35,10 @@ export const assertPlanAuthSubmission = ({
   body,
   localPlanSecrets,
   config,
-  reviewModels,
 }: {
   body: Pick<SubmissionBody, 'auth'>;
   localPlanSecrets: boolean;
-  config: {
-    agents: readonly EvalAgent[];
-    scenarios: readonly { expectations?: readonly unknown[] | undefined }[];
-  };
-  reviewModels: readonly string[] | undefined;
+  config: { agents: readonly EvalAgent[] };
 }): boolean => {
   const planAuth = body.auth?.method === 'claude-plan';
   if (!planAuth) {
@@ -56,20 +51,12 @@ export const assertPlanAuthSubmission = ({
       'Claude plan authentication is available only on a local Malm server started by malm server up. Connect an API key for Malm Cloud execution.',
     );
   }
-  const claude = config.agents.find((agent) => agent.kind === 'claude');
-  if (!claude) {
+  if (!config.agents.some((agent) => agent.kind === 'claude')) {
     throw new ApiError(
       400,
       'TRIAL_PLAN_UNSUPPORTED',
       'Claude plan authentication requires an evaluation with at least one Claude Code agent. Other agents keep using their provider API keys.',
     );
-  }
-  // Reviewer pods get no plan Secret, so an AI review needs a provider route for any served review model.
-  if (
-    config.scenarios.some((scenario) => (scenario.expectations?.length ?? 0) > 0) &&
-    !resolveReviewAgent(claude, reviewModels, true)
-  ) {
-    throw new ApiError(400, 'TRIAL_PLAN_REVIEW_UNSUPPORTED', noReviewModelMessage('expectations'));
   }
   return true;
 };
@@ -135,7 +122,6 @@ const requireAdmissible = async (request: SubmissionRequest, definition: Definit
     body,
     localPlanSecrets: options?.localPlanSecrets === true,
     config: definition.config,
-    reviewModels: options?.reviewModels,
   });
   const { blockers: credentialBlockers } = await tenant((client) =>
     executionCredentialReadiness(client, definition.config),
@@ -286,7 +272,9 @@ export const submitExecution = async (request: SubmissionRequest) => {
   const { selection, trials } = selectTrials(id, definition.config, body.trials);
   const reviewAgents = definition.config.agents.map(
     (agent) =>
-      resolveReviewAgent(agent, options?.reviewModels, planAuth && agent.kind === 'claude') ?? null,
+      (planAuth
+        ? planReviewAgent(agent)
+        : resolveReviewAgent(agent, options?.reviewModels, false)) ?? null,
   );
   return insertAdmission(request, {
     id,

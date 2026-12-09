@@ -48,11 +48,8 @@ const closeSilentTrial = async (site: SavedTrialSite, reviewer: SavedReviewer | 
   }
   if (reviewer) {
     await recoverUnstartedReviewer(
-      run.runtime,
-      savedReviewerOwner(run.pool),
-      run.scope,
-      trial.trial_id,
-      reviewer,
+      { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
+      { trial: trial.trial_id, reviewer },
       run.config,
     );
   }
@@ -74,11 +71,8 @@ const collectOutput = async (site: SavedTrialSite) => {
   const reviewer = observedTrial?.reviewer ?? undefined;
   if (reviewer?.launch_requested && !reviewer.release_proof) {
     await stopSavedReviewer(
-      run.runtime,
-      savedReviewerOwner(run.pool),
-      run.scope,
-      trial.trial_id,
-      reviewer,
+      { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
+      { trial: trial.trial_id, reviewer },
     );
   }
   // The grading child has stopped. Reclaim its tree before reading the 0600
@@ -232,5 +226,8 @@ export const publishSavedGrade = async (
   });
   await saveControllerFact(join(site.directory, 'grade-verified.json'), { ...expected, head });
   await recordSavedGrade(site, head, expected.invocation_sha256);
-  await releaseSavedReviewer(run.runtime, savedReviewerOwner(run.pool), run.scope, trial.trial_id);
+  await releaseSavedReviewer(
+    { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
+    trial.trial_id,
+  );
 };

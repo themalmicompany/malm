@@ -45,6 +45,7 @@ export const controllerActionWorkRowSchema = z
     execution_id: z.uuid(),
     config: hostedEvalConfigSchema,
     review_agents: reviewAgentsSchema,
+    plan_auth: z.boolean().nullable(),
     input_manifest: inputReferenceSchema,
     work_request: workRequestSchema,
     selection_manifest: trialSelectionManifestSchema.nullable(),

@@ -149,7 +149,7 @@ const recover = (
   runtime: Runtime,
   reviewer: ReturnType<typeof reviewerFor>,
   owner: ReturnType<typeof ownerFor>,
-) => runtime.recoverUnstartedReviewer(config, owner, scope, trial, reviewer, installed);
+) => runtime.recoverUnstartedReviewer({ config, owner, scope }, { trial, reviewer }, installed);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -265,11 +265,8 @@ test('a failed placement keeps the refusal while its window is open', async () =
   const owner = ownerFor();
   await expect(
     runtime.placeControllerReviewer(
-      config,
-      owner,
-      scope,
-      allocation,
-      reviewerFor(),
+      { config, owner, scope },
+      { trial: allocation, reviewer: reviewerFor() },
       new AbortController().signal,
     ),
   ).rejects.toThrow(/observe child timed out/u);
@@ -409,17 +406,13 @@ test('the reviewer path forms the same registry reference the preparation worker
       allow_fixture: false,
       model_gateway: undefined,
     });
-    const runtime = await load(now);
+    const { planControllerReviewer } = await import('./plan.ts');
     const owner = ownerFor();
-    await runtime.planControllerReviewer(
-      registryConfig,
-      owner,
-      scope,
-      allocation,
-      join(directory, 'reviewer'),
-      { model_gateway: undefined, model_ca: undefined },
-      'opencode',
-    );
+    await planControllerReviewer({ config: registryConfig, owner, scope }, allocation, {
+      directory: join(directory, 'reviewer'),
+      network: { model_gateway: undefined, model_ca: undefined },
+      agent: 'opencode',
+    });
     const reference = `registry.example:5000/malm/runtime/${'9'.repeat(64)}@${imageId}`;
     expect(control.kubernetesControl.mock.calls[0]?.[1]).toMatchObject({
       environment: { image: reference },

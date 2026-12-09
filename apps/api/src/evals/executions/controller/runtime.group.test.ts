@@ -80,7 +80,7 @@ test('one member observation failure denies only that member and siblings contin
 });
 
 test('a Connection-backed trial assignment carries the target credential variable', async () => {
-  host.controllerTargetCredentials.mockImplementation((_config, _pool, scope) =>
+  host.controllerTargetCredentials.mockImplementation((_config, { scope }) =>
     Promise.resolve({
       scope,
       config_sha256: configSha,
@@ -320,7 +320,7 @@ test('a plan execution places the plan Secret only on Claude Code trials', async
   host.readControllerWork.mockImplementation((_pool, scope) => {
     return Promise.resolve({ ...workFor(scope), config: mixed, plan_auth: true });
   });
-  host.controllerTargetCredentials.mockImplementation((_config, _pool, scope) =>
+  host.controllerTargetCredentials.mockImplementation((_config, { scope }) =>
     Promise.resolve({
       scope,
       config_sha256: canonicalJson(toJsonValue(mixed)).hash,

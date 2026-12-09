@@ -17,7 +17,10 @@ const settleRetainedReviewer = async (run: FailedAction, trial: SavedTrialRow) =
   }
   const owner = savedReviewerOwner(run.pool);
   if (reviewer.launch_requested) {
-    await stopSavedReviewer(run.runtime, owner, run.scope, trial.trial_id, reviewer);
+    await stopSavedReviewer(
+      { config: run.runtime, owner, scope: run.scope },
+      { trial: trial.trial_id, reviewer },
+    );
     return;
   }
   if (!reviewer.placement_requested) {
@@ -27,11 +30,8 @@ const settleRetainedReviewer = async (run: FailedAction, trial: SavedTrialRow) =
   // now instead of leaving it to its staging timeout.
   try {
     await recoverUnstartedReviewer(
-      run.runtime,
-      owner,
-      run.scope,
-      trial.trial_id,
-      reviewer,
+      { config: run.runtime, owner, scope: run.scope },
+      { trial: trial.trial_id, reviewer },
       run.config,
     );
   } catch (cleanup) {
@@ -74,14 +74,14 @@ export const settleFailedSlot = async (run: SavedActionContext, trial: SavedTria
   const retained = await owner.read(run.scope, trial.trial_id);
   if (retained?.reviewer?.launch_requested && !retained.reviewer.release_proof) {
     await markControllerReviewerUncertain(run.pool, run.scope, trial.trial_id);
-    await stopSavedReviewer(run.runtime, owner, run.scope, trial.trial_id, retained.reviewer);
+    await stopSavedReviewer(
+      { config: run.runtime, owner, scope: run.scope },
+      { trial: trial.trial_id, reviewer: retained.reviewer },
+    );
   } else if (retained?.reviewer) {
     await recoverUnstartedReviewer(
-      run.runtime,
-      owner,
-      run.scope,
-      trial.trial_id,
-      retained.reviewer,
+      { config: run.runtime, owner, scope: run.scope },
+      { trial: trial.trial_id, reviewer: retained.reviewer },
       run.config,
     );
   }

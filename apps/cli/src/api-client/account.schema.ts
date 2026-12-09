@@ -9,7 +9,11 @@ export const accountOptionsSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u)
     .default(defaultProfile),
-  org: z.uuid().optional(),
+  // Organization ids are lowercase on the server; z.uuid() also accepts uppercase.
+  org: z
+    .uuid()
+    .transform((id) => id.toLowerCase())
+    .optional(),
   allowLoopbackHttp: z.boolean().default(false),
 });
 export const apiKeySchema = z.string().min(1).max(8192).regex(/^\S+$/u);

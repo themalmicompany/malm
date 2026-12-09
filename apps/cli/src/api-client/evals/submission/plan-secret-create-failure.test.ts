@@ -8,6 +8,7 @@ import type * as Definition from '../setup/definition.ts';
 import type * as Client from '../../client.ts';
 import type { ServerState } from '../../../server/server.schema.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { executionSubmissionSchema } from '@malm/eval-contracts';
 
 const boundary = vi.hoisted(() => ({
   account: vi.fn(),
@@ -19,6 +20,14 @@ const boundary = vi.hoisted(() => ({
   remove: vi.fn(),
   cancel: vi.fn(),
 }));
+
+// The fake API echoes the submitted request ID, as the real one does.
+const submittedRequestId = () => {
+  const options: unknown = boundary.request.mock.lastCall?.[4];
+  const json: unknown =
+    typeof options === 'object' && options !== null && 'json' in options ? options.json : undefined;
+  return executionSubmissionSchema.parse(json).request_id;
+};
 
 vi.mock('../../account.ts', async (original) => ({
   ...(await original<typeof Account>()),
@@ -90,7 +99,12 @@ const deployment = JSON.stringify({
 const run = (argv: string[]) =>
   Promise.resolve({
     code: 0,
-    stdout: argv.includes('deployment') ? deployment : '',
+    // The plan is added: its cluster Secret exists.
+    stdout: argv.includes('deployment')
+      ? deployment
+      : argv.includes('malm-claude-plan')
+        ? 'secret/malm-claude-plan\n'
+        : '',
     stderr: '',
   });
 
@@ -105,33 +119,26 @@ beforeEach(async () => {
     profile: 'local',
     identity: { organization: { id: org } },
   });
-  boundary.definition.mockResolvedValue({ revision: 7 });
+  boundary.definition.mockResolvedValue({ revision: 7, config: { agents: [{ kind: 'claude' }] } });
   boundary.read.mockResolvedValue({
     key: 'inputs',
     sha256: 'a'.repeat(64),
     bytes: 1,
     revision: 7,
   });
-  boundary.request.mockImplementation(
-    (
-      _origin: string,
-      _key: string,
-      _path: string,
-      _schema: unknown,
-      options: { json: { request_id: string } },
-    ) =>
-      Promise.resolve({
-        id: execution,
-        org_id: org,
-        evaluation_id: evaluation,
-        input_manifest: { sha256: 'a'.repeat(64), revision: 7 },
-        work_request: {
-          request_id: options.json.request_id,
-          request_hash: 'a'.repeat(64),
-          action: 'execute',
-          action_revision: 1,
-        },
-      }),
+  boundary.request.mockImplementation(() =>
+    Promise.resolve({
+      id: execution,
+      org_id: org,
+      evaluation_id: evaluation,
+      input_manifest: { sha256: 'a'.repeat(64), revision: 7 },
+      work_request: {
+        request_id: submittedRequestId(),
+        request_hash: 'a'.repeat(64),
+        action: 'execute',
+        action_revision: 1,
+      },
+    }),
   );
   boundary.token.mockResolvedValue(`sk-ant-oat01-${'a'.repeat(80)}-plan-token-sentinel`);
   boundary.create.mockRejectedValue(new Error('create failed'));
@@ -145,11 +152,11 @@ afterEach(async () => {
 
 test('a failed Secret create removes the local record once its delete succeeds', async () => {
   boundary.remove.mockResolvedValue(true);
-  const error = await executeEvaluation(account, { evaluation, claudePlan: true }, { run }).catch(
+  const error = await executeEvaluation(account, { evaluation }, { run }).catch(
     (value: unknown) => value,
   );
   expect(error).toMatchObject({
-    code: 'CLAUDE_PLAN_SECRET_FAILED',
+    code: 'AI_PROVIDER_SECRET_FAILED',
     hint: 'The execution was cancelled and its Secret removed. Check the cluster connection, then submit again with the same account and plan profile.',
   });
   expect(boundary.cancel).toHaveBeenCalledTimes(1);
@@ -158,11 +165,11 @@ test('a failed Secret create removes the local record once its delete succeeds',
 
 test('a failed cleanup keeps the record so a later sweep retries', async () => {
   boundary.remove.mockResolvedValue(false);
-  const error = await executeEvaluation(account, { evaluation, claudePlan: true }, { run }).catch(
+  const error = await executeEvaluation(account, { evaluation }, { run }).catch(
     (value: unknown) => value,
   );
   expect(error).toMatchObject({
-    code: 'CLAUDE_PLAN_SECRET_FAILED',
+    code: 'AI_PROVIDER_SECRET_FAILED',
     hint: 'The execution was cancelled but its Secret may remain; a later malm eval command retries the removal. Check the cluster connection, then submit again with the same account and plan profile.',
   });
   expect(boundary.cancel).toHaveBeenCalledTimes(1);
@@ -177,11 +184,11 @@ test('a failed cleanup keeps the record so a later sweep retries', async () => {
 test('an unconfirmed cancellation never claims the execution stopped', async () => {
   boundary.remove.mockResolvedValue(true);
   boundary.cancel.mockRejectedValue(new Error('cancel failed'));
-  const error = await executeEvaluation(account, { evaluation, claudePlan: true }, { run }).catch(
+  const error = await executeEvaluation(account, { evaluation }, { run }).catch(
     (value: unknown) => value,
   );
   expect(error).toMatchObject({
-    code: 'CLAUDE_PLAN_SECRET_FAILED',
+    code: 'AI_PROVIDER_SECRET_FAILED',
     hint: `Cancellation was not confirmed, so the execution may still run. Cancel it with malm execution cancel --evaluation ${evaluation} --execution ${execution}, then submit again with the same account and plan profile.`,
   });
   expect(boundary.cancel).toHaveBeenCalledTimes(1);

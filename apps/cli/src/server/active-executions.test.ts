@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { helmImage } from './images.ts';
 import { serverUp } from './lifecycle.ts';
 import { serverStatePath } from './state.ts';
@@ -88,7 +88,6 @@ describe('refuseActiveExecutionsOnReleaseChange', () => {
 
 describe('server up with a different controller release', () => {
   test('refuses while executions are active, before the record or Helm change', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
     const old = { ...controllerImages, runtime_sha256: 'e'.repeat(64) };
     await seedState({
       controller_images: old,
@@ -106,7 +105,10 @@ describe('server up with a different controller release', () => {
     );
 
     await expect(
-      serverUp({ source }, { run, portInUse: () => Promise.resolve(false), stdinIsTty: false }),
+      serverUp(
+        { source },
+        { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
+      ),
     ).rejects.toMatchObject({ code: 'EXECUTIONS_ACTIVE' });
 
     expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);

@@ -69,11 +69,10 @@ test.each([
   { name: 'new receipt path', options: { resume: 'r.json', receipt: 'x.json' } },
   { name: 'dry run', options: { resume: 'r.json', dryRun: true } },
   { name: 'trial selection', options: { resume: 'r.json', trial: ['t1'] } },
-  { name: 'Claude plan', options: { resume: 'r.json', claudePlan: true } },
 ])('--resume refuses to combine with a $name', ({ options }) => {
   const result = executeOptionsSchema.safeParse({ evaluation: evaluationId, ...options });
   expect(result.error?.issues.map((issue) => issue.message)).toStrictEqual([
-    'Resume only the original request, without new receipt, dry-run, trial or plan flags.',
+    'Resume only the original request, without new receipt, dry-run or trial flags.',
   ]);
 });
 

@@ -80,6 +80,7 @@ export {
   modelRouteForAgent,
   modelOperationPath,
   resolveReviewAgent,
+  planReviewAgent,
 } from './platform/model/route.ts';
 export { reviewAgentsSchema } from './config/eval-agent.schema.ts';
 export {

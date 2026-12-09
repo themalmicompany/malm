@@ -70,10 +70,13 @@ const setPasswordLink = async (
   };
 };
 
+const localCliKeyName = 'Malm local CLI';
+
 /**
  * Gives the owner the supplied password only while no sign-in exists, so a rerun
  * never replaces a password the operator already holds. Every run with a password
- * also mints the organization API key the local CLI signs in with.
+ * also mints the organization API key the local CLI signs in with and revokes
+ * the earlier ones.
  */
 const setInitialPassword = async (
   { instance }: CommandContext,
@@ -94,8 +97,17 @@ const setInitialPassword = async (
   const key = await instance.createOrganizationApiKey(
     state.organization.id,
     state.user.id,
-    'Malm local CLI',
+    localCliKeyName,
   );
+  // Only the newest local CLI key stays valid, so an interrupted run leaves no unused key behind.
+  await context.adapter.deleteMany({
+    model: 'apikey',
+    where: [
+      { field: 'referenceId', value: state.organization.id },
+      { field: 'name', value: localCliKeyName },
+      { field: 'id', value: key.id, operator: 'ne' },
+    ],
+  });
   return { ...ownerOutput(state), passwordSet: created, apiKey: key.key };
 };
 

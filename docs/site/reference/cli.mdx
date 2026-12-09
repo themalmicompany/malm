@@ -28,41 +28,42 @@ These options apply to every command.
 
 ## `malm ai-providers`
 
-Manage the AI provider API keys of the local server without running malm server up
+Manage the AI provider API keys and Claude plan of the local server without running malm server up
 
 Subcommands: `malm ai-providers add`, `malm ai-providers list`, `malm ai-providers remove`.
 
 ### `malm ai-providers add`
 
-Add or replace an AI provider API key; the key is never printed
+Add or replace an AI provider API key or the Claude plan token; the value is never printed
 
 Arguments:
 
-| Argument     | Required | Description                 |
-| ------------ | -------- | --------------------------- |
-| `<provider>` | Yes      | anthropic, openai, deepseek |
+| Argument     | Required | Description                              |
+| ------------ | -------- | ---------------------------------------- |
+| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan |
 
 Options:
 
-| Option                  | Required | Description                                                                                                 | Default |
-| ----------------------- | -------- | ----------------------------------------------------------------------------------------------------------- | ------- |
-| `--from-env [variable]` | No       | Read the key from this environment variable (default: &lt;PROVIDER&gt;\_API_KEY) instead of a hidden prompt |         |
+| Option                  | Required | Description                                                                                                                                             | Default |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `--from-env [variable]` | No       | Read the key from this environment variable (default: &lt;PROVIDER&gt;\_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt |         |
+| `--model <id>`          | No       | Also serve this priced model (API key providers only); repeat for more                                                                                  | `[]`    |
 
 ### `malm ai-providers list`
 
-List each AI provider, whether it has a key and the models it serves
+List each AI provider, whether it is configured and the models it serves
 
 No arguments or options.
 
 ### `malm ai-providers remove`
 
-Remove an AI provider API key from the local server
+Remove an AI provider API key, or the Claude plan token from the server and this machine
 
 Arguments:
 
-| Argument     | Required | Description                 |
-| ------------ | -------- | --------------------------- |
-| `<provider>` | Yes      | anthropic, openai, deepseek |
+| Argument     | Required | Description                              |
+| ------------ | -------- | ---------------------------------------- |
+| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan |
 
 Options:
 
@@ -252,14 +253,13 @@ Submit one durable server execution; does not wait or run locally
 
 Options:
 
-| Option                    | Required | Description                                                                          | Default |
-| ------------------------- | -------- | ------------------------------------------------------------------------------------ | ------- |
-| `--evaluation <id>`       | Yes      | Evaluation ID                                                                        |         |
-| `--dry-run`               | No       | Preview the saved revision without creating an execution or receipt                  |         |
-| `--trial <id>`            | No       | Select this configured trial; repeat for more                                        | `[]`    |
-| `--receipt <file>`        | No       | New private submission receipt destination                                           |         |
-| `--resume <file>`         | No       | Reuse this saved request after an uncertain response                                 |         |
-| `--claude-plan [profile]` | No       | Use a connected Claude plan profile; requires a local Malm server (default: default) |         |
+| Option              | Required | Description                                                         | Default |
+| ------------------- | -------- | ------------------------------------------------------------------- | ------- |
+| `--evaluation <id>` | Yes      | Evaluation ID                                                       |         |
+| `--dry-run`         | No       | Preview the saved revision without creating an execution or receipt |         |
+| `--trial <id>`      | No       | Select this configured trial; repeat for more                       | `[]`    |
+| `--receipt <file>`  | No       | New private submission receipt destination                          |         |
+| `--resume <file>`   | No       | Reuse this saved request after an uncertain response                |         |
 
 ### `malm eval list`
 
@@ -502,7 +502,7 @@ Arguments:
 
 Sign in to the selected Malm API and choose an organization
 
-The CLI uses the server’s built-in device grant. Open the displayed URL, enter the code and approve the sign-in for one organization. With --api-key-env, it reads an organization API key from that environment variable instead. A server without built-in login refuses the browser flow; use an API key. The CLI saves the verified organization and the sign-in in the operating system credential store, and renews a browser sign-in by itself.
+The CLI uses the server’s built-in device grant. Open the displayed URL, enter the code and approve the sign-in for one organization. With --api-key-env, it reads an organization API key from that environment variable instead. A server without built-in login refuses the browser flow; use an API key. The CLI saves the verified organization and the sign-in in the operating system credential store, and renews a browser sign-in by itself. On the local server, login only checks the API key file malm server up saved; with --api-key-env and --api-origin it replaces that file.
 
 Options:
 
@@ -514,7 +514,7 @@ Options:
 
 Revoke the selected sign-in and remove it from this machine
 
-A built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked. A saved API key is only removed from this machine; revoke it on the server with malm api-keys delete.
+A built-in sign-in is revoked with the server before the local profile is removed. If the server cannot be reached, the local profile is removed anyway and the result says the server session was not revoked. A saved API key is only removed from this machine; revoke it on the server with malm api-keys delete. On the local server, logout deletes the API key file; malm server up saves a new one.
 
 No arguments or options.
 
@@ -551,54 +551,6 @@ Options:
 | Option           | Required | Description                                       | Default |
 | ---------------- | -------- | ------------------------------------------------- | ------- |
 | `--version <id>` | No       | Read a retained price version from a usage record |         |
-
-## `malm plan`
-
-Manage a Claude plan connection on this machine; separate from Malm account sign-in
-
-Subcommands: `malm plan connect`, `malm plan disconnect`, `malm plan status`.
-
-### `malm plan connect`
-
-Save a Claude container token for evaluations against a local Malm server
-
-Arguments:
-
-| Argument  | Required | Description |
-| --------- | -------- | ----------- |
-| `<agent>` | Yes      |             |
-
-Options:
-
-| Option              | Required | Description                                                                                                                    | Default |
-| ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| `--container-token` | Yes      | Run claude setup-token and save its pasted token, or save CLAUDE_CODE_OAUTH_TOKEN, for evaluations against a local Malm server |         |
-
-### `malm plan disconnect`
-
-Log out of a plan and delete its Malm-owned agent directory
-
-Arguments:
-
-| Argument  | Required | Description |
-| --------- | -------- | ----------- |
-| `<agent>` | Yes      |             |
-
-Options:
-
-| Option  | Required | Description                  | Default |
-| ------- | -------- | ---------------------------- | ------- |
-| `--yes` | No       | Skip the confirmation prompt |         |
-
-### `malm plan status`
-
-Report a local plan state without printing credential values
-
-Arguments:
-
-| Argument  | Required | Description |
-| --------- | -------- | ----------- |
-| `<agent>` | Yes      |             |
 
 ## `malm server`
 
@@ -644,7 +596,6 @@ Options:
 | ---------------------- | -------- | ------------------------------------------------------------------------------------ | ------- |
 | `--source <directory>` | No       | Malm source checkout with the chart (default: nearest parent containing charts/malm) |         |
 | `--yes`                | No       | Skip the confirmation prompt                                                         |         |
-| `--claude-plan`        | No       | Reinstall the trial controller for Claude plan runs without a provider key           |         |
 
 ### `malm server status`
 
@@ -663,11 +614,12 @@ Options:
 | `--source <directory>` | No       | Malm source checkout to build (default: nearest parent containing charts/malm) |          |
 | `--port <port>`        | No       | Loopback port for the API                                                      | `"3100"` |
 | `--runtime <runtime>`  | No       | Local runtime (k3d)                                                            |          |
-| `--claude-plan`        | No       | Install the trial controller for Claude plan runs without a provider key       |          |
 
 ## `malm status`
 
-Inspect local Skills, configuration and last synchronization; no server checks
+Inspect local Skills, configuration, last synchronization, sign-in and the Node.js runtime
+
+The sign-in check asks the selected server who this CLI is; nothing else is checked on the server.
 
 Options:
 

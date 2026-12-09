@@ -37,6 +37,12 @@ vi.mock('node:fs/promises', async () => {
 vi.mock('../actions/ownership.ts', async () =>
   (await import('./main-host.fixture.ts')).ownershipDouble(),
 );
+vi.mock('../actions/preparation.ts', async () =>
+  (await import('./main-host.fixture.ts')).preparationDouble(),
+);
+vi.mock('../actions/preparation-reuse.ts', async () =>
+  (await import('./main-host.fixture.ts')).reuseDouble(),
+);
 vi.mock('../release.ts', async () => ({
   pinnedControllerRuntime: (await import('./main-host.fixture.ts')).host.pinnedRuntime,
 }));
@@ -83,7 +89,7 @@ const terminal = async (launched: { code: number | null; stdout: string; stderr:
     action,
     signal: new AbortController().signal,
   });
-  return controllerPreparationStopSchema.parse(host.fail.mock.calls[0]?.[2]);
+  return controllerPreparationStopSchema.parse(host.fail.mock.calls[0]?.[2]?.stopped);
 };
 
 test('empty stdout still closes the deleted pod with a terminal failure', async () => {
@@ -146,7 +152,7 @@ test('a thrown pod preparation keeps its exec exit and stderr in one diagnostic'
   });
 
   expect(host.fail).toHaveBeenCalledTimes(1);
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual({
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual({
     protocol: 'controller_preparation_stop_v1',
     scope,
     host: podHost,
@@ -260,19 +266,21 @@ test('a prepared pod image is published and committed against its pod stop proof
   expect(host.recoverPod).toHaveBeenCalledTimes(2);
   expect(host.fail).not.toHaveBeenCalled();
   expect(host.commit).toHaveBeenCalledTimes(1);
-  expect(host.commit.mock.calls[0]?.[2]).toMatchObject({
+  const committed = host.commit.mock.calls[0]?.[2];
+  expect.assert(committed);
+  expect(committed.image).toMatchObject({
     protocol: 'controller_prepared_image_v1',
     artifact_sha256: artifact,
     preparation: { candidate, image_export: exported, stopped },
     registry: published,
   });
-  expect(host.commit.mock.calls[0]?.[3]).toStrictEqual({
+  expect(committed.stopped).toStrictEqual({
     protocol: 'controller_preparation_stop_v1',
     scope,
     host: podHost,
     preparation: stopped,
   });
-  expect(host.commit.mock.calls[0]?.[4]).toStrictEqual({
+  expect(committed.expected).toStrictEqual({
     preparation_pod_namespace: namespace,
     preparation_pod_mode: true,
     preparation_exit_code: 0,
@@ -321,7 +329,7 @@ test('a rejected archive validation never writes the publish marker, publishes o
   );
   expect(host.commit).not.toHaveBeenCalled();
   expect(host.fail).toHaveBeenCalledTimes(1);
-  expect(host.fail.mock.calls[0]?.[2]).toMatchObject({
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toMatchObject({
     preparation: { refusal_code: 'PREPARATION_POD_FAILED' },
   });
 });
@@ -342,7 +350,7 @@ test('a coded builder refusal reaches the user with its code and reason, an unco
     signal: new AbortController().signal,
   });
 
-  expect(host.fail.mock.calls[0]?.[4]).toStrictEqual({
+  expect(host.fail.mock.calls[0]?.[2]?.cause).toStrictEqual({
     code: 'PREPARATION_INTERFACE_UNSUPPORTED',
     message: 'Plugin evals cannot run here yet.',
     next: 'Switch the eval to a CLI interface (published package or uploaded Linux executable), a stdio MCP server from a published package, a plugin from an npm package, or a remote HTTP MCP server, then run eval setup again.',
@@ -361,7 +369,7 @@ test('a coded builder refusal reaches the user with its code and reason, an unco
     signal: new AbortController().signal,
   });
 
-  expect(host.fail.mock.calls[0]?.[4]).toMatchObject({
+  expect(host.fail.mock.calls[0]?.[2]?.cause).toMatchObject({
     code: 'PREPARATION_POD_FAILED',
     message: 'Preparation failed before any trial could start.',
   });
@@ -427,7 +435,7 @@ test('a non-zero coordinator exit is failed even when it reports a prepared imag
 
   expect(host.commit).not.toHaveBeenCalled();
   expect(host.fail).toHaveBeenCalledTimes(1);
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual({
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual({
     protocol: 'controller_preparation_stop_v1',
     scope,
     host: podHost,

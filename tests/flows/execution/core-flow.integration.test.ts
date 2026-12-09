@@ -206,7 +206,10 @@ test.skipIf(!dbUrl).each([
         execution_id: execution,
         request_id: receipt.request.request_id,
       });
-      await prepareCoreFlowExecution(controller, preparation, config, reference.sha256);
+      await prepareCoreFlowExecution(controller, preparation, {
+        config,
+        inputSha: reference.sha256,
+      });
 
       const attempts = await pendingControllerAttempts(controller, controllerId, execution);
       expect(attempts).toHaveLength(1);
