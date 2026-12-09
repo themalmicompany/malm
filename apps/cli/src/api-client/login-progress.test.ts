@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CliError } from '../errors.ts';
 import { createCli } from '../cli.ts';
@@ -30,7 +33,11 @@ const issued = {
 
 let stdout: string[];
 let stderr: string[];
-beforeEach(() => {
+let home: string;
+beforeEach(async () => {
+  // Login reads the local server record and takes its profile lock under MALM_HOME.
+  home = await mkdtemp(join(tmpdir(), 'malm-login-progress-'));
+  vi.stubEnv('MALM_HOME', home);
   vi.useFakeTimers();
   vi.stubGlobal('MALM_CLI_VERSION', 'fixture');
   vi.stubEnv('MALM_API_KEY', undefined);
@@ -46,28 +53,37 @@ beforeEach(() => {
   });
   boundary.identity.mockResolvedValue(userIdentity);
 });
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  await rm(home, { recursive: true, force: true });
 });
 
-/** A device endpoint that shows its code, then answers after `afterMs` of polling. */
+/**
+ * A device endpoint that shows its code, then answers after `afterMs` of polling.
+ * Resolves once the code is shown, so the clock only moves while login waits.
+ */
 const devicePolling = (afterMs: number, outcome: () => unknown) =>
-  boundary.builtIn.mockImplementation(
-    async (_origin: string, showCode: (url: string, code: string) => void) => {
-      showCode('https://built-in.invalid/device', 'ABCD-EFGH');
-      await new Promise((resolve) => setTimeout(resolve, afterMs));
-      return outcome();
-    },
-  );
+  new Promise<void>((shown) => {
+    boundary.builtIn.mockImplementation(
+      async (_origin: string, showCode: (url: string, code: string) => void) => {
+        showCode('https://built-in.invalid/device', 'ABCD-EFGH');
+        shown();
+        await new Promise((resolve) => setTimeout(resolve, afterMs));
+        return outcome();
+      },
+    );
+  });
 const login = () =>
   createCli('/unused-package-root').parseAsync([...builtInArgv.slice(1), 'login'], {
     from: 'user',
   });
 
 test('login says what it waits for, then reports the approval, and stdout stays one result', async () => {
-  devicePolling(70_000, () => issued);
+  const shown = devicePolling(70_000, () => issued);
   const running = login();
+  await shown;
   await vi.advanceTimersByTimeAsync(70_000);
   await running;
   expect(stderr).toStrictEqual([
@@ -86,7 +102,7 @@ test('login says what it waits for, then reports the approval, and stdout stays 
 });
 
 test('an expired code ends the wait with the command to start again', async () => {
-  devicePolling(40_000, () => {
+  const shown = devicePolling(40_000, () => {
     throw new CliError({
       code: 'DEVICE_CODE_EXPIRED',
       message: 'The login code expired. Run malm login again.',
@@ -94,6 +110,7 @@ test('an expired code ends the wait with the command to start again', async () =
     });
   });
   const running = login().catch((error: unknown) => error);
+  await shown;
   await vi.advanceTimersByTimeAsync(40_000);
   expect(await running).toMatchObject({
     code: 'DEVICE_CODE_EXPIRED',

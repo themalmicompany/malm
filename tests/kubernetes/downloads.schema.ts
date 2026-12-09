@@ -76,7 +76,9 @@ export const cliSavedSubmissionResultSchema = z
     execution: z.looseObject({ request_id: z.string(), action: z.literal('rerun') }),
     receipt_path: z.string(),
     resumed: z.boolean(),
-    next_action: z.object({ argv: z.array(z.string()), cwd: z.string() }).strict(),
+    next_action: z
+      .object({ argv: z.array(z.string()), cwd: z.string(), actor: z.literal('agent') })
+      .strict(),
   })
   .strict();
 export const readRetryAfterSchema = z.coerce.number().int().min(1).max(5);

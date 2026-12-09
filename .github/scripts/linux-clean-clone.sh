@@ -95,6 +95,7 @@ redact() {
       -e 's#(token=)[^&[:space:]"'"'"']+#\1<redacted>#g' \
       -e 's#(Bearer )[A-Za-z0-9._~+/=-]+#\1<redacted>#g' \
       -e 's#("password":")[^"]*#\1<redacted>#g' \
+      -e 's#(Admin password: ).*#\1<redacted>#' \
       -e 's#(sk-[A-Za-z0-9_-]{8,})#<redacted>#g')"
     printf '%s\n' "$line"
   done

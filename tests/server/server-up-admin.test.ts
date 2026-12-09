@@ -1,6 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { printAdminPassword } from '../../apps/cli/src/server/commands.ts';
+import { printResult } from '../../apps/cli/src/presentation.ts';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { loadAccount } from '../../apps/cli/src/api-client/account.ts';
 import { fixtureAdminApiKey, localApi } from '../../apps/cli/src/server/registry.fixture.ts';
@@ -171,16 +172,63 @@ describe('server up admin', () => {
     ]);
   });
 
-  test('shows the password on stderr in human mode only, never on stdout or in a json run', () => {
+  test('shows the password once on stderr in every mode and keeps it out of the --json result', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    const admin = { email: 'admin@malm.local', password: 'p4ssw0rd-example' };
-    printAdminPassword('json', admin);
-    printAdminPassword('human', null);
-    expect(stderr).not.toHaveBeenCalled();
-    printAdminPassword('human', admin);
-    expect(stderr.mock.calls.join('')).toContain('Admin password: p4ssw0rd-example');
-    expect(stdout).not.toHaveBeenCalled();
+    const password = 'p4ssw0rd-example';
+    const shown = printAdminPassword({
+      origin: 'http://127.0.0.1:3100',
+      admin: { email: 'admin@malm.local', password },
+    });
+    printResult(shown, 'json', { title: 'Local Malm server is running' });
+    expect(stderr.mock.calls.join('')).toContain(`Admin password: ${password}`);
+    const printed = stdout.mock.calls.join('');
+    expect(printed).not.toContain(password);
+    expect(shown).toStrictEqual({
+      origin: 'http://127.0.0.1:3100',
+      admin: { email: 'admin@malm.local' },
+    });
+  });
+
+  test('a cluster deleted outside Malm is rebuilt by up, which saves a new key and shows the new password', async () => {
+    const { port } = await localApi(fixtureAdminApiKey);
+    await seedApiKey();
+    await seedState({
+      port,
+      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+    });
+    const { calls, run } = runner(defaultRespond);
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    expect(calls.some((argv) => argv.includes('cluster') && argv.includes('create'))).toBe(true);
+    expect(calls.filter(isAdminExec)).toHaveLength(1);
+    expect(result.admin?.email).toBe('admin@malm.local');
+    expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
+    expect((await stat(serverApiKeyPath())).mode & 0o777).toBe(0o600);
+  });
+
+  test('an inactive local organization is resumed by up, which saves a new key', async () => {
+    const { port } = await localApi(fixtureAdminApiKey, 403, 'ORG_SUSPENDED');
+    await seedApiKey();
+    await seedState({
+      port,
+      admin: { email: 'admin@malm.local', name: 'Malm Admin', org: 'Malm 1a2b3c' },
+    });
+    const { calls, run } = runner(defaultRespond);
+    const result = await serverUp({ source }, { run, portInUse: () => Promise.resolve(false) });
+    const resume = calls.filter((argv) => argv.includes('deploy/malm-report-publisher'));
+    expect(resume).toHaveLength(1);
+    expect(resume[0]?.slice(resume[0].indexOf('--'))).toStrictEqual([
+      '--',
+      'env',
+      'ORG_ID=3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+      'ORGANIZATION_ACTION=resume',
+      'sh',
+      '-c',
+      'POLICY_DATABASE_URL="$DISPATCH_DATABASE_URL" exec node dist/auth/lifecycle/main.js',
+    ]);
+    expect(result.next).toStrictEqual([]);
+    expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
+    expect(JSON.stringify(calls)).not.toContain(fixtureAdminApiKey);
   });
 
   test('reports a missing built-in admin entry with a stable code', async () => {

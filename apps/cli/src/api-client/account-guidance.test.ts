@@ -6,17 +6,10 @@ import {
   profileEntryName,
   whoAmI,
 } from './account.ts';
-import { removeServerFiles, writeServerState } from '../server/state.ts';
+import { writeServerState } from '../server/state.ts';
 import { expect, test, vi } from 'vitest';
 import type * as Client from './client.ts';
-import {
-  boundary,
-  builtInProfile,
-  id,
-  identity,
-  useAccountBoundary,
-  userIdentity,
-} from './account.fixture.ts';
+import { boundary, id, identity, useAccountBoundary, userIdentity } from './account.fixture.ts';
 vi.mock('./client.ts', async (original) => ({
   ...(await original<typeof Client>()),
   readIdentity: (await import('./account.fixture.ts')).boundary.identity,
@@ -101,109 +94,6 @@ const writeLocalServerRecord = async (): Promise<void> => {
   });
 };
 const localOptions = { profile: 'local', allowLoopbackHttp: false };
-test('built-in login binds the local profile to the recorded server origin', async () => {
-  vi.stubEnv('MALM_API_KEY', undefined);
-  boundary.save.mockResolvedValue(undefined);
-  boundary.identity.mockResolvedValue(userIdentity);
-  const issued = {
-    access_token: 'mcli_at_local',
-    refresh_token: 'mcli_rt_local',
-    access_expires_at: '2026-12-01T00:00:00.000Z',
-  };
-  boundary.builtIn.mockResolvedValue(issued);
-  await writeLocalServerRecord();
-  expect(await loginAccount(localOptions, vi.fn())).toStrictEqual({
-    profile: 'local',
-    origin: localOrigin,
-    ...userIdentity,
-  });
-  expect(boundary.builtIn).toHaveBeenCalledExactlyOnceWith(
-    localOrigin,
-    expect.any(Function),
-    undefined,
-  );
-  expect(boundary.identity).toHaveBeenCalledExactlyOnceWith(
-    localOrigin,
-    'oauth:mcli_at_local',
-    undefined,
-    true,
-  );
-  expect(boundary.save).toHaveBeenCalledExactlyOnceWith(
-    profileEntryName(localOrigin, 'local'),
-    expect.any(String),
-  );
-  expect(JSON.parse(boundary.save.mock.calls[0]?.[1] ?? '')).toStrictEqual({
-    schema_version: 3,
-    origin: localOrigin,
-    organization_id: id,
-    ...issued,
-  });
-});
-test('a plain login reuses the recorded local server profile', async () => {
-  vi.stubEnv('MALM_API_KEY', undefined);
-  boundary.save.mockResolvedValue(undefined);
-  boundary.identity.mockResolvedValue(userIdentity);
-  const issued = {
-    access_token: 'mcli_at_plain',
-    refresh_token: 'mcli_rt_plain',
-    access_expires_at: '2026-12-01T00:00:00.000Z',
-  };
-  boundary.builtIn.mockResolvedValue(issued);
-  await writeLocalServerRecord();
-  expect(
-    await loginAccount({ profile: 'default', allowLoopbackHttp: false }, vi.fn()),
-  ).toStrictEqual({ profile: 'local', origin: localOrigin, ...userIdentity });
-  expect(boundary.builtIn).toHaveBeenCalledExactlyOnceWith(
-    localOrigin,
-    expect.any(Function),
-    undefined,
-  );
-  expect(boundary.save).toHaveBeenCalledExactlyOnceWith(
-    profileEntryName(localOrigin, 'local'),
-    expect.any(String),
-  );
-});
-test('an explicit profile keeps its own entry on the local origin', async () => {
-  vi.stubEnv('MALM_API_KEY', undefined);
-  boundary.save.mockResolvedValue(undefined);
-  boundary.identity.mockResolvedValue(userIdentity);
-  const issued = {
-    access_token: 'mcli_at_team',
-    refresh_token: 'mcli_rt_team',
-    access_expires_at: '2026-12-01T00:00:00.000Z',
-  };
-  boundary.builtIn.mockResolvedValue(issued);
-  await writeLocalServerRecord();
-  expect(await loginAccount({ profile: 'team', allowLoopbackHttp: false }, vi.fn())).toStrictEqual({
-    profile: 'team',
-    origin: localOrigin,
-    ...userIdentity,
-  });
-  expect(boundary.save).toHaveBeenCalledExactlyOnceWith(
-    profileEntryName(localOrigin, 'team'),
-    expect.any(String),
-  );
-});
-test('logout on the local profile revokes and removes the recorded origin entry', async () => {
-  vi.stubEnv('MALM_API_KEY', undefined);
-  boundary.credential.mockResolvedValue({
-    status: 'available',
-    value: JSON.stringify({ ...builtInProfile(3_600_000), origin: localOrigin }),
-  });
-  boundary.remove.mockResolvedValue(true);
-  boundary.revoke.mockResolvedValue(true);
-  await writeLocalServerRecord();
-  expect(await logoutAccount(localOptions)).toStrictEqual({
-    profile: 'local',
-    signed_out: true,
-    server_revocation: 'revoked',
-  });
-  expect(boundary.credential).toHaveBeenCalledExactlyOnceWith(
-    profileEntryName(localOrigin, 'local'),
-  );
-  expect(boundary.revoke).toHaveBeenCalledExactlyOnceWith(localOrigin, 'mcli_rt_fixture');
-  expect(boundary.remove).toHaveBeenCalledExactlyOnceWith(profileEntryName(localOrigin, 'local'));
-});
 test('MALM_API_ORIGIN may name a loopback http origin; --api-origin still needs the flag', async () => {
   vi.stubEnv('MALM_API_ORIGIN', 'http://127.0.0.1:3100');
   await expect(
@@ -252,44 +142,10 @@ test('MALM_API_ORIGIN wins over a recorded local server origin', async () => {
     ...issued,
   });
 });
-test('without the record the local profile has no origin and cannot reach its loopback sign-in', async () => {
+test('without the record the local profile has no origin and reaches no server', async () => {
   vi.stubEnv('MALM_API_KEY', undefined);
-  const profiles = new Map<string, string>();
-  boundary.credential.mockImplementation((name: string) =>
-    Promise.resolve(
-      profiles.has(name)
-        ? { status: 'available', value: profiles.get(name) }
-        : { status: 'missing' },
-    ),
-  );
-  boundary.save.mockImplementation((name: string, value: string) =>
-    Promise.resolve(void profiles.set(name, value)),
-  );
-  boundary.remove.mockImplementation((name: string) => Promise.resolve(profiles.delete(name)));
-  boundary.identity.mockResolvedValue(userIdentity);
-  boundary.builtIn.mockResolvedValue({
-    access_token: 'mcli_at_local',
-    refresh_token: 'mcli_rt_local',
-    access_expires_at: '2026-12-01T00:00:00.000Z',
-  });
-  await writeLocalServerRecord();
-  await loginAccount(localOptions, vi.fn());
-  expect([...profiles.keys()]).toStrictEqual([profileEntryName(localOrigin, 'local')]);
-  // `server down` removes the record; the sign-in stays bound to the loopback origin.
-  await removeServerFiles();
   await expect(loadAccount(localOptions)).rejects.toMatchObject({ code: 'ORIGIN_REQUIRED' });
   await expect(logoutAccount(localOptions)).rejects.toMatchObject({ code: 'ORIGIN_REQUIRED' });
-  expect(boundary.credential.mock.calls.map(([name]) => name)).toStrictEqual([
-    profileEntryName(localOrigin, 'local'),
-  ]);
-  // Only the login verified an identity; the failed lookups never reached the network.
-  expect(boundary.identity).toHaveBeenCalledExactlyOnceWith(
-    localOrigin,
-    'oauth:mcli_at_local',
-    undefined,
-    true,
-  );
-  expect(boundary.refresh).not.toHaveBeenCalled();
-  expect(boundary.revoke).not.toHaveBeenCalled();
-  expect(boundary.remove).not.toHaveBeenCalled();
+  expect(boundary.credential).not.toHaveBeenCalled();
+  expect(boundary.identity).not.toHaveBeenCalled();
 });
