@@ -3,7 +3,7 @@ import { refuseActiveExecutionsOnReleaseChange } from '../../active-executions.t
 import { trackBuild } from '../../build-progress.ts';
 import { buildAndPushControllerImages } from '../../controller-images.ts';
 import { pullControllerImages } from '../../release-images.ts';
-import { k3sImage } from '../../images.ts';
+import { k3sImage, pushToolImage } from '../../images.ts';
 import {
   buildModelGatewayConfig,
   hasProviderKey,
@@ -22,7 +22,11 @@ import { kubectlContainer } from '../tools.ts';
 import type { InstallContext, TrialApparmor } from './context.ts';
 
 type ControllerImages = Awaited<ReturnType<typeof pullControllerImages>>;
-type BuildRequest = { tag: string | undefined; sealRuntime: boolean };
+type BuildRequest = {
+  tag: string | undefined;
+  sealRuntime: boolean;
+  prefetched?: Promise<string> | undefined;
+};
 
 // `server up` reads no provider key. A cluster whose trial controller is already
 // enabled keeps it: the empty config merges with the stored gateway routes, so the
@@ -102,15 +106,34 @@ export const provisionCluster = async (
   return { record, apparmor };
 };
 
+/**
+ * Start the downloads that need no registry while the cluster is created: the API
+ * image and the copy tool. A failure surfaces when the build phase awaits the pull.
+ */
+export const startReleasePull = (context: InstallContext): Promise<string> | undefined => {
+  const { released, run, step, dependencies } = context;
+  if (!released || dependencies.imageTag !== undefined) {
+    return undefined;
+  }
+  step('Pull: malm-api…');
+  // Best effort: a failed tool pull is retried, and reported, by the first copy.
+  const tool = run(['docker', 'pull', '--quiet', pushToolImage]).catch(() => undefined);
+  const pulled = Promise.all([pullApiImage(run, released.api), tool]).then(([tag]) => tag);
+  pulled.catch(() => undefined);
+  return pulled;
+};
+
 const pullReleaseImages = async (
   { run, step }: InstallContext,
   released: NonNullable<InstallContext['released']>,
-  { tag, sealRuntime }: BuildRequest,
+  { tag, sealRuntime, prefetched }: BuildRequest,
 ) => {
   let resolved = tag;
   if (resolved === undefined) {
-    step('Pull: malm-api…');
-    resolved = await pullApiImage(run, released.api);
+    if (!prefetched) {
+      step('Pull: malm-api…');
+    }
+    resolved = await (prefetched ?? pullApiImage(run, released.api));
   }
   const images = await pullControllerImages({ run, images: released, network, sealRuntime, step });
   return { tag: resolved, images };
@@ -149,9 +172,13 @@ const refuseActiveExecutions = async (context: InstallContext, images: Controlle
 /** Build or pull what is missing, then record the tag and digests once everything is published. */
 export const publishImages = async (
   context: InstallContext,
-  state: { record: ServerState; sealRuntime: boolean },
+  state: {
+    record: ServerState;
+    sealRuntime: boolean;
+    prefetched?: Promise<string> | undefined;
+  },
 ): Promise<{ tag: string; record: ServerState }> => {
-  const { record, sealRuntime } = state;
+  const { record, sealRuntime, prefetched } = state;
   const tag = context.dependencies.imageTag;
   if (
     tag !== undefined &&
@@ -160,7 +187,7 @@ export const publishImages = async (
     return { tag, record };
   }
   context.progress('build');
-  const request = { tag, sealRuntime };
+  const request = { tag, sealRuntime, prefetched };
   const built = context.released
     ? await pullReleaseImages(context, context.released, request)
     : await buildLocalImages(context, request);

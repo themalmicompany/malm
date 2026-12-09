@@ -87,14 +87,80 @@ const releaseImageBytes = async (run: Run, source: string): Promise<number | und
   }
 };
 
+/** Unknown as soon as one image's size is unknown, so a partial total is never shown. */
+const addBytes = (total: number | undefined, size: number | undefined): number | undefined =>
+  total === undefined || size === undefined ? undefined : total + size;
+
 const megabytes = (bytes: number): string =>
   `${Math.round(bytes / 1e6).toLocaleString('en-US')} MB`;
+
+const copyLimit = 3;
+
+/**
+ * Run the jobs at most `limit` at a time, starting them in order. After a failure
+ * nothing new starts and the running jobs finish; the failure of the earliest job
+ * is thrown, so each image's own error code and details reach the caller.
+ */
+const runLimited = async <T>(
+  jobs: ReadonlyArray<() => Promise<T>>,
+  limit: number,
+): Promise<T[]> => {
+  const results: T[] = [];
+  const failures = new Map<number, unknown>();
+  const queue = jobs.entries();
+  const worker = async (): Promise<void> => {
+    for (const [index, start] of queue) {
+      try {
+        results[index] = await start();
+      } catch (error) {
+        failures.set(index, error);
+      }
+      if (failures.size > 0) {
+        return;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+  if (failures.size > 0) {
+    throw failures.get(Math.min(...failures.keys()));
+  }
+  return results;
+};
+
+type ImageCopy = { name: string; source: string; repository: string };
+
+/** The reviewer image that goes first, and every other image in copy order. */
+const copyPlan = (images: PlatformImages, sealRuntime: boolean) => {
+  const runtime = (sealRuntime ? images.runtime_images : []).map((image) => ({
+    kind: image.kind,
+    copy: {
+      name: `${image.kind} runtime`,
+      source: image.reference,
+      repository: `malm/runtime/${image.digest.slice(7)}`,
+    },
+  }));
+  const lead = runtime.find(({ kind }) => kind === 'reviewer')?.copy;
+  const rest: ImageCopy[] = [
+    ...runtime.map(({ copy }) => copy).filter((copy) => copy !== lead),
+    { name: 'malm-controller', source: images.controller, repository: controllerImageRepository },
+    { name: 'malm-compute', source: images.compute, repository: computeImageRepository },
+    {
+      name: 'malm-preparation-builder',
+      source: images.builder,
+      repository: preparationBuilderRepository,
+    },
+  ];
+  return { lead, rest };
+};
 
 /**
  * The pull counterpart of `buildAndPushControllerImages`: copy the release's
  * controller, compute, builder and (when sealing) runtime images into the local
  * registry and return the same record. Runtime images sit at
  * `malm/runtime/<hex>@<digest>`, where the sealed catalog and the controller look them up.
+ * One reviewer image goes first and alone: the reviewers share about 260 MB of
+ * base layers, so the others then find them in the registry. The rest copy
+ * `copyLimit` at a time.
  */
 export const pullControllerImages = async (options: {
   run: Run;
@@ -104,29 +170,43 @@ export const pullControllerImages = async (options: {
   step: (text: string) => void;
 }): Promise<ControllerImages> => {
   const { run, images, network, step } = options;
-  const runtime = options.sealRuntime ? images.runtime_images : [];
-  const total = runtime.length + 3;
+  const { lead, rest } = copyPlan(images, options.sealRuntime === true);
+  const running = new Set<string>();
+  const total = rest.length + (lead ? 1 : 0);
   let done = 0;
   let bytes: number | undefined = 0;
-  const copy = async (name: string, source: string, repository: string): Promise<string> => {
-    step(
-      `Pull: ${name}… (${String(done)}/${String(total)} images${bytes ? `, ${megabytes(bytes)} done` : ''})`,
-    );
-    const [reference, size] = await Promise.all([
-      copyReleaseImage(run, { network, source, repository, name }),
-      releaseImageBytes(run, source),
-    ]);
-    done += 1;
-    bytes = size === undefined || bytes === undefined ? undefined : bytes + size;
-    return reference;
+  const report = (): void => {
+    const size = bytes ? `, ${megabytes(bytes)} done` : '';
+    step(`Pull: ${[...running].join(', ')}… (${String(done)}/${String(total)} images${size})`);
   };
-  for (const image of runtime) {
-    await copy(`${image.kind} runtime`, image.reference, `malm/runtime/${image.digest.slice(7)}`);
+  const job = (image: ImageCopy) => async (): Promise<string> => {
+    running.add(image.name);
+    report();
+    try {
+      const [reference, size] = await Promise.all([
+        copyReleaseImage(run, { network, ...image }),
+        releaseImageBytes(run, image.source),
+      ]);
+      done += 1;
+      bytes = addBytes(bytes, size);
+      running.delete(image.name);
+      if (running.size > 0) {
+        report();
+      }
+      return reference;
+    } finally {
+      running.delete(image.name);
+    }
+  };
+  if (lead) {
+    await runLimited([job(lead)], 1);
   }
+  const copied = await runLimited(rest.map(job), copyLimit);
+  const [controller = '', compute = '', builder = ''] = copied.slice(-3);
   return {
-    controller: await copy('malm-controller', images.controller, controllerImageRepository),
-    compute: await copy('malm-compute', images.compute, computeImageRepository),
-    builder: await copy('malm-preparation-builder', images.builder, preparationBuilderRepository),
+    controller,
+    compute,
+    builder,
     runtime_sha256: images.runtime_sha256,
     ...(options.sealRuntime ? { runtime_catalog_sha256: images.runtime_catalog_sha256 } : {}),
   };

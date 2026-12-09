@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { pullControllerImages } from './release-images.ts';
-import { pushToolImage } from './images.ts';
+import { k3dImage, pushToolImage } from './images.ts';
 import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';
 import type { ServerImages } from './server-images.schema.ts';
@@ -135,6 +135,23 @@ describe('server up with a bundled release manifest', () => {
     });
   });
 
+  test('starts the API image and copy tool downloads before the cluster is created', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { calls, run } = runner({ engine: 'linux/aarch64' });
+    await up({ run, packageRoot });
+
+    const arm = manifest.platforms['linux/arm64'];
+    const first = (match: (argv: string[]) => boolean) => calls.findIndex(match);
+    const apiPull = first((argv) => argv.join(' ') === `docker pull --quiet ${arm.api}`);
+    const toolPull = first((argv) => argv.join(' ') === `docker pull --quiet ${pushToolImage}`);
+    const clusterCreate = first(
+      (argv) => argv.includes(k3dImage) && argv.includes('cluster') && argv.includes('create'),
+    );
+    expect(apiPull).toBeGreaterThanOrEqual(0);
+    expect(toolPull).toBeGreaterThanOrEqual(0);
+    expect(clusterCreate).toBeGreaterThan(Math.max(apiPull, toolPull));
+  });
+
   test('uses the bundled chart and AppArmor files when no source is given', async () => {
     await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
     await mkdir(join(packageRoot, 'charts/malm'), { recursive: true });
@@ -209,14 +226,15 @@ describe('pullControllerImages', () => {
       sealRuntime: true,
       step: () => undefined,
     });
+    // The reviewer goes first, so the agent runtime follows it.
     expect(copies(calls).slice(0, 2)).toStrictEqual([
-      [
-        `docker://${arm.runtime_images[0]?.reference ?? ''}`,
-        `docker://k3d-malm-registry:5000/malm/runtime/${hex('4')}:sha-${hex('4').slice(0, 12)}`,
-      ],
       [
         `docker://${arm.runtime_images[1]?.reference ?? ''}`,
         `docker://k3d-malm-registry:5000/malm/runtime/${hex('5')}:sha-${hex('5').slice(0, 12)}`,
+      ],
+      [
+        `docker://${arm.runtime_images[0]?.reference ?? ''}`,
+        `docker://k3d-malm-registry:5000/malm/runtime/${hex('4')}:sha-${hex('4').slice(0, 12)}`,
       ],
     ]);
     expect(images).toStrictEqual({
@@ -260,8 +278,76 @@ describe('pull progress', () => {
     });
     expect(steps).toStrictEqual([
       'Pull: malm-controller… (0/3 images)',
-      'Pull: malm-compute… (1/3 images, 500 MB done)',
+      'Pull: malm-controller, malm-compute… (0/3 images)',
+      'Pull: malm-controller, malm-compute, malm-preparation-builder… (0/3 images)',
+      'Pull: malm-compute, malm-preparation-builder… (1/3 images, 500 MB done)',
       'Pull: malm-preparation-builder… (2/3 images, 1,000 MB done)',
+    ]);
+  });
+});
+
+describe('parallel copies', () => {
+  const arm = manifest.platforms['linux/arm64'];
+  /** A runner whose copies take a moment, recording when each starts and ends. */
+  const timedRun = (fail: (source: string) => boolean = () => false) => {
+    const events: string[] = [];
+    let inFlight = 0;
+    let peak = 0;
+    const run = async (argv: string[]) => {
+      if (!argv.includes('copy')) {
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      const origin = argv.find((argument) => argument.startsWith('docker://ghcr.io/')) ?? '';
+      const source = origin.slice('docker://'.length);
+      events.push(`start ${source.slice(-4)}`);
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      events.push(`end ${source.slice(-4)}`);
+      return fail(source)
+        ? { code: 1, stdout: '', stderr: 'boom' }
+        : { code: 0, stdout: `${source.slice(source.indexOf('@') + 1)}\n`, stderr: '' };
+    };
+    return { events, run, peak: () => peak };
+  };
+  const pull = (run: Parameters<typeof pullControllerImages>[0]['run']) =>
+    pullControllerImages({
+      run,
+      images: arm,
+      network: 'k3d-malm',
+      sealRuntime: true,
+      step: () => undefined,
+    });
+
+  test('runs at most three copies at a time and starts with one reviewer image alone', async () => {
+    const timed = timedRun();
+    await pull(timed.run);
+    expect(timed.peak()).toBe(3);
+    expect(timed.events.slice(0, 2)).toStrictEqual([
+      `start ${hex('5').slice(-4)}`,
+      `end ${hex('5').slice(-4)}`,
+    ]);
+    expect(timed.events.filter((event) => event.startsWith('start '))).toHaveLength(5);
+  });
+
+  test('a failed copy keeps its own error code and image and starts nothing new', async () => {
+    const timed = timedRun((source) => source.endsWith(hex('3')));
+    await expect(pull(timed.run)).rejects.toMatchObject({
+      code: 'SERVER_IMAGE_PULL_FAILED',
+      details: { image: 'malm-preparation-builder', stage: 'copy', stderr: 'boom' },
+    });
+  });
+
+  test('a failed reviewer copy stops the rest before they start', async () => {
+    const timed = timedRun((source) => source.endsWith(hex('5')));
+    await expect(pull(timed.run)).rejects.toMatchObject({
+      code: 'SERVER_IMAGE_PULL_FAILED',
+      details: { image: 'reviewer runtime' },
+    });
+    expect(timed.events).toStrictEqual([
+      `start ${hex('5').slice(-4)}`,
+      `end ${hex('5').slice(-4)}`,
     ]);
   });
 });
