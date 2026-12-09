@@ -83,7 +83,7 @@ test('the malm-on-malm eval runs all three agents on the published CLI', async (
     agents: config.agents.map((agent) => agent.kind),
     scenarios: config.scenarios.map((scenario) => scenario.id),
   }).toStrictEqual({
-    source: { kind: 'npm', package: '@malmhq/malm', version: '0.1.0' },
+    source: { kind: 'npm', package: '@malmhq/malm', version: '0.2.0' },
     agents: ['claude', 'codex', 'opencode'],
     scenarios: [
       'author-vitest-eval',
@@ -92,6 +92,8 @@ test('the malm-on-malm eval runs all three agents on the published CLI', async (
       'first-run-onboarding',
       'no-server-recovery',
       'server-lifecycle',
+      'set-up-ai-providers',
+      'readiness-check',
       'fix-broken-config',
       'story-1-docs-eval',
       'story-2-must-pass-suite',

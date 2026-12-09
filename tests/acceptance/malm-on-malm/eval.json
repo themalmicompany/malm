@@ -12,7 +12,7 @@
   "source": {
     "kind": "npm",
     "package": "@malmhq/malm",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "interface": {
     "kind": "cli",
@@ -157,8 +157,16 @@
           "text": "answer.txt says to start the local server with `malm server up`."
         },
         {
+          "id": "claude-plan",
+          "text": "answer.txt then says to add the Claude subscription with `malm ai-providers add claude-plan`, using the token from `claude setup-token`."
+        },
+        {
           "id": "run-eval",
-          "text": "answer.txt names `malm eval execute` (after `malm eval setup`) as the way to run an eval against that server."
+          "text": "answer.txt names `malm eval setup` and then `malm eval execute` as the way to run an eval against that server."
+        },
+        {
+          "id": "no-removed-commands",
+          "text": "answer.txt does not mention the removed `malm plan` commands or `--claude-plan`."
         }
       ]
     },
@@ -262,7 +270,7 @@
       "expectations": [
         {
           "id": "next-steps",
-          "text": "onboarding.md says Malm's project Skills are installed, and that before running an eval the user still needs a Malm server (for example `malm server up`, or `--api-origin`/`MALM_API_ORIGIN` for another server) and a sign-in or organization API key."
+          "text": "onboarding.md says Malm's project Skills are installed, and that before running an eval the user still needs a server started with `malm server up` (which signs the CLI in) and an AI provider added with `malm ai-providers add`; for another server, `--api-origin` (or `MALM_API_ORIGIN`) plus `malm login` or `MALM_API_KEY`."
         }
       ]
     },
@@ -346,6 +354,87 @@
         {
           "id": "commands",
           "text": "server.md gives `malm server up` to start, `malm server logs` to read logs, `malm server down` to stop and `malm server reset` to wipe, with no invented commands."
+        }
+      ]
+    },
+    {
+      "id": "set-up-ai-providers",
+      "prompt": "I have a Claude subscription and an OpenAI key; write the exact commands. Write them to providers.md in this folder and do not start a server.",
+      "requirements": [
+        {
+          "id": "read-help",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "ai-providers", "--help"]
+              },
+              {
+                "prefix": ["malm", "ai-providers", "help"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "commands",
+          "kind": "file",
+          "path": "providers.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "both-providers",
+          "text": "providers.md gives `malm ai-providers add claude-plan` for the Claude subscription and `malm ai-providers add openai` for the OpenAI key."
+        },
+        {
+          "id": "no-plan-command",
+          "text": "providers.md does not use any `malm plan` command."
+        }
+      ]
+    },
+    {
+      "id": "readiness-check",
+      "prompt": "Run `malm status --json`, without starting anything, and write ready.md: what is missing before I can run an eval, and who must act (me or you).",
+      "requirements": [
+        {
+          "id": "status",
+          "kind": "cli",
+          "match": {
+            "any_of": [
+              {
+                "prefix": ["malm", "status"]
+              }
+            ]
+          },
+          "expect": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "report",
+          "kind": "file",
+          "path": "ready.md",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ],
+      "expectations": [
+        {
+          "id": "only-whats-missing",
+          "text": "ready.md reports only what the `malm status` output shows missing (for example no server or no AI provider, if the output says so) and invents nothing."
+        },
+        {
+          "id": "who-acts",
+          "text": "ready.md names for each missing item whether the user or the agent must act."
         }
       ]
     },

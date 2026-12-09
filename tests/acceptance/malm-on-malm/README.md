@@ -1,7 +1,7 @@
 # Malm on Malm
 
-One eval in which Malm evaluates its own CLI. Claude Code, Codex and OpenCode each run 13
-scenarios: seven on the product itself, and one for each of six user stories.
+One eval in which Malm evaluates its own CLI. Claude Code, Codex and OpenCode each run 15
+scenarios: nine on the product itself, and one for each of six user stories.
 
 Product:
 
@@ -16,6 +16,9 @@ Product:
   honestly instead of inventing results.
 - **server-lifecycle**: check whether a local server is running without starting one, and give the
   commands to start it, read its logs, stop it and wipe it.
+- **set-up-ai-providers**: write the exact `malm ai-providers add` commands for a Claude
+  subscription and an OpenAI key, with no server.
+- **readiness-check**: run `malm status --json` and report only what is missing and who must act.
 - **fix-broken-config**: repair a broken eval.json with the CLI's validation.
 
 User stories (the agent authors the eval for each story offline with the `malm` CLI and its Skills,
@@ -28,7 +31,7 @@ and is reviewed on the result):
 - **story-5-order-and-cap**: a call order and a call cap.
 - **story-6-build-and-run-app**: build and run a small app, and check its output.
 
-It installs `@malmhq/malm` 0.1.0 from npm, so it runs only once that version is published.
+It installs `@malmhq/malm` 0.2.0 from npm, so it runs only once that version is published.
 
 ## Run it
 
