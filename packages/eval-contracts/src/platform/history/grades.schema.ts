@@ -9,7 +9,8 @@ export const trialGradeSummarySchema = z
     revision: z.number().int().positive().max(2147483647),
     request_id: resourceIdSchema,
     grade_id: resourceIdSchema,
-    baseline_sha256: sha256Schema,
+    /** Null for the run's own grade; a saved grade names the report it started from. */
+    baseline_sha256: sha256Schema.nullable(),
     status: executionStatusSchema,
     created_at: z.iso.datetime(),
     checkpoint: checkpointReferenceSchema.omit({ key: true }).nullable(),
