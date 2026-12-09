@@ -35,8 +35,8 @@ sidebarTitle: 'FAQ'
   <Accordion title="Can I use my Claude subscription instead of an API key?">
     Yes, on a local server. Run `malm ai-providers add claude-plan` and paste the token from `claude
     setup-token`. A Claude Code agent uses the plan when the server has no Anthropic key. Codex and
-    OpenCode agents keep using their API keys. AI-reviewed expectations and analysis need a review
-    model from an Anthropic, OpenAI or DeepSeek key. See [Run an eval](/guides/run-an-eval).
+    OpenCode agents keep using their API keys. AI reviews and the analysis of a Claude Code agent's
+    run use the plan too and count against its limits. See [Run an eval](/guides/run-an-eval).
   </Accordion>
   <Accordion title="What is the admin password?">
     `malm server up` creates the admin `admin@malm.local` with a generated password and prints the

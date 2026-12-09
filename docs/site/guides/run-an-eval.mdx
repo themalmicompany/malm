@@ -51,7 +51,7 @@ malm ai-providers add claude-plan   # runs claude setup-token, then asks you to 
 malm eval execute --evaluation EVAL_ID
 ```
 
-A Claude Code agent uses the plan when the server has no Anthropic key. To skip the prompt, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env`; in a script with no terminal, that is the only way. Codex and OpenCode agents in the same eval use their provider API keys. AI-reviewed expectations and analysis never use the plan: they need a review model from an Anthropic, OpenAI or DeepSeek key.
+A Claude Code agent uses the plan when the server has no Anthropic key. To skip the prompt, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env`; in a script with no terminal, that is the only way. Codex and OpenCode agents in the same eval use their provider API keys. AI reviews and the analysis of a Claude Code agent's run also use the plan and count against its limits, so they need no provider key. The dry run says so.
 
 ## Options
 

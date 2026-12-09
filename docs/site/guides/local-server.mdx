@@ -27,7 +27,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 | Command                         | What it does                                                                                                     |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `malm server up`                | Pull the images, install and start the server. On the first run it creates the admin and an API key for the CLI. |
-| `malm server status`            | Show the server, its pods, whether the API answers, and trial readiness (admin, trials, nodes, Claude plan).     |
+| `malm server status`            | Show the server, its pods, whether the API answers, and sign-in, the Node.js runtime and trial readiness.        |
 | `malm server logs api --follow` | Stream API logs. Also `logs controller` and `logs trial <id>`.                                                   |
 | `malm server down`              | Delete the cluster, the registry and all data. Add `--remove-images` to delete the Docker images too.            |
 
@@ -41,9 +41,9 @@ The API listens on `http://127.0.0.1:3100`.
 
 ## Admin account
 
-The first `up` creates an organization and the admin `admin@malm.local` with a generated password. It prints the password once. Save it for the web UI: Malm can't show it again, and a new one needs `malm server reset`, which deletes all data.
+The first `up` creates an organization and the admin `admin@malm.local` with a generated password. It prints the password once, on stderr only and never in `--json`. Save it for the web UI: Malm can't show it again, and a new one needs `malm server reset`, which deletes all data.
 
-The CLI never signs in to this server. `up` saves an organization API key in a file only you can read, under `~/.malm/server/`, and the CLI reads it for the local server. `down` and `reset` remove it. Other servers use `malm login`.
+The CLI never signs in to this server. `up` saves an organization API key in a file only you can read, under `~/.malm/server/`, and the CLI reads it for the local server. `malm logout` deletes it and the next `server up` saves a new one; `down` and `reset` remove it too. Other servers use `malm login`.
 
 ## Model keys
 
@@ -66,7 +66,7 @@ malm ai-providers add anthropic
 
 ## Claude plan
 
-Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. Codex and OpenCode in the same eval still use API keys.
+Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. AI reviews and the analysis of a Claude Code agent's run also use the plan and count against its limits, so no provider key is needed for them. Codex and OpenCode in the same eval still use API keys.
 
 AI-reviewed expectations need a provider key on the server.
 
