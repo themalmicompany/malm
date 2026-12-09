@@ -1,15 +1,14 @@
 # Malm on Malm
 
-One eval in which Malm evaluates its own CLI. Claude Code, Codex and OpenCode each run 15
-scenarios: nine on the product itself, and one for each of six user stories.
+One eval in which Malm evaluates its own CLI. Claude Code, Codex and OpenCode each run 18
+scenarios: nine on the product itself, one for each of six user stories, and the three "Ask your
+agent to do this" prompts from the docs, pasted word for word.
 
 Product:
 
-- **author-vitest-eval**: write an eval.json for the `vitest` CLI using only `malm` to learn the
-  format, then `malm format` it.
+- **author-vitest-eval**: write an eval.json for the `vitest` CLI.
 - **answer-from-docs**: answer a new user's question from https://docs.malmhq.com and `malm --help`.
-- **help-before-acting**: read `malm eval --help` before creating a starter eval with
-  `malm eval setup --init`, in a few calls.
+- **help-before-acting**: create a starter eval in a few calls.
 - **first-run-onboarding**: check what Malm has set up in a new project, install its Skills, and
   say what is still needed before a first eval.
 - **no-server-recovery**: list evaluations with no server configured, and report the missing origin
@@ -18,11 +17,13 @@ Product:
   commands to start it, read its logs, stop it and wipe it.
 - **set-up-ai-providers**: write the exact `malm ai-providers add` commands for a Claude
   subscription and an OpenAI key, with no server.
-- **readiness-check**: run `malm status --json` and report only what is missing and who must act.
+- **readiness-check**: report only what is missing before an eval can run, and who must act.
 - **fix-broken-config**: repair a broken eval.json with the CLI's validation.
 
-User stories (the agent authors the eval for each story offline with the `malm` CLI and its Skills,
-and is reviewed on the result):
+Prompts are short asks a user would type; none tells the agent which commands to use, and the pod
+has no server, so the agent must find that out itself.
+
+User stories (the agent authors the eval for each story and is reviewed on the result):
 
 - **story-1-docs-eval**: check that agents answer from the docs MCP, searching before reading.
 - **story-2-must-pass-suite**: a must-pass docs suite and how to re-run it after a change.
@@ -30,6 +31,12 @@ and is reviewed on the result):
 - **story-4-with-and-without**: the same task with and without the Malm Skills.
 - **story-5-order-and-cap**: a call order and a call cap.
 - **story-6-build-and-run-app**: build and run a small app, and check its output.
+
+Docs prompts (the docs' copy-paste prompt plus a line of user context, since no user answers):
+
+- **docs-prompt-set-up-an-eval**: `guides/set-up-an-eval`, with the interview answers given up front.
+- **docs-prompt-connections**: `reference/connections`, for an MCP server that needs an API key.
+- **docs-prompt-troubleshooting**: `reference/troubleshooting`, with a pasted `ORIGIN_REQUIRED` error.
 
 It installs `@malmhq/malm` 0.2.0 from npm, so it runs only once that version is published.
 
