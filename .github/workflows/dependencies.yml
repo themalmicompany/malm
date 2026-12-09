@@ -26,6 +26,8 @@ jobs:
           cache: pnpm
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the contracts package the license check imports
+        run: pnpm --filter @malm/contracts build
       - name: Check dependency licenses and the committed report
         run: node --experimental-strip-types .github/scripts/check-licenses.ts
       - name: Fail on high or critical advisories in shipped workspace dependencies
