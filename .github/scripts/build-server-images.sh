@@ -98,16 +98,19 @@ source "$root/.github/scripts/image-tag-guard.sh"
 source "$root/.github/scripts/layer-compression-guard.sh"
 # copy_out REPOSITORY TAG SOURCE [skopeo flags...]: prints the copied manifest digest.
 copy_out() {
-  local repository=$1 tag=$2 source=$3 destination
+  local repository=$1 tag=$2 source=$3 destination compress=()
   shift 3
   if [ "$push" = 1 ]; then
     refuse_existing_tag "$repository" "$tag"
     destination=docker://$owner/$repository:$tag
   else
+    # A registry push gzips uncompressed layers; dir: needs the flag to do the same,
+    # so the size report below matches what a push stores.
     destination=dir:/images/out
+    compress=(--dest-compress)
   fi
   rm -rf -- "$work/images/out" "$work/images/digest"
-  skopeo copy --quiet "${skopeo_auth[@]}" --digestfile /images/digest "$@" "$source" "$destination"
+  skopeo copy --quiet "${compress[@]}" "${skopeo_auth[@]}" --digestfile /images/digest "$@" "$source" "$destination"
   local copied
   copied=$(cat "$work/images/digest")
   [[ $copied =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "error: no digest for $repository." >&2; exit 1; }
