@@ -44,7 +44,9 @@
     "judge-type": 3
   },
   "apps/api/src/evals/execution-workers/evidence/native/files.ts": {
-    "coding-agent": 2,
+    "coding-agent": 2
+  },
+  "apps/api/src/evals/execution-workers/evidence/native/recovery.ts": {
     "judge": 4,
     "judge-type": 2
   },
@@ -1111,6 +1113,15 @@
   },
   "tests/flows/execution/core-flow.fixture.ts": {
     "coding-agent": 2
+  },
+  "tests/flows/execution/native-files.fixture.ts": {
+    "coding-agent": 3,
+    "judge": 1,
+    "judge-type": 2
+  },
+  "tests/flows/execution/native-files.test.ts": {
+    "coding-agent": 2,
+    "judge": 2
   },
   "tests/flows/execution/startup-failure.test.ts": {
     "coding-agent": 3

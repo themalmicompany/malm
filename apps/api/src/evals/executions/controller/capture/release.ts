@@ -108,7 +108,7 @@ const deleteCaptureStaging = async (
   for (const file of capture.completed) {
     await store.deleteStaging({
       bucket: config.S3_BUCKET,
-      key: trialCaptureStaging(capture.manifest, capture.sha256, file.index, file.transfer_id),
+      key: trialCaptureStaging(capture.manifest, capture.sha256, file),
     });
   }
 };

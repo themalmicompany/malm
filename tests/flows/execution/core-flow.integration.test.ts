@@ -228,7 +228,11 @@ test.skipIf(!dbUrl).each([
           Promise.reject(new Error('The local placement fixture must be immediately ready.')),
         stdio: false,
       });
-      const capture = await captureControllerAttempt(runtime, controller, store, scope, signal);
+      const capture = await captureControllerAttempt(
+        runtime,
+        { pool: controller, store, scope },
+        signal,
+      );
       expect.assert(capture.verified);
       expect.assert(capture.outcome);
       expect(capture.outcome.grade_sha256).toMatch(/^[a-f0-9]{64}$/u);

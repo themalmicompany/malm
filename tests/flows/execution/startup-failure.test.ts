@@ -153,10 +153,10 @@ test('a frozen pre-agent failure is recoverable without inventing an agent trans
     },
   };
   await expect(
-    verifyNativeFiles(
+    verifyNativeFiles({
       store,
-      'private',
-      {
+      bucket: 'private',
+      row: {
         id: id(3),
         org_id: id(1),
         evaluation_id: id(2),
@@ -172,8 +172,8 @@ test('a frozen pre-agent failure is recoverable without inventing an agent trans
         ],
       },
       manifest,
-      new AbortController().signal,
-    ),
+      signal: new AbortController().signal,
+    }),
   ).resolves.toStrictEqual({
     diagnostic: { failure_code: null, failure_stage: null },
     outcomes: [
