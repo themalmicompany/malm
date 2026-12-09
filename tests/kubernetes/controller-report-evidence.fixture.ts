@@ -91,7 +91,7 @@ export const stage = (
     AbortSignal.timeout(30000),
   );
 
-const storePage = async (variant: z.infer<typeof controllerResultPageSchema>) => {
+export const storePage = async (variant: z.infer<typeof controllerResultPageSchema>) => {
   const encoded = canonicalJson(toJsonValue(variant));
   const saved = await store.putJson(
     { bucket, key: controllerReportKey(scope, encoded.hash, 'page') },
