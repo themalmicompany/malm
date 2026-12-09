@@ -50,7 +50,10 @@ const checkRows = (report: WebGradeReport): string[] => {
 
 const printWebGrade = (report: WebGradeReport, mode: OutputMode): void => {
   if (mode === 'json') {
-    printResult(report, mode, { title: 'Web grade' });
+    printResult(report, mode, {
+      title: 'Web grade',
+      next: 'Fix failed checks, then grade the page again.',
+    });
     return;
   }
   process.stdout.write(

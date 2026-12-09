@@ -107,6 +107,7 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   expect(await cli(['ai-providers', 'add', 'claude-plan', '--from-env'])).toStrictEqual({
     schema_version: '2.0.0',
     ok: true,
+    next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
     data: {
       provider: 'claude-plan',
       action: 'added',
@@ -122,6 +123,7 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   expect(await cli(['ai-providers', 'list'])).toStrictEqual({
     schema_version: '2.0.0',
     ok: true,
+    next: 'Add or replace a key or the Claude plan with malm ai-providers add <anthropic|openai|deepseek|claude-plan>.',
     data: {
       providers: [
         { provider: 'anthropic', state: 'not_configured', models: [] },
@@ -152,6 +154,7 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   expect(await cli(['ai-providers', 'remove', 'claude-plan', '--yes'])).toStrictEqual({
     schema_version: '2.0.0',
     ok: true,
+    next: 'Run malm ai-providers list to check which providers remain.',
     data: { provider: 'claude-plan', removed: true, gateway: 'reloaded' },
   });
   expect(state.planToken).toBeUndefined();

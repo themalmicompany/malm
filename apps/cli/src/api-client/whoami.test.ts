@@ -100,6 +100,7 @@ test.each(cases)(
           ['Signed in as', line],
           ['Organization', 'Malm'],
         ],
+        next: 'Run malm eval list to see this organization’s evaluations.',
       },
     ]);
     expect(boundary.identity.mock.calls).toStrictEqual([
@@ -167,6 +168,7 @@ test('the login success message names the signed-in user', async () => {
         ['Signed in as', 'duc@example.com (org:admin)'],
         ['Organization', 'Malm'],
       ],
+      next: 'Run malm eval setup --init in an evaluation project.',
     },
   ]);
   expect(boundary.identity.mock.calls).toStrictEqual([

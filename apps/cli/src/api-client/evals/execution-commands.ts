@@ -40,11 +40,9 @@ const registerExecutionList = (
       printResult(result, mode(), {
         title: 'Executions',
         fields: result.items.map((item) => [item.id, item.status]),
-        ...(result.next_cursor
-          ? {
-              next: `malm execution list --evaluation ${id} --limit ${String(result.limit)} --cursor ${result.next_cursor}`,
-            }
-          : {}),
+        next: result.next_cursor
+          ? `malm execution list --evaluation ${id} --limit ${String(result.limit)} --cursor ${result.next_cursor}`
+          : `Run malm execution show --evaluation ${id} --execution <id> to read one execution.`,
       });
     });
 };
@@ -70,6 +68,7 @@ const registerExecutionShow = (
         const execution = await readExecution(await loadAccount(account()), parsed.data);
         printResult(execution, mode(), {
           title: `Execution ${execution.status}`,
+          next: `Run malm execution results --evaluation ${parsed.data.evaluation} --execution ${execution.id} to read its results.`,
           fields: [
             ['Execution', execution.id],
             ['Action', execution.work_request.action],

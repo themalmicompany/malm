@@ -187,6 +187,7 @@ test.skipIf(!dbUrl)(
         source: 'finalized',
         baseline_sha256: checkpoint.sha256,
       },
+      next: `malm analysis show --evaluation ${evaluation} --execution ${execution} --analysis ${accepted.id}`,
     });
     expect(accepted).toMatchObject({
       evaluation_id: evaluation,

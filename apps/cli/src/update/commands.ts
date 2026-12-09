@@ -23,6 +23,7 @@ export const registerUpdateCommand = (
       );
       printResult(result, currentMode, {
         title: 'Malm update complete',
+        next: 'Run malm status to check the project.',
         fields: [
           ['Previous version', result.previous_version],
           ['Version', result.version],
