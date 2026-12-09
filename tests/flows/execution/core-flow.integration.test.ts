@@ -242,7 +242,13 @@ test.skipIf(!dbUrl).each([
       const reports = await pendingControllerReports(controller, controllerId);
       expect(reports).toStrictEqual([preparation]);
       const report = await claimControllerReport(controller, preparation);
-      await runControllerReport(runtime, controller, store, report, signal);
+      await runControllerReport({
+        config: runtime,
+        pool: controller,
+        store,
+        action: report,
+        signal,
+      });
 
       const ids = ['--evaluation', evaluation, '--execution', execution];
       const results = await cli(['execution', 'results', ...ids, '--check'], exitCode);
