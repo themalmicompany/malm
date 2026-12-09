@@ -26,14 +26,14 @@ import { readCaptureOutcome } from './outcome.ts';
 import { holdTrialFinalization, withControllerAttempt } from '../ownership.ts';
 
 type ControllerCapture = { pool: Database; store: ObjectStore; scope: ControllerScope };
-type CaptureRun = ControllerCapture & {
+type CaptureAttempt = ControllerCapture & {
   config: ExecutionControllerConfig;
   signal: AbortSignal;
   root: string;
   captured: Awaited<ReturnType<typeof collectControllerCapture>>;
 };
 
-const readStopProof = async ({ config, pool, scope, root }: CaptureRun) => {
+const readStopProof = async ({ config, pool, scope, root }: CaptureAttempt) => {
   const outcome = await readCaptureOutcome(config, pool, scope);
   const launch = await readControllerFact(
     join(root, 'launch-intent.json'),
@@ -58,7 +58,14 @@ const readStopProof = async ({ config, pool, scope, root }: CaptureRun) => {
   return { proof, unknown: outcome.result.status === 'unknown' };
 };
 
-const uploadCaptureFiles = async ({ config, pool, store, scope, signal, captured }: CaptureRun) => {
+const uploadCaptureFiles = async ({
+  config,
+  pool,
+  store,
+  scope,
+  signal,
+  captured,
+}: CaptureAttempt) => {
   const hash = captured.sha256;
   for (const [index] of captured.manifest.files.entries()) {
     signal.throwIfAborted();
@@ -94,8 +101,8 @@ const uploadCaptureFiles = async ({ config, pool, store, scope, signal, captured
   }
 };
 
-const verifyCaptureOnce = async (run: CaptureRun) => {
-  const { config, pool, store, scope, signal, root, captured } = run;
+const verifyCaptureOnce = async (attempt: CaptureAttempt) => {
+  const { config, pool, store, scope, signal, root, captured } = attempt;
   const hash = captured.sha256;
   const reserved = await reserveTrialCaptureVerification(pool, scope, hash);
   if (!reserved) {
@@ -125,15 +132,15 @@ const verifyCaptureOnce = async (run: CaptureRun) => {
   await finishTrialCaptureVerification(pool, scope, hash, reserved.transfer.id, reference, outcome);
 };
 
-const settleCaptureVerification = async (run: CaptureRun) => {
-  const { pool, scope, root, captured } = run;
+const settleCaptureVerification = async (attempt: CaptureAttempt) => {
+  const { pool, scope, root, captured } = attempt;
   const hash = captured.sha256;
   const saved = await optionalControllerFact(
     join(root, 'capture-verified.json'),
     controllerVerifiedCaptureSchema,
   );
   if (!saved) {
-    await verifyCaptureOnce(run);
+    await verifyCaptureOnce(attempt);
     return;
   }
   if (
@@ -183,8 +190,8 @@ export const captureControllerAttempt = async (
     () => collectControllerCapture(config, pool, scope, signal),
     scope,
   );
-  const run: CaptureRun = { ...capture, config, signal, root, captured };
-  const { proof, unknown } = await readStopProof(run);
+  const attempt: CaptureAttempt = { ...capture, config, signal, root, captured };
+  const { proof, unknown } = await readStopProof(attempt);
   const hash = captured.sha256;
   const reserved = await withControllerAttempt(pool, scope, (_client, row) =>
     Promise.resolve(row.capture?.state === 'reserved'),
@@ -193,8 +200,8 @@ export const captureControllerAttempt = async (
     await holdTrialFinalization(pool, scope, proof, unknown);
   }
   await planTrialCapture(pool, scope, captured.manifest, proof);
-  await measureControllerPhase('upload', () => uploadCaptureFiles(run), scope);
-  await settleCaptureVerification(run);
+  await measureControllerPhase('upload', () => uploadCaptureFiles(attempt), scope);
+  await settleCaptureVerification(attempt);
   const applied = await applyTrialCapture(pool, scope, hash);
   await acknowledgeCapture(root);
   return applied;
