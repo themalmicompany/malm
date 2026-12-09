@@ -124,15 +124,14 @@ const uploadNewFiles = async (
   for (const item of manifest.files) {
     if (!previousFiles.has(item.sha256)) {
       await uploadControllerSavedFile(
-        run.pool,
-        run.store,
-        run.config.S3_BUCKET,
-        run.scope,
-        site.target,
-        item,
+        run,
+        {
+          directory: site.target,
+          file: item,
+          staging: run.parallel ? sha256(Buffer.from(trial.trial_id)) : undefined,
+          authorization: site.authorization,
+        },
         run.signal,
-        run.parallel ? sha256(Buffer.from(trial.trial_id)) : undefined,
-        site.authorization,
       );
     }
   }
@@ -145,14 +144,10 @@ const verifyGrade = async (site: SavedTrialSite, inputs: SavedInputs, manifest: 
     throw new Error('Saved trial is outside its frozen matrix.');
   }
   const { outcomes } = await verifyNativeFiles({
-    store: controllerSavedStore(
-      run.pool,
-      run.store,
-      run.config.S3_BUCKET,
-      run.scope,
-      manifest.files,
-      site.authorization,
-    ),
+    store: controllerSavedStore(run, {
+      files: manifest.files,
+      authorization: site.authorization,
+    }),
     bucket: run.config.S3_BUCKET,
     row: {
       id: run.scope.execution_id,
@@ -183,8 +178,7 @@ const publishCheckpoint = async (site: SavedTrialSite, manifest: SavedManifest) 
   const saved = await run.store.putJson(
     { bucket: run.config.S3_BUCKET, key: ref.key },
     parseJson(Buffer.from(body.bytes).toString('utf8')),
-    savedCheckpointLimits.metadata,
-    run.signal,
+    { maxBytes: savedCheckpointLimits.metadata, signal: run.signal },
   );
   if (saved.sha256 !== ref.sha256 || saved.bytes !== ref.bytes) {
     throw new Error('Saved checkpoint changed during publication.');

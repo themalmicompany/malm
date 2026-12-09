@@ -148,16 +148,26 @@ wire(host.saveFact, 'save-fact', {
   ],
 });
 wire(host.stage, 'stage', {
-  show: (args) => [args[4], count(args[5]), field(args[7], 'kind')],
+  show: (args) => [
+    field(args[1], 'directory'),
+    count(field(args[1], 'files')),
+    field(field(args[1], 'authorization'), 'kind'),
+  ],
   answer: (args) => {
-    runtimeHost().seed(String(args[4]), 'directory', { mode: 0o700 });
+    runtimeHost().seed(String(field(args[1], 'directory')), 'directory', { mode: 0o700 });
   },
 });
 wire(host.readMetadata, 'read-metadata', {
   show: (args) => [field(args[2], 'key')],
   answer: () => captured,
 });
-wire(host.upload, 'upload', { show: (args) => [args[4], field(args[5], 'path'), args[7]] });
+wire(host.upload, 'upload', {
+  show: (args) => [
+    field(args[1], 'directory'),
+    field(field(args[1], 'file'), 'path'),
+    field(args[1], 'staging'),
+  ],
+});
 wire(host.transfer, 'transfer', { show: at(3, 4) });
 wire(host.recoverTransfer, 'recover-transfer', {
   show: (args) => [eight(args[3]), args[4], args[5]],

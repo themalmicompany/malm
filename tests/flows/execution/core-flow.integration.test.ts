@@ -150,8 +150,7 @@ test.skipIf(!dbUrl).each([
           upload_id: plan,
           files: [],
         },
-        262144,
-        signal,
+        { maxBytes: 262144, signal },
       );
       const reference = { key, sha256, bytes, revision: 1 };
       await enrollOrganization(database.admin, org);

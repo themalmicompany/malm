@@ -63,7 +63,7 @@ const planRoutes = ({ api, withTenant }: InputRoutes) => {
   );
   // No bodyLimit override: Fastify's 1 MiB default is the public JSON transport limit for
   // this request. The stored input manifest is a separate artifact with its own 256 KiB cap
-  // in `sealInputs` (`putJson(..., 262144)`); a plan body under 1 MiB is not guaranteed to
+  // in `sealInputs` (`putJson` with `maxBytes: 262144`); a plan body under 1 MiB is not guaranteed to
   // fit that manifest.
   api.post(
     `${evaluationRoot}/uploads`,

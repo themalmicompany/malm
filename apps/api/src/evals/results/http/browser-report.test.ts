@@ -78,9 +78,9 @@ test('a member of the owning organization downloads the report revision as an at
       key: `${prefix}/controller-results/${requestId}/${revision}/interactive.json`,
     },
     expect.anything(),
-    4096,
-    expect.any(AbortSignal),
+    expect.objectContaining({ maxBytes: 4096 }),
   );
+  expect(readJson.mock.lastCall?.[2]?.signal).toBeInstanceOf(AbortSignal);
   expect(readVerified).toHaveBeenLastCalledWith(
     { bucket, key: `${prefix}/objects/${sha256}`, ...file },
     expect.any(AbortSignal),
