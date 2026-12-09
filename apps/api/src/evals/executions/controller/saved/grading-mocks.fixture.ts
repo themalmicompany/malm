@@ -53,14 +53,16 @@ vi.mock('../../../execution-workers/evidence/native/files.ts', () => ({
 vi.mock('../capture/files.ts', () => ({ openCaptureFile: host.openFile }));
 vi.mock('../actions/saved.ts', () => ({
   readControllerSavedWork: host.readWork,
+  finishControllerSavedAction: host.finish,
+  resumeControllerSavedAction: host.resume,
+}));
+vi.mock('../actions/saved-grade.ts', () => ({
   grantControllerSavedTransfer: host.transfer,
   recoverControllerSavedTransfer: host.recoverTransfer,
   grantControllerSavedGrade: host.grantGrade,
   commitControllerSavedGrade: host.commit,
   recoverControllerSavedGrade: host.recoverGrade,
   closeControllerSavedGrade: host.close,
-  finishControllerSavedAction: host.finish,
-  resumeControllerSavedAction: host.resume,
 }));
 vi.mock('../actions/ownership.ts', () => ({
   renewControllerAction: host.renew,

@@ -21,8 +21,7 @@ export const readInteractiveReportFile = (
     .readJson(
       { bucket, key: controllerReportKey(row.scope, row.ref.sha256, 'interactive') },
       controllerInteractiveReportFileSchema,
-      4096,
-      signal,
+      { maxBytes: 4096, signal },
     )
     .catch((error: unknown) => {
       if (error instanceof ObjectStoreError && error.code === 'object_not_found') {

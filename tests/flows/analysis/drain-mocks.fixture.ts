@@ -136,7 +136,7 @@ vi.mock('../../../apps/api/src/evals/executions/controller/model.ts', async () =
       });
       const nonce = createHash('sha256').update(owner.request_id).digest('base64url');
       const digest = sha256(Buffer.from(nonce));
-      await bind(pool, scope, digest, !existingOnly);
+      await bind(pool, { scope, nonceSha256: digest, create: !existingOnly });
       return { base_url: 'http://127.0.0.1:9', nonce, network: {} };
     },
     readControllerCaptureSecrets: vi.fn(),

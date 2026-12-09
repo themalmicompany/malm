@@ -3,14 +3,21 @@ import type { ObjectStore } from '@malm/object-storage';
 import type { uploadStateSchema } from './inputs.schema.ts';
 import type { z } from 'zod';
 
-export const sealInputs = async (
-  store: ObjectStore,
-  bucket: string,
-  orgId: string,
-  evaluationId: string,
-  plan: z.infer<typeof uploadStateSchema>,
-  signal: AbortSignal,
-) => {
+export const sealInputs = async ({
+  store,
+  bucket,
+  orgId,
+  evaluationId,
+  plan,
+  signal,
+}: {
+  store: ObjectStore;
+  bucket: string;
+  orgId: string;
+  evaluationId: string;
+  plan: z.infer<typeof uploadStateSchema>;
+  signal: AbortSignal;
+}) => {
   const base = `orgs/${orgId}/evaluations/${evaluationId}/inputs/${plan.id}`;
   const files = [];
   for (const [index, file] of plan.files.entries()) {
@@ -26,12 +33,10 @@ export const sealInputs = async (
     upload_id: plan.id,
     files,
   });
-  const object = await store.putJson(
-    { bucket, key: `${base}/manifest.json` },
-    manifest,
-    262144,
+  const object = await store.putJson({ bucket, key: `${base}/manifest.json` }, manifest, {
+    maxBytes: 262144,
     signal,
-  );
+  });
   return {
     key: object.key,
     sha256: object.sha256,

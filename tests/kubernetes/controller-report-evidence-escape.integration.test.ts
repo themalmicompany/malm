@@ -138,7 +138,7 @@ describe.skipIf(!dbUrl)(
             key: trialCaptureKey(variant.manifest, encoded.hash),
           },
           parseJson(Buffer.from(encoded.bytes).toString('utf8')),
-          nativeCheckpointLimits.metadata,
+          { maxBytes: nativeCheckpointLimits.metadata },
         );
         const reference = await pageWith((entry, index) =>
           index === 0

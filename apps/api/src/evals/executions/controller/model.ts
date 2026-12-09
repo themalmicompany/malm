@@ -152,7 +152,11 @@ const existingModelCredential = async (
   ) {
     throw new Error('Original reviewer model binding is unavailable; retain its evidence.');
   }
-  await bindControllerModelGrant(pool, scope, sha256(Buffer.from(fact.nonce)), false);
+  await bindControllerModelGrant(pool, {
+    scope,
+    nonceSha256: sha256(Buffer.from(fact.nonce)),
+    create: false,
+  });
   return { base_url: fact.base_url, nonce: fact.nonce, network: {} };
 };
 
@@ -195,7 +199,11 @@ const gatewayModelCredential = async (
   ) {
     throw new Error('The original model binding changed; retain its grant without replacement.');
   }
-  await bindControllerModelGrant(pool, scope, sha256(Buffer.from(fact.nonce)), create);
+  await bindControllerModelGrant(pool, {
+    scope,
+    nonceSha256: sha256(Buffer.from(fact.nonce)),
+    create,
+  });
   return { base_url: fact.base_url, nonce: fact.nonce, network };
 };
 

@@ -52,8 +52,8 @@ export const publicPublicationRoutes = (
       }
       const body = await readPublicationBytes(
         store,
-        bucket,
         {
+          bucket,
           key: `publications/${bundle.kind}/${params.slug}/${bundle.revision}/files/${file.name}`,
           bytes: file.bytes,
           sha256: file.sha256,

@@ -110,8 +110,7 @@ export const releaseComputeWorkspace = async (
 export const releaseSettledComputeGroup = async (
   config: ExecutionControllerConfig,
   pool: Database,
-  allocation: ComputeAllocation,
-  scopes: ControllerScope[],
+  { allocation, scopes }: { allocation: ComputeAllocation; scopes: ControllerScope[] },
 ) => {
   const ordered = [...scopes].sort((left, right) => left.trial_id.localeCompare(right.trial_id));
   const acknowledgements = await Promise.all(

@@ -103,9 +103,15 @@ export const assertClusterNodesHealthy = async (
   sleep: (ms: number) => Promise<unknown>,
 ) => {
   for (const node of nodeHosts) {
-    const initial = await readNodeHealth(run, node);
+    let initial = await readNodeHealth(run, node);
     if (initial === undefined) {
       continue;
+    }
+    // Docker or the Mac restarting leaves cleanly stopped nodes that nothing else starts.
+    // A failed start is not fatal here: the health wait below reports the node as unhealthy.
+    if (initial.status === 'exited' || initial.status === 'created') {
+      await run(['docker', 'start', node]);
+      initial = (await readNodeHealth(run, node)) ?? initial;
     }
     const health = await waitForNode(() => readNodeHealth(run, node), sleep, initial);
     if (!isUp(health)) {

@@ -28,26 +28,32 @@ import type { evaluationRoutes } from '../definitions/routes.ts';
 import { requestTransferSignal } from '../transfer.ts';
 import { orgParamsSchema } from '../../request-handling/request.schema.ts';
 
-export const inputRoutes = (
-  api: FastifyInstance,
-  withTenant: Parameters<typeof evaluationRoutes>[1],
-  store: ReturnType<typeof createObjectStore>,
-  bucket: string,
+type WithTenant = Parameters<typeof evaluationRoutes>[1];
+type InputRoutes = {
+  api: FastifyInstance;
+  withTenant: WithTenant;
+  store: ReturnType<typeof createObjectStore>;
+  bucket: string;
+};
+
+const uploadsRoot = '/v1/orgs/:orgId/uploads/:uploadId';
+const evaluationRoot = '/v1/orgs/:orgId/evaluations/:evaluationId';
+const prefix = (org: string, evaluation: string, plan: string) =>
+  `orgs/${org}/evaluations/${evaluation}/inputs/${plan}`;
+
+const uploadScope = async (
+  withTenant: WithTenant,
+  request: Parameters<WithTenant>[0],
+  uploadId: string,
 ) => {
-  const uploadsRoot = '/v1/orgs/:orgId/uploads/:uploadId';
-  const uploadScope = async (request: Parameters<typeof withTenant>[0], uploadId: string) => {
-    const orgId = orgParamsSchema.parse(request.params).orgId;
-    return withTenant(request, async (client, org) => {
-      const { evaluationId, plan } = await readUploadPlan(client, org, uploadId);
-      return { orgId, uploadId, evaluationId, plan };
-    });
-  };
-  const evaluationRoot = '/v1/orgs/:orgId/evaluations/:evaluationId';
-  const prefix = (org: string, evaluation: string, plan: string) =>
-    `orgs/${org}/evaluations/${evaluation}/inputs/${plan}`;
-  api.addContentTypeParser('application/octet-stream', (_request, payload, done) => {
-    done(null, payload);
+  const orgId = orgParamsSchema.parse(request.params).orgId;
+  return withTenant(request, async (client, org) => {
+    const { evaluationId, plan } = await readUploadPlan(client, org, uploadId);
+    return { orgId, uploadId, evaluationId, plan };
   });
+};
+
+const planRoutes = ({ api, withTenant }: InputRoutes) => {
   api.get(`${evaluationRoot}/inputs`, { config: { access: 'organization' } }, async (request) =>
     withTenant(request, (client, org) =>
       readCurrentInputs(client, org, {
@@ -57,7 +63,7 @@ export const inputRoutes = (
   );
   // No bodyLimit override: Fastify's 1 MiB default is the public JSON transport limit for
   // this request. The stored input manifest is a separate artifact with its own 256 KiB cap
-  // in `sealInputs` (`putJson(..., 262144)`); a plan body under 1 MiB is not guaranteed to
+  // in `sealInputs` (`putJson` with `maxBytes: 262144`); a plan body under 1 MiB is not guaranteed to
   // fit that manifest.
   api.post(
     `${evaluationRoot}/uploads`,
@@ -74,9 +80,12 @@ export const inputRoutes = (
   );
   api.get(uploadsRoot, { config: { access: 'organization' } }, async (request) => {
     const { uploadId } = uploadResourceParamsSchema.parse(request.params);
-    const scope = await uploadScope(request, uploadId);
+    const scope = await uploadScope(withTenant, request, uploadId);
     return scope.plan;
   });
+};
+
+const uploadFileRoute = ({ api, withTenant, store, bucket }: InputRoutes) => {
   api.put(
     `${uploadsRoot}/files/:index`,
     { config: { access: 'organization' } },
@@ -85,7 +94,7 @@ export const inputRoutes = (
       if (!(request.body instanceof Readable)) {
         throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send application/octet-stream.');
       }
-      const scope = await uploadScope(request, parsed.uploadId);
+      const scope = await uploadScope(withTenant, request, parsed.uploadId);
       const params = {
         orgId: scope.orgId,
         evaluationId: scope.evaluationId,
@@ -118,12 +127,15 @@ export const inputRoutes = (
       }
     },
   );
+};
+
+const completeUploadRoute = ({ api, withTenant, store, bucket }: InputRoutes) => {
   api.post(
     `${uploadsRoot}/complete`,
     { config: { access: 'organization' } },
     async (request, reply) => {
       const { uploadId } = uploadResourceParamsSchema.parse(request.params);
-      const scope = await uploadScope(request, uploadId);
+      const scope = await uploadScope(withTenant, request, uploadId);
       const params = {
         orgId: scope.orgId,
         evaluationId: scope.evaluationId,
@@ -167,14 +179,14 @@ export const inputRoutes = (
       );
       const cancelled = requestTransferSignal(request, reply);
       try {
-        const reference = await sealInputs(
+        const reference = await sealInputs({
           store,
           bucket,
-          params.orgId,
-          params.evaluationId,
+          orgId: params.orgId,
+          evaluationId: params.evaluationId,
           plan,
-          cancelled.signal,
-        );
+          signal: cancelled.signal,
+        });
         return await withTenant(request, (client, org) =>
           commitInputManifest(client, org, { params, plan, reference, transfer }),
         );
@@ -183,6 +195,9 @@ export const inputRoutes = (
       }
     },
   );
+};
+
+const downloadInputRoute = ({ api, withTenant, store, bucket }: InputRoutes) => {
   api.get(
     `${evaluationRoot}/inputs/files/:index`,
     { config: { access: 'organization' } },
@@ -209,4 +224,19 @@ export const inputRoutes = (
       return reply.send(await store.readVerified({ bucket, ...file }));
     },
   );
+};
+
+export const inputRoutes = (
+  api: FastifyInstance,
+  withTenant: WithTenant,
+  storage: { store: InputRoutes['store']; bucket: string },
+) => {
+  const routes = { api, withTenant, ...storage };
+  api.addContentTypeParser('application/octet-stream', (_request, payload, done) => {
+    done(null, payload);
+  });
+  planRoutes(routes);
+  uploadFileRoute(routes);
+  completeUploadRoute(routes);
+  downloadInputRoute(routes);
 };

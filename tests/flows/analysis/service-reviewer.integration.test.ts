@@ -206,7 +206,11 @@ describe.skipIf(!dbUrl || !redisUrl)(
         attempt: 2,
         ...modelRouteForAgent(agent),
       };
-      await bindControllerModelGrant(controller, route, sha256(Buffer.from(nonce)), true);
+      await bindControllerModelGrant(controller, {
+        scope: route,
+        nonceSha256: sha256(Buffer.from(nonce)),
+        create: true,
+      });
       await expect(launchAnalysisReviewer(controller, scope)).rejects.toThrow(/unavailable/u);
       await reserveAnalysisPublication(controller, scope, 4096, 16);
       await launchAnalysisReviewer(controller, scope);

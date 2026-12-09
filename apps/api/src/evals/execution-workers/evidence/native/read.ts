@@ -39,10 +39,8 @@ export const readNativeFile = async <T extends z.ZodType>(
       'Required checkpoint metadata is missing or oversized.',
     );
   }
-  return store.readJson(
-    { bucket, key: `${prefix}/objects/${file.sha256}` },
-    schema,
-    1024 ** 2,
+  return store.readJson({ bucket, key: `${prefix}/objects/${file.sha256}` }, schema, {
+    maxBytes: 1024 ** 2,
     signal,
-  );
+  });
 };

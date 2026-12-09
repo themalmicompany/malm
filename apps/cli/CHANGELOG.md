@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/themalmicompany/malm/compare/v0.2.0...v0.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** report discovery and claim share one held-attempt rule ([#221](https://github.com/themalmicompany/malm/issues/221)) ([b4d0cc9](https://github.com/themalmicompany/malm/commit/b4d0cc9266058344314fbe86c6469bcb2d9f9a03))
+* **cli:** server up starts a stopped local cluster ([#232](https://github.com/themalmicompany/malm/issues/232)) ([b16770c](https://github.com/themalmicompany/malm/commit/b16770c5a8921b5f013fb95c0743196c86d1236f))
+
 ## [0.2.0](https://github.com/themalmicompany/malm/compare/v0.1.1...v0.2.0) (2026-12-09)
 
 

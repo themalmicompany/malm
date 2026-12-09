@@ -117,15 +117,26 @@ const database = () => {
 
 test('publication accepts expired model capabilities only with checked, matching provenance', async () => {
   const retained = fixture([hash(nonce)], [hash(nonce)]);
-  const resolve = publicationSecretResolver(database(), retained.store, 'evidence');
-  expect(await resolve(id, id, id, retained.source)).toStrictEqual([]);
+  const resolve = publicationSecretResolver({
+    tenant: database(),
+    store: retained.store,
+    bucket: 'evidence',
+  });
+  expect(
+    await resolve({ orgId: id, evaluationId: id, executionId: id, source: retained.source }),
+  ).toStrictEqual([]);
   for (const invalid of [
     fixture([hash(nonce)]),
     fixture([hash(nonce)], [hash('unrelated')]),
     fixture([hash(nonce)], undefined, false),
   ]) {
     await expect(
-      publicationSecretResolver(database(), invalid.store, 'evidence')(id, id, id, invalid.source),
+      publicationSecretResolver({ tenant: database(), store: invalid.store, bucket: 'evidence' })({
+        orgId: id,
+        evaluationId: id,
+        executionId: id,
+        source: invalid.source,
+      }),
     ).rejects.toSatisfy(
       (error: unknown) =>
         error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
@@ -137,23 +148,54 @@ test('publication accepts expired model capabilities only with checked, matching
 test('a durable redaction fingerprint without an approved connection is refused', async () => {
   const retained = fixture([hash(nonce), hash(durable)], [hash(nonce)]);
   await expect(
-    publicationSecretResolver(database(), retained.store, 'evidence')(id, id, id, retained.source),
+    publicationSecretResolver({ tenant: database(), store: retained.store, bucket: 'evidence' })({
+      orgId: id,
+      evaluationId: id,
+      executionId: id,
+      source: retained.source,
+    }),
   ).rejects.toSatisfy(
     (error: unknown) =>
       error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
   );
   const connections = { decrypt: vi.fn(), encrypt: vi.fn() };
   await expect(
-    publicationSecretResolver(database(), retained.store, 'evidence', connections)(
-      id,
-      id,
-      id,
-      retained.source,
-    ),
+    publicationSecretResolver({
+      tenant: database(),
+      store: retained.store,
+      bucket: 'evidence',
+      connections,
+    })({ orgId: id, evaluationId: id, executionId: id, source: retained.source }),
   ).rejects.toSatisfy(
     (error: unknown) =>
       error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
   );
+});
+
+test('the resolver returns nothing for a definition and refuses an execution without its own checkpoint', async () => {
+  const retained = fixture([hash(nonce)], [hash(nonce)]);
+  const resolve = publicationSecretResolver({
+    tenant: database(),
+    store: retained.store,
+    bucket: 'evidence',
+  });
+  await expect(resolve({ orgId: id, evaluationId: id })).resolves.toStrictEqual([]);
+  for (const call of [
+    () => resolve({ orgId: id, evaluationId: id, executionId: id }),
+    () => resolve({ orgId: id, evaluationId: id, executionId: id, source: null }),
+    () =>
+      resolve({
+        orgId: '10000000-0000-4000-8000-000000000009',
+        evaluationId: id,
+        executionId: id,
+        source: retained.source,
+      }),
+  ]) {
+    await expect(call()).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+    );
+  }
 });
 
 test('saved grading cannot change capability provenance and reruns retain both source sets', () => {

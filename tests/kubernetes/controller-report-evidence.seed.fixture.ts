@@ -362,7 +362,7 @@ export const seedReport = async (services: Services) => {
   await store.putJson(
     { bucket, key: reference.key },
     parseJson(Buffer.from(encoded.bytes).toString('utf8')),
-    nativeCheckpointLimits.metadata,
+    { maxBytes: nativeCheckpointLimits.metadata },
   );
   await acknowledgeControllerReportPage(controller, scope, reference);
   const summary = await readControllerReportSummary(controller, scope);

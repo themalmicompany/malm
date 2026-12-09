@@ -28,14 +28,13 @@ const approvedFiles = async (
 ) => {
   const { store, orgId, evaluationId, executionId, pending } = options;
   return 'files' in approval && pending.source
-    ? await reviewedReportFiles(
-        store,
-        options.privateBucket,
-        `orgs/${orgId}/evaluations/${evaluationId}/executions/${executionId ?? ''}`,
-        pending.source,
+    ? await reviewedReportFiles(store, {
+        bucket: options.privateBucket,
+        prefix: `orgs/${orgId}/evaluations/${evaluationId}/executions/${executionId ?? ''}`,
+        source: pending.source,
         approval,
         secrets,
-      )
+      })
     : [];
 };
 
@@ -59,7 +58,11 @@ export const promotePublication = async (options: PromotionOptions) => {
     projection: approval.projection,
     files: 'files' in approval ? approval.files : [],
   });
-  const approved = await copyPublication(store, options.publicationBucket, bundle, bodies);
+  const approved = await copyPublication(store, {
+    bucket: options.publicationBucket,
+    bundle,
+    files: bodies,
+  });
   const promoted = await options.tenant(async (client, org) => {
     const state = publicationStateSchema.parse({
       ...pending,

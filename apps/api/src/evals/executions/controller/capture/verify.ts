@@ -75,8 +75,7 @@ export const verifyTrialCapture = async ({
   const reference = await store.putJson(
     { bucket, key: trialCaptureKey(manifest, hash) },
     parseJson(Buffer.from(canonical.bytes).toString('utf8')),
-    nativeCheckpointLimits.metadata,
-    signal,
+    { maxBytes: nativeCheckpointLimits.metadata, signal },
   );
   if (reference.sha256 !== hash || reference.bytes !== canonical.bytes.byteLength) {
     throw new ObjectStoreError('object_metadata_corrupt');

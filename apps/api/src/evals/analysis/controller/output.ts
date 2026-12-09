@@ -86,8 +86,7 @@ export const publishAnalysisOutput = async ({
     const saved = await store.putJson(
       { bucket, key: ref.key },
       parseJson(Buffer.from(encoded.bytes).toString('utf8')),
-      analysisArtifactLimits.metadata,
-      signal,
+      { maxBytes: analysisArtifactLimits.metadata, signal },
     );
     if (saved.sha256 !== ref.sha256 || saved.bytes !== ref.bytes) {
       throw new Error('Analysis checkpoint bytes changed during publication.');
