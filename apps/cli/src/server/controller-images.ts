@@ -18,6 +18,8 @@ import { digestPattern } from './skopeo.ts';
 import { serverDirectory } from './state.ts';
 
 const manifestPattern = /^[a-f0-9]{64}$/u;
+/** The script's exit status when its compute image build fails. */
+const computeBuildExitCode = 3;
 
 type Run = typeof runProcess;
 type BuildCode =
@@ -74,6 +76,31 @@ const buildController = async (
   },
 ): Promise<string> => {
   const { source, directory, catalog } = options;
+  const built = await run(
+    [
+      'bash',
+      join(source, 'apps/api/scripts/build-controller-image.sh'),
+      '--image',
+      controllerBuildImage,
+      '--compute-image',
+      computeBuildImage,
+      ...(catalog
+        ? ['--platform', catalog.platform, '--runtime-images', catalog.catalogPath]
+        : ['--no-runtime-images']),
+      '--artifact-dir',
+      directory,
+    ],
+    { cwd: source },
+  );
+  if (built.code === computeBuildExitCode) {
+    required(
+      built,
+      'COMPUTE_IMAGE_BUILD_FAILED',
+      'Building the compute image failed.',
+      'See the reported stderr lines, then run malm server up again to rebuild.',
+      { stage: 'build' },
+    );
+  }
   required(
     built,
     'CONTROLLER_IMAGE_BUILD_FAILED',
@@ -132,9 +159,8 @@ const runtimeManifest = async (artifact: string): Promise<string> => {
 /** Tag the compute image the controller build script built from the artifact. */
 const buildCompute = async (
   run: Run,
-  options: { source: string; artifact: string; platform?: string | undefined },
+  artifact: string,
 ): Promise<{ tag: string; runtimeSha256: string }> => {
-  const { source, artifact, platform } = options;
   const runtimeSha256 = await runtimeManifest(artifact);
   return {
     tag: await tagByContent(run, {
@@ -222,11 +248,7 @@ export const buildAndPushControllerImages = async (options: {
       buildController(options.run, { source: options.source, directory: artifacts, catalog }),
     );
     const compute = await step('malm-compute', 1, () =>
-      buildCompute(options.run, {
-        source: options.source,
-        artifact: join(artifacts, '.local/eval-artifact'),
-        platform: catalog?.platform,
-      }),
+      buildCompute(options.run, join(artifacts, '.local/eval-artifact')),
     );
     const builderTag = await step('malm-preparation-builder', 1, () =>
       buildPreparationBuilder(options.run, {
