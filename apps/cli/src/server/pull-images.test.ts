@@ -289,7 +289,7 @@ describe('pull progress', () => {
 describe('parallel copies', () => {
   const arm = manifest.platforms['linux/arm64'];
   /** A runner whose copies take a moment, recording when each starts and ends. */
-  const timedRun = (fail: (source: string) => boolean = () => false) => {
+  const timedCopies = (fail: (source: string) => boolean = () => false) => {
     const events: string[] = [];
     let inFlight = 0;
     let peak = 0;
@@ -321,7 +321,7 @@ describe('parallel copies', () => {
     });
 
   test('runs at most three copies at a time and starts with one reviewer image alone', async () => {
-    const timed = timedRun();
+    const timed = timedCopies();
     await pull(timed.run);
     expect(timed.peak()).toBe(3);
     expect(timed.events.slice(0, 2)).toStrictEqual([
@@ -332,7 +332,7 @@ describe('parallel copies', () => {
   });
 
   test('a failed copy keeps its own error code and image and starts nothing new', async () => {
-    const timed = timedRun((source) => source.endsWith(hex('3')));
+    const timed = timedCopies((source) => source.endsWith(hex('3')));
     await expect(pull(timed.run)).rejects.toMatchObject({
       code: 'SERVER_IMAGE_PULL_FAILED',
       details: { image: 'malm-preparation-builder', stage: 'copy', stderr: 'boom' },
@@ -340,7 +340,7 @@ describe('parallel copies', () => {
   });
 
   test('a failed reviewer copy stops the rest before they start', async () => {
-    const timed = timedRun((source) => source.endsWith(hex('5')));
+    const timed = timedCopies((source) => source.endsWith(hex('5')));
     await expect(pull(timed.run)).rejects.toMatchObject({
       code: 'SERVER_IMAGE_PULL_FAILED',
       details: { image: 'reviewer runtime' },
