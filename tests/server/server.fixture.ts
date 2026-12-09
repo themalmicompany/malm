@@ -320,28 +320,17 @@ export const seedKubeconfig = async () => {
   await writeFile(serverKubeconfigPath(), kubeconfig, { mode: 0o600 });
 };
 
-/** The controller image script the CLI runs from the checkout. */
+/** The controller image script the CLI runs from the checkout; it builds the compute image too. */
 export const controllerBuildCommand = (directory: string) => [
   'bash',
   join(source, 'apps/api/scripts/build-controller-image.sh'),
   '--image',
   controllerBuildImage,
+  '--compute-image',
+  computeBuildImage,
   '--no-runtime-images',
   '--artifact-dir',
   directory,
-];
-
-/** The compute image, built from the artifact the controller script writes. */
-export const computeBuildCommand = (directory: string) => [
-  'docker',
-  'build',
-  '--build-arg',
-  `MALM_EVAL_RELEASE_SHA256=${runtimeSha256}`,
-  '--file',
-  join(source, 'infra/kubernetes/trials/runtime/Dockerfile'),
-  '--tag',
-  computeBuildImage,
-  join(directory, '.local/eval-artifact'),
 ];
 
 export const helmCommand = (port = 3100) => [

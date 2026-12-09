@@ -57,7 +57,6 @@ import {
   registryCreate,
   clusterCreate,
   controllerBuildCommand,
-  computeBuildCommand,
   imageArchive,
   pushCommand,
   helmCommand,
@@ -111,7 +110,6 @@ describe('server up', () => {
       controllerBuildCommand(controllerArtifacts),
       ['docker', 'image', 'inspect', '--format', '{{.Id}}', controllerBuildImage],
       ['docker', 'tag', controllerBuildImage, controllerContentImage],
-      computeBuildCommand(controllerArtifacts),
       ['docker', 'image', 'inspect', '--format', '{{.Id}}', computeBuildImage],
       ['docker', 'tag', computeBuildImage, computeContentImage],
       [
