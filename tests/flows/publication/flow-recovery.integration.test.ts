@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { parseJson } from '@malm/contracts';
 import { publicPublicationSchema } from '@malm/eval-contracts';
 import { createPublicationReconciler } from '../../../apps/api/src/evals/publication/reconcile.ts';
 import { dbUrl } from '../../support/disposable-postgres.fixture.ts';
@@ -156,5 +158,97 @@ describe.skipIf(!dbUrl)('publication replay and recovery over real PostgreSQL', 
     });
     expect(publicReport.statusCode).toBe(200);
     expect(parseBody(publicPublicationSchema, publicReport)).toStrictEqual(expectedPublic(report));
+  });
+
+  test('finishes a withdrawal left purge_pending through the reconciler', async () => {
+    const { evaluationId, evaluationConfig } = await seedEvaluation();
+    const report = await seedReportExecution(evaluationId, evaluationConfig);
+    const published = await flow.servers.publicApi.inject({
+      method: 'POST',
+      url: reportUrl(flow.orgA, 'publish'),
+      headers: { authorization: 'Bearer malm_test-a' },
+      payload: { subject_kind: 'execution', subject_id: report.executionId, ...report.approval },
+    });
+    expect(published.statusCode).toBe(200);
+    // A withdrawal whose CDN purge failed leaves the row purge_pending for the reconciler.
+    await flow.admin.execute(
+      sql`UPDATE malm.publications SET state = state || '{"phase":"purge_pending"}'::jsonb
+        WHERE org_id=${flow.orgA} AND slug=${report.slug}`,
+    );
+    const purged: string[][] = [];
+    const reconcile = createPublicationReconciler(
+      flow.operator,
+      flow.api,
+      s3().store,
+      privateBucket,
+      publicationBucket,
+      {
+        resolveSecrets,
+        purge: (paths) => {
+          purged.push(paths);
+          return Promise.resolve();
+        },
+      },
+      flow.servers.telemetry,
+    );
+    await expect(reconcile()).resolves.toStrictEqual({ completed: 1, pending: 0 });
+    expect(purged).toStrictEqual([[`/v1/public/publications/${report.slug}`]]);
+    const withdrawn = await flow.servers.publicApi.inject({
+      method: 'GET',
+      url: reportUrl(flow.orgA, 'publication'),
+      headers: { authorization: 'Bearer malm_test-a' },
+    });
+    expect(stateOf(withdrawn, report.slug).publication.phase).toBe('withdrawn');
+  });
+
+  test('keeps a failed promotion pending and skips an overlapping pass', async () => {
+    const { evaluationId, evaluationConfig } = await seedEvaluation();
+    const report = await seedReportExecution(evaluationId, evaluationConfig);
+    const admitted = await flow.admitOnly.publicApi.inject({
+      method: 'POST',
+      url: reportUrl(flow.orgA, 'publish'),
+      headers: { authorization: 'Bearer malm_test-a' },
+      payload: { subject_kind: 'execution', subject_id: report.executionId, ...report.approval },
+    });
+    expect(admitted.statusCode).toBe(200);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      // No secret resolver: promotion cannot run, so the row must stay pending.
+      const reconcile = createPublicationReconciler(
+        flow.operator,
+        flow.api,
+        s3().store,
+        privateBucket,
+        publicationBucket,
+        { purge: () => Promise.resolve() },
+      );
+      await expect(Promise.all([reconcile(), reconcile()])).resolves.toStrictEqual([
+        { completed: 0, pending: 1 },
+        { completed: 0, pending: 0 },
+      ]);
+      expect(logged.mock.calls.map(([line]) => parseJson(String(line)))).toStrictEqual([
+        {
+          event: 'publication_reconciliation_pending',
+          organization_id: flow.orgA,
+          evaluation_id: evaluationId,
+          execution_id: report.executionId,
+          request_id: report.approval.request_id,
+          code: 'PUBLICATION_RETRY_PENDING',
+          action: 'retry_publication_without_rerunning_evaluation',
+        },
+      ]);
+      const pending = await flow.servers.publicApi.inject({
+        method: 'GET',
+        url: reportUrl(flow.orgA, 'publication'),
+        headers: { authorization: 'Bearer malm_test-a' },
+      });
+      expect(stateOf(pending, report.slug).publication.phase).toBe('pending');
+    } finally {
+      logged.mockRestore();
+      // Leave no admitted row for a later reconciler pass to pick up.
+      await flow.admin.execute(
+        sql`DELETE FROM malm.publications WHERE org_id=${flow.orgA} AND subject_kind='execution' AND subject_id=${report.executionId}`,
+      );
+    }
   });
 });
