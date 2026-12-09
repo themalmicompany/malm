@@ -35,7 +35,7 @@ RUN node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci --omit=dev --ignore-s
 
 ARG MALM_EVAL_RELEASE_SHA256
 LABEL org.malm.eval.release="${MALM_EVAL_RELEASE_SHA256}"
-COPY build-manifest.json ./
+COPY build-manifest.json build-manifest.sha256 ./
 COPY dist/ dist/
 COPY helper/ helper/
 RUN python - <<'PY'
@@ -54,7 +54,7 @@ for name, expected in json.loads(manifest)["files"].items():
         assert hashlib.file_digest(body, "sha256").hexdigest() == expected["sha256"]
 PY
 
-RUN chmod -R a+rX,a-w dist helper build-manifest.json package.json package-lock.json
+RUN chmod -R a+rX,a-w dist helper build-manifest.json build-manifest.sha256 package.json package-lock.json
 
 USER 2000:2000
 RUN node --input-type=module - <<'JS'

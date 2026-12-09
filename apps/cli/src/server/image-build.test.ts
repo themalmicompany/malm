@@ -125,6 +125,7 @@ if [ "$1" = buildx ]; then
       mkdir -p "$export_dir"/{controller,eval}-artifact/dist "$export_dir/eval-artifact/helper"
       echo controller > "$export_dir/controller-artifact/dist/main.js"
       echo helper > "$export_dir/eval-artifact/helper/main.go"
+      printf '%s\\n' ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff > "$export_dir/eval-artifact/build-manifest.sha256"
       echo executable > "$export_dir/eval-artifact/helper/launcher"
       chmod 751 "$export_dir/eval-artifact/helper/launcher"
       for arg in "$@"; do
@@ -144,8 +145,12 @@ if [ "$1" = buildx ]; then
   fi
 elif [ "$1" = build ]; then
   context=\${@: -1}
-  test -s "$context/.local/controller-artifact/dist/main.js"
-  test -s "$context/.local/eval-artifact/helper/main.go"
+  case "$context" in
+    */.local/eval-artifact) test -s "$context/helper/main.go" ;;
+    *)
+      test -s "$context/.local/controller-artifact/dist/main.js"
+      test -s "$context/.local/eval-artifact/helper/main.go" ;;
+  esac
 fi
 `,
     { mode: 0o755 },
@@ -332,6 +337,20 @@ test('isolates controller contexts, preserves exported modes and passes the cata
       'build',
       '--platform',
       'linux/arm64',
+      '--build-arg',
+      `MALM_EVAL_RELEASE_SHA256=${'f'.repeat(64)}`,
+      '--file',
+      join(checkout, 'infra/kubernetes/trials/runtime/Dockerfile'),
+      '--tag',
+      'malm/eval/compute:dev',
+      join(output, '.local/eval-artifact'),
+    ],
+    [
+      'build',
+      '--platform',
+      'linux/arm64',
+      '--build-arg',
+      'COMPUTE_IMAGE=malm/eval/compute:dev',
       '--file',
       join(checkout, 'apps/api/controller.Dockerfile'),
       '--tag',
