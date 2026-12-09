@@ -63,10 +63,14 @@ const kubernetesEnvironmentObject = z
       .optional(),
     controller_managed: z.boolean().optional(),
     /**
-     * A Claude plan Secret mounted in the trial pod. The controller derives the
-     * Secret name from `execution_id`; the credential never enters this object.
+     * A Claude plan Secret mounted in the trial pod. The Secret name comes from
+     * `analysis_id` for an analyst's own copy, else from `execution_id`; the
+     * credential never enters this object.
      */
-    plan_auth: z.object({ execution_id: z.uuid(), org_id: z.uuid() }).strict().optional(),
+    plan_auth: z
+      .object({ execution_id: z.uuid(), org_id: z.uuid(), analysis_id: z.uuid().optional() })
+      .strict()
+      .optional(),
     model_gateway: z
       .object({
         address: privateAddress,

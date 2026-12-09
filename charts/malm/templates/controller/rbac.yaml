@@ -74,13 +74,13 @@ rules:
   - apiGroups: ['']
     resources: [serviceaccounts]
     verbs: [create, delete, get]
-  # FOUND-228: read exactly the CLI-owned plan Secret before mounting it. The
-  # controller never lists or watches secrets and never reads any other one.
-  # Only a local server turns plan Secrets on, so the grant is absent by default.
+  # Plan Secrets, on a local server only. get: the CLI-owned execution Secret
+  # before mounting it. create/delete: an analyst's own copy of the server plan
+  # token. list: the restart sweep deletes leftover copies by label.
   {{- if .Values.api.localPlanSecrets }}
   - apiGroups: ['']
     resources: [secrets]
-    verbs: [get]
+    verbs: [create, delete, get, list]
   {{- end }}
   # Per-trial egress boundary and per-child deny-all policies.
   - apiGroups: [networking.k8s.io]
@@ -106,6 +106,36 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: {{ $controller }}
+{{- if .Values.api.localPlanSecrets }}
+---
+# An analyst's plan Secret is copied from this one server-side plan token.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $controller }}-plan
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ['']
+    resources: [secrets]
+    resourceNames: [malm-claude-plan]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $controller }}-plan
+  labels:
+    {{- include "malm.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $controller }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $controller }}-plan
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

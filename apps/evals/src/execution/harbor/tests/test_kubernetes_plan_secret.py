@@ -154,9 +154,18 @@ class PlanSecretPodTest(unittest.TestCase):
         )
 
 
+ANALYSIS = '00000000-0000-4000-8000-000000000003'
+ANALYSIS_AUTH = {**PLAN_AUTH, 'analysis_id': ANALYSIS}
+ANALYSIS_LABELS = {
+    'app.kubernetes.io/managed-by': 'malm-controller',
+    'malm.dev/analysis-id': ANALYSIS,
+    'malm.dev/org-id': ORG,
+}
+
+
 class PlanSecretVerificationTest(unittest.TestCase):
-    def verify(self, secret):
-        instance = environment()
+    def verify(self, secret, plan_auth=PLAN_AUTH):
+        instance = environment(plan_auth)
 
         class Api:
             def read_namespaced_secret(self, name, namespace, _request_timeout=None):
@@ -178,6 +187,24 @@ class PlanSecretVerificationTest(unittest.TestCase):
         )
         api = self.verify(secret)
         self.assertEqual(api.read, (SECRET_NAME, 'malm-trials', 15))
+
+    def test_an_analyst_reads_and_mounts_only_its_controller_copy(self):
+        def secret(labels):
+            return SimpleNamespace(
+                metadata=SimpleNamespace(labels=labels), data={'oauth-token': 'ZmFrZQ=='}
+            )
+
+        api = self.verify(secret(dict(ANALYSIS_LABELS)), ANALYSIS_AUTH)
+        name = 'malm-analysis-plan-' + ANALYSIS
+        self.assertEqual(api.read, (name, 'malm-trials', 15))
+        pod = environment(ANALYSIS_AUTH).pod_definition()
+        self.assertEqual(
+            [volume['secret']['secretName'] for volume in pod['spec']['volumes'] if 'secret' in volume],
+            [name],
+        )
+        # The execution's CLI Secret labels never pass for an analyst's copy.
+        with self.assertRaisesRegex(RuntimeError, 'TRIAL_PLAN_SECRET_INVALID'):
+            self.verify(secret(dict(LABELS)), ANALYSIS_AUTH)
 
     def test_wrong_labels_or_data_fail_closed(self):
         cases = (

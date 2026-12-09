@@ -8,6 +8,7 @@ import { analysisOutputSchema, analysisLaunchSchema } from './controller.schema.
 import { analysisChildDiskMiB, type PreparedAnalysis } from './prepare.ts';
 import type { AnalysisJob } from './job.ts';
 import { runtimeRecord } from './runtime.ts';
+import { copyAnalysisPlanSecret, removeAnalysisPlanSecret } from './plan-secret.ts';
 import { optionalControllerFact, saveControllerFact } from '../../executions/controller/state.ts';
 import { runBoundedChild } from '../../executions/controller/runtime/child.ts';
 import { childHostProof } from '../../executions/controller/runtime/child-pod.ts';
@@ -19,7 +20,7 @@ import {
   stopSavedReviewer,
 } from '../../executions/controller/reviewers/runtime.ts';
 
-/** A Claude analyst of a plan execution runs on that execution's plan token, as its reviewers do. */
+/** A Claude analyst of a plan execution runs on the server's plan token, as its reviewers do. */
 const analysisUsesPlan = async (job: AnalysisJob) =>
   job.row.reviewer_agent.kind === 'claude' &&
   (await withAnalysisController(job.pool, job.scope, async (client) => {
@@ -32,8 +33,11 @@ const analysisUsesPlan = async (job: AnalysisJob) =>
     return execution?.plan === true;
   }));
 
-const analysisModel = async (job: AnalysisJob, { observed, anchor }: PreparedAnalysis) => {
-  const planAuth = await analysisUsesPlan(job);
+const analysisModel = async (
+  job: AnalysisJob,
+  { observed, anchor }: PreparedAnalysis,
+  planAuth: boolean,
+) => {
   const model = await controllerModelCredential({
     config: job.runtime,
     pool: job.pool,
@@ -52,7 +56,11 @@ const analysisModel = async (job: AnalysisJob, { observed, anchor }: PreparedAna
     existingOnly: observed.reviewer?.launch_requested === true,
     planAuth,
   });
-  const plan_auth = { execution_id: job.row.execution_id, org_id: job.row.org_id };
+  const plan_auth = {
+    execution_id: job.row.execution_id,
+    org_id: job.row.org_id,
+    analysis_id: job.row.id,
+  };
   return planAuth ? { ...model, network: { ...model.network, plan_auth } } : model;
 };
 
@@ -197,14 +205,30 @@ const executeAnalyst = async (
 
 /** Run the analyst once, or resume the output a previous controller already recorded. */
 export const runAnalyst = async (job: AnalysisJob, prepared: PreparedAnalysis) => {
-  const model = await analysisModel(job, prepared);
-  const reviewer = await planAnalysisReviewer(job, prepared, model);
-  await assertLaunchHistory(job, prepared, reviewer);
-  const recorded = await runtimeRecord(job.directory, 'analysis-output.json', analysisOutputSchema);
-  return {
-    output: recorded ?? (await executeAnalyst(job, prepared, { model, reviewer })),
-    resumingPublication: recorded !== null,
-  };
+  const planAuth = await analysisUsesPlan(job);
+  const planSecret = { config: job.config, analysisId: job.row.id, orgId: job.row.org_id };
+  if (planAuth) {
+    await copyAnalysisPlanSecret(planSecret);
+  }
+  try {
+    const model = await analysisModel(job, prepared, planAuth);
+    const reviewer = await planAnalysisReviewer(job, prepared, model);
+    await assertLaunchHistory(job, prepared, reviewer);
+    const recorded = await runtimeRecord(
+      job.directory,
+      'analysis-output.json',
+      analysisOutputSchema,
+    );
+    return {
+      output: recorded ?? (await executeAnalyst(job, prepared, { model, reviewer })),
+      resumingPublication: recorded !== null,
+    };
+  } finally {
+    // Success, failure, cancellation and shutdown all end here; a crash leaves it to the sweep.
+    if (planAuth) {
+      await removeAnalysisPlanSecret(planSecret);
+    }
+  }
 };
 
 export type AnalystResult = Awaited<ReturnType<typeof runAnalyst>>;

@@ -47,6 +47,11 @@ vi.mock('node:fs/promises', async (original) => {
       state.owners.set(path, uid);
       return Promise.resolve();
     },
+    // The in-cluster controller's own namespace, as its ServiceAccount mount gives it.
+    readFile: (...args: Parameters<typeof actual.readFile>) =>
+      args[0] === '/var/run/secrets/kubernetes.io/serviceaccount/namespace'
+        ? Promise.resolve('malm\n')
+        : actual.readFile(...args),
     chmod: (path: string, mode: number) => {
       state.modes.set(path, mode);
       return Promise.resolve();
@@ -100,7 +105,7 @@ vi.mock('../../../apps/api/src/evals/executions/controller/control.ts', async (i
   // Keep the real kubeconfig and environment helpers; only cluster calls are fakes.
   ...(await importOriginal<typeof Control>()),
   kubernetesControl: host.kubernetesControl,
-  controllerKubectl: vi.fn(),
+  controllerKubectl: host.kubectl,
 }));
 vi.mock('../../../apps/api/src/evals/executions/controller/capture/files.ts', () => ({
   // The controller test runs on a host without /proc/self/fd; read the same file directly.

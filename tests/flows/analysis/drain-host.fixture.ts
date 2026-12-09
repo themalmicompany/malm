@@ -26,10 +26,20 @@ export const host: {
   kubernetesControl: Mock<
     (config: ExecutionControllerConfig, request: KubernetesControlRequest) => Promise<unknown>
   >;
+  /** kubectl as `controllerKubectl` runs it: a promise with the child's stdin. */
+  kubectl: Mock<
+    (
+      config: ExecutionControllerConfig,
+      args: string[],
+    ) => Promise<{ stdout: string; stderr: string }> & {
+      child: { stdin: { end: (input: string) => void } };
+    }
+  >;
 } = {
   runBoundedChild: vi.fn(),
   confirmChildStopped: vi.fn(),
   kubernetesControl: vi.fn(),
+  kubectl: vi.fn(),
 };
 
 const placedPod = (request: KubernetesControlRequest) =>
