@@ -151,7 +151,7 @@ jobs:
       group: public-release
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     # Public npm + GitHub release publication requires Duc's approval via the
     # `release` environment (FOUND-249: no public publish without approval).
     environment: release
