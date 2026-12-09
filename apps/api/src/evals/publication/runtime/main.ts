@@ -21,18 +21,18 @@ const store = createObjectStore(
   },
   telemetry.operations,
 );
-const reconcile = createPublicationReconciler(
+const reconcile = createPublicationReconciler({
   operator,
   apiPool,
   store,
-  config.S3_BUCKET,
-  config.S3_PUBLICATION_BUCKET,
-  {
+  privateBucket: config.S3_BUCKET,
+  publicationBucket: config.S3_PUBLICATION_BUCKET,
+  options: {
     resolveSecrets: publicationSecretResolver(apiPool, store, config.S3_BUCKET, connections),
     purge: () => Promise.resolve(),
   },
   telemetry,
-);
+});
 let active: Promise<void> | undefined;
 const tick = () => {
   if (active) {

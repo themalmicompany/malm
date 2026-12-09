@@ -17,7 +17,7 @@ import { pendingControllerRecoveries } from './work.ts';
 
 const finalizeControllerAttempt = async (loop: ControllerLoop, scope: ControllerScope) => {
   const { config, pool, store, shutdown, scopes, parentActions } = loop;
-  if (await resumeControllerRelease(config, pool, store, scope, shutdown.signal)) {
+  if (await resumeControllerRelease(config, { pool, store, scope }, shutdown.signal)) {
     return;
   }
   const started = await withControllerAttempt(pool, scope, (_client, row) =>
@@ -45,14 +45,14 @@ const finalizeControllerAttempt = async (loop: ControllerLoop, scope: Controller
     observeControllerPhase('capture_queue', Math.max(0, Date.now() - outcomeAt) / 1000, scope);
   }
   const captured = await boundCaptureFailures(loop, scope, () =>
-    captureControllerAttempt(retained, pool, store, scope, shutdown.signal),
+    captureControllerAttempt(retained, { pool, store, scope }, shutdown.signal),
   );
   if (!captured) {
     return;
   }
   await measureControllerPhase(
     'release',
-    () => releaseControllerCapture(retained, pool, store, scope, shutdown.signal),
+    () => releaseControllerCapture(retained, { pool, store, scope }, shutdown.signal),
     scope,
   );
 };
@@ -92,7 +92,11 @@ export const resumePendingRecoveries = async (loop: ControllerLoop) => {
       jobs: control,
       members: [scope],
       work: async () => {
-        const released = await resumeControllerRelease(config, pool, store, scope, shutdown.signal);
+        const released = await resumeControllerRelease(
+          config,
+          { pool, store, scope },
+          shutdown.signal,
+        );
         const outcome = released
           ? 'release-acknowledged'
           : await recoverControllerAttempt(config, pool, scope);

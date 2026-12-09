@@ -16,10 +16,9 @@ export const trialCapturePrefix = (manifest: z.infer<typeof controllerTrialCheck
 export const trialCaptureStaging = (
   manifest: z.infer<typeof controllerTrialCheckpointSchema>,
   hash: string,
-  index: number,
-  transfer: string,
+  { index, transfer_id }: { index: number; transfer_id: string },
 ) =>
-  `${trialCapturePrefix(manifest)}/staging/trials/${manifest.trial_id}/${String(manifest.attempt)}/${hash}/${String(index)}/${transfer}`;
+  `${trialCapturePrefix(manifest)}/staging/trials/${manifest.trial_id}/${String(manifest.attempt)}/${hash}/${String(index)}/${transfer_id}`;
 export const trialCaptureKey = (
   manifest: z.infer<typeof controllerTrialCheckpointSchema>,
   hash: string,
@@ -27,15 +26,23 @@ export const trialCaptureKey = (
   `${trialCapturePrefix(manifest)}/trial-checkpoints/${manifest.trial_id}/${String(manifest.attempt)}/${hash}/manifest.json`;
 
 /** All storage I/O runs after the short transfer reservation transaction. */
-export const verifyTrialCapture = async (
-  store: ObjectStore,
-  bucket: string,
-  manifest: z.infer<typeof controllerTrialCheckpointSchema>,
-  work: Awaited<ReturnType<typeof controllerCaptureWork>>,
-  hash: string,
-  uploaded: { index: number; transfer_id: string }[],
-  signal: AbortSignal,
-) => {
+export const verifyTrialCapture = async ({
+  store,
+  bucket,
+  manifest,
+  work,
+  hash,
+  uploaded,
+  signal,
+}: {
+  store: ObjectStore;
+  bucket: string;
+  manifest: z.infer<typeof controllerTrialCheckpointSchema>;
+  work: Awaited<ReturnType<typeof controllerCaptureWork>>;
+  hash: string;
+  uploaded: { index: number; transfer_id: string }[];
+  signal: AbortSignal;
+}) => {
   const prefix = trialCapturePrefix(manifest);
   const canonical = canonicalJson(toJsonValue(manifest));
   if (canonical.hash !== hash) {
@@ -48,14 +55,14 @@ export const verifyTrialCapture = async (
     }
     await store.seal(
       { bucket, key: `${prefix}/objects/${file.sha256}`, ...file },
-      trialCaptureStaging(manifest, hash, index, completed.transfer_id),
+      trialCaptureStaging(manifest, hash, completed),
       signal,
     );
   }
-  const { outcomes } = await verifyNativeFiles(
+  const { outcomes } = await verifyNativeFiles({
     store,
     bucket,
-    {
+    row: {
       id: manifest.execution_id,
       org_id: manifest.org_id,
       evaluation_id: work.evaluation_id,
@@ -64,7 +71,7 @@ export const verifyTrialCapture = async (
     },
     manifest,
     signal,
-  );
+  });
   const reference = await store.putJson(
     { bucket, key: trialCaptureKey(manifest, hash) },
     parseJson(Buffer.from(canonical.bytes).toString('utf8')),

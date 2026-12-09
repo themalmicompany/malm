@@ -7,16 +7,27 @@ import type { analysisOutputSchema } from './controller.schema.ts';
 import { optionalControllerFact, saveControllerFact } from '../../executions/controller/state.ts';
 import { uploadCapturedFile } from '../../executions/controller/capture/transfers.ts';
 
-export const publishAnalysisOutput = async (
-  store: ObjectStore,
-  bucket: string,
-  root: string,
-  prefix: string,
-  output: z.infer<typeof analysisOutputSchema>,
-  grant: (bytes: number, operations: number) => Promise<void>,
-  resuming: boolean,
-  signal: AbortSignal,
-) => {
+type AnalysisPublication = {
+  store: ObjectStore;
+  bucket: string;
+  root: string;
+  prefix: string;
+  output: z.infer<typeof analysisOutputSchema>;
+  grant: (bytes: number, operations: number) => Promise<void>;
+  resuming: boolean;
+  signal: AbortSignal;
+};
+
+export const publishAnalysisOutput = async ({
+  store,
+  bucket,
+  root,
+  prefix,
+  output,
+  grant,
+  resuming,
+  signal,
+}: AnalysisPublication) => {
   const encoded = canonicalJson(toJsonValue(output.manifest));
   if (encoded.bytes.length > analysisArtifactLimits.metadata) {
     throw new Error('Analysis checkpoint metadata exceeds its publication bound.');

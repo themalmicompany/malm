@@ -144,8 +144,8 @@ const verifyGrade = async (site: SavedTrialSite, inputs: SavedInputs, manifest: 
   if (!selected) {
     throw new Error('Saved trial is outside its frozen matrix.');
   }
-  const { outcomes } = await verifyNativeFiles(
-    controllerSavedStore(
+  const { outcomes } = await verifyNativeFiles({
+    store: controllerSavedStore(
       run.pool,
       run.store,
       run.config.S3_BUCKET,
@@ -153,17 +153,17 @@ const verifyGrade = async (site: SavedTrialSite, inputs: SavedInputs, manifest: 
       manifest.files,
       site.authorization,
     ),
-    run.config.S3_BUCKET,
-    {
+    bucket: run.config.S3_BUCKET,
+    row: {
       id: run.scope.execution_id,
       org_id: run.scope.org_id,
       evaluation_id: run.scope.evaluation_id,
       config_snapshot: work.config,
       selected_trials: [{ ...selected, attempt: trial.attempt }],
     },
-    { ...inputs.source, files: manifest.files, attempts: [manifest.attempt] },
-    run.signal,
-  );
+    manifest: { ...inputs.source, files: manifest.files, attempts: [manifest.attempt] },
+    signal: run.signal,
+  });
   const outcome = outcomes[0];
   if (!outcome?.grade_sha256) {
     throw new Error('Saved grading lacks a verified grade.');
