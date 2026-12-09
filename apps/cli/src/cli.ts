@@ -48,6 +48,7 @@ const createProgram = () =>
         }
       },
     });
+
 export const createCli = (packageRoot: string): Command => {
   const program = createProgram();
   const mode = () => outputMode(program.opts()['json'] === true);
