@@ -10,13 +10,12 @@ import type {
 import { createObjectContext } from './object-context.ts';
 import { readVerified, verify } from './object-reads.ts';
 import { seal, writeStaging } from './object-writes.ts';
-import { putJson, readJson } from './object-json.ts';
+import { putJson, readJson, type JsonOptions } from './object-json.ts';
+export type { JsonOptions } from './object-json.ts';
 import { deleteObjects, deleteStaging, listPrefix } from './staged-objects.ts';
 
 type Reference = z.infer<typeof objectReferenceSchema>;
 type Verified = z.infer<typeof verifiedObjectSchema>;
-/** JSON objects are capped at 256 KiB unless the caller sets a limit up to 2 MiB. */
-export type JsonOptions = { maxBytes?: number | undefined; signal?: AbortSignal | undefined };
 /** Backend storage capabilities; SDK clients and provider credentials are never part of this contract. */
 export type ObjectStore = {
   writeStaging(input: Verified, source: Readable, signal?: AbortSignal): Promise<Verified>;

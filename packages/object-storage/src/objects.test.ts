@@ -134,6 +134,17 @@ test.each([
   });
 });
 
+test('readJson drops a stored __proto__ key before the schema sees it', async () => {
+  const fake = await startFakeS3();
+  fake.objects.set(
+    key,
+    Buffer.from(`{"__proto__":{"polluted":true},${valueBody.toString().slice(1)}`),
+  );
+  await expect(fake.store.readJson({ bucket, key }, valueSchema.strict())).resolves.toStrictEqual(
+    value,
+  );
+});
+
 test('readJson reports a missing object', async () => {
   const fake = await startFakeS3();
   await expect(fake.store.readJson({ bucket, key }, valueSchema)).rejects.toMatchObject({

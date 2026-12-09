@@ -11,9 +11,10 @@ import {
 } from './objects.schema.ts';
 import { getObject, scope, type ObjectContext } from './object-context.ts';
 import { put } from './object-writes.ts';
-import type { JsonOptions } from './objects.ts';
 
 type Reference = z.infer<typeof objectReferenceSchema>;
+/** JSON objects are capped at 256 KiB unless the caller sets a limit up to 2 MiB. */
+export type JsonOptions = { maxBytes?: number | undefined; signal?: AbortSignal | undefined };
 
 const metadataLimit = (options: JsonOptions) =>
   metadataLimitSchema.parse(options.maxBytes ?? 262144);
