@@ -20,9 +20,20 @@
   "apps/api/src/evals/execution-workers/evidence/allocation.ts": {
     "judge": 2
   },
-  "apps/api/src/evals/execution-workers/evidence/grading.ts": {
+  "apps/api/src/evals/execution-workers/evidence/grading.test.ts": {
+    "coding-agent": 3,
+    "judge": 24,
+    "judge-type": 2
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading/checks.ts": {
     "coding-agent": 1,
-    "judge": 25,
+    "judge": 1
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading/reviews.ts": {
+    "judge": 7
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading/snapshot.ts": {
+    "judge": 6,
     "judge-type": 3
   },
   "apps/api/src/evals/execution-workers/evidence/native/files.ts": {
