@@ -178,6 +178,11 @@ test('uploads every file, verifies once and acknowledges the verified capture', 
       signal,
     ]),
   );
+  // toStrictEqual compares signals by shape; cancellation needs this exact one.
+  expect(host.writeStaging.mock.calls.map((call) => call[2] === signal)).toStrictEqual([
+    true,
+    true,
+  ]);
   expect(host.finishTrialCaptureFile.mock.calls).toStrictEqual([
     [pool, scope, hash, 0, 'transfer-0', true],
     [pool, scope, hash, 1, 'transfer-1', true],
