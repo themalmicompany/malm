@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { pullControllerImages } from './controller-images.ts';
+import { pullControllerImages } from './release-images.ts';
 import { pushToolImage } from './images.ts';
 import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';
@@ -96,7 +96,9 @@ afterEach(() => {
 });
 
 const copies = (calls: string[][]) =>
-  calls.filter((argv) => argv.includes(pushToolImage)).map((argv) => argv.slice(-2));
+  calls
+    .filter((argv) => argv.includes(pushToolImage) && argv.includes('copy'))
+    .map((argv) => argv.slice(-2));
 
 describe('server up with a bundled release manifest', () => {
   test('pulls the engine platform by digest and builds nothing', async () => {
@@ -205,7 +207,7 @@ describe('pullControllerImages', () => {
       images: arm,
       network: 'k3d-malm',
       sealRuntime: true,
-      log: () => undefined,
+      step: () => undefined,
     });
     expect(copies(calls).slice(0, 2)).toStrictEqual([
       [
@@ -224,5 +226,42 @@ describe('pullControllerImages', () => {
       runtime_sha256: hex('6'),
       runtime_catalog_sha256: hex('7'),
     });
+  });
+});
+
+describe('pull progress', () => {
+  test('reports the image count and the megabytes done while copying', async () => {
+    const steps: string[] = [];
+    const { run } = serverRunner(
+      firstReply([
+        (argv) => {
+          if (!argv.includes(pushToolImage)) {
+            return undefined;
+          }
+          if (argv.includes('inspect')) {
+            return {
+              stdout: JSON.stringify({
+                config: { size: 1_000_000 },
+                layers: [{ size: 499_000_000 }],
+              }),
+            };
+          }
+          const origin = argv.find((argument) => argument.startsWith('docker://ghcr.io/')) ?? '';
+          return { stdout: `${origin.slice(origin.indexOf('@') + 1)}\n` };
+        },
+        engineReply(),
+      ]),
+    );
+    await pullControllerImages({
+      run,
+      images: manifest.platforms['linux/arm64'],
+      network: 'k3d-malm',
+      step: (text) => steps.push(text),
+    });
+    expect(steps).toStrictEqual([
+      'Pull: malm-controller… (0/3 images)',
+      'Pull: malm-compute… (1/3 images, 500 MB done)',
+      'Pull: malm-preparation-builder… (2/3 images, 1,000 MB done)',
+    ]);
   });
 });

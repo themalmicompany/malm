@@ -164,6 +164,12 @@ const resolveSource = async (
   (await releaseSource(options.source, dependencies.packageRoot)) ??
   (await requireServerSource(options.source, dependencies.cwd));
 
+/** `step` falls back to `log`, so a caller without a spinner still sees each sub-step. */
+const textOutputs = (dependencies: InstallDependencies) => {
+  const log = dependencies.log ?? (() => undefined);
+  return { log, step: dependencies.step ?? log };
+};
+
 /** Validate the request and the existing local server before any build or cluster work. */
 export const preflight = async (
   raw: z.input<typeof serverUpOptionsSchema>,
@@ -188,7 +194,7 @@ export const preflight = async (
     run,
     dependencies,
     progress,
-    log: dependencies.log ?? (() => undefined),
+    ...textOutputs(dependencies),
     options,
     admin,
     source,

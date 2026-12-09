@@ -1,7 +1,8 @@
 import { buildApparmorNodeImage } from '../../apparmor.ts';
 import { refuseActiveExecutionsOnReleaseChange } from '../../active-executions.ts';
 import { trackBuild } from '../../build-progress.ts';
-import { buildAndPushControllerImages, pullControllerImages } from '../../controller-images.ts';
+import { buildAndPushControllerImages } from '../../controller-images.ts';
+import { pullControllerImages } from '../../release-images.ts';
 import { k3sImage } from '../../images.ts';
 import {
   buildModelGatewayConfig,
@@ -102,16 +103,16 @@ export const provisionCluster = async (
 };
 
 const pullReleaseImages = async (
-  { run, log }: InstallContext,
+  { run, step }: InstallContext,
   released: NonNullable<InstallContext['released']>,
   { tag, sealRuntime }: BuildRequest,
 ) => {
   let resolved = tag;
   if (resolved === undefined) {
-    log('Pull: malm-api…');
+    step('Pull: malm-api…');
     resolved = await pullApiImage(run, released.api);
   }
-  const images = await pullControllerImages({ run, images: released, network, sealRuntime, log });
+  const images = await pullControllerImages({ run, images: released, network, sealRuntime, step });
   return { tag: resolved, images };
 };
 

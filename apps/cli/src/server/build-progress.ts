@@ -1,6 +1,6 @@
 const heartbeatMilliseconds = 60_000;
 
-const elapsed = (milliseconds: number): string => {
+export const elapsed = (milliseconds: number): string => {
   const seconds = Math.floor(milliseconds / 1000);
   return seconds < 60
     ? `${String(seconds)}s`

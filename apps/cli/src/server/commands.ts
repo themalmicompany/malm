@@ -1,7 +1,8 @@
 import type { Command } from 'commander';
 import { CliError } from '../errors.ts';
 import { printProgress, printResult, type OutputMode } from '../presentation.ts';
-import { serverDown, serverUp, type ServerPhase } from './lifecycle.ts';
+import { serverDown, serverUp } from './lifecycle.ts';
+import { phaseLines, phaseReporter } from './phase-progress.ts';
 import { serverLogs, serverReset, serverStatus } from './operations.ts';
 import { serverStatusView } from './status-output.ts';
 
@@ -12,16 +13,6 @@ export const serverProgress = (mode: OutputMode, message: string): void => {
   } else {
     printProgress(mode, message);
   }
-};
-
-export const phaseLines: Record<ServerPhase, string> = {
-  preflight: 'Preflight: Docker, checkout and ports',
-  build: 'Build: local images',
-  cluster: 'Cluster: prepare the runtime',
-  import: 'Import: load the API image',
-  install: 'Install: Malm chart',
-  admin: 'Admin: first built-in admin',
-  profile: 'Profile: save the local profile',
 };
 
 /** The password is shown once, on stderr in every mode, so stdout and --json never carry it. */
@@ -65,21 +56,26 @@ const registerUp = (server: Command, mode: () => OutputMode, packageRoot: string
     .option('--runtime <runtime>', 'Local runtime (k3d)')
     .action(async (raw: { source?: string; port?: string; runtime?: string }) => {
       const selectedMode = mode();
-      const result = await serverUp(
-        {
-          ...raw,
-          portExplicit: up.getOptionValueSource('port') === 'cli',
-        },
-        {
-          packageRoot,
-          progress: (phase) => {
-            serverProgress(selectedMode, phaseLines[phase]);
+      const reporter = phaseReporter(selectedMode);
+      let result: Awaited<ReturnType<typeof serverUp>>;
+      try {
+        result = await serverUp(
+          {
+            ...raw,
+            portExplicit: up.getOptionValueSource('port') === 'cli',
           },
-          log: (message) => {
-            serverProgress(selectedMode, message);
+          {
+            packageRoot,
+            progress: reporter.progress,
+            step: reporter.step,
+            log: reporter.log,
           },
-        },
-      );
+        );
+      } catch (error) {
+        reporter.fail();
+        throw error;
+      }
+      reporter.finish();
       const fields: Array<readonly [string, string]> = [
         ['API', result.origin],
         ['Runtime', result.runtime],

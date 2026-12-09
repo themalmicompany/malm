@@ -43,3 +43,9 @@ export const serverImagesSchema = z.strictObject({
   }),
 });
 export type ServerImages = z.infer<typeof serverImagesSchema>;
+
+/** The sizes an image manifest lists; an index lists no layers. */
+export const manifestSizesSchema = z.object({
+  config: z.object({ size: z.number() }).optional(),
+  layers: z.array(z.object({ size: z.number() })).optional(),
+});
