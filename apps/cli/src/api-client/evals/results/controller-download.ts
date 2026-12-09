@@ -14,7 +14,7 @@ import {
   executionDiffers,
   readControllerResultPage,
   type ControllerDownload,
-  type ControllerDownloadRun,
+  type ControllerDownloadExecution,
   type ControllerResultEntry,
 } from './controller.ts';
 import { downloadSavedGrading } from './download-saved-grading.ts';
@@ -27,7 +27,7 @@ type NativeTrial = {
   reportTrial: DownloadReportTrial;
 };
 
-const selectedTrialAt = (run: ControllerDownloadRun, ordinal: number) => {
+const selectedTrialAt = (run: ControllerDownloadExecution, ordinal: number) => {
   const { execution } = run.context;
   return trialAt(
     run.manifest.execution_id,
@@ -37,7 +37,7 @@ const selectedTrialAt = (run: ControllerDownloadRun, ordinal: number) => {
 };
 
 const assertSelectedEntry = (
-  run: ControllerDownloadRun,
+  run: ControllerDownloadExecution,
   entry: ControllerResultEntry,
   ordinal: number,
 ) => {
@@ -83,7 +83,7 @@ const nativeInputsDiffer = (
   native.preparation_sha256 !== manifest.preparation_sha256;
 
 const readNativeCheckpoint = async (
-  run: ControllerDownloadRun,
+  run: ControllerDownloadExecution,
   root: string,
   trial: NativeTrial,
 ) => {
@@ -112,7 +112,7 @@ const readNativeCheckpoint = async (
 };
 
 /** Download one indexed trial's native checkpoint, then its saved grading when one exists. */
-const downloadTrialEvidence = async (run: ControllerDownloadRun, trial: NativeTrial) => {
+const downloadTrialEvidence = async (run: ControllerDownloadExecution, trial: NativeTrial) => {
   const { entry, reportTrial } = trial;
   const root = `${run.context.root}/trials/${encodeURIComponent(entry.trial_id)}/attempts/${String(entry.attempt)}`;
   const { native, hash } = await readNativeCheckpoint(run, root, trial);
@@ -158,7 +158,7 @@ const downloadTrialEvidence = async (run: ControllerDownloadRun, trial: NativeTr
   }
 };
 
-const downloadStats = (trials: number, tally: ControllerDownloadRun['tally']) => ({
+const downloadStats = (trials: number, tally: ControllerDownloadExecution['tally']) => ({
   trials,
   checkpoints: tally.checkpoints,
   files: tally.files,

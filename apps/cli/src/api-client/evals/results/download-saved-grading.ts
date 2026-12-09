@@ -13,7 +13,7 @@ import type { z } from 'zod';
 import { apiClientError, requestApiJson } from '../../client.ts';
 import { readLocalJson, writeLocalJson } from '../../files/local.ts';
 import { jsonHash } from '../setup/definition.ts';
-import type { ControllerDownloadRun, ControllerResultEntry } from './controller.ts';
+import type { ControllerDownloadExecution, ControllerResultEntry } from './controller.ts';
 import { createDownloadDirectory, createArtifactDirectories, writeArtifact } from './transfer.ts';
 import type { DownloadReportTrial } from './report.ts';
 
@@ -36,7 +36,7 @@ const savedSourceDiffers = (
 ) => jsonHash(revised.source) !== nativeHash || revised.source_checkpoint.sha256 !== nativeHash;
 
 const readSavedCheckpoint = async (
-  run: ControllerDownloadRun,
+  run: ControllerDownloadExecution,
   savedRoot: string,
   trial: SavedGradingTrial,
 ) => {
@@ -108,7 +108,7 @@ const copyNativeFile = async (
 
 /** Download a trial's saved grading revision beside its already verified native evidence. */
 export const downloadSavedGrading = async (
-  run: ControllerDownloadRun,
+  run: ControllerDownloadExecution,
   trial: SavedGradingTrial,
 ) => {
   const { entry, grading, native, reportTrial } = trial;

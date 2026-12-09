@@ -42,7 +42,7 @@ export type ControllerDownload = {
 };
 
 /** A controller download with the running totals its trials add to. */
-export type ControllerDownloadRun = ControllerDownload & {
+export type ControllerDownloadExecution = ControllerDownload & {
   tally: { files: number; bytes: number; checkpoints: number; gradingRevisions: number };
 };
 
