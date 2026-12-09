@@ -37,7 +37,7 @@ export const materializeControllerExecution = (
   pool.transaction(async (client) => {
     await scopeControllerConnections(client, orgId);
     const organization = await client.execute(
-      sql`SELECT status='active' AS live FROM malm.organizations WHERE id=${orgId}::uuid FOR NO KEY UPDATE`,
+      sql`SELECT status='active' AS live FROM malm.organizations WHERE id=${orgId}::uuid FOR SHARE`,
     );
     if (!organization.rows.length || !controllerGateRowSchema.parse(organization.rows[0]).live) {
       return null;
