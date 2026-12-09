@@ -48,9 +48,9 @@ export const controllerResultEntrySchema = trialSelectionSchema
   )
   .refine(
     (entry) =>
-      Boolean(entry.checkpoint) === entry.task_may_have_started &&
-      (entry.task_may_have_started || entry.status !== 'completed'),
-    'A closed started attempt needs its original checkpoint; unstarted work cannot be completed.',
+      (!entry.checkpoint || entry.task_may_have_started) &&
+      (Boolean(entry.checkpoint) || entry.status !== 'completed'),
+    'Only a started attempt has a checkpoint; a completed one needs it.',
   )
   .refine(
     (entry) =>
@@ -90,6 +90,16 @@ export const controllerResultPageSchema = controllerActionClaimSchema
     'Result pages must preserve strictly increasing selected ordinals.',
   );
 
+/** Trial states that keep a selection open. */
+const openTrialStates = [
+  'retained',
+  'queued',
+  'preparing',
+  'running',
+  'finalizing',
+  'stopping',
+] as const;
+
 export const controllerExecutionSummarySchema = controllerActionClaimSchema
   .extend({
     protocol: z.literal('controller_execution_checkpoint_v1'),
@@ -108,12 +118,7 @@ export const controllerExecutionSummarySchema = controllerActionClaimSchema
   .strict()
   .refine(
     (manifest) =>
-      manifest.progress.retained === 0 &&
-      manifest.progress.queued === 0 &&
-      manifest.progress.preparing === 0 &&
-      manifest.progress.running === 0 &&
-      manifest.progress.finalizing === 0 &&
-      manifest.progress.stopping === 0 &&
+      openTrialStates.every((state) => manifest.progress[state] === 0) &&
       manifest.result_entries <= manifest.progress.total &&
       (!manifest.grading || manifest.grading.total === manifest.progress.total) &&
       Boolean(manifest.result_pages) === manifest.result_entries > 0,

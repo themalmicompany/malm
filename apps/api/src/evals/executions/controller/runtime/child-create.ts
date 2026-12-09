@@ -193,7 +193,6 @@ const placeChildPod = async (
         image,
         name,
         directory: request.directory,
-        diskMiB: request.diskMiB,
         profile,
       }),
     },

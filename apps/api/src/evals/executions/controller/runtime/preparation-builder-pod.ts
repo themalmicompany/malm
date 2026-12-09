@@ -208,7 +208,6 @@ export const preparePreparationBuilder = async (
       apparmor: config.CONTROLLER_TRIAL_APPARMOR,
       cpuMillis: input.cpuMillis,
       memoryMiB: input.memoryMiB,
-      diskMiB: input.diskMiB,
     }),
     input.signal,
   );

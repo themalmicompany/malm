@@ -688,7 +688,6 @@ export const runBuilderPreparation = async (
       manifest,
     });
   }
-  const builderDiskBytes = (disk_mib === 1 ? 0.5 : Math.ceil(disk_mib / 2)) * 1024 ** 2;
   const { base, platform } = await resolveBase(config, evalConfig.agents);
   const stagedBase = join(directory, 'builder-base.tar.gz');
   try {
@@ -700,24 +699,12 @@ export const runBuilderPreparation = async (
           digest: base.image_id,
           platform,
           archive: stagedBase,
-          limit_bytes: Math.min(
-            base.unpacked_bytes + 2 * 1024 ** 2,
-            Math.floor(builderDiskBytes / 3),
-          ),
+          limit_bytes: base.unpacked_bytes + 2 * 1024 ** 2,
           ...registryCredentials(config),
         },
         signal,
       ),
     );
-    // The executable is staged at /builder/local-source and again in the build
-    // context, so reserve both copies from the builder disk allowance.
-    const diskBytes = builderDiskBytes - baseExport.bytes - 2 * (local?.bytes ?? 0);
-    if (local !== undefined && diskBytes <= 0) {
-      throw new ChildPodError(
-        'PREPARATION_LOCAL_SOURCE_TOO_LARGE',
-        'The local executable leaves no room in the preparation disk budget. Increase disk_mib or supply a smaller Linux executable, then retry setup.',
-      );
-    }
     const request = preparationBuilderRequestSchema.parse({
       ...(source ? { source } : {}),
       interface: target,
@@ -730,7 +717,7 @@ export const runBuilderPreparation = async (
         platform,
         installations: base.installations,
       },
-      disk_bytes: diskBytes,
+      disk_bytes: disk_mib * 1024 ** 2,
       timeout_ms: timeout_seconds ? timeout_seconds * 1000 : 20 * 60 * 1000,
     });
     const coordinator = await preparePreparationPod(
@@ -738,7 +725,6 @@ export const runBuilderPreparation = async (
       {
         unit,
         directory: options.directory,
-        diskMiB: disk_mib,
         cpuMillis: cpu_millis,
         memoryMiB: memory_mib,
       },

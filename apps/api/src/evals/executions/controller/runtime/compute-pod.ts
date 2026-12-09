@@ -74,7 +74,7 @@ export const computePodSpec = (
     ],
     volumes: [
       { name: 'workspace', persistentVolumeClaim: { claimName: name } },
-      { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+      { name: 'scratch', emptyDir: {} },
       ...(captureNode
         ? []
         : [

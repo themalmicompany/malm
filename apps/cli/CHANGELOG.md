@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.2](https://github.com/themalmicompany/malm/compare/v0.2.1...v0.2.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **cli:** download a run whose trial lost its evidence ([#207](https://github.com/themalmicompany/malm/issues/207)) ([#225](https://github.com/themalmicompany/malm/issues/225)) ([365bb35](https://github.com/themalmicompany/malm/commit/365bb350dda934821368f784f99aabef1052ff9e))
+* **evals:** end a stuck trial so its run settles and stays readable ([#207](https://github.com/themalmicompany/malm/issues/207)) ([#222](https://github.com/themalmicompany/malm/issues/222)) ([93f8259](https://github.com/themalmicompany/malm/commit/93f825991ed8421ba96e3a6ecdd0c4036cc7f994))
+* **evals:** remove fixed disk caps from preparation and the image builder ([#240](https://github.com/themalmicompany/malm/issues/240)) ([bce51ca](https://github.com/themalmicompany/malm/commit/bce51caf6b6ea9741a39cbc9adad458f7382886c))
+* **release:** wait for npm to show a new version before verifying it ([#235](https://github.com/themalmicompany/malm/issues/235)) ([6d02cdf](https://github.com/themalmicompany/malm/commit/6d02cdf3d68aa70a2460da7bf955b78b02725f0d))
+
 ## [0.2.1](https://github.com/themalmicompany/malm/compare/v0.2.0...v0.2.1) (2026-12-09)
 
 

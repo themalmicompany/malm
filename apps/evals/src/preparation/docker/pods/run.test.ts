@@ -244,8 +244,8 @@ const exactPod = (
     environment?: Record<string, string>;
   },
 ) => {
-  const metrics = { cpu: '1000m', memory: '2560Mi', 'ephemeral-storage': '8192Mi' };
-  const helperMetrics = { cpu: '50m', memory: '64Mi', 'ephemeral-storage': '16Mi' };
+  const metrics = { cpu: '1000m', memory: '2560Mi' };
+  const helperMetrics = { cpu: '50m', memory: '64Mi' };
   const writablePaths = [
     { name: 'tmp', mountPath: '/tmp' },
     { name: 'home-malm', mountPath: '/home/malm' },
@@ -349,10 +349,10 @@ const exactPod = (
         },
       ],
       volumes: [
-        { name: 'helper', emptyDir: { sizeLimit: '16Mi' } },
+        { name: 'helper', emptyDir: {} },
         ...writablePaths.map(({ name: volume }) => ({
           name: volume,
-          emptyDir: { sizeLimit: '64Mi' },
+          emptyDir: {},
         })),
       ],
     },

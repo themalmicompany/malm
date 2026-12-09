@@ -88,8 +88,8 @@ export const observedPod = (overrides: Record<string, unknown> = {}) => ({
       },
     ],
     volumes: [
-      { name: 'workspace', emptyDir: { sizeLimit: '144Mi' } },
-      { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+      { name: 'workspace', emptyDir: {} },
+      { name: 'scratch', emptyDir: {} },
     ],
   },
   status: {

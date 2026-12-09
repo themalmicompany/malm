@@ -11,6 +11,7 @@ import { controllerKubernetesKubeconfig, kubernetesControl } from '../control.ts
 import { optionalControllerFact, readControllerFact, saveControllerFact } from '../state.ts';
 import {
   computeAllocationSchema,
+  computeCaptureFailedSchema,
   computeNoStartReadySchema,
   computeReleaseProofSchema,
   computeStopProofSchema,
@@ -110,8 +111,7 @@ export const releaseComputeWorkspace = async (
 export const releaseSettledComputeGroup = async (
   config: ExecutionControllerConfig,
   pool: Database,
-  allocation: ComputeAllocation,
-  scopes: ControllerScope[],
+  { allocation, scopes }: { allocation: ComputeAllocation; scopes: ControllerScope[] },
 ) => {
   const ordered = [...scopes].sort((left, right) => left.trial_id.localeCompare(right.trial_id));
   const acknowledgements = await Promise.all(
@@ -135,6 +135,16 @@ export const releaseSettledComputeGroup = async (
           throw new Error('Unstarted compute release differs from its original group.');
         }
         return canonicalJson(toJsonValue(unstarted)).hash;
+      }
+      const failed = await optionalControllerFact(
+        join(root, 'capture-failed.json'),
+        computeCaptureFailedSchema,
+      );
+      if (failed) {
+        if (failed.compute_name !== allocation.name || !isDeepStrictEqual(failed.scope, scope)) {
+          throw new Error('Failed capture release differs from its original group.');
+        }
+        return canonicalJson(toJsonValue(failed)).hash;
       }
       return (await readTrialReleaseReceipt(pool, scope))?.proof.acknowledgement_sha256;
     }),

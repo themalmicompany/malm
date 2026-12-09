@@ -370,24 +370,34 @@
   "apps/cli/src/api-client/evals/results/context.ts": {
     "judge": 2
   },
-  "apps/cli/src/api-client/evals/results/controller.ts": {
+  "apps/cli/src/api-client/evals/results/controller-download.ts": {
     "coding-agent": 4
+  },
+  "apps/cli/src/api-client/evals/results/native-trials.ts": {
+    "judge": 2
+  },
+  "apps/cli/src/api-client/evals/results/result-data.ts": {
+    "judge": 3
   },
   "apps/cli/src/api-client/evals/results/results-recovery-hint.test.ts": {
     "coding-agent": 3,
     "judge": 1
   },
-  "apps/cli/src/api-client/evals/results/results.ts": {
-    "judge": 4
-  },
   "apps/cli/src/api-client/evals/saved/commands.ts": {
     "judge": 3
   },
-  "apps/cli/src/api-client/evals/saved/request.ts": {
-    "coding-agent": 2,
-    "judge": 12,
+  "apps/cli/src/api-client/evals/saved/request-receipt.ts": {
+    "judge": 6,
     "judge-constant": 2,
+    "judge-type": 1
+  },
+  "apps/cli/src/api-client/evals/saved/request-response.ts": {
+    "coding-agent": 2,
+    "judge": 3,
     "judge-type": 3
+  },
+  "apps/cli/src/api-client/evals/saved/request.ts": {
+    "judge": 4
   },
   "apps/cli/src/api-client/evals/saved/saved-action-retry.test.ts": {
     "coding-agent": 1
