@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
 import { printResult, type OutputMode } from '../presentation.ts';
+import { phaseLines, serverProgress } from '../server/commands.ts';
 import { runProcess } from '../server/process.ts';
 import { aiProvider, aiProviders, providerLabels } from './provider-key.ts';
 import {
@@ -11,8 +12,13 @@ import {
 
 const providerArgument = aiProviders.join(', ');
 const gatewayLine = { reloaded: 'Reloaded', unchanged: 'Unchanged' };
+const controllerLine = { installed: 'Installed', present: 'Already installed' };
 
-export const registerAiProviderCommands = (program: Command, mode: () => OutputMode): void => {
+export const registerAiProviderCommands = (
+  program: Command,
+  mode: () => OutputMode,
+  packageRoot: string,
+): void => {
   const providers = program
     .command('ai-providers')
     .description(
@@ -24,6 +30,14 @@ export const registerAiProviderCommands = (program: Command, mode: () => OutputM
       apiOrigin: options.apiOrigin,
       allowLoopbackHttp: options.allowLoopbackHttp === true,
       run: runProcess,
+      packageRoot,
+      // The first add installs the trial controller, which takes minutes.
+      progress: (phase) => {
+        serverProgress(mode(), phaseLines[phase]);
+      },
+      log: (message) => {
+        serverProgress(mode(), message);
+      },
     };
   };
   const interactive = () => mode() === 'human' && process.stdin.isTTY;
@@ -61,6 +75,7 @@ export const registerAiProviderCommands = (program: Command, mode: () => OutputM
         fields: [
           ['Models', result.models.join(', ')],
           ['Gateway', gatewayLine[result.gateway]],
+          ['Trial controller', controllerLine[result.controller]],
         ],
       });
     });

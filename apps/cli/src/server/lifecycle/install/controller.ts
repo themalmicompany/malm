@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { claudePlanModels } from '../../model-gateway.ts';
 import { localControllerValues } from '../../local-controller.ts';
 import type { ModelGatewayConfig } from '../../model-gateway.ts';
 import type { ServerState } from '../../server.schema.ts';
@@ -106,7 +105,6 @@ const clearGatewayRecord = async (record: ServerState) => {
 };
 
 const controllerActivation = (
-  { options }: InstallContext,
   record: ServerState,
   served: { activation: GatewayActivation; servedConfig: ModelGatewayConfig | undefined },
 ) => {
@@ -116,7 +114,7 @@ const controllerActivation = (
   return localControllerValues({
     images: record.controller_images,
     gatewayAddress,
-    models: [...new Set([...providerModels, ...(options.claudePlan ? claudePlanModels : [])])],
+    models: providerModels,
     reviewModels: providerModels,
     ...(controller ? { controller } : {}),
   });
@@ -133,7 +131,7 @@ export const applyActivation = async (
   },
 ): Promise<{ record: ServerState; warning: string | undefined }> => {
   const { record, gatewayAddress } = served.activation;
-  const activation = controllerActivation(context, record, served);
+  const activation = controllerActivation(record, served);
   if (!gatewayAddress) {
     await clearGatewayRecord(record);
     return { record, warning: activation.warning };

@@ -118,7 +118,6 @@ export const serverUpOptionsSchema = z.object({
   port: z.coerce.number().int().min(1024).max(65535).default(3100),
   portExplicit: z.boolean().default(false),
   runtime: z.string().optional(),
-  claudePlan: z.boolean().default(false),
 });
 
 /** The one JSON line `create-admin` prints. `passwordSet` is false when the admin already had a sign-in. */
@@ -143,7 +142,7 @@ const serverReadinessSchema = z.strictObject({
   admin_created: z.strictObject({ ready: z.boolean(), next: nextArgvSchema.nullable() }),
   trials_enabled: z.strictObject({
     ready: z.boolean(),
-    reason: z.literal('MODEL_KEY_MISSING').nullable(),
+    reason: z.literal('AI_PROVIDER_MISSING').nullable(),
     next: nextArgvSchema.nullable(),
   }),
   node_image: z.strictObject({
@@ -221,7 +220,6 @@ export const trialPodNameSchema = z
 export const serverResetOptionsSchema = z.object({
   source: z.string().min(1).optional(),
   yes: z.boolean().default(false),
-  claudePlan: z.boolean().default(false),
 });
 
 /** One row of `helm list --output json`; Helm reports the revision as a string. */

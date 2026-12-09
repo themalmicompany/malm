@@ -102,8 +102,8 @@ describe('server status', () => {
         admin_created: { ready: true, next: null },
         trials_enabled: {
           ready: false,
-          reason: 'MODEL_KEY_MISSING',
-          next: ['malm', 'server', 'up'],
+          reason: 'AI_PROVIDER_MISSING',
+          next: ['malm', 'ai-providers', 'add', '<provider>'],
         },
         node_image: { image: 'not-ready', apparmor: 'not-ready', next: ['malm', 'server', 'up'] },
         claude_plan: {
@@ -171,8 +171,8 @@ describe('server status', () => {
         admin_created: { ready: true, next: null },
         trials_enabled: {
           ready: false,
-          reason: 'MODEL_KEY_MISSING',
-          next: ['malm', 'server', 'up'],
+          reason: 'AI_PROVIDER_MISSING',
+          next: ['malm', 'ai-providers', 'add', '<provider>'],
         },
         node_image: { image: 'not-ready', apparmor: 'not-ready', next: ['malm', 'server', 'up'] },
         claude_plan: {

@@ -21,7 +21,7 @@ const readinessFields = (
     ['Admin', `${admin.ready ? 'created' : 'not created'}${next(admin.next)}`],
     [
       'Trials',
-      `${trials.ready ? 'enabled' : `off (${trials.reason ?? 'unknown'}: set a provider key or pass --claude-plan)`}${next(trials.next)}`,
+      `${trials.ready ? 'enabled' : `off (${trials.reason ?? 'unknown'}: no AI provider yet)`}${next(trials.next)}`,
     ],
     ['Nodes', `image ${node.image}, AppArmor ${node.apparmor}${next(node.next)}`],
     [
