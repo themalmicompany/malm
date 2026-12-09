@@ -173,7 +173,6 @@ test('an online child creates its own scoped identity and policy before the pod'
       image,
       name,
       directory,
-      diskMiB: 1024,
       profile: 'online',
     }),
   );

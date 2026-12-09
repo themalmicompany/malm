@@ -145,15 +145,12 @@ const placePreparationPods = async (
   const { request, image, unit, namespace, serviceAccountName, name, journal } = target;
   const { identification, intent_id, signal } = target;
   const { cpuMillis, memoryMiB } = request;
-  // Split the disk grant in whole MiB when both pods can get at least 1 MiB.
-  const coordinatorDiskMiB = request.diskMiB === 1 ? 0.5 : Math.floor(request.diskMiB / 2);
   await preparePreparationBuilder(config, {
     unit,
     preparationId: identification,
     intentId: intent_id,
     cpuMillis,
     memoryMiB,
-    diskMiB: request.diskMiB - coordinatorDiskMiB,
     signal,
   });
   const uid = await createComputeResource(
@@ -170,7 +167,6 @@ const placePreparationPods = async (
       directory: request.directory,
       cpuMillis,
       memoryMiB,
-      diskMiB: coordinatorDiskMiB,
       registryHost: target.registryHost,
       preparationId: identification,
     }),
@@ -277,7 +273,6 @@ export const preparePreparationPod = async (
       name,
       intent_id,
       image,
-      disk_mib: input.diskMiB,
       artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
       service_account_name: serviceAccountName,
     }),

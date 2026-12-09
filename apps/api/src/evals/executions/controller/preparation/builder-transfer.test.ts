@@ -190,18 +190,18 @@ test.each([
     message: 'evicted, most likely for node disk or memory pressure',
   },
   {
-    name: 'evicted for its disk limit',
+    name: 'evicted for low node disk',
     code: 'PREPARATION_DISK_EXHAUSTED',
     pod: {
       metadata: { uid: 'original' },
       status: {
         phase: 'Failed',
         reason: 'Evicted',
-        message: 'Pod ephemeral local storage usage exceeds the total limit of containers 4Gi. ',
+        message: 'The node was low on resource: ephemeral-storage. ',
         containerStatuses: [{ state: { terminated: { reason: 'Error', exitCode: 137 } } }],
       },
     },
-    message: 'evicted for using more than its disk allowance',
+    message: 'evicted because the server ran low on disk',
   },
   {
     name: 'OOM killed',

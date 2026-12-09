@@ -140,8 +140,8 @@ export const observedOnlinePod = () =>
         },
       ],
       volumes: [
-        { name: 'workspace', emptyDir: { sizeLimit: '1040Mi' } },
-        { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+        { name: 'workspace', emptyDir: {} },
+        { name: 'scratch', emptyDir: {} },
         {
           name: 'api-access',
           projected: {

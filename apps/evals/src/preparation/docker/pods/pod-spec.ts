@@ -242,9 +242,8 @@ export const preparationExecutionPod = (input: {
   const metrics = {
     cpu: `${String(preparation.resources.cpu_millis)}m`,
     memory: `${String(memory)}Mi`,
-    'ephemeral-storage': `${String(preparation.resources.disk_mib)}Mi`,
   };
-  const helperMetrics = { cpu: '50m', memory: '64Mi', 'ephemeral-storage': '16Mi' };
+  const helperMetrics = { cpu: '50m', memory: '64Mi' };
   const helperMount = { name: 'helper', mountPath: '/helper' };
   // The helper inherits the image's environment, as Docker gives it to the
   // container, and overlays the run's environment for the child. The run's
@@ -340,11 +339,8 @@ export const preparationExecutionPod = (input: {
         },
       ],
       volumes: [
-        { name: 'helper', emptyDir: { sizeLimit: '16Mi' } },
-        ...writablePaths.map(({ name: volume }) => ({
-          name: volume,
-          emptyDir: { sizeLimit: '64Mi' },
-        })),
+        { name: 'helper', emptyDir: {} },
+        ...writablePaths.map(({ name: volume }) => ({ name: volume, emptyDir: {} })),
       ],
     },
   }) satisfies JsonValue;

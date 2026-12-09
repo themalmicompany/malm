@@ -74,7 +74,6 @@ const intent = {
   name,
   intent_id: intentId,
   image: config.CONTROLLER_COMPUTE_IMAGE,
-  disk_mib: 8192,
   artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
   service_account_name: 'malm-preparation-coordinator',
 };

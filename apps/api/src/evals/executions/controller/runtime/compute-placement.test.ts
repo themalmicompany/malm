@@ -169,7 +169,7 @@ const podFixture = (intent: string, overrides: PodOverrides = {}) => {
       ],
       volumes: [
         { name: 'workspace', persistentVolumeClaim: { claimName: overrides.claimName ?? name } },
-        { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+        { name: 'scratch', emptyDir: {} },
       ],
     },
     status: { containerStatuses: [{ name: 'runtime', ready: true, restartCount: 0 }] },
@@ -524,7 +524,7 @@ test('placement journals its intent first and creates each resource once with it
       ],
       volumes: [
         { name: 'workspace', persistentVolumeClaim: { claimName: name } },
-        { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+        { name: 'scratch', emptyDir: {} },
         {
           name: 'api-access',
           projected: {
