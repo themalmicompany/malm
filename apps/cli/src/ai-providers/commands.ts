@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import { printResult, type OutputMode } from '../presentation.ts';
-import { phaseLines, serverProgress } from '../server/commands.ts';
+import { serverProgress } from '../server/commands.ts';
+import { phaseLines } from '../server/phase-progress.ts';
 import { runProcess } from '../server/process.ts';
 import { addClaudePlan, removeClaudePlan } from './claude-plan.ts';
 import { aiProvider, aiProviders, invalidArguments, providerLabels } from './provider-key.ts';

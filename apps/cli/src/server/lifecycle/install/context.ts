@@ -15,6 +15,8 @@ export type InstallDependencies = {
   progress?: (phase: ServerPhase) => void;
   /** Human stderr lines inside a phase, such as per-image build progress. */
   log?: (message: string) => void;
+  /** Transient text for the running phase, such as the image being pulled; dropped when absent. */
+  step?: (text: string) => void;
   /** Reuse an already imported image instead of building one (server reset). */
   imageTag?: string;
   /** The installed CLI package root, where a release bundles `server-images.json`. */
@@ -34,6 +36,7 @@ export type InstallContext = {
   dependencies: InstallDependencies;
   progress: (phase: ServerPhase) => void;
   log: (message: string) => void;
+  step: (text: string) => void;
   options: z.infer<typeof serverUpOptionsSchema>;
   admin: ServerAdminIdentity;
   source: string;
