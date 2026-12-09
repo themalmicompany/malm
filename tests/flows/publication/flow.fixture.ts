@@ -37,8 +37,6 @@ export const promotionResponseSchema = publicationStateSchema
   .pick({ request_id: true, phase: true })
   .strict();
 
-let databaseUrl = '';
-let suiteDatabase: SuiteDatabase | undefined;
 export const privateBucket = 'private-bucket';
 export const publicationBucket = 'malm-publication';
 export const keyId = 'fixture-key';
@@ -50,12 +48,12 @@ export const durable = 'durable-company-credential-fixture';
 export const parseBody = <T>(schema: z.ZodType<T>, response: { json: () => unknown }): T =>
   schema.parse(response.json());
 
+type Servers = Awaited<ReturnType<typeof buildServers>>;
+
 /**
  * Close what a partially failed `beforeAll` actually built, so its real error
  * is the one reported instead of a teardown `TypeError`.
  */
-type Servers = Awaited<ReturnType<typeof buildServers>>;
-
 const closeServers = async (value: Servers | undefined) => {
   if (!value) {
     return;
@@ -66,6 +64,8 @@ const closeServers = async (value: Servers | undefined) => {
 
 /** Real PostgreSQL, fake S3 and three API servers shared by the publication flow suites. */
 export const usePublicationFlow = () => {
+  let databaseUrl = '';
+  let suiteDatabase: SuiteDatabase | undefined;
   let admin: Database;
   let api: Database;
   let operator: Database;
