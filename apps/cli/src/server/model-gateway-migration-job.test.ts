@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { helmImage, kubectlImage } from './images.ts';
 import { readServerState } from './state.ts';
@@ -141,7 +141,6 @@ describe('model gateway migration Job retry', () => {
   test.each(['missing', 'failed', 'deleting', 'active', 'foreign', 'changed'] as const)(
     'retries a failed first install with a %s migration Job',
     async (survivor) => {
-      vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
       await seedKubeconfig();
       await seedState({
         status: 'in_progress',
@@ -152,7 +151,12 @@ describe('model gateway migration Job retry', () => {
 
       const up = serverUp(
         { source },
-        { run, imageTag: contentTag, portInUse: () => Promise.resolve(false), stdinIsTty: false },
+        {
+          providerKeys: { anthropic: anthropicKey },
+          run,
+          imageTag: contentTag,
+          portInUse: () => Promise.resolve(false),
+        },
       );
       if (['active', 'foreign', 'changed'].includes(survivor)) {
         await expect(up).rejects.toMatchObject({ code: 'INSTALL_FAILED' });

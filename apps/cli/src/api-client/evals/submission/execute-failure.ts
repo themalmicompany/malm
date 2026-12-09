@@ -6,7 +6,7 @@ import { apiErrorDetails, submissionOutcomeUncertain } from '../outcome.ts';
 import type { Submission } from './execute-request.ts';
 
 export const isReportedAsIs = (error: unknown): boolean =>
-  (error instanceof CliError && error.code === 'CLAUDE_PLAN_SECRET_FAILED') ||
+  (error instanceof CliError && error.code === 'AI_PROVIDER_SECRET_FAILED') ||
   unsupportedCliVersion(error);
 
 const resumeHint = ({ account, id, receiptPath }: Submission): string =>

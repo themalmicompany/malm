@@ -144,43 +144,12 @@ test('server teardown sweeps labelled plan Secrets from the trial namespace', as
   expect(planDelete?.argv).toContain('app.kubernetes.io/managed-by=malm-cli,malm.dev/execution-id');
 });
 
-test('a plan run refuses a profile without a local server runtime', async () => {
-  await expect(
-    executeEvaluation(
-      { apiOrigin: 'https://api.example.invalid', profile: 'cloud', allowLoopbackHttp: false },
-      {
-        evaluation: evaluationId,
-        claudePlan: true,
-      },
-    ),
-  ).rejects.toMatchObject({ code: 'CLAUDE_PLAN_SERVER_UNSUPPORTED' });
-});
-
-test('a plan run accepts a k3d local server and goes on to read the plan token', async () => {
-  await writeServerState(serverState());
-  await expect(
-    executeEvaluation(
-      { profile: 'local', allowLoopbackHttp: false },
-      {
-        evaluation: evaluationId,
-        claudePlan: 'missing-profile',
-      },
-    ),
-  ).rejects.toMatchObject({ code: 'CLAUDE_PLAN_TOKEN_MISSING' });
-});
-
 // Records from the retired k3s and existing runtimes no longer parse, so Malm stops
 // before choosing a server instead of sending the plan run anywhere.
 test.each(['k3s', 'existing'])('a plan run refuses a saved %s server record', async (runtime) => {
   await writeServerState(serverState());
   await writeFile(serverStatePath(), JSON.stringify({ ...serverState(), runtime }));
   await expect(
-    executeEvaluation(
-      { profile: 'local', allowLoopbackHttp: false },
-      {
-        evaluation: evaluationId,
-        claudePlan: 'missing-profile',
-      },
-    ),
+    executeEvaluation({ profile: 'local', allowLoopbackHttp: false }, { evaluation: evaluationId }),
   ).rejects.toMatchObject({ code: 'SERVER_STATE_INVALID' });
 });

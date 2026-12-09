@@ -1,10 +1,6 @@
 import type { z } from 'zod';
 import type { HostPlatform } from '../../platform.ts';
-import type {
-  ModelGatewayConfig,
-  ModelProviderKeys,
-  ProviderKeyAnswer,
-} from '../../model-gateway.ts';
+import type { ModelGatewayConfig, ModelProviderKeys } from '../../model-gateway.ts';
 import type { runProcess } from '../../process.ts';
 import type { ServerState, serverUpOptionsSchema } from '../../server.schema.ts';
 import type { enginePlatformImages } from '../../server-images.ts';
@@ -24,11 +20,7 @@ export type InstallDependencies = {
   /** The installed CLI package root, where a release bundles `server-images.json`. */
   packageRoot?: string;
   platform?: HostPlatform;
-  /** Whether a hidden key prompt may run; the commands pass the human mode. */
-  stdinIsTty?: boolean;
-  /** Test-only override for the hidden provider key prompt. */
-  providerPrompt?: (message: string) => Promise<ProviderKeyAnswer>;
-  /** Reset preflights its requested keys before touching an older release. */
+  /** Keys for a keyed install; `server up` and `server reset` pass none. */
   providerKeys?: ModelProviderKeys;
   /** Pause between image import attempts; tests set it to 0. */
   importRetryDelayMs?: number;

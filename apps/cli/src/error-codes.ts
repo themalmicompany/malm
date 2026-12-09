@@ -11,10 +11,19 @@ export const cliErrorCodes = {
   ADMIN_RESPONSE_INVALID: 'The local server admin command did not report the created admin.',
   AI_PROVIDER_ACTIVE_EXECUTIONS: 'Executions are active, so the AI providers were not changed.',
   AI_PROVIDER_CANCELLED: 'The AI provider change was cancelled and nothing was changed.',
-  AI_PROVIDER_CONFIRMATION_REQUIRED: 'Removing an AI provider key needs confirmation.',
-  AI_PROVIDER_CONTROLLER_MISSING: 'The local server has no model gateway for AI provider keys.',
+  AI_PROVIDER_CLI_FAILED: 'The Claude Code CLI could not be started.',
+  AI_PROVIDER_CLI_MISSING: 'The Claude Code CLI is not installed or not on PATH.',
+  AI_PROVIDER_CONFIRMATION_REQUIRED: 'Removing an AI provider needs confirmation.',
   AI_PROVIDER_MISSING: 'No AI provider credential is set for the models this evaluation needs.',
+  AI_PROVIDER_MODEL_UNKNOWN: 'The model is not one the local server prices for that provider.',
   AI_PROVIDER_REMOTE_UNSUPPORTED: 'AI providers can be managed only on the local server.',
+  AI_PROVIDER_SECRET_FAILED: 'A Claude plan Secret could not be checked, saved or removed.',
+  AI_PROVIDER_SETUP_FAILED: 'claude setup-token did not finish successfully.',
+  AI_PROVIDER_TOKEN_INVALID: 'The Claude setup token is invalid.',
+  AI_PROVIDER_TOKEN_MISSING: 'No Claude plan token is saved on this machine.',
+  AI_PROVIDER_TOKEN_PERMISSIONS:
+    'The Claude plan token file is not owned by this user with mode 0600.',
+  AI_PROVIDER_TOKEN_WRITE_FAILED: 'The Claude plan token file could not be saved or deleted.',
   ANALYSIS_AUTHORIZATION_REQUIRED:
     'Preview the analysis with --dry-run before authorizing it with --yes.',
   ANALYSIS_REJECTED: 'The API rejected the analysis request.',
@@ -30,23 +39,6 @@ export const cliErrorCodes = {
   ATTEMPT_PAGE_INVALID: 'The attempt page does not match the requested scope or order.',
   CANCELLATION_UNCERTAIN:
     'The API may have recorded cancellation, but the process stop is unverified.',
-  CLAUDE_PLAN_CLI_FAILED: 'The Claude Code CLI could not be started.',
-  CLAUDE_PLAN_CLI_MISSING: 'The Claude Code CLI is not installed or not on PATH.',
-  CLAUDE_PLAN_CONFIRMATION_REQUIRED: 'Disconnecting a Claude plan needs explicit confirmation.',
-  CLAUDE_PLAN_DISCONNECT_CANCELLED:
-    'Claude plan disconnect was cancelled and the local credential was kept.',
-  CLAUDE_PLAN_PERMISSIONS: 'The Claude plan token file is not owned by this user with mode 0600.',
-  CLAUDE_PLAN_PROFILE_INVALID: 'The Claude plan profile name is invalid.',
-  CLAUDE_PLAN_SECRET_FAILED:
-    'The Claude plan Secret for an accepted execution could not be created.',
-  CLAUDE_PLAN_SERVER_UNSUPPORTED: 'Claude plan authentication requires a local Malm server.',
-  CLAUDE_PLAN_SETUP_FAILED: 'claude setup-token did not finish successfully.',
-  CLAUDE_PLAN_TOKEN_CANCELLED: 'No Claude container token was saved.',
-  CLAUDE_PLAN_TOKEN_INVALID: 'The pasted Claude setup token is invalid.',
-  CLAUDE_PLAN_TOKEN_MISSING: 'The Claude plan profile has no container token file.',
-  CLAUDE_PLAN_TOKEN_SOURCE_MISSING:
-    'No Claude setup token source: CLAUDE_CODE_OAUTH_TOKEN is unset and the terminal is not interactive.',
-  CLAUDE_PLAN_TOKEN_WRITE_FAILED: 'The Claude container token could not be saved.',
   CLUSTER_CREATE_FAILED: 'The local server k3d cluster could not be created.',
   CLUSTER_DELETE_FAILED: 'The local server cluster could not be deleted.',
   CLUSTER_EXISTS: 'A k3d cluster named malm exists that this CLI did not create.',
@@ -79,8 +71,6 @@ export const cliErrorCodes = {
   CONTROLLER_NOT_ENABLED: 'The local server did not enable the trial controller.',
   CONTROLLER_QUERY_FAILED: 'kubectl could not read the local server controller deployment.',
   CONTROLLER_QUERY_INVALID: 'kubectl returned local server controller data the CLI cannot read.',
-  CONTROLLER_RETRY_REQUIRES_MODEL_KEY:
-    'A re-run without a provider key would remove the local trial controller and its trials namespace.',
   CREDENTIAL_BUSY: 'Another malm process is already updating this sign-in.',
   CREDENTIAL_CHANGED: 'The saved sign-in changed while this command ran.',
   CREDENTIAL_INVALID: 'The selected secure credential is invalid.',
@@ -177,8 +167,6 @@ export const cliErrorCodes = {
   MODEL_GATEWAY_TLS_QUERY_FAILED:
     'kubectl could not check the local server model gateway TLS Secret.',
   MODEL_ID_INVALID: 'The model ID is not in provider/model form.',
-  MODEL_KEY_CANCELLED: 'The model key prompt was cancelled, so nothing was installed.',
-  MODEL_KEY_MISSING: 'No provider key, so the model gateway and trial controller stay off.',
   MODEL_PRICE_UNAVAILABLE: 'No stored price exists for this exact model.',
   NAMESPACE_CREATE_FAILED: 'The local server malm namespace could not be created.',
   NAMESPACE_QUERY_FAILED: 'kubectl could not check the local server malm namespace.',
