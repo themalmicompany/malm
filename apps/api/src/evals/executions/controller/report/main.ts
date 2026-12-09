@@ -3,16 +3,17 @@ import { dirname, join } from 'node:path';
 import type { z } from 'zod';
 import { canonicalJson, parseJson, sha256, toJsonValue } from '@malm/contracts';
 import { controllerExecutionCheckpointSchema, nativeCheckpointLimits } from '@malm/eval-contracts';
+import { handleControllerReportFailure, controllerReportKey } from '../actions/report.ts';
 import {
   readControllerReportPage,
   grantControllerReportTransfer,
-  grantControllerReportEvidenceTransfer,
   acknowledgeControllerReportPage,
+} from '../actions/report-pages.ts';
+import {
+  grantControllerReportEvidenceTransfer,
   readControllerReportSummary,
   commitControllerReport,
-  handleControllerReportFailure,
-  controllerReportKey,
-} from '../actions/report.ts';
+} from '../actions/report-commit.ts';
 import { readControllerActionWork } from '../actions/ownership.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { pinnedControllerRuntime } from '../release.ts';
@@ -60,14 +61,12 @@ const publishResultPages = async ({ config, pool, store, action, signal }: Repor
     if (!first) {
       throw new Error('A result page must contain its selected ordinal.');
     }
-    await grantControllerReportTransfer(
-      pool,
-      scope,
-      ref,
-      'page',
-      first.ordinal,
-      page.entries.length,
-    );
+    await grantControllerReportTransfer(pool, scope, {
+      reference: ref,
+      kind: 'page',
+      nextOrdinal: first.ordinal,
+      entries: page.entries.length,
+    });
     const saved = await store.putJson(
       { bucket: config.S3_BUCKET, key: ref.key },
       parseJson(Buffer.from(body.bytes).toString('utf8')),
@@ -133,12 +132,10 @@ const publishReport = async (
   };
   if (rendered.interactive) {
     const descriptor = toJsonValue(rendered.interactive);
-    await grantControllerReportEvidenceTransfer(
-      pool,
-      scope,
-      canonicalJson(descriptor).bytes.length * 2,
-      2,
-    );
+    await grantControllerReportEvidenceTransfer(pool, scope, {
+      bytes: canonicalJson(descriptor).bytes.length * 2,
+      operations: 2,
+    });
     await store.putJson(
       { bucket: config.S3_BUCKET, key: controllerReportKey(scope, ref.sha256, 'interactive') },
       descriptor,
@@ -146,7 +143,12 @@ const publishReport = async (
       signal,
     );
   }
-  await grantControllerReportTransfer(pool, scope, ref, 'manifest', 0, 0);
+  await grantControllerReportTransfer(pool, scope, {
+    reference: ref,
+    kind: 'manifest',
+    nextOrdinal: 0,
+    entries: 0,
+  });
   const saved = await store.putJson(
     { bucket: config.S3_BUCKET, key: ref.key },
     parseJson(Buffer.from(body.bytes).toString('utf8')),
@@ -157,7 +159,7 @@ const publishReport = async (
     throw new Error('Parent checkpoint bytes changed.');
   }
   await childHostProof(runtime, unit);
-  await commitControllerReport(pool, scope, manifest, ref);
+  await commitControllerReport(pool, scope, { manifest, reference: ref });
   console.log(
     JSON.stringify({
       event: 'controller_report_finished',

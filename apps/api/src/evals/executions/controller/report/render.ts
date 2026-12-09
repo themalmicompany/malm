@@ -83,15 +83,15 @@ export const renderReport = async (context: ReportContext, request: ReportReques
   const evidence = await resetReportEvidence(directory);
   const interactive =
     action.artifact_sha256 === config.CONTROLLER_RUNTIME_SHA256 &&
-    (await stageControllerReportEvidence(
+    (await stageControllerReportEvidence({
       pool,
       store,
-      config.S3_BUCKET,
-      request.summary,
-      evidence,
-      action.resources.disk_mib * 1024 ** 2,
+      bucket: config.S3_BUCKET,
+      summary: request.summary,
+      directory: evidence,
+      diskBytes: action.resources.disk_mib * 1024 ** 2,
       signal,
-    ));
+    }));
   const result = await runBoundedChild(
     runtime,
     {
