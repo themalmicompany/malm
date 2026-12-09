@@ -14,7 +14,7 @@ Part 1: install
 1. Check that docker works, that node is 22.14 or newer, and that Docker has at least 6 GiB of memory. If not, tell me what to fix and stop.
 2. Run \`malm server status\`. If malm is missing, or it rejects the command (an old CLI without server commands): run: npm install -g @malmhq/malm
 3. Run \`malm server status\`. If a server is running and reachable, skip to Part 2.
-4. Give me \`malm server up\` to run in MY OWN terminal, from any folder. It takes no flags and asks nothing. It prints the password for the web UI once; do not run it yourself, because its output contains that password. While it runs, start Part 2; wait for me to say it is done before step 5. If the AppArmor profiles are needed, it loads them itself.
+4. Give me \`malm server up\` to run in MY OWN terminal, from any folder. It needs no flags and asks nothing. It prints the password for the web UI once; do not run it yourself, because its output contains that password. While it runs, start Part 2; wait for me to say it is done before step 5. If the AppArmor profiles are needed, it loads them itself.
 5. When I confirm, run \`malm server status\` and check the API is reachable. The CLI has its API key already; there is no sign-in.
 
 Part 2: interview me, then write the eval
@@ -35,7 +35,7 @@ Part 2: interview me, then write the eval
 
 Part 3: preview, add a provider, run, report
 9. Run \`malm eval setup --config ./eval.json\` and tell me the eval ID. Commit .malm/eval.lock.json if this is a git repository.
-10. Run \`malm eval execute --evaluation <eval-id> --dry-run\`. Tell me the trial count, the model allowance and any blockers. Fix blockers with me. If a model is not allowed, use one the preview lists as served and run setup again. If it reports AI_PROVIDER_MISSING, give me the command it names to run in MY OWN terminal, \`malm ai-providers add <anthropic|openai|deepseek|claude-plan>\` (a hidden prompt asks for the key; claude-plan uses my Claude plan). The first add installs the trial controller and downloads about 3.3 GB of images. Wait until I say it is done, then run the dry run again.
+10. Run \`malm eval execute --evaluation <eval-id> --dry-run\`. Tell me the trial count, the model allowance and any blockers. Fix blockers with me. If a model is not allowed, use one the preview lists as served and run setup again. If it reports AI_PROVIDER_MISSING, give me the command to run in MY OWN terminal, \`malm ai-providers add <anthropic|openai|deepseek|claude-plan>\` (a hidden prompt asks for the key; claude-plan uses my Claude plan). The first add installs the trial controller and downloads about 3.3 GB of images. Wait until I say it is done, then run the dry run again.
 11. Ask me: "Start the eval now?" Only on my yes, run \`malm eval execute --evaluation <eval-id>\`, then \`malm execution watch --evaluation <eval-id> --execution <execution-id>\`.
 12. When it finishes, run \`malm execution results\` and \`malm execution download --output ./report\` with the same IDs. Summarize which tasks passed, which failed and why, and tell me to open report/report.html.
 13. Suggest one or two concrete changes to my product or eval based on the failures.`;

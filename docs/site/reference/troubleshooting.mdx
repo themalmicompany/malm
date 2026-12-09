@@ -33,7 +33,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     See [Run the local server](/guides/local-server) and [Error codes](/reference/error-codes).
   </Accordion>
   <Accordion title="AI_PROVIDER_MISSING: the eval has no provider key">
-    The server has no key for a model the eval needs. Run the `malm ai-providers add` command the error names, then run the eval again.
+    The server serves no models yet. Run `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`, then run the eval again.
   </Accordion>
   <Accordion title="Trials run without AppArmor">
     `up` and `malm server status` warn when the Docker host can't use AppArmor, and the warning names the specific reason.
