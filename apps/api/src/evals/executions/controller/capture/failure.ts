@@ -148,12 +148,10 @@ const endFailedCapture = async (loop: CaptureLoop, scope: ControllerScope, error
   if (compute) {
     // shortcut: a group release that fails here is retried only by another member's release;
     // a lone member's workspace then stays for an operator. Upgrade if that shows up in runs.
-    await releaseSettledComputeGroup(
-      await retainedControllerRuntime(config, compute.root),
-      pool,
-      compute.allocation,
-      compute.group,
-    ).catch((release: unknown) => loop.report(release, scope));
+    await releaseSettledComputeGroup(await retainedControllerRuntime(config, compute.root), pool, {
+      allocation: compute.allocation,
+      scopes: compute.group,
+    }).catch((release: unknown) => loop.report(release, scope));
   }
 };
 

@@ -120,8 +120,9 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
       join(controllerAttemptDirectory(suite.config, stuck), 'runtime-requested.json'),
       JSON.stringify({ ...requested, scope: stuck, compute_name: group }),
     );
-    host.facts.set(placementPath(group), JSON.stringify({ ...placement, name: group }));
-    return { finished, stuck, applied, group };
+    const allocation = { ...placement, name: group };
+    host.facts.set(placementPath(group), JSON.stringify(allocation));
+    return { finished, stuck, applied, allocation };
   };
 
   const captureLoop = () => ({
@@ -213,7 +214,7 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
   ])(
     'the stuck trial ends $status, the run settles and its results and grades stay readable',
     async ({ cancel, status }) => {
-      const { finished, stuck, applied, group } = await seedTwoTrials();
+      const { finished, stuck, applied, allocation } = await seedTwoTrials();
       if (cancel) {
         await suite.admin.execute(
           sql`UPDATE malm.executions SET cancel_requested_at=clock_timestamp(),status='stopping' WHERE id=${stuck.execution_id}`,
@@ -243,12 +244,10 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
       expect(failure.cause.code).toBe('TRIAL_CAPTURE_FAILED');
       expect(failure.cause.message).toContain(stuckCause);
       // Its compute group is released with the recorded failure as acknowledgement.
-      expect(host.releaseCompute).toHaveBeenCalledWith(
-        suite.config,
-        suite.controller,
-        expect.objectContaining({ name: group }),
-        [stuck],
-      );
+      expect(host.releaseCompute).toHaveBeenCalledWith(suite.config, suite.controller, {
+        allocation,
+        scopes: [stuck],
+      });
       expect(
         host.facts.has(
           join(controllerAttemptDirectory(suite.config, stuck), 'capture-failed.json'),
