@@ -286,7 +286,7 @@ jobs:
       - name: Verify a controller restart drains one running analysis
         env:
           MALM_ANALYSIS_TEST_REDIS_URL: redis://127.0.0.1:16381
-        run: pnpm exec vitest run tests/flows/analysis/drain.integration.test.ts
+        run: pnpm exec vitest run --no-file-parallelism tests/flows/analysis/drain-*.integration.test.ts
 
   # The judge suites get their own runner: the judge images and their containers need the memory.
   judge-integration:

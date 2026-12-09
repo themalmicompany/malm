@@ -241,7 +241,7 @@ export const resetHost = () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   replies.length = 0;
   host.readControllerWork.mockImplementation((_pool, scope) => Promise.resolve(workFor(scope)));
-  host.controllerTargetCredentials.mockImplementation((_config, _pool, scope) =>
+  host.controllerTargetCredentials.mockImplementation((_config, { scope }) =>
     Promise.resolve({
       scope,
       config_sha256: configSha,
@@ -252,10 +252,10 @@ export const resetHost = () => {
       egress: [],
     }),
   );
-  host.controllerModelCredential.mockImplementation((_config, _pool, scope) =>
+  host.controllerModelCredential.mockImplementation(({ owner }) =>
     Promise.resolve({
       base_url: 'https://10.68.0.2:8080',
-      nonce: 'nonce-' + scope.trial_id.padEnd(43, '0'),
+      nonce: 'nonce-' + owner.trial_id.padEnd(43, '0'),
       network: {
         model_gateway: { address: '10.68.0.2', port: 8080 },
         model_ca: certificate,

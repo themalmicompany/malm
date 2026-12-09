@@ -123,13 +123,14 @@ test.skipIf(!dbUrl)(
       organization: { id: created.organization.id },
     });
 
-    // A rerun adds no second admin, never replaces the password and still returns a working key.
+    // A rerun adds no second admin, never replaces the password, returns a working key and revokes the old one.
     const rerun = adminOutput(adminPasswordOutputSchema, await createAdmin('another-password-123'));
     expect({ id: rerun.organization.id, passwordSet: rerun.passwordSet }).toStrictEqual({
       id: created.organization.id,
       passwordSet: false,
     });
     expect((await me(rerun.apiKey)).status).toBe(200);
+    expect((await me(created.apiKey)).status).toBe(401);
 
     // The generated password is for the web UI: only the first one signs in.
     const signIn = (candidate: string) =>

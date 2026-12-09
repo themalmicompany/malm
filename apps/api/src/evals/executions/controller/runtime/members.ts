@@ -77,20 +77,19 @@ const memberCredentials = async (
   { root, work, agent }: { root: string; work: MemberWork; agent: EvalAgent },
 ) => {
   const { config, pool, group, launchSecretValues } = setup;
-  const targets = await controllerTargetCredentials(
-    config,
+  const targets = await controllerTargetCredentials(config, {
     pool,
-    owned,
-    work.config,
-    root,
-    setup.shutdown,
-  );
+    scope: owned,
+    evaluation: work.config,
+    directory: root,
+    signal: setup.shutdown,
+  });
   // The failure recorder must be able to redact what this attempt resolved.
   launchSecretValues.push(...targets.secrets);
-  const model = await controllerModelCredential(
+  const model = await controllerModelCredential({
     config,
     pool,
-    {
+    owner: {
       ...owned,
       purpose: 'task',
       credential_policy: targets.policy.map(({ reference, revision, purpose, destination }) => ({
@@ -101,10 +100,10 @@ const memberCredentials = async (
       })),
     },
     agent,
-    root,
-    false,
-    work.plan_auth === true,
-  );
+    directory: root,
+    existingOnly: false,
+    planAuth: work.plan_auth === true,
+  });
   if (group && rehearsalModelFixture(config)) {
     model.nonce = groupedRehearsalNonce(model.nonce, owned);
   }

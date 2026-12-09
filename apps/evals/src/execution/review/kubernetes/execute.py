@@ -19,6 +19,49 @@ from harbor.models.trial.paths import TrialPaths
 from kubernetes import client
 
 
+def load_adapter(filename, name):
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).parents[2] / "harbor" / filename
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def review_invocation(request, environment_module):
+    """The shell line the reviewer pod runs; a plan token is read only inside the pod."""
+    environment = dict(request["model_environment"])
+    plan = request["kubernetes"].get("plan_auth") is not None
+    assert plan == ("plan_grant" in request)
+    agents = load_adapter("harbor-agents.py", "malm_agents") if plan else None
+    if plan:
+        # A plan reviewer sends the user's token plus the grant header, never a provider key.
+        assert "ANTHROPIC_API_KEY" not in environment
+        environment["ANTHROPIC_CUSTOM_HEADERS"] = agents.plan_grant_header(
+            request["plan_grant"]
+        )
+        # The gateway grants one model; every Claude Code tier must use it.
+        for name in agents.PLAN_MODEL_ALIAS_ENV_NAMES:
+            environment[name] = request["request"]["model"]
+    command = (
+        shlex.join(
+            [
+                "env",
+                *[f"{name}={value}" for name, value in environment.items()],
+                "python",
+                "/opt/malm/review-adapter.py",
+            ]
+        )
+        + " > /review/result.pending && mv /review/result.pending /review/result.json && cat /review/result.json\n"
+    )
+    if not plan:
+        return command
+    return agents.with_mounted_oauth_token(
+        f"{environment_module.PLAN_CLAUDE_MOUNT_PATH}/{environment_module.PLAN_CLAUDE_TOKEN_FILE}",
+        command,
+    )
+
+
 async def execute(request):
     runtime = request["kubernetes"]
     assert runtime["purpose"] == "reviewer" and runtime["controller_managed"]
@@ -59,10 +102,7 @@ async def execute(request):
                 path.resolve().is_relative_to(snapshot)
                 and (path, source["sha256"], source["bytes"]) in inventory
             )
-    adapter = Path(__file__).parents[2] / "harbor/harbor-kubernetes-environment.py"
-    spec = importlib.util.spec_from_file_location("malm_kubernetes", adapter)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load_adapter("harbor-kubernetes-environment.py", "malm_kubernetes")
     definition = scratch / "definition"
     definition.mkdir(mode=0o700)
     paths = TrialPaths(scratch / "harbor")
@@ -173,20 +213,7 @@ async def execute(request):
         'python -c \'import errno,pathlib; p=pathlib.Path("/evidence/.write-probe");\ntry: p.write_text("invalid");raise RuntimeError("Evidence is writable")\nexcept OSError as e: assert e.errno==errno.EROFS\' && test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token',
     )
     assert checked.return_code == 0
-    invocation = (
-        shlex.join(
-            [
-                "env",
-                *[
-                    f"{name}={value}"
-                    for name, value in request["model_environment"].items()
-                ],
-                "python",
-                "/opt/malm/review-adapter.py",
-            ]
-        )
-        + " > /review/result.pending && mv /review/result.pending /review/result.json && cat /review/result.json\n"
-    )
+    invocation = review_invocation(request, module)
     running = asyncio.create_task(
         asyncio.to_thread(
             environment._execute,

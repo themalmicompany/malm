@@ -122,6 +122,21 @@ test('whoami with no origin and no local server record sends no request', async 
   expect(boundary.identity).not.toHaveBeenCalled();
 });
 
+test('whoami --org ignores the case of the organization id', async () => {
+  const identity = {
+    ...userIdentity,
+    organization: { ...organization, id: 'abcdef00-0000-4000-8000-00000000000f' },
+  };
+  boundary.identity.mockResolvedValue(identity);
+  expect(
+    (await run(['--org', identity.organization.id.toUpperCase(), 'whoami']))?.[0],
+  ).toStrictEqual({
+    profile: 'default',
+    origin: 'https://api.malmhq.com',
+    ...identity,
+  });
+});
+
 test('whoami --json carries the same identity fields', async () => {
   boundary.identity.mockResolvedValue(userIdentity);
   expect((await run(['--json', 'whoami']))?.slice(0, 2)).toStrictEqual([

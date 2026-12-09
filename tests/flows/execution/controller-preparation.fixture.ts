@@ -16,7 +16,7 @@ import {
   claimControllerPreparation,
   commitControllerPreparation,
   requestControllerPreparation,
-} from '../../../apps/api/src/evals/executions/controller/actions/ownership.ts';
+} from '../../../apps/api/src/evals/executions/controller/actions/preparation.ts';
 
 const now = () => new Date().toISOString();
 const hash = (value: object) => canonicalJson(toJsonValue(value)).hash;
@@ -24,20 +24,22 @@ export const coreFlowArtifact = sha256(Buffer.from('core-flow-local-runtime'));
 export const prepareFixtureExecution = async (
   controller: Database,
   preparation: z.infer<typeof controllerActionClaimSchema>,
-  config: z.infer<typeof hostedEvalConfigSchema>,
-  inputSha: string,
-  artifact = coreFlowArtifact,
+  {
+    config,
+    inputSha,
+    artifact = coreFlowArtifact,
+  }: { config: z.infer<typeof hostedEvalConfigSchema>; inputSha: string; artifact?: string },
 ) => {
-  const action = await claimControllerPreparation(
-    controller,
-    preparation,
+  const action = await claimControllerPreparation(controller, preparation, {
     artifact,
-    controllerPreparationResources,
-  );
+    resources: controllerPreparationResources,
+  });
   expect.assert(action);
   const request = controllerPreparationRequest(preparation, config, inputSha, action.resources);
   const options = preparationOptionsFromRequest(request);
-  expect(await requestControllerPreparation(controller, preparation, hash(request))).toBe(true);
+  expect(
+    await requestControllerPreparation(controller, preparation, { fingerprint: hash(request) }),
+  ).toBe(true);
 
   // Image build and registry readback are outside the local task boundary.
   // Submit their fixture receipts through the production preparation commit.
@@ -53,10 +55,8 @@ export const prepareFixtureExecution = async (
     kind: 'pod' as const,
   };
   const unit = 'malm-preparation-' + hash(preparation).slice(0, 32);
-  await commitControllerPreparation(
-    controller,
-    preparation,
-    {
+  await commitControllerPreparation(controller, preparation, {
+    image: {
       protocol: 'controller_prepared_image_v1',
       artifact_sha256: artifact,
       preparation: {
@@ -86,7 +86,7 @@ export const prepareFixtureExecution = async (
         verified_files: 2,
       },
     },
-    {
+    stopped: {
       protocol: 'controller_preparation_stop_v1',
       scope: preparation,
       host: {
@@ -101,10 +101,10 @@ export const prepareFixtureExecution = async (
       },
       preparation: stopped,
     },
-    {
+    expected: {
       preparation_pod_namespace: 'malm-preparation',
       preparation_pod_mode: true,
       preparation_exit_code: 0,
     },
-  );
+  });
 };

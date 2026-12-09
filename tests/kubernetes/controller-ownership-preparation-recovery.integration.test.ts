@@ -11,19 +11,16 @@ import {
   controllerPreparationExitSchema,
 } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
-import { failControllerPreparation } from '../../apps/api/src/evals/executions/controller/actions/ownership.ts';
+import { failControllerPreparation } from '../../apps/api/src/evals/executions/controller/actions/preparation.ts';
 import { runControllerPreparation } from '../../apps/api/src/evals/executions/controller/preparation/main.ts';
 import { executionControllerConfigSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
 import { createObjectStore } from '@malm/object-storage';
 
+import { useControllerDatabase, url, admin, controller } from './controller-ownership.fixture.ts';
 import {
-  useControllerDatabase,
-  url,
-  admin,
-  controller,
-  preparationCommitFixture,
   committedCandidate,
-} from './controller-ownership.fixture.ts';
+  preparationCommitFixture,
+} from './controller-ownership-preparation.fixture.ts';
 
 /**
  * The controller entrypoint runs its own recovery decision, but its Kubernetes,
@@ -305,15 +302,13 @@ describe.skipIf(!dbUrl)(
           code: 'EXECUTION_PREPARATION_STOP_UNCERTAIN',
         });
         await expect(
-          failControllerPreparation(
-            controller,
-            fixture.scope,
-            controllerPreparationStopSchema.parse({
+          failControllerPreparation(controller, fixture.scope, {
+            stopped: controllerPreparationStopSchema.parse({
               ...fixture.podProof(),
               host: { ...fixture.podHost, namespace: 'malm-other' },
             }),
-            fixture.expected,
-          ),
+            expected: fixture.expected,
+          }),
         ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_STOP_UNCERTAIN' });
         return { created: true, host: fixture.podHost };
       });
