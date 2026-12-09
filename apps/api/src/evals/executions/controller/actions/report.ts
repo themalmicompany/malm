@@ -64,7 +64,7 @@ export const pendingControllerReports = async (pool: Database, controllerId: str
             OR ((s.action IS NULL OR s.action->'scope'->>'request_id'<>r.id::text)
               AND ((s.preparation IS NULL AND e.cancel_requested_at IS NOT NULL) OR r.kind='rerun')))
           AND e.status IN ('completed','failed','cancelled','unknown','finalizing','stopping')
-          AND NOT EXISTS(SELECT 1 FROM malm.attempts a WHERE a.org_id=e.org_id AND a.execution_id=e.id AND a.released_at IS NULL)`);
+          AND NOT malm.report_attempts_held(e.org_id,e.id)`);
       });
     }),
   );
@@ -191,7 +191,7 @@ const requireClosedReport = async (client: Transaction, scope: Scope, row: WorkR
     throw conflict();
   }
   const held = await client.execute(
-    sql`SELECT 1 FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND (released_at IS NULL OR capture->>'release_receipt_pending'='true') LIMIT 1`,
+    sql`SELECT 1 WHERE malm.report_attempts_held(${scope.org_id}::uuid,${scope.execution_id}::uuid)`,
   );
   if (held.rows.length) {
     throw conflict();
