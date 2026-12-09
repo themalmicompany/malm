@@ -86,12 +86,10 @@ const releaseRuntimeComputeGroup = async (
     join(config.CONTROLLER_STATE_DIRECTORY, 'compute', runtime.compute_name, 'placement.json'),
     computeAllocationSchema,
   );
-  await releaseSettledComputeGroup(
-    await retainedControllerRuntime(config, root),
-    pool,
+  await releaseSettledComputeGroup(await retainedControllerRuntime(config, root), pool, {
     allocation,
-    runtime.runtime_group ?? [scope],
-  );
+    scopes: runtime.runtime_group ?? [scope],
+  });
 };
 
 const deleteCaptureStaging = async (
