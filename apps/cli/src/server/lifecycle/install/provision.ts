@@ -1,7 +1,8 @@
 import { buildApparmorNodeImage } from '../../apparmor.ts';
 import { refuseActiveExecutionsOnReleaseChange } from '../../active-executions.ts';
 import { trackBuild } from '../../build-progress.ts';
-import { buildAndPushControllerImages, pullControllerImages } from '../../controller-images.ts';
+import { buildAndPushControllerImages } from '../../controller-images.ts';
+import { pullControllerImages } from '../../local-registry-images.ts';
 import { k3sImage } from '../../images.ts';
 import {
   buildModelGatewayConfig,

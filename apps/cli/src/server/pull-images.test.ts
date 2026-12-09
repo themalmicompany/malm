@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { pullControllerImages } from './controller-images.ts';
+import { pullControllerImages } from './local-registry-images.ts';
 import { pushToolImage } from './images.ts';
 import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';

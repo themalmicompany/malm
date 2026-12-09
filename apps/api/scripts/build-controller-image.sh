@@ -7,7 +7,8 @@
 #
 # The controller and evaluation artifacts are built together in a fresh context.
 # The compute image is built first from the evaluation artifact; the controller
-# image is built on top of it, so both are tagged by this script.
+# image is built on top of it, so both are tagged by this script. Exit status 3
+# means the compute image build failed.
 set -euo pipefail
 
 usage() {
@@ -133,7 +134,7 @@ docker build ${platform:+--platform "$platform"} \
   --build-arg "MALM_EVAL_RELEASE_SHA256=$runtime_sha256" \
   --file "$root/infra/kubernetes/trials/runtime/Dockerfile" \
   --tag "$compute_image" \
-  "$eval_artifact"
+  "$eval_artifact" || exit 3
 
 echo "Building ${image} for ${platform:-the native platform}..." >&2
 docker build ${platform:+--platform "$platform"} \
