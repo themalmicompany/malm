@@ -85,8 +85,9 @@ const settleWithoutRuntime = async (
 
 /**
  * Close an automatic review whose attempts ran out as failed, so its execution
- * can report. Its held reviewer is stopped and discarded first: the review is
- * abandoned, so there is no output to keep. Returns false if one is still held.
+ * can report. Each held reviewer's grade is closed first, then the reviewer is stopped and
+ * discarded: the review is abandoned, so there is no output to keep. Returns false if one is
+ * still held.
  */
 export const closeExhaustedAutomaticReview = async (
   config: ExecutionControllerConfig,

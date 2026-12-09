@@ -268,6 +268,14 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
         },
       ),
     ).rejects.toMatchObject(reviewerStale);
+    // Without an acknowledgement its output is abandoned only once the review is closed.
+    await expect(
+      releaseControllerReviewer(
+        controller,
+        { scope, trial: trial.trial_id },
+        { identity, workspace_absent: true, observed_at: new Date().toISOString() },
+      ),
+    ).rejects.toMatchObject(reviewerStale);
   });
 
   test('an automatic review is not claimed while its execution reports', async () => {
