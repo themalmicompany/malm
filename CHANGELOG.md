@@ -21,6 +21,17 @@
 ## [0.2.0](https://github.com/themalmicompany/malm/compare/v0.1.1...v0.2.0) (2026-12-09)
 
 
+### Upgrading
+
+Breaking changes:
+
+- `malm plan` commands are removed. Use `malm ai-providers add claude-plan` and `malm ai-providers remove claude-plan`.
+- `server up` and `server reset` no longer take admin or Claude plan options, and they no longer prompt for provider keys.
+- `eval execute --claude-plan` is removed. Runs use the Claude plan automatically when one is set up.
+- On the local server, the CLI keeps its API key in a file under `~/.malm/` instead of the keychain.
+
+To update: run `malm server up`, then `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`.
+
 ### Features
 
 * **cli:** Claude plan, served models and status in ai-providers ([#197](https://github.com/themalmicompany/malm/issues/197)) ([2a61040](https://github.com/themalmicompany/malm/commit/2a61040c213fdca9545a4765ea05f8513ba2e6bc))
@@ -57,16 +68,22 @@
 ## [0.1.1](https://github.com/themalmicompany/malm/compare/v0.1.0...v0.1.1) (2026-12-07)
 
 
+### Upgrading
+
+- Finish or cancel running executions first. `malm server up` refuses to change the controller while executions are active.
+- A cluster created before 0.1.1 needs `malm server down` and `malm server up` once if it doesn't come back after a host reboot. Clusters created with 0.1.1 keep their node address across reboots.
+- Known limit: at high concurrency on one machine, a run can hang. It was seen at concurrency 9 on 8 cores and 15 GB. Start with concurrency 3 or lower on a laptop.
+
 ### Features
 
-* **cli:** `malm server up` pulls prebuilt server images instead of building them (FOUND-441) ([#13](https://github.com/themalmicompany/malm/issues/13)) ([a31ac52](https://github.com/themalmicompany/malm/commit/a31ac52))
-* **release:** releases publish the server images to GHCR for amd64 and arm64 (FOUND-439, FOUND-440) ([#8](https://github.com/themalmicompany/malm/issues/8)) ([523a76f](https://github.com/themalmicompany/malm/commit/523a76f))
+* **cli:** `malm server up` pulls prebuilt server images instead of building them ([#13](https://github.com/themalmicompany/malm/issues/13)) ([a31ac52](https://github.com/themalmicompany/malm/commit/a31ac52))
+* **release:** releases publish the server images to GHCR for amd64 and arm64 ([#8](https://github.com/themalmicompany/malm/issues/8)) ([523a76f](https://github.com/themalmicompany/malm/commit/523a76f))
 
 ### Bug Fixes
 
-* **evals:** authorized OAuth Connections reach trials (FOUND-415) ([#12](https://github.com/themalmicompany/malm/issues/12)) ([f830821](https://github.com/themalmicompany/malm/commit/f830821))
-* **evals:** mount the plan Secret only on Claude Code pods, so mixed-agent `--claude-plan` runs work (FOUND-437) ([#3](https://github.com/themalmicompany/malm/issues/3)) ([2ef9859](https://github.com/themalmicompany/malm/commit/2ef9859))
-* **cli:** hints quote only arguments that need it, and `eval setup` has a way out of the resume loop (FOUND-444) ([#10](https://github.com/themalmicompany/malm/issues/10)) ([db5c5c6](https://github.com/themalmicompany/malm/commit/db5c5c6))
+* **evals:** authorized OAuth Connections reach trials ([#12](https://github.com/themalmicompany/malm/issues/12)) ([f830821](https://github.com/themalmicompany/malm/commit/f830821))
+* **evals:** mount the plan Secret only on Claude Code pods, so mixed-agent `--claude-plan` runs work ([#3](https://github.com/themalmicompany/malm/issues/3)) ([2ef9859](https://github.com/themalmicompany/malm/commit/2ef9859))
+* **cli:** hints quote only arguments that need it, and `eval setup` has a way out of the resume loop ([#10](https://github.com/themalmicompany/malm/issues/10)) ([db5c5c6](https://github.com/themalmicompany/malm/commit/db5c5c6))
 * **docs:** document matcher, JSON output and setup input rules ([#2](https://github.com/themalmicompany/malm/issues/2)) ([84a4b18](https://github.com/themalmicompany/malm/commit/84a4b18))
 
 ## Changelog
