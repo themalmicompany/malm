@@ -43,7 +43,7 @@ const finalizeControllerAttempt = async (loop: ControllerLoop, scope: Controller
   if (outcomeAt !== null) {
     observeControllerPhase('capture_queue', Math.max(0, Date.now() - outcomeAt) / 1000, scope);
   }
-  await captureControllerAttempt(retained, pool, store, scope, shutdown.signal);
+  await captureControllerAttempt(retained, { pool, store, scope }, shutdown.signal);
   await measureControllerPhase(
     'release',
     () => releaseControllerCapture(retained, pool, store, scope, shutdown.signal),

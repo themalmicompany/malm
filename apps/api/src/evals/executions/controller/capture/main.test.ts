@@ -120,7 +120,7 @@ const pool: Database = openDatabase(
 );
 const signal = new AbortController().signal;
 const config = controllerConfig({ CONTROLLER_STATE_DIRECTORY: '/state' });
-const capture = () => captureControllerAttempt(config, pool, store, scope, signal);
+const capture = () => captureControllerAttempt(config, { pool, store, scope }, signal);
 
 beforeEach(() => {
   vi.clearAllMocks();

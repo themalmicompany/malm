@@ -195,9 +195,7 @@ export const useCaptureSuite = () => {
     capture: (scope: ControllerScope) =>
       captureControllerAttempt(
         suite.config,
-        suite.controller,
-        suite.store,
-        scope,
+        { pool: suite.controller, store: suite.store, scope },
         new AbortController().signal,
       ),
   };
