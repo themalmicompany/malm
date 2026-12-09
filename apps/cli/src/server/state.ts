@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CliError } from '../errors.ts';
 import { writeFileAtomic } from '../files.ts';
+import { parseJson } from '@malm/contracts';
 import { errorCode } from '@malm/os-compat';
 import { serverStateSchema, type ServerState } from './server.schema.ts';
 
@@ -15,6 +16,28 @@ const malmHome = (): string => resolve(process.env['MALM_HOME'] ?? join(homedir(
  * the server files without allowing another process to bypass a live lock.
  */
 export const withServerMutationLock = async <T>(action: () => Promise<T>): Promise<T> => {
+  const root = malmHome();
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const lock = await openLock(join(root, 'server.lock'));
+  try {
+    if (!lock.acquire()) {
+      throw new CliError({
+        code: 'SERVER_MUTATION_BUSY',
+        message: 'Another local server command is already running.',
+        hint: 'Wait for it to finish, then retry.',
+      });
+    }
+    return await action();
+  } finally {
+    lock.close();
+  }
+};
+
+/**
+ * A SQLite write transaction used as a process lock: the operating system
+ * releases it when the holding process exits, even when it is killed.
+ */
+export const openLock = async (path: string) => {
   // Node prints an ExperimentalWarning from the default 'warning' listeners when
   // node:sqlite loads; hold them back until that warning has been emitted.
   const listeners = process.listeners('warning');
@@ -30,33 +53,31 @@ export const withServerMutationLock = async <T>(action: () => Promise<T>): Promi
       }
     }
   })();
-  const root = malmHome();
-  await mkdir(root, { recursive: true, mode: 0o700 });
-  const lock = new DatabaseSync(join(root, 'server.lock'));
-  try {
-    try {
-      lock.exec('BEGIN IMMEDIATE');
-    } catch (error) {
-      // SQLite returns primary result code 5 for a competing write transaction.
-      if (
-        errorCode(error) === 'ERR_SQLITE_ERROR' &&
-        typeof error === 'object' &&
-        error !== null &&
-        'errcode' in error &&
-        error.errcode === 5
-      ) {
-        throw new CliError({
-          code: 'SERVER_MUTATION_BUSY',
-          message: 'Another local server command is already running.',
-          hint: 'Wait for it to finish, then retry.',
-        });
+  const lock = new DatabaseSync(path);
+  return {
+    /** False when another process holds the lock. */
+    acquire: (): boolean => {
+      try {
+        lock.exec('BEGIN IMMEDIATE');
+        return true;
+      } catch (error) {
+        // SQLite returns primary result code 5 for a competing write transaction.
+        if (
+          errorCode(error) === 'ERR_SQLITE_ERROR' &&
+          typeof error === 'object' &&
+          error !== null &&
+          'errcode' in error &&
+          error.errcode === 5
+        ) {
+          return false;
+        }
+        throw error;
       }
-      throw error;
-    }
-    return await action();
-  } finally {
-    lock.close();
-  }
+    },
+    close: (): void => {
+      lock.close();
+    },
+  };
 };
 
 export const serverDirectory = (): string => join(malmHome(), 'server');
@@ -83,7 +104,7 @@ export const readServerState = async (): Promise<ServerState | undefined> => {
     throw error;
   }
   try {
-    return serverStateSchema.parse(JSON.parse(contents));
+    return serverStateSchema.parse(parseJson(contents));
   } catch {
     throw new CliError({
       code: 'SERVER_STATE_INVALID',

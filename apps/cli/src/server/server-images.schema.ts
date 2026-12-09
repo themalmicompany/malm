@@ -6,11 +6,16 @@ const reference = z
   .string()
   .regex(/^ghcr\.io\/themalmicompany\/malm-[a-z-]+@sha256:[a-f0-9]{64}$/u);
 
-const runtimeImageSchema = z
+/** One runtime image and the agent CLIs it carries, as the sealed runtime catalog lists them. */
+export const runtimeImageSchema = z
   .strictObject({
     kind: z.enum(['agent', 'reviewer']),
     reference,
     digest,
+    installations: z
+      .array(z.string().regex(/^(claude|codex|opencode)@\d+\.\d+\.\d+$/u))
+      .min(1)
+      .max(3),
   })
   .refine((image) => image.reference.endsWith(`@${image.digest}`), {
     error: 'The runtime image reference must end with its digest.',

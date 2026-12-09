@@ -1,7 +1,9 @@
 import { loadAccount } from '../../account.ts';
 import type { accountOptionsSchema } from '../../account.schema.ts';
-import { scopeFor } from '../setup/definition.ts';
+import { readDefinition, scopeFor } from '../setup/definition.ts';
 import { runProcess } from '../../../server/process.ts';
+import { ensureEvalRuntimeImages } from '../../../server/runtime-images.ts';
+import { readyLocalServerOrigin } from '../../origin.ts';
 import type { z } from 'zod';
 import { submissionFailure, isReportedAsIs } from './execute-failure.ts';
 import { dryRunOutput, submittedOutput } from './execute-output.ts';
@@ -18,6 +20,23 @@ import { acceptExecution } from './execute-response.ts';
 import type { executeOptionsSchema } from './submission.schema.ts';
 import { CliError } from '../../../errors.ts';
 import { apiClientError } from '../../client.ts';
+
+/** A local server downloads runtime images in the background; wait only for this eval's. */
+const awaitLocalRuntimeImages = async (
+  account: Awaited<ReturnType<typeof loadAccount>>,
+  evaluation: string,
+  run: typeof runProcess,
+) => {
+  if (account.origin !== (await readyLocalServerOrigin())) {
+    return;
+  }
+  const { config } = await readDefinition(account, evaluation);
+  await ensureEvalRuntimeImages(
+    run,
+    config.agents.map((agent) => agent.kind),
+    (message) => process.stderr.write(`${message}\n`),
+  );
+};
 
 const submitEvaluation = async (
   accountOptions: z.infer<typeof accountOptionsSchema>,
@@ -37,6 +56,7 @@ const submitEvaluation = async (
       await previewOnPlan(target, claudePlan),
     );
   }
+  await awaitLocalRuntimeImages(account, options.evaluation, run);
   const saved = options.resume
     ? await loadSavedReceipt(options.resume, target)
     : await createReceipt(target, { ...options, claudePlan }, selection);

@@ -28,6 +28,8 @@ export type InstallDependencies = {
   importRetryDelayMs?: number;
   /** Test-only override for the node health wait. */
   sleep?: (ms: number) => Promise<unknown>;
+  /** Starts the detached runtime image download; tests replace it. */
+  startRuntimeDownload?: () => Promise<void>;
 };
 
 /** What the preflight decided, before any cluster work. */

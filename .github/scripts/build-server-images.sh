@@ -152,16 +152,20 @@ while read -r image_id; do
     --cert-dir /etc/malm-push --tls-verify=true
 done < <(jq -r '.images[].image_id' "$catalog")
 runtime_images='[]'
-while IFS=$'\t' read -r kind image_id; do
+# The CLI picks an eval's images by the agent CLIs each one carries.
+while IFS=$'\t' read -r kind image_id installations; do
   hex=${image_id#sha256:}
   digest=$(copy_out malm-runtime "$version-$arch-${hex:0:12}" \
     "docker://localhost:5000/malm/runtime/$hex@$image_id" \
     --preserve-digests --src-cert-dir /etc/malm-push --src-tls-verify=true)
   [ "$digest" = "$image_id" ] || { echo "error: runtime image $image_id changed digest." >&2; exit 1; }
   runtime_images=$(jq -c --arg kind "$kind" --arg digest "$digest" --arg owner "$owner" \
-    '. + [{kind: $kind, reference: "\($owner)/malm-runtime@\($digest)", digest: $digest}]' \
+    --arg installations "$installations" \
+    '. + [{kind: $kind, reference: "\($owner)/malm-runtime@\($digest)", digest: $digest,
+      installations: ($installations | split(","))}]' \
     <<< "$runtime_images")
-done < <(jq -r '.images[] | [(if .kind == "agent" then "agent" else "reviewer" end), .image_id] | @tsv' "$catalog")
+done < <(jq -r '.images[] | [(if .kind == "agent" then "agent" else "reviewer" end), .image_id,
+  (.installations | join(","))] | @tsv' "$catalog")
 
 # --- Controller (catalog sealed), compute and preparation builder.
 artifacts=$work/artifacts

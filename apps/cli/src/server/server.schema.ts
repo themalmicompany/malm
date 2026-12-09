@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { apiKeySchema } from '../api-client/account.schema.ts';
+import { runtimeImageSchema } from './server-images.schema.ts';
 
 /** Result of one spawned process; stdout and stderr are captured, never echoed. */
 export const processResultSchema = z.object({
@@ -96,6 +97,7 @@ export const serverStateSchema = z
           .string()
           .regex(/^[a-f0-9]{64}$/u)
           .optional(),
+        runtime_images: z.array(runtimeImageSchema).min(1).max(7).optional(),
       })
       .optional(),
   })

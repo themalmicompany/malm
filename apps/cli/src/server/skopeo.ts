@@ -21,19 +21,11 @@ export const blobCacheDirectory = (): string => join(serverDirectory(), 'skopeo-
 const blobCacheMount = '/var/lib/containers/cache';
 
 /**
- * The pinned skopeo command that copies one image into the local registry. The
- * registry demands a client certificate for every request, so the push
- * certificate, its key and the CA are mounted read-only and named only by their
- * mount paths. The tool writes the pushed manifest digest to stdout.
+ * The pinned skopeo tool on the registry's network. The registry demands a
+ * client certificate for every request, so the push certificate, its key and
+ * the CA are mounted read-only and named only by their mount paths.
  */
-export const skopeoToRegistry = (options: {
-  network: string;
-  source: string;
-  destination: string;
-  volumes: readonly string[];
-  flags?: readonly string[];
-}): string[] => {
-  const { network, source, destination, volumes, flags = [] } = options;
+const skopeoContainer = (network: string, volumes: readonly string[]): string[] => {
   const paths = registryPkiPaths();
   // Created by the CLI user, so `server down` can delete what root writes inside.
   mkdirSync(blobCacheDirectory(), { recursive: true, mode: 0o700 });
@@ -51,6 +43,20 @@ export const skopeoToRegistry = (options: {
       `${paths.pushKey}:${clientKeyMount}:ro`,
     ].flatMap((volume) => ['--volume', volume]),
     pushToolImage,
+  ];
+};
+
+/** The pinned skopeo command that copies one image into the local registry and writes the pushed manifest digest to stdout. */
+export const skopeoToRegistry = (options: {
+  network: string;
+  source: string;
+  destination: string;
+  volumes: readonly string[];
+  flags?: readonly string[];
+}): string[] => {
+  const { network, source, destination, volumes, flags = [] } = options;
+  return [
+    ...skopeoContainer(network, volumes),
     'copy',
     // Without --quiet, progress lines share stdout with the digest file.
     '--quiet',
@@ -64,3 +70,17 @@ export const skopeoToRegistry = (options: {
     destination,
   ];
 };
+
+/**
+ * Read one manifest from the local registry by digest. The registry accepts a
+ * manifest only after all its blobs, so success means the whole image is there.
+ */
+export const skopeoInspectRegistry = (network: string, image: string): string[] => [
+  ...skopeoContainer(network, []),
+  'inspect',
+  '--raw',
+  '--cert-dir',
+  certificateMount,
+  '--tls-verify=true',
+  `docker://${image}`,
+];
