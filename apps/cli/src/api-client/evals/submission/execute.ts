@@ -10,6 +10,7 @@ import {
   createReceipt,
   loadSavedReceipt,
   parseExecuteOptions,
+  previewOnPlan,
   requestPreview,
   selectionFor,
 } from './execute-request.ts';
@@ -30,7 +31,11 @@ const submitEvaluation = async (
   const selection = selectionFor(options.trial);
   const claudePlan = await claudePlanSelected(accountOptions, { resume: options.resume, run });
   if (options.dryRun) {
-    return dryRunOutput(target, await requestPreview(target, selection), claudePlan);
+    return dryRunOutput(
+      target,
+      await requestPreview(target, selection),
+      await previewOnPlan(target, claudePlan),
+    );
   }
   const saved = options.resume
     ? await loadSavedReceipt(options.resume, target)
