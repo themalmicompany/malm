@@ -108,6 +108,22 @@ describe('malm ai-providers on a running local server', () => {
           { provider: 'deepseek', state: 'not_configured', models: [] },
           { provider: 'claude-plan', state: 'configured', models: [sonnet] },
         ],
+        review_models: openaiModels,
+      },
+    });
+    // `server status` reports what `list` reads, and the plan's state.
+    expect(await cli(['server', 'status'])).toMatchObject({
+      data: {
+        ai_providers: {
+          providers: [
+            { provider: 'anthropic', state: 'not_configured', models: [] },
+            { provider: 'openai', state: 'configured', models: openaiModels },
+            { provider: 'deepseek', state: 'not_configured', models: [] },
+            { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+          ],
+          review_models: openaiModels,
+        },
+        readiness: { claude_plan: { connected: true, next: null } },
       },
     });
 
@@ -182,6 +198,7 @@ describe('malm ai-providers on a running local server', () => {
           { provider: 'deepseek', state: 'not_configured', models: [] },
           { provider: 'claude-plan', state: 'configured', models: [sonnet] },
         ],
+        review_models: [sonnet, haiku],
       },
     });
 

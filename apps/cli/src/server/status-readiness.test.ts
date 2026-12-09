@@ -1,21 +1,26 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { claudePlanContainerTokenPath } from '../claude-plan/connection.ts';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { serverStatus } from './operations.ts';
 import { controllerImages, runningServer, seedState } from './model-gateway.fixture.ts';
 
 const gone = () =>
   Promise.resolve({ code: 1, stdout: '', stderr: 'Error: No such container: k3d-malm-server-0' });
-const running = (argv: string[]) =>
-  Promise.resolve({ code: 0, stdout: '', stderr: '', ...runningServer(argv) });
-const planArgv = ['malm', 'plan', 'connect', 'claude', '--container-token', '--profile', 'default'];
-const connectPlan = async () => {
-  const path = claudePlanContainerTokenPath('default');
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, 'token');
-};
+/** A running cluster; `plan` is whether the Claude plan's cluster Secret exists. */
+const cluster =
+  (plan = false) =>
+  (argv: string[]) =>
+    Promise.resolve({
+      code: 0,
+      stdout: '',
+      stderr: '',
+      ...(argv.includes('malm-claude-plan')
+        ? { stdout: plan ? 'secret/malm-claude-plan\n' : '' }
+        : runningServer(argv)),
+    });
+const running = cluster();
+const planArgv = ['malm', 'ai-providers', 'add', 'claude-plan'];
 const adminIdentity = { email: 'a@example.com', name: 'Ada', org: 'Acme' };
 const up = ['malm', 'server', 'up'];
 const addProvider = ['malm', 'ai-providers', 'add', '<provider>'];
@@ -66,14 +71,13 @@ describe('server status readiness', () => {
   });
 
   test('is all ready with the admin, trial controller, AppArmor and plan in place', async () => {
-    await connectPlan();
     await seedState({
       admin: adminIdentity,
       trial_apparmor: 'required',
       controller_id: '11111111-1111-4111-8111-111111111111',
       controller_images: controllerImages,
     });
-    const { readiness } = await serverStatus({ run: running });
+    const { readiness } = await serverStatus({ run: cluster(true) });
     expect(readiness).toStrictEqual({
       admin_created: { ready: true, next: null },
       trials_enabled: { ready: true, reason: null, next: null },

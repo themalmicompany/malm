@@ -117,6 +117,14 @@ const planSecretReply = (state: ClusterState, argv: string[]) => {
   return { stdout: present ? 'secret/malm-claude-plan\n' : '' };
 };
 
+/** `server status` reads pods and nodes (none are reported); `eval execute` the controller's. */
+const workloadReply = (argv: string[], controller: boolean) => {
+  if (argv.at(-3) === 'pods' || argv.at(-3) === 'nodes') {
+    return { stdout: JSON.stringify({ items: [] }) };
+  }
+  return controller && argv.includes('deployment') ? { stdout: controllerDeployment } : undefined;
+};
+
 const writesSecret = (argv: string[]) => argv.includes('replace') || argv.includes('create');
 
 /** The gateway Secret: written from stdin only, read back as kubectl prints it. */
@@ -183,11 +191,11 @@ export const cluster = (
     if (argv.includes('deploy/malm-postgresql')) {
       return { stdout: active };
     }
-    if (controller && argv.includes('deployment')) {
-      return { stdout: controllerDeployment };
-    }
     return (
-      planReply(state, argv, input) ?? modelConfigReply(state, argv, input) ?? fallback(argv, calls)
+      workloadReply(argv, controller) ??
+      planReply(state, argv, input) ??
+      modelConfigReply(state, argv, input) ??
+      fallback(argv, calls)
     );
   });
   fake.mockImplementation(tools.run);

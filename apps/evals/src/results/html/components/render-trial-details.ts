@@ -75,7 +75,7 @@ const renderMetadata = (entry: ReportTrial, context: TrialDetailContext) => {
 
 const planRerunNote = (entry: ReportTrial) =>
   entry.auth_method === 'claude-plan'
-    ? 'Plan executions cannot be rerun from the hosted service. Rerun against a local Malm server: <code>malm --profile local eval execute --evaluation &lt;evaluation_id&gt; --claude-plan</code>'
+    ? 'Plan executions cannot be rerun from the hosted service. Rerun on a local Malm server with the Claude plan added: <code>malm --profile local eval execute --evaluation &lt;evaluation_id&gt;</code>'
     : 'Plan executions cannot be rerun from the hosted service. No supported rerun path exists for this plan.';
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;

@@ -4,7 +4,7 @@ import { parseJson } from '@malm/contracts';
 import { apiOrigin } from '../api-client/client.ts';
 import { resolveApiOrigin, type OriginSelection } from '../api-client/origin.ts';
 import type { z } from 'zod';
-import { releaseValuesSchema } from './ai-providers.schema.ts';
+import { aiProviderListSchema, releaseValuesSchema } from './ai-providers.schema.ts';
 import { claudePlanModels, claudePlanSecretExists } from './plan-secret.ts';
 import { keyFor, requirePricedModels, type AddSource } from './served-models.ts';
 import { aiProviders, providerLabels, type AiProvider } from './provider-key.ts';
@@ -208,31 +208,33 @@ const applyConfig = async (run: Run, stored: ModelGatewayConfig, effective: Mode
   return reloadGateway(run, effective);
 };
 
-export const listAiProviders = async (selection: AiProviderSelection) => {
-  const record = await requireLocalServer(selection);
-  const stored =
-    record.model_config_secret_created === true
-      ? await readModelConfigSecret(selection.run, k3dTarget())
-      : undefined;
-  const plan = await claudePlanSecretExists(selection.run);
-  return {
+/** Each provider's state and the review models, with no guard, so `server status` reads it too. */
+export const readAiProviders = async (run: Run, record: ServerState) => {
+  const gateway = record.model_config_secret_created === true;
+  const stored = gateway ? await readModelConfigSecret(run, k3dTarget()) : undefined;
+  const plan = await claudePlanSecretExists(run);
+  return aiProviderListSchema.parse({
     providers: [
       ...aiProviders.map((provider) => {
         const route = stored?.providers.find((candidate) => candidate.provider === provider);
         return {
           provider,
-          state: route ? ('configured' as const) : ('not_configured' as const),
+          state: route ? 'configured' : 'not_configured',
           models: route?.allowedModels ?? [],
         };
       }),
       {
-        provider: 'claude-plan' as const,
-        state: plan ? ('configured' as const) : ('not_configured' as const),
+        provider: 'claude-plan',
+        state: plan ? 'configured' : 'not_configured',
         models: plan ? [...claudePlanModels] : [],
       },
     ],
-  };
+    review_models: gateway ? ((await readReleaseValues(run)).api?.reviewModels ?? []) : [],
+  });
 };
+
+export const listAiProviders = async (selection: AiProviderSelection) =>
+  readAiProviders(selection.run, await requireLocalServer(selection));
 
 /**
  * Add or replace one provider's key, or add served models. The models it

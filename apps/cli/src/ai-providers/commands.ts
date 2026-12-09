@@ -30,10 +30,13 @@ const registerList = ({ providers, selection, mode }: AiProviderCommandContext) 
       const result = await listAiProviders(selection());
       printResult(result, mode(), {
         title: 'AI providers',
-        fields: result.providers.map(
-          ({ provider, state, models }) =>
-            [provider, state === 'configured' ? models.join(', ') : 'not configured'] as const,
-        ),
+        fields: [
+          ...result.providers.map(
+            ({ provider, state, models }) =>
+              [provider, state === 'configured' ? models.join(', ') : 'not configured'] as const,
+          ),
+          ['Reviews', result.review_models.join(', ') || 'off, they need an API key'],
+        ],
         next: `Add or replace a key or the Claude plan with malm ai-providers add <${[...aiProviders, 'claude-plan'].join('|')}>.`,
       });
     });

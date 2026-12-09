@@ -129,6 +129,7 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
         { provider: 'deepseek', state: 'not_configured', models: [] },
         { provider: 'claude-plan', state: 'configured', models: [sonnet] },
       ],
+      review_models: [],
     },
   });
 
