@@ -30,7 +30,7 @@ const recordReportCommit = (client: Transaction, scope: Scope) =>
   );
 
 /** Refuses held attempts and reports whether every started attempt passed redaction. */
-const readReleasedAttempts = async (client: Transaction, scope: Scope) => {
+const requireReleasedAttempts = async (client: Transaction, scope: Scope) => {
   const result = await client.execute(sql`SELECT
     count(*) FILTER (WHERE released_at IS NULL OR capture->>'release_receipt_pending'='true') AS held,
     bool_and(CASE WHEN may_have_started THEN COALESCE((capture->'manifest'->>'redaction_checked')::boolean,false) ELSE true END) AS sanitized
@@ -82,7 +82,7 @@ const summaryFor = async (
     scope.evaluation_id,
     scope.execution_id,
   );
-  const released = await readReleasedAttempts(client, scope);
+  const released = await requireReleasedAttempts(client, scope);
   const gradingCounts = controllerGradingCountsSchema.parse(
     (
       await client.execute(sql`SELECT

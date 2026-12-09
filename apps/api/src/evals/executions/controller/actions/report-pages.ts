@@ -42,7 +42,7 @@ const requireEntryCheckpoint = async (client: Transaction, scope: Scope, item: P
 const reportPageEntry = async (
   client: Transaction,
   scope: Scope,
-  page: {
+  source: {
     row: WorkRow;
     selection: NonNullable<WorkRow['selection_manifest']>;
     raw: Record<string, unknown>;
@@ -52,11 +52,11 @@ const reportPageEntry = async (
     outcome,
     grading_revision: gradingRevision,
     ...item
-  } = controllerReportPageRowSchema.parse(page.raw);
+  } = controllerReportPageRowSchema.parse(source.raw);
   const trial = trialAt(
     scope.execution_id,
-    page.row.config,
-    page.selection.ordinals?.[item.ordinal] ?? item.ordinal,
+    source.row.config,
+    source.selection.ordinals?.[item.ordinal] ?? item.ordinal,
   );
   if (trial.trial_id !== item.trial_id) {
     throw conflict();
