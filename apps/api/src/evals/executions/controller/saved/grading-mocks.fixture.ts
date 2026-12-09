@@ -15,6 +15,10 @@ vi.mock('@malm/eval-contracts', async (original) => ({
 vi.mock('../release.ts', () => ({ pinnedControllerRuntime: host.pinned }));
 vi.mock('../model.ts', () => ({ controllerModelCredential: host.credential }));
 vi.mock('../reviewers/plan.ts', () => ({ planControllerReviewer: host.plan }));
+vi.mock('../../../analysis/controller/plan-secret.ts', () => ({
+  copyAnalysisPlanSecret: host.copyPlan,
+  removeAnalysisPlanSecret: host.removePlan,
+}));
 vi.mock('../reviewers/capture.ts', () => ({ captureSavedReviewer: host.capture }));
 vi.mock('../reviewers/runtime.ts', () => ({
   placeControllerReviewer: host.place,

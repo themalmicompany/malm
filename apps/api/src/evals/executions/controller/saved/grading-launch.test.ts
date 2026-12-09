@@ -109,6 +109,23 @@ test('a queued review places its reviewer, grants the launch, then publishes lik
   ]);
 });
 
+test('a queued review of a plan execution runs on its own copy of the plan token, then deletes it', async () => {
+  reviewed();
+  expect.assert(typeof state.work === 'object' && state.work !== null);
+  Object.assign(state.work, { plan_auth: true });
+
+  await run();
+
+  expect(
+    seen().filter((entry) => /^(copy-plan|remove-plan|child|place-reviewer)\b/u.test(entry)),
+  ).toStrictEqual([
+    `copy-plan ${gradeId}`,
+    `place-reviewer ${queuedTrialId}`,
+    expect.stringMatching(/^child /u),
+    `remove-plan ${gradeId}`,
+  ]);
+});
+
 test('a verified acknowledgement is committed, its reviewer released, and nothing is replayed', async () => {
   state.work = withTrial({ state: 'running' });
   state.facts['grade-verified.json'] = verifiedFact(siteOf(serialAction), 'b'.repeat(64));

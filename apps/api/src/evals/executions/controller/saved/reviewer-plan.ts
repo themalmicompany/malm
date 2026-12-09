@@ -50,7 +50,11 @@ const planReviewer = (
       network: usesPlan(site, agent)
         ? {
             ...model.network,
-            plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id },
+            plan_auth: {
+              execution_id: scope.execution_id,
+              org_id: scope.org_id,
+              analysis_id: trial.grade_id,
+            },
           }
         : model.network,
       agent: agent.kind,
@@ -105,5 +109,5 @@ export const planSavedReviewer = async (site: SavedTrialSite) => {
     return undefined;
   }
   assertModelNonce(site, model);
-  return { agent, model, reviewer };
+  return { agent, model, reviewer, planAuth: Boolean(agent && usesPlan(site, agent)) };
 };
