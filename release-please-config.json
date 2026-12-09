@@ -8,7 +8,7 @@
       "release-type": "node",
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true,
-      "changelog-path": "CHANGELOG.md",
+      "changelog-path": "docs/site/project/changelog.mdx",
       "extra-files": [
         "apps/cli/package.json",
         {

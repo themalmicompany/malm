@@ -216,9 +216,11 @@ jobs:
           if [ "$RELEASE_STATE" = true ]; then
             gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 "$RUNNER_TEMP/malm-release/server-images.json" --clobber
           else
-            # The release notes are this version's CHANGELOG.md section, without its heading.
+            # The release notes are this version's changelog section, without its heading.
             version="$(node -p "require(process.argv[1]).version" "$RUNNER_TEMP/malm-release/release.json")"
-            changelog=CHANGELOG.md
+            # Release notes live in the docs changelog; older releases kept CHANGELOG.md.
+            changelog=docs/site/project/changelog.mdx
+            [ -f "$changelog" ] || changelog=CHANGELOG.md
             [ -f "$changelog" ] || changelog=apps/cli/CHANGELOG.md
             awk -v prefix="## [$version]" '
               index($0, prefix) == 1 { found = 1; next }
