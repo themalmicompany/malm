@@ -69,7 +69,7 @@ export const retainedReader = (options: {
       throw invalid();
     }
     const key = await verifyFile(file);
-    return store.readJson({ bucket, key }, schema, 1024 ** 2, signal);
+    return store.readJson({ bucket, key }, schema, { maxBytes: 1024 ** 2, signal });
   };
   const stream = (file: z.infer<typeof checkpointFileSchema>) =>
     store.readVerified({ bucket, key: `${prefix}/objects/${file.sha256}`, ...file }, signal);

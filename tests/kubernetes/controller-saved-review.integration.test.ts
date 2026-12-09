@@ -461,11 +461,9 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
     expect.assert(saved?.['checkpoint']);
     const checkpoint = checkpointReferenceSchema.parse(saved['checkpoint']);
     const stored = controllerSavedTrialCheckpointSchema.parse(
-      await store.readJson(
-        { bucket, key: checkpoint.key },
-        controllerSavedTrialCheckpointSchema,
-        1024 * 1024,
-      ),
+      await store.readJson({ bucket, key: checkpoint.key }, controllerSavedTrialCheckpointSchema, {
+        maxBytes: 1024 * 1024,
+      }),
     );
     expect(stored.action).toBe('grade');
     expect(stored.source_checkpoint).toStrictEqual(nativeRef);
@@ -478,11 +476,9 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
     expect(gradeFile.path).not.toBe(originalGradeFile.path);
     expect(gradeFile.sha256).not.toBe(originalGradeFile.sha256);
     const grade = gradeSchema.parse(
-      await store.readJson(
-        { bucket, key: `${prefix}/objects/${gradeFile.sha256}` },
-        gradeSchema,
-        1024 * 1024,
-      ),
+      await store.readJson({ bucket, key: `${prefix}/objects/${gradeFile.sha256}` }, gradeSchema, {
+        maxBytes: 1024 * 1024,
+      }),
     );
     expect(grade.grade_id).not.toBe(originalGrade.grade_id);
     expect({

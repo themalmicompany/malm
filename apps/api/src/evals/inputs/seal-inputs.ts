@@ -33,12 +33,10 @@ export const sealInputs = async ({
     upload_id: plan.id,
     files,
   });
-  const object = await store.putJson(
-    { bucket, key: `${base}/manifest.json` },
-    manifest,
-    262144,
+  const object = await store.putJson({ bucket, key: `${base}/manifest.json` }, manifest, {
+    maxBytes: 262144,
     signal,
-  );
+  });
   return {
     key: object.key,
     sha256: object.sha256,
