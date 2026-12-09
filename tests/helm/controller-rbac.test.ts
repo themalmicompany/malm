@@ -145,16 +145,30 @@ describe.skipIf(!helmAvailable)('charts/malm: the controller RBAC and local inst
     ]);
   });
 
-  test('grants the plan Secret read only when localPlanSecrets is on', () => {
+  test('grants plan Secret access only when localPlanSecrets is on', () => {
     const values = join(chart, 'ci/controller.yaml');
-    const secretsRule = { apiGroups: [''], resources: ['secrets'], verbs: ['get'] };
-    const rulesOf = (docs: Manifest[]) =>
+    const secretsRule = {
+      apiGroups: [''],
+      resources: ['secrets'],
+      verbs: ['create', 'delete', 'get', 'list'],
+    };
+    const trialRules = (docs: Manifest[]) =>
       records(findResource(docs, 'Role', 'malm-controller', 'malm-rehearsal')?.['rules']);
+    const off = render(values).docs;
+    const on = render(values, ['--set', 'api.localPlanSecrets=true']).docs;
 
-    expect(rulesOf(render(values).docs)).not.toContainEqual(secretsRule);
-    expect(rulesOf(render(values, ['--set', 'api.localPlanSecrets=true']).docs)).toContainEqual(
-      secretsRule,
-    );
+    expect(trialRules(off)).not.toContainEqual(secretsRule);
+    expect(findResource(off, 'Role', 'malm-controller-plan')).toStrictEqual(undefined);
+    expect(trialRules(on)).toContainEqual(secretsRule);
+    // In the release namespace the controller reads only the server plan token.
+    expect(records(findResource(on, 'Role', 'malm-controller-plan')?.['rules'])).toStrictEqual([
+      {
+        apiGroups: [''],
+        resources: ['secrets'],
+        resourceNames: ['malm-claude-plan'],
+        verbs: ['get'],
+      },
+    ]);
   });
 
   test('refuses an incomplete controller install', () => {

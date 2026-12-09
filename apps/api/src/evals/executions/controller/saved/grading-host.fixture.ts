@@ -179,21 +179,31 @@ wire(host.verifyNative, 'verify-native', {
   answer: () => ({ outcomes: [verifiedGrade] }),
 });
 wire(host.credential, 'model-credential', {
-  show: (args) => [field(args[2], 'purpose'), args[4], args[5]],
+  show: ([request]) => [
+    field(field(request, 'owner'), 'purpose'),
+    field(request, 'directory'),
+    field(request, 'existingOnly'),
+  ],
   answer: () => model,
 });
 wire(host.plan, 'plan-reviewer', {
-  show: (args) => [field(args[3], 'context_id'), args[4], args[6]],
+  show: ([, trial, request]) => [
+    field(trial, 'context_id'),
+    field(request, 'directory'),
+    field(request, 'agent'),
+  ],
   answer: () => reviewerPlan,
 });
 wire(host.place, 'place-reviewer', {
-  show: (args) => [field(args[3], 'trial_id')],
+  show: (args) => [field(field(args[1], 'trial'), 'trial_id')],
   answer: () => ({ identity: reviewerPlan.identity }),
 });
-wire(host.stopReviewer, 'stop-reviewer', { show: at(3) });
-wire(host.releaseReviewer, 'release-reviewer', { show: at(3) });
+wire(host.stopReviewer, 'stop-reviewer', { show: (args) => [field(args[1], 'trial')] });
+wire(host.releaseReviewer, 'release-reviewer', { show: at(1) });
 wire(host.capture, 'capture-reviewer', { show: at(2), answer: () => ({ captured: true }) });
-wire(host.recoverUnstarted, 'recover-unstarted', { show: at(3) });
+wire(host.recoverUnstarted, 'recover-unstarted', {
+  show: (args) => [field(args[1], 'trial')],
+});
 wire(host.grantLaunch, 'grant-launch', { show: at(2), answer: () => true });
 wire(host.markReviewer, 'mark-reviewer-uncertain', { show: at(2) });
 wire(host.markAction, 'mark-action-uncertain', { show: () => [] });

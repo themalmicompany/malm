@@ -54,6 +54,16 @@ def direct_agent_environment(import_path, target, base_url):
     return {'OPENAI_BASE_URL': base_url.rstrip('/') + '/v1'}
 
 
+def with_mounted_oauth_token(path, command):
+    """Read the plan token inside the pod; its value never enters argv, env or stdin."""
+    return 'export CLAUDE_CODE_OAUTH_TOKEN="$(cat ' + shlex.quote(path) + ')"; ' + command
+
+
+def plan_grant_header(grant):
+    """The only place a plan run's gateway grant travels: this header, beside the token."""
+    return 'x-malm-model-grant: ' + grant
+
+
 def mcp_header_value(auth, reference):
     """The header value an agent expands from its own environment at connect time.
 
@@ -149,19 +159,14 @@ class DirectClaudeCode(DirectModelCredential, ClaudeCode):
             # Export (not a one-command prefix) so every later command in the
             # `;`-joined Harbor run shape, including the final pipe to `claude`,
             # inherits the token read from the mounted file.
-            command = (
-                'export CLAUDE_CODE_OAUTH_TOKEN="$(cat '
-                + shlex.quote(self._mounted_oauth_token_path)
-                + ')"; '
-                + command
-            )
+            command = with_mounted_oauth_token(self._mounted_oauth_token_path, command)
         if self._plan_grant_env is not None:
             grant = os.environ.get(self._plan_grant_env)
             if not grant:
                 raise RuntimeError('The Claude plan gateway grant is unavailable.')
             # Build the header here from the launcher process env so the grant
             # never enters the trial's saved AgentConfig.env.
-            header = 'x-malm-model-grant: ' + grant
+            header = plan_grant_header(grant)
             env = {**(env or {}), 'ANTHROPIC_CUSTOM_HEADERS': header}
             with environment.scoped_exec_env({'ANTHROPIC_CUSTOM_HEADERS': header}):
                 return await super()._exec(

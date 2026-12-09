@@ -34,6 +34,8 @@ type ClusterState = {
   planToken: string | undefined;
   /** Per-execution plan Secrets created in the trial namespace, by name. */
   executionSecrets: Record<string, string>;
+  /** The controller's per-analysis copies of the plan token, by name. */
+  analysisCopies: string[];
   release: 'deployed' | 'failed';
   failNextUpgrade: boolean;
 };
@@ -142,6 +144,10 @@ const modelConfigReply = (state: ClusterState, argv: string[], input: string | u
 };
 
 const planReply = (state: ClusterState, argv: string[], input: string | undefined) => {
+  if (argv.includes('app.kubernetes.io/managed-by=malm-controller,malm.dev/analysis-id')) {
+    state.analysisCopies = [];
+    return {};
+  }
   if (argv.includes('malm-claude-plan')) {
     return planSecretReply(state, argv);
   }
@@ -175,6 +181,7 @@ export const cluster = (
     secretInputs: [],
     planToken: plan ? 'sk-ant-oat01-fixture-plan' : undefined,
     executionSecrets: {},
+    analysisCopies: [],
     release: 'deployed',
     failNextUpgrade: false,
   };

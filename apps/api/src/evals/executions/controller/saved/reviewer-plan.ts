@@ -2,18 +2,22 @@ import { trialForId } from '@malm/eval-contracts';
 import { readControllerSavedWork } from '../actions/saved.ts';
 import { isUnrecoverableControllerError, reportControllerError } from '../diagnostics.ts';
 import { controllerModelCredential } from '../model.ts';
-import { planControllerReviewer } from '../reviewers/runtime.ts';
+import { planControllerReviewer } from '../reviewers/plan.ts';
 import { savedReviewerOwner } from './reviewer-owner.ts';
 import { closeSavedTrial, type SavedTrialSite } from './context.ts';
 
 type SavedAgent = NonNullable<SavedTrialSite['work']['review_agents'][number]>;
 
+/** Only a Claude reviewer on a plan execution runs on the plan token. */
+const usesPlan = (site: SavedTrialSite, agent: SavedAgent) =>
+  site.work.plan_auth === true && agent.kind === 'claude';
+
 const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
   const { run, trial, directory } = site;
-  return controllerModelCredential(
-    run.runtime,
-    run.pool,
-    {
+  return controllerModelCredential({
+    config: run.runtime,
+    pool: run.pool,
+    owner: {
       org_id: run.scope.org_id,
       execution_id: run.scope.execution_id,
       request_id: run.scope.request_id,
@@ -25,8 +29,9 @@ const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
     },
     agent,
     directory,
-    trial.state !== 'queued',
-  );
+    existingOnly: trial.state !== 'queued',
+    planAuth: usesPlan(site, agent),
+  });
 };
 
 /** Plan the reviewer pod. Undefined once an unrecoverable plan error closed the trial. */
@@ -36,14 +41,20 @@ const planReviewer = (
   agent: SavedAgent,
 ) => {
   const { run, trial } = site;
+  const { scope } = run;
   return planControllerReviewer(
-    run.runtime,
-    savedReviewerOwner(run.pool),
-    run.scope,
+    { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
     { ...trial, context_id: trial.grade_id },
-    site.directory,
-    model.network,
-    agent.kind,
+    {
+      directory: site.directory,
+      network: usesPlan(site, agent)
+        ? {
+            ...model.network,
+            plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id },
+          }
+        : model.network,
+      agent: agent.kind,
+    },
   ).catch(async (error: unknown) => {
     if (!isUnrecoverableControllerError(error)) {
       throw error;

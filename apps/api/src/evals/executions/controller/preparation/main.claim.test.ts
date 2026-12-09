@@ -23,6 +23,12 @@ vi.mock('node:fs/promises', async () => {
 vi.mock('../actions/ownership.ts', async () =>
   (await import('./main-host.fixture.ts')).ownershipDouble(),
 );
+vi.mock('../actions/preparation.ts', async () =>
+  (await import('./main-host.fixture.ts')).preparationDouble(),
+);
+vi.mock('../actions/preparation-reuse.ts', async () =>
+  (await import('./main-host.fixture.ts')).reuseDouble(),
+);
 vi.mock('../release.ts', async () => ({
   pinnedControllerRuntime: (await import('./main-host.fixture.ts')).host.pinnedRuntime,
 }));
@@ -71,7 +77,12 @@ test('claimed preparation passes the resolved binding identity to its launch gat
   await expect(
     runControllerPreparation({ config, pool, store, action, signal: new AbortController().signal }),
   ).rejects.toBe(refusal);
-  expect(host.requestPreparation).toHaveBeenCalledWith(pool, scope, expect.any(String), policy);
+  expect(host.requestPreparation).toHaveBeenCalledWith(
+    pool,
+    scope,
+    expect.objectContaining({ credentialPolicy: policy }),
+  );
+  expect(host.requestPreparation.mock.calls[0]?.[2].fingerprint).toMatch(/^[0-9a-f]{64}$/);
   expect(host.runChild).not.toHaveBeenCalled();
   expect(host.uncertain).toHaveBeenCalledWith(pool, scope);
 });

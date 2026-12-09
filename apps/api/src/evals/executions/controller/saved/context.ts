@@ -12,7 +12,7 @@ import {
   type readControllerSavedWork,
 } from '../actions/saved.ts';
 import type { childHostProof } from '../runtime/child-pod.ts';
-import type { captureSavedReviewer } from '../reviewers/runtime.ts';
+import type { captureSavedReviewer } from '../reviewers/capture.ts';
 import type { SavedTransferAuthorization } from './files.ts';
 import type { controllerSavedIntentSchema, controllerSavedVerifiedSchema } from './saved.schema.ts';
 

@@ -204,7 +204,7 @@ class KubernetesEnvironment(BaseEnvironment):
         if plan_auth is not None:
             if (
                 not isinstance(plan_auth, dict)
-                or set(plan_auth) != {"execution_id", "org_id"}
+                or set(plan_auth) - {"analysis_id"} != {"execution_id", "org_id"}
                 or any(
                     not isinstance(value, str)
                     or not re.fullmatch(
@@ -242,7 +242,6 @@ class KubernetesEnvironment(BaseEnvironment):
             not self.enforcement
             or self.candidate_environment
             or self.runtime.get("egress")
-            or self.plan_auth
         ):
             raise ValueError(
                 "Reviewers require their bounded profile without candidate credentials."
@@ -339,9 +338,18 @@ class KubernetesEnvironment(BaseEnvironment):
     def plan_secret_name(self):
         if self.plan_auth is None:
             raise RuntimeError("This trial does not use a Claude plan Secret.")
+        if "analysis_id" in self.plan_auth:
+            return "malm-analysis-plan-" + self.plan_auth["analysis_id"]
         return "malm-plan-" + self.plan_auth["execution_id"]
 
     def _plan_secret_labels(self):
+        if "analysis_id" in self.plan_auth:
+            # The controller's per-analysis copy of the server plan token.
+            return {
+                "app.kubernetes.io/managed-by": "malm-controller",
+                "malm.dev/analysis-id": self.plan_auth["analysis_id"],
+                "malm.dev/org-id": self.plan_auth["org_id"],
+            }
         return {
             "app.kubernetes.io/managed-by": PLAN_SECRET_MANAGED_BY,
             "malm.dev/execution-id": self.plan_auth["execution_id"],
@@ -349,11 +357,11 @@ class KubernetesEnvironment(BaseEnvironment):
         }
 
     def verify_plan_secret(self):
-        """Read the one CLI-owned plan Secret before planning any pod that mounts it.
+        """Read the one plan Secret before planning any pod that mounts it.
 
-        The controller never broadens its RBAC for this: a labelled Secret created
-        by `malm eval execute` may arrive moments after submission, so poll a
-        bounded window and fail closed on any identity or data mismatch.
+        A labelled Secret created by `malm eval execute` may arrive moments after
+        submission, so poll a bounded window and fail closed on any identity or
+        data mismatch. An analyst's Secret is the controller's own copy.
         """
         name = self.plan_secret_name()
         expected_labels = self._plan_secret_labels()
@@ -731,7 +739,7 @@ class KubernetesEnvironment(BaseEnvironment):
                     ("/review", "review", False),
                     ("/tmp", "tmp", False),
                 ]
-            ]
+            ] + plan_mounts
         if ownership:
             pod["metadata"]["labels"].update(ownership["labels"])
             pod["metadata"]["annotations"] = ownership["annotations"]

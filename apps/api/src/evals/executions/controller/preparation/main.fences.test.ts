@@ -26,6 +26,12 @@ vi.mock('node:fs/promises', async () => {
 vi.mock('../actions/ownership.ts', async () =>
   (await import('./main-host.fixture.ts')).ownershipDouble(),
 );
+vi.mock('../actions/preparation.ts', async () =>
+  (await import('./main-host.fixture.ts')).preparationDouble(),
+);
+vi.mock('../actions/preparation-reuse.ts', async () =>
+  (await import('./main-host.fixture.ts')).reuseDouble(),
+);
 vi.mock('../release.ts', async () => ({
   pinnedControllerRuntime: (await import('./main-host.fixture.ts')).host.pinnedRuntime,
 }));
@@ -142,7 +148,7 @@ test('a live pod stop proof with a replacement UID refuses before registry work'
   );
   expect(host.commit).not.toHaveBeenCalled();
   expect(host.fail).toHaveBeenCalledOnce();
-  expect(host.fail.mock.calls[0]?.[2]).toMatchObject({
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toMatchObject({
     host: replaced,
     preparation: { refusal_code: 'PREPARATION_POD_FAILED' },
   });
@@ -237,13 +243,13 @@ test('a restart cancelled after its first read closes the recorded pod without p
   expect(host.commit).not.toHaveBeenCalled();
   // The recorded UID still closes through the existing cancellation transaction.
   expect(host.fail).toHaveBeenCalledTimes(1);
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual({
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual({
     protocol: 'controller_preparation_stop_v1',
     scope,
     host: podHost,
     preparation: recorded.stopped,
   });
-  expect(host.fail.mock.calls[0]?.[3]).toStrictEqual({
+  expect(host.fail.mock.calls[0]?.[2]?.expected).toStrictEqual({
     preparation_pod_namespace: namespace,
     preparation_pod_mode: true,
     preparation_exit_code: 0,
@@ -259,7 +265,7 @@ test('an export with no controller-recorded exit refuses without a commit', asyn
 
   expect(host.runChild).not.toHaveBeenCalled();
   expect(host.commit).not.toHaveBeenCalled();
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual(
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual(
     recoveredRefusal({
       exit_code: null,
       refusal_code: 'PREPARATION_POD_RECOVERED',
@@ -288,7 +294,7 @@ test('a retained pod result with a refusal code refuses without a commit', async
 
   expect(host.runChild).not.toHaveBeenCalled();
   expect(host.commit).not.toHaveBeenCalled();
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual(
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual(
     recoveredRefusal({
       exit_code: 0,
       refusal_code: 'PREPARATION_POD_RECOVERED',
@@ -314,7 +320,7 @@ test('a retained pod result with a late message refuses without a commit', async
 
   expect(host.runChild).not.toHaveBeenCalled();
   expect(host.commit).not.toHaveBeenCalled();
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual(
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual(
     recoveredRefusal({
       exit_code: 0,
       refusal_code: 'PREPARATION_POD_RECOVERED',
@@ -335,7 +341,7 @@ test('an export that fails registry verification refuses without a commit', asyn
 
   expect(host.runChild).toHaveBeenCalledTimes(2);
   expect(host.commit).not.toHaveBeenCalled();
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual(
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual(
     recoveredRefusal({
       exit_code: 0,
       refusal_code: 'PREPARATION_POD_FAILED',
@@ -360,7 +366,7 @@ test('a stop proof for a different pod UID refuses without a commit', async () =
 
   expect(host.runChild).not.toHaveBeenCalled();
   expect(host.commit).not.toHaveBeenCalled();
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual({
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual({
     protocol: 'controller_preparation_stop_v1',
     scope,
     host: { ...podHost, uid: replacement, replacement_uid: replacement },
@@ -395,7 +401,7 @@ test('a restart without a recorded pod creation refuses without a commit', async
 
   expect(host.runChild).not.toHaveBeenCalled();
   expect(host.commit).not.toHaveBeenCalled();
-  expect(host.fail.mock.calls[0]?.[2]).toStrictEqual({
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toStrictEqual({
     protocol: 'controller_preparation_no_start_v1',
     scope,
     host: absent,
