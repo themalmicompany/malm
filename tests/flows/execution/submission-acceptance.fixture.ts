@@ -83,6 +83,24 @@ export const acceptedSubmissionTests = (server: SubmissionServer) => {
     expect(receiptPath).toBe(
       join(directory, 'receipts', 'submissions', `${request.request_id}.json`),
     );
+    const watchArgv = [
+      'malm',
+      '--api-origin',
+      origin,
+      '--profile',
+      'default',
+      '--org',
+      org,
+      '--allow-loopback-http',
+      'execution',
+      'watch',
+      '--evaluation',
+      evaluation,
+      '--execution',
+      executionId,
+      '--request',
+      request.request_id,
+    ];
     expect(output).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
@@ -100,28 +118,12 @@ export const acceptedSubmissionTests = (server: SubmissionServer) => {
         receipt_path: receiptPath,
         resumed: false,
         next_action: {
-          argv: [
-            'malm',
-            '--api-origin',
-            origin,
-            '--profile',
-            'default',
-            '--org',
-            org,
-            '--allow-loopback-http',
-            'execution',
-            'watch',
-            '--evaluation',
-            evaluation,
-            '--execution',
-            executionId,
-            '--request',
-            request.request_id,
-          ],
+          argv: watchArgv,
           cwd: directory,
           actor: 'agent',
         },
       },
+      next: `${watchArgv.join(' ')}. Keep receipt: ${receiptPath}`,
     });
 
     const [row] = (

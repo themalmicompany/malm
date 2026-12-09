@@ -32,11 +32,10 @@ export const registerExecutionHistory = (
           item.trial_id,
           `${item.status} · attempt ${String(item.attempt)}${item.is_retained ? ' · retained' : ''}`,
         ]),
-        ...(page.next_cursor === null
-          ? {}
-          : {
-              next: `Continue with malm execution trials --evaluation ${page.evaluation_id} --execution ${page.execution_id} --limit ${String(page.items.length)} --cursor ${page.next_cursor}.`,
-            }),
+        next:
+          page.next_cursor === null
+            ? `Run malm execution attempts --evaluation ${page.evaluation_id} --execution ${page.execution_id} --trial <id> to read a trial’s attempts.`
+            : `Continue with malm execution trials --evaluation ${page.evaluation_id} --execution ${page.execution_id} --limit ${String(page.items.length)} --cursor ${page.next_cursor}.`,
       });
     });
   executions
@@ -56,11 +55,10 @@ export const registerExecutionHistory = (
           String(item.revision),
           `${item.status} · ${item.grade_id}`,
         ]),
-        ...(page.next_cursor === null
-          ? {}
-          : {
-              next: `Continue with malm execution grades --evaluation ${page.evaluation_id} --execution ${page.execution_id} --trial ${page.trial_id} --attempt ${String(page.attempt)} --limit ${String(page.items.length)} --cursor ${String(page.next_cursor)}.`,
-            }),
+        next:
+          page.next_cursor === null
+            ? `Run malm execution results --evaluation ${page.evaluation_id} --execution ${page.execution_id} to read verified results.`
+            : `Continue with malm execution grades --evaluation ${page.evaluation_id} --execution ${page.execution_id} --trial ${page.trial_id} --attempt ${String(page.attempt)} --limit ${String(page.items.length)} --cursor ${String(page.next_cursor)}.`,
       });
     });
   executions
@@ -79,11 +77,10 @@ export const registerExecutionHistory = (
           String(item.attempt),
           `${item.status} · ${item.request_id}`,
         ]),
-        ...(page.next_cursor === null
-          ? {}
-          : {
-              next: `Continue with malm execution attempts --evaluation ${page.evaluation_id} --execution ${page.execution_id} --trial ${page.trial_id} --limit ${String(page.items.length)} --cursor ${String(page.next_cursor)}.`,
-            }),
+        next:
+          page.next_cursor === null
+            ? `Run malm execution grades --evaluation ${page.evaluation_id} --execution ${page.execution_id} --trial ${page.trial_id} --attempt <number> to read its grading requests.`
+            : `Continue with malm execution attempts --evaluation ${page.evaluation_id} --execution ${page.execution_id} --trial ${page.trial_id} --limit ${String(page.items.length)} --cursor ${String(page.next_cursor)}.`,
       });
     });
 };

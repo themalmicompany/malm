@@ -41,7 +41,7 @@ const createProgram = () =>
           printResult(
             text === `${MALM_CLI_VERSION}\n` ? { version: MALM_CLI_VERSION } : { help: text },
             mode,
-            { title: 'Help' },
+            { title: 'Help', next: 'Run malm <command> --help for a command’s options.' },
           );
         } else {
           process.stdout.write(text);

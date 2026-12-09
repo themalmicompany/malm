@@ -80,6 +80,7 @@ const registerAdd = ({ providers, selection, interactive, mode }: AiProviderComm
           result.action === 'updated'
             ? `${providerLabels[result.provider]} models updated`
             : `${result.provider === 'claude-plan' ? 'Claude plan' : `${providerLabels[result.provider]} key`} ${result.action}`,
+        next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
         fields: [
           ['Models', result.models.join(', ')],
           ['Gateway', gatewayLine[result.gateway]],
@@ -109,6 +110,7 @@ const registerRemove = ({ providers, selection, interactive, mode }: AiProviderC
             ? `Claude plan ${result.removed ? 'removed' : 'was not added'}`
             : `${providerLabels[result.provider]} ${result.removed ? 'key removed' : 'had no key'}`,
         fields: [['Gateway', gatewayLine[result.gateway]]],
+        next: 'Run malm ai-providers list to check which providers remain.',
       });
     });
 };

@@ -375,3 +375,23 @@ test('tests cannot be skipped, focused, left unfinished or run without an assert
     [],
   ]);
 });
+
+test('CLI code throws CliError instead of a bare Error', async () => {
+  const eslint = new ESLint({ flags: ['unstable_native_nodejs_ts_config'] });
+  const lint = async (filePath: string, source: string) => {
+    const [result] = await eslint.lintText(source, { filePath });
+    return result.messages
+      .filter((message) => message.ruleId === 'no-restricted-syntax')
+      .map((message) => message.message);
+  };
+  const message =
+    'Throw a CliError (or a cliErrors helper) with a declared code and a hint, not a bare Error.';
+  expect(
+    await Promise.all([
+      lint('apps/cli/src/presentation.ts', "throw new Error('failed');"),
+      lint('apps/cli/src/presentation.ts', "throw new TypeError('failed');"),
+      lint('apps/cli/src/commands.test.ts', "throw new Error('failed');"),
+      lint('apps/api/src/cli-version.ts', "throw new Error('failed');"),
+    ]),
+  ).toStrictEqual([[message], [], [], []]);
+});

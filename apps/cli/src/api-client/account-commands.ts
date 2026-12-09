@@ -63,7 +63,11 @@ const browserLogin = async (options: AccountOptions, mode: () => OutputMode) => 
       },
       controller.signal,
     );
-    printResult(identity, mode(), { title: 'Signed in to Malm', fields: identityFields(identity) });
+    printResult(identity, mode(), {
+      title: 'Signed in to Malm',
+      fields: identityFields(identity),
+      next: 'Run malm eval setup --init in an evaluation project.',
+    });
   } finally {
     process.removeListener('SIGINT', interrupt);
   }
@@ -99,6 +103,7 @@ export const registerAccountCommands = (
       printResult(identity, mode(), {
         title: 'Signed in to Malm with an API key',
         fields: identityFields(identity),
+        next: 'Run malm eval setup --init in an evaluation project.',
       });
     });
   program
@@ -110,6 +115,7 @@ export const registerAccountCommands = (
       const result = await logoutAccount(options());
       printResult(result, mode(), {
         title: logoutTitle(result),
+        next: 'Run malm login to sign in again.',
         ...(result.server_revocation === undefined
           ? {}
           : {
@@ -129,6 +135,10 @@ export const registerAccountCommands = (
     .description('Verify the selected organization')
     .action(async () => {
       const identity = await whoAmI(options());
-      printResult(identity, mode(), { title: 'Account', fields: identityFields(identity) });
+      printResult(identity, mode(), {
+        title: 'Account',
+        fields: identityFields(identity),
+        next: 'Run malm eval list to see this organization’s evaluations.',
+      });
     });
 };

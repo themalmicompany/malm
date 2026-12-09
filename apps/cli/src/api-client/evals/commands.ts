@@ -35,9 +35,11 @@ const registerEvaluationReads = (
           evaluation.id,
           `${evaluation.name.replaceAll(/\p{Cc}/gu, ' ')} · revision ${String(evaluation.revision)}`,
         ]),
-        ...(page.next_cursor
-          ? { next: `Continue with malm eval list --cursor ${page.next_cursor}.` }
-          : {}),
+        next: page.next_cursor
+          ? `Continue with malm eval list --cursor ${page.next_cursor}.`
+          : page.items.length
+            ? 'Run malm eval show --evaluation <id> to read one evaluation.'
+            : 'Run malm eval setup --init in an evaluation project to create one.',
       });
     });
   evaluations
@@ -55,6 +57,7 @@ const registerEvaluationReads = (
       const evaluation = await readDefinition(await loadAccount(account()), parsed.data.evaluation);
       printResult(evaluation, mode(), {
         title: evaluation.name,
+        next: `Run malm eval execute --evaluation ${evaluation.id} to run it.`,
         fields: [
           ['Evaluation', evaluation.id],
           ['Revision', String(evaluation.revision)],

@@ -8,7 +8,7 @@ export type ResultTone = 'error' | 'info' | 'success' | 'warning';
 export type HumanResult = {
   title: string;
   fields?: Array<readonly [string, string]>;
-  next?: string;
+  next: string;
   tone?: ResultTone;
 };
 
@@ -58,7 +58,7 @@ const withActor = (key: string, value: unknown): unknown => {
 export const printResult = (data: RuntimeValue, mode: OutputMode, human: HumanResult): void => {
   if (mode === 'json') {
     process.stdout.write(
-      `${JSON.stringify({ schema_version: '2.0.0', ok: true, data }, withActor)}\n`,
+      `${JSON.stringify({ schema_version: '2.0.0', ok: true, data, next: human.next }, withActor)}\n`,
     );
     return;
   }

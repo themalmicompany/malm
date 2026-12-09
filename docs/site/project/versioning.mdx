@@ -25,8 +25,9 @@ The CLI contract is the command names, flags, exit codes, error `code` values an
 
 JSON output turns on with `--json`, or when stdout or stdin is not a terminal.
 It is an envelope with its own `schema_version`:
-`{"schema_version": "2.0.0", "ok": true, "data": ...}` on success and
-`{"schema_version": "2.0.0", "ok": false, "error": ...}` on failure.
+`{"schema_version": "2.0.0", "ok": true, "data": ..., "next": "..."}` on success and
+`{"schema_version": "2.0.0", "ok": false, "error": ...}` on failure. `next` is
+the follow-up step in prose, and an error's `hint` says how to recover.
 
 Breaking: removing or renaming a command or flag, changing the values a flag
 accepts, making an optional flag required, changing the exit code for the same

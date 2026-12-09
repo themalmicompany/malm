@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -109,74 +109,75 @@ test('built API-only CLI previews, replays a lost acknowledgement and verifies p
   };
   const viewUrl = () =>
     `https://reports.malmhq.com/orgs/org_fixture/evaluations/${fixture.evaluation}/executions/${fixture.execution}/analyses/${String(analysisId)}`;
-  const server = createServer((request, response) => {
-    void (async () => {
-      expect(request.headers.authorization).toBe('Bearer fixture-only-api-key');
-      response.setHeader('Content-Type', 'application/json');
-      if (request.url === '/v1/me') {
-        response.end(
-          JSON.stringify({
-            actor: { kind: 'api-key', id: 'fixture' },
-            organization: { id: fixture.org, name: 'Fixture', status: 'active' },
-          }),
-        );
-        return;
-      }
-      if (request.url?.includes('/preview?')) {
-        previews.push(request.url);
-        const query = new URL(request.url, 'http://fixture').searchParams;
-        response.end(
-          JSON.stringify(
-            query.get('source') === 'ready'
-              ? readyPreview
-              : query.get('include_inventory') === 'true'
-                ? { ...preview, inventory }
-                : preview,
-          ),
-        );
-        return;
-      }
-      if (request.method === 'POST') {
-        posts++;
-        expect(request.headers['malm-analysis-view']).toBeUndefined();
-        let body = '';
-        for await (const chunk of request) {
-          body += String(chunk);
-        }
-        const selected = analysisRequestSchema.parse(parseJson(body));
-        if (submitted) {
-          expect(selected).toStrictEqual(submitted);
-        } else {
-          submitted = selected;
-        }
-        analysisId ??= randomUUID();
-        if (loseResponse) {
-          loseResponse = false;
-          request.socket.destroy();
-          return;
-        }
-        response.statusCode = 202;
-        response.end(JSON.stringify(status()));
-        return;
-      }
-      if (request.url?.endsWith('/checkpoint')) {
-        response.end(JSON.stringify(manifest()));
-        return;
-      }
-      if (request.url?.endsWith('/artifacts/0')) {
-        response.setHeader('Content-Type', 'application/octet-stream');
-        response.setHeader('Content-Length', file.bytes);
-        response.setHeader('X-Content-SHA256', file.sha256);
-        response.end(corrupt ? report.replace('Saved', 'Wrong') : report);
-        return;
-      }
-      const view = request.headers['malm-analysis-view'] === '1';
-      sawViewHeader ||= view;
-      // An older API ignores the opt-in header and returns the plain status.
+  const previewBody = (url: string) => {
+    const query = new URL(url, 'http://fixture').searchParams;
+    if (query.get('source') === 'ready') {
+      return readyPreview;
+    }
+    return query.get('include_inventory') === 'true' ? { ...preview, inventory } : preview;
+  };
+  const acceptPost = async (request: IncomingMessage, response: ServerResponse) => {
+    posts++;
+    expect(request.headers['malm-analysis-view']).toBeUndefined();
+    let body = '';
+    for await (const chunk of request) {
+      body += String(chunk);
+    }
+    const selected = analysisRequestSchema.parse(parseJson(body));
+    if (submitted) {
+      expect(selected).toStrictEqual(submitted);
+    } else {
+      submitted = selected;
+    }
+    analysisId ??= randomUUID();
+    if (loseResponse) {
+      loseResponse = false;
+      request.socket.destroy();
+      return;
+    }
+    response.statusCode = 202;
+    response.end(JSON.stringify(status()));
+  };
+  const sendReport = (response: ServerResponse) => {
+    response.setHeader('Content-Type', 'application/octet-stream');
+    response.setHeader('Content-Length', file.bytes);
+    response.setHeader('X-Content-SHA256', file.sha256);
+    response.end(corrupt ? report.replace('Saved', 'Wrong') : report);
+  };
+  const sendStatus = (request: IncomingMessage, response: ServerResponse) => {
+    const view = request.headers['malm-analysis-view'] === '1';
+    sawViewHeader ||= view;
+    // An older API ignores the opt-in header and returns the plain status.
+    response.end(
+      JSON.stringify(view && !olderApi ? { ...status(), view_url: viewUrl() } : status()),
+    );
+  };
+  const respond = async (request: IncomingMessage, response: ServerResponse) => {
+    expect(request.headers.authorization).toBe('Bearer fixture-only-api-key');
+    response.setHeader('Content-Type', 'application/json');
+    const url = request.url ?? '';
+    if (url === '/v1/me') {
       response.end(
-        JSON.stringify(view && !olderApi ? { ...status(), view_url: viewUrl() } : status()),
+        JSON.stringify({
+          actor: { kind: 'api-key', id: 'fixture' },
+          organization: { id: fixture.org, name: 'Fixture', status: 'active' },
+        }),
       );
-    })().catch((error: unknown) => {
+    } else if (url.includes('/preview?')) {
+      previews.push(url);
+      response.end(JSON.stringify(previewBody(url)));
+    } else if (request.method === 'POST') {
+      await acceptPost(request, response);
+    } else if (url.endsWith('/checkpoint')) {
+      response.end(JSON.stringify(manifest()));
+    } else if (url.endsWith('/artifacts/0')) {
+      sendReport(response);
+    } else {
+      sendStatus(request, response);
+    }
+  };
+  const server = createServer((request, response) => {
+    respond(request, response).catch((error: unknown) => {
       response.destroy(error instanceof Error ? error : new Error('Finite API fixture failed.'));
     });
   });
@@ -221,6 +222,7 @@ test('built API-only CLI previews, replays a lost acknowledgement and verifies p
       schema_version: '2.0.0',
       ok: true,
       data: { dry_run: true, ...preview },
+      next: 'Submit with --yes when ready. Capacity and live model access are not reserved by preview.',
     });
     const ready = await invoke(['analysis', 'start', '--dry-run', '--source', 'ready']);
     expect({
@@ -236,6 +238,7 @@ test('built API-only CLI previews, replays a lost acknowledgement and verifies p
         schema_version: '2.0.0',
         ok: true,
         data: { dry_run: true, ...readyPreview },
+        next: 'Submit with --yes when ready. Capacity and live model access are not reserved by preview.',
       },
       source: true,
       defaultSentSource: false,
@@ -351,6 +354,7 @@ test('built API-only CLI previews, replays a lost acknowledgement and verifies p
         source: 'ready',
         baseline_sha256: readySelection.sha256,
       },
+      next: `malm analysis show --evaluation ${fixture.evaluation} --execution ${fixture.execution} --analysis ${analysisId}`,
     });
   } finally {
     server.closeAllConnections();

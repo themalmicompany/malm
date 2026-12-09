@@ -61,14 +61,18 @@ export const authorizeConnection = async (
           },
   };
 };
-export const registerConnectionCommands = (
-  program: Command,
-  accountOptions: () => z.infer<typeof accountOptionsSchema>,
-  mode: () => OutputMode,
-) => {
-  const command = program
-    .command('connections')
-    .description('Manage encrypted organization connections for CLI, MCP and plugin evals');
+type AccountOptions = () => z.infer<typeof accountOptionsSchema>;
+type SaveAction = 'add' | 'replace' | 'delete';
+type SaveOptions = {
+  destination?: string[];
+  field?: string[];
+  valueEnv?: string;
+  oauthConfig?: string;
+  valuesStdin?: boolean;
+  secretStdin?: boolean;
+};
+
+const registerList = (command: Command, accountOptions: AccountOptions, mode: () => OutputMode) => {
   command
     .command('list')
     .description('Show names, credential field names, scopes and authorization status')
@@ -80,8 +84,16 @@ export const registerConnectionCommands = (
           item.name,
           `${item.status} · ${item.check_status} · r${String(item.revision)} · ${item.fields.join(', ')}`,
         ]),
+        next: 'Reference a connection by name in eval setup, or run malm connections authorize <name> to authorize one.',
       });
     });
+};
+
+const registerAuthorize = (
+  command: Command,
+  accountOptions: AccountOptions,
+  mode: () => OutputMode,
+) => {
   command
     .command('authorize <name>')
     .description('Start standard OAuth consent; --poll checks consent without starting again')
@@ -111,98 +123,118 @@ export const registerConnectionCommands = (
         next: 'Return to eval setup after authorization. This has not started an evaluation.',
       });
     });
-  for (const action of ['add', 'replace', 'delete'] as const) {
-    const item = command
-      .command(`${action} <name>`)
-      .description(
-        action === 'delete'
-          ? 'Block future credential delivery; does not revoke at the provider or stop running work'
-          : 'Save encrypted named fields; never put values in arguments',
-      );
-    if (action === 'add') {
-      item
-        .requiredOption('--destination <origins...>', 'Approved HTTPS origins')
-        .option('--field <names...>', 'Named credential fields for a static connection')
-        .option('--value-env <name>', 'Read a single `value` field from this environment variable')
-        .option('--oauth-config <path>', 'Nonsecret standard OAuth client configuration JSON');
-    }
-    if (action === 'replace') {
-      item.option(
-        '--value-env <name>',
-        'Read a single `value` field from this environment variable',
-      );
-    }
-    if (action !== 'delete') {
-      item
-        .option('--values-stdin', 'Read a credential JSON object from an approved pipe')
-        .option('--secret-stdin', 'Read one raw credential value from an approved pipe');
-    }
-    item.action(
-      async (
-        name: string,
-        options: {
-          destination?: string[];
-          field?: string[];
-          valueEnv?: string;
-          oauthConfig?: string;
-          valuesStdin?: boolean;
-          secretStdin?: boolean;
-        },
-      ) => {
-        if (options.valuesStdin && options.secretStdin) {
-          throw new CliError({
-            code: 'CONNECTION_INPUT_INVALID',
-            message: 'Choose either --values-stdin or --secret-stdin.',
-            hint: 'Check connections --help and supply credentials through hidden prompts or an approved stdin pipe.',
-          });
-        }
-        if (options.valueEnv !== undefined && (options.valuesStdin || options.secretStdin)) {
-          throw new CliError({
-            code: 'CONNECTION_INPUT_INVALID',
-            message: 'Choose --value-env or an approved stdin pipe, not both.',
-            hint: 'Check connections --help and supply credentials through one input method.',
-          });
-        }
-        if (options.oauthConfig && (options.field || options.valueEnv !== undefined)) {
-          throw new CliError({
-            code: 'CONNECTION_INPUT_INVALID',
-            message: 'Choose --field, --value-env or --oauth-config.',
-            hint: 'Check connections --help and supply credentials through hidden prompts or an approved stdin pipe.',
-          });
-        }
-        const account = await loadAccount(accountOptions());
-        const result = await saveConnection(
-          account,
-          name,
-          action,
-          {
-            ...(options.destination ? { destinations: options.destination } : {}),
-            ...(options.field ? { fields: options.field } : {}),
-            ...(options.valueEnv !== undefined ? { valueEnv: options.valueEnv } : {}),
-            ...(options.oauthConfig
-              ? { auth: await readLocalJson(options.oauthConfig, connectionAuthSchema) }
-              : {}),
-            valuesStdin: options.valuesStdin === true,
-            secretStdin: options.secretStdin === true,
-          },
-          mode() === 'human',
-        );
-        printResult(result, mode(), {
-          title: action === 'delete' ? 'Connection deleted' : 'Connection saved',
-          fields: [
-            ['Connection', result.name],
-            ['Authorization', result.check_status],
-          ],
-          ...(action === 'delete'
-            ? {}
-            : {
-                next:
-                  result.auth.type === 'oauth2'
-                    ? 'Complete connections authorize, then rerun eval setup. Actual interface access is checked separately.'
-                    : 'Reuse its named fields in eval setup. Configure an explicit sandbox connection check where the interface needs one.',
-              }),
-        });
-      },
+};
+
+const inputError = (message: string, hint: string) =>
+  new CliError({ code: 'CONNECTION_INPUT_INVALID', message, hint });
+
+const prompts =
+  'Check connections --help and supply credentials through hidden prompts or an approved stdin pipe.';
+
+const checkOAuthInput = (options: SaveOptions) => {
+  if (options.oauthConfig && (options.field || options.valueEnv !== undefined)) {
+    throw inputError('Choose --field, --value-env or --oauth-config.', prompts);
+  }
+};
+
+const checkSaveInput = (options: SaveOptions) => {
+  const stdin = options.valuesStdin === true || options.secretStdin === true;
+  if (options.valuesStdin && options.secretStdin) {
+    throw inputError('Choose either --values-stdin or --secret-stdin.', prompts);
+  }
+  if (options.valueEnv !== undefined && stdin) {
+    throw inputError(
+      'Choose --value-env or an approved stdin pipe, not both.',
+      'Check connections --help and supply credentials through one input method.',
     );
+  }
+  checkOAuthInput(options);
+};
+
+const oauthInput = async (path: string | undefined) =>
+  path ? { auth: await readLocalJson(path, connectionAuthSchema) } : {};
+
+const saveInput = async (options: SaveOptions) => ({
+  ...(options.destination ? { destinations: options.destination } : {}),
+  ...(options.field ? { fields: options.field } : {}),
+  ...(options.valueEnv === undefined ? {} : { valueEnv: options.valueEnv }),
+  ...(await oauthInput(options.oauthConfig)),
+  valuesStdin: options.valuesStdin === true,
+  secretStdin: options.secretStdin === true,
+});
+
+const savedNext = (action: SaveAction, oauth: boolean) => {
+  if (action === 'delete') {
+    return 'Run malm connections list to check the remaining connections.';
+  }
+  return oauth
+    ? 'Complete connections authorize, then rerun eval setup. Actual interface access is checked separately.'
+    : 'Reuse its named fields in eval setup. Configure an explicit sandbox connection check where the interface needs one.';
+};
+
+const saveCommand = (command: Command, action: SaveAction) => {
+  const item = command
+    .command(`${action} <name>`)
+    .description(
+      action === 'delete'
+        ? 'Block future credential delivery; does not revoke at the provider or stop running work'
+        : 'Save encrypted named fields; never put values in arguments',
+    );
+  if (action === 'add') {
+    item
+      .requiredOption('--destination <origins...>', 'Approved HTTPS origins')
+      .option('--field <names...>', 'Named credential fields for a static connection')
+      .option('--value-env <name>', 'Read a single `value` field from this environment variable')
+      .option('--oauth-config <path>', 'Nonsecret standard OAuth client configuration JSON');
+  }
+  if (action === 'replace') {
+    item.option('--value-env <name>', 'Read a single `value` field from this environment variable');
+  }
+  if (action !== 'delete') {
+    item
+      .option('--values-stdin', 'Read a credential JSON object from an approved pipe')
+      .option('--secret-stdin', 'Read one raw credential value from an approved pipe');
+  }
+  return item;
+};
+
+const registerSave = (
+  command: Command,
+  action: SaveAction,
+  context: { accountOptions: AccountOptions; mode: () => OutputMode },
+) => {
+  saveCommand(command, action).action(async (name: string, options: SaveOptions) => {
+    checkSaveInput(options);
+    const account = await loadAccount(context.accountOptions());
+    const result = await saveConnection(
+      account,
+      name,
+      action,
+      await saveInput(options),
+      context.mode() === 'human',
+    );
+    printResult(result, context.mode(), {
+      title: action === 'delete' ? 'Connection deleted' : 'Connection saved',
+      fields: [
+        ['Connection', result.name],
+        ['Authorization', result.check_status],
+      ],
+      next: savedNext(action, result.auth.type === 'oauth2'),
+    });
+  });
+};
+
+export const registerConnectionCommands = (
+  program: Command,
+  accountOptions: AccountOptions,
+  mode: () => OutputMode,
+) => {
+  const command = program
+    .command('connections')
+    .description('Manage encrypted organization connections for CLI, MCP and plugin evals');
+  registerList(command, accountOptions, mode);
+  registerAuthorize(command, accountOptions, mode);
+  for (const action of ['add', 'replace', 'delete'] as const) {
+    registerSave(command, action, { accountOptions, mode });
   }
 };

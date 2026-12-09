@@ -180,7 +180,7 @@ describe('server up admin', () => {
       origin: 'http://127.0.0.1:3100',
       admin: { email: 'admin@malm.local', password },
     });
-    printResult(shown, 'json', { title: 'Local Malm server is running' });
+    printResult(shown, 'json', { title: 'Local Malm server is running', next: 'Sign in.' });
     expect(stderr.mock.calls.join('')).toContain(`Admin password: ${password}`);
     const printed = stdout.mock.calls.join('');
     expect(printed).not.toContain(password);

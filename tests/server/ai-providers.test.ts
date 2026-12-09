@@ -85,6 +85,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'add', 'openai', '--from-env', 'FIRST_KEY'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
+      next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
       data: {
         provider: 'openai',
         action: 'added',
@@ -101,6 +102,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'list'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
+      next: 'Add or replace a key or the Claude plan with malm ai-providers add <anthropic|openai|deepseek|claude-plan>.',
       data: {
         providers: [
           { provider: 'anthropic', state: 'not_configured', models: [] },
@@ -147,6 +149,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'remove', 'openai', '--yes'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
+      next: 'Run malm ai-providers list to check which providers remain.',
       data: { provider: 'openai', removed: true, gateway: 'reloaded' },
     });
     expect(state.config).toStrictEqual({ signingKey, providers: [] });
@@ -175,6 +178,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'add', 'anthropic', '--model', haiku])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
+      next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
       data: {
         provider: 'anthropic',
         action: 'updated',
@@ -331,6 +335,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'add', 'openai', '--from-env'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
+      next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
       data: {
         provider: 'openai',
         action: 'replaced',
@@ -402,6 +407,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'remove', 'openai', '--yes'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
+      next: 'Run malm ai-providers list to check which providers remain.',
       data: { provider: 'openai', removed: false, gateway: 'unchanged' },
     });
     expect(calls.some((argv) => argv.includes(helmImage) || argv.includes('replace'))).toBe(false);

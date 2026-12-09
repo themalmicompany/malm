@@ -76,6 +76,7 @@ export const registerApiKeyCommands = (
           `${key.name} · ${key.start}`,
           `Expires ${key.expires_at} · last used ${key.last_used_at ?? 'never'}`,
         ]),
+        next: 'Run malm api-keys create <name> to add a key, or malm api-keys delete <api_key_id> to revoke one.',
       });
     });
 
@@ -88,6 +89,7 @@ export const registerApiKeyCommands = (
       printResult(result, mode(), {
         title: 'Organization API key deleted',
         fields: [['Key', result.id]],
+        next: 'Run malm api-keys list to check the remaining keys.',
       });
     });
 };

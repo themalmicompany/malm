@@ -110,11 +110,10 @@ export const registerEvaluationExecute = (
                 ]
               : previewFields(result)),
           ],
-          ...(result.next_action && result.receipt_path
-            ? {
-                next: `${result.next_action.argv.map(shellArgument).join(' ')}. Keep receipt: ${shellArgument(result.receipt_path)}`,
-              }
-            : {}),
+          next:
+            result.next_action && result.receipt_path
+              ? `${result.next_action.argv.map(shellArgument).join(' ')}. Keep receipt: ${shellArgument(result.receipt_path)}`
+              : 'Run the same command without --dry-run to submit the execution.',
         },
       );
     });
