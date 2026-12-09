@@ -81,15 +81,15 @@ export const stage = (
   path: string,
   diskBytes = resources.disk_mib * 1024 ** 2,
 ) =>
-  stageControllerReportEvidence(
-    controller,
+  stageControllerReportEvidence({
+    pool: controller,
     store,
     bucket,
-    input,
-    path,
+    summary: input,
+    directory: path,
     diskBytes,
-    AbortSignal.timeout(30000),
-  );
+    signal: AbortSignal.timeout(30000),
+  });
 
 export const storePage = async (variant: z.infer<typeof controllerResultPageSchema>) => {
   const encoded = canonicalJson(toJsonValue(variant));

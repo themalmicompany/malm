@@ -34,102 +34,159 @@ export const controllerReportTransfer = (
     grantControllerReportEvidenceTransfer(pool, scope, bytes, operations),
 });
 
-export const stageControllerReportEvidence = async (
-  pool: Database,
-  store: ObjectStore,
-  bucket: string,
-  summary: z.infer<typeof controllerExecutionSummarySchema>,
-  directory: string,
-  diskBytes: number,
-  signal: AbortSignal,
+type ReportEvidenceInput = {
+  pool: Database;
+  store: ObjectStore;
+  bucket: string;
+  summary: z.infer<typeof controllerExecutionSummarySchema>;
+  directory: string;
+  diskBytes: number;
+  signal: AbortSignal;
+};
+
+type ReportEvidenceRead = ReportEvidenceInput & {
+  scope: z.infer<typeof controllerActionClaimSchema>;
+  transfer: ReturnType<typeof controllerReportTransfer>;
+};
+
+type ReportEntry = z.infer<typeof controllerResultPageSchema>['entries'][number];
+
+type ReportCheckpoint =
+  | z.infer<typeof controllerTrialCheckpointSchema>
+  | z.infer<typeof controllerSavedTrialCheckpointSchema>;
+
+const reportSummaryRefused = (summary: ReportEvidenceInput['summary']) =>
+  summary.status === 'unknown' ||
+  !summary.redaction_checked ||
+  !summary.result_entries ||
+  summary.result_entries !== summary.progress.total;
+
+const readReportPage = async (
+  read: ReportEvidenceRead,
+  ref: NonNullable<ReportEvidenceInput['summary']['result_pages']>,
 ) => {
-  if (
-    summary.status === 'unknown' ||
-    !summary.redaction_checked ||
-    !summary.result_entries ||
-    summary.result_entries !== summary.progress.total
-  ) {
-    return false;
+  if (ref.key !== controllerReportKey(read.scope, ref.sha256, 'page')) {
+    throw new Error('Report page escaped its frozen execution.');
   }
-  const scope = controllerActionClaimSchema.strip().parse(summary);
-  const transfer = controllerReportTransfer(pool, scope);
-  const selected = [];
-  let ref = summary.result_pages;
+  await read.transfer.grant(ref.bytes, 1);
+  const page = await readControllerSavedMetadata(
+    read.store,
+    read.bucket,
+    ref,
+    controllerResultPageSchema,
+    read.signal,
+  );
+  if (
+    canonicalJson(toJsonValue(controllerActionClaimSchema.strip().parse(page))).hash !==
+      canonicalJson(toJsonValue(read.scope)).hash ||
+    page.selection_sha256 !== read.summary.selection_sha256
+  ) {
+    throw new Error('Report page differs from its frozen selection.');
+  }
+  return page;
+};
+
+const sameTrial = (native: z.infer<typeof controllerTrialCheckpointSchema>, entry: ReportEntry) =>
+  native.trial_id === entry.trial_id && native.attempt === entry.attempt;
+
+const sameExecution = (
+  native: z.infer<typeof controllerTrialCheckpointSchema>,
+  scope: ReportEvidenceRead['scope'],
+) =>
+  native.org_id === scope.org_id &&
+  native.evaluation_id === scope.evaluation_id &&
+  native.execution_id === scope.execution_id;
+
+const checkpointDiffers = (
+  read: ReportEvidenceRead,
+  entry: ReportEntry,
+  checkpoint: ReportCheckpoint,
+) => {
+  const native = 'source' in checkpoint ? checkpoint.source : checkpoint;
+  return (
+    !sameTrial(native, entry) ||
+    !sameExecution(native, read.scope) ||
+    native.config_sha256 !== read.summary.config_sha256 ||
+    !native.redaction_checked ||
+    ('source' in checkpoint && checkpoint.source_checkpoint.sha256 !== entry.checkpoint?.sha256)
+  );
+};
+
+const readReportCheckpoint = async (
+  read: ReportEvidenceRead,
+  entry: ReportEntry,
+  indexed: NonNullable<ReportEntry['checkpoint']>,
+) => {
+  const reference = entry.grading_revision?.checkpoint ?? indexed;
+  if (!reference.key.startsWith(read.transfer.prefix + '/')) {
+    throw new Error('Trial checkpoint escaped its frozen execution.');
+  }
+  await read.transfer.grant(reference.bytes, 1);
+  const checkpoint: ReportCheckpoint = entry.grading_revision
+    ? await readControllerSavedMetadata(
+        read.store,
+        read.bucket,
+        reference,
+        controllerSavedTrialCheckpointSchema,
+        read.signal,
+      )
+    : await readControllerSavedMetadata(
+        read.store,
+        read.bucket,
+        reference,
+        controllerTrialCheckpointSchema,
+        read.signal,
+      );
+  if (checkpointDiffers(read, entry, checkpoint)) {
+    throw new Error('Report checkpoint differs from the indexed trial.');
+  }
+  return {
+    checkpoint,
+    bytes: reference.bytes + checkpoint.files.reduce((total, file) => total + file.bytes, 0),
+  };
+};
+
+/** Reads every selected checkpoint in ordinal order; false when one is missing or the disk is too small. */
+const selectReportCheckpoints = async (read: ReportEvidenceRead) => {
+  const selected: ReportCheckpoint[] = [];
+  let ref = read.summary.result_pages;
   let bytes = 0;
   while (ref) {
-    if (ref.key !== controllerReportKey(scope, ref.sha256, 'page')) {
-      throw new Error('Report page escaped its frozen execution.');
-    }
-    await transfer.grant(ref.bytes, 1);
-    const page = await readControllerSavedMetadata(
-      store,
-      bucket,
-      ref,
-      controllerResultPageSchema,
-      signal,
-    );
-    if (
-      canonicalJson(toJsonValue(controllerActionClaimSchema.strip().parse(page))).hash !==
-        canonicalJson(toJsonValue(scope)).hash ||
-      page.selection_sha256 !== summary.selection_sha256
-    ) {
-      throw new Error('Report page differs from its frozen selection.');
-    }
+    const page = await readReportPage(read, ref);
     for (const entry of page.entries) {
       if (!entry.checkpoint) {
         return false;
       }
-      const reference = entry.grading_revision?.checkpoint ?? entry.checkpoint;
-      if (!reference.key.startsWith(transfer.prefix + '/')) {
-        throw new Error('Trial checkpoint escaped its frozen execution.');
-      }
-      await transfer.grant(reference.bytes, 1);
-      const checkpoint = entry.grading_revision
-        ? await readControllerSavedMetadata(
-            store,
-            bucket,
-            reference,
-            controllerSavedTrialCheckpointSchema,
-            signal,
-          )
-        : await readControllerSavedMetadata(
-            store,
-            bucket,
-            reference,
-            controllerTrialCheckpointSchema,
-            signal,
-          );
-      const native = 'source' in checkpoint ? checkpoint.source : checkpoint;
-      if (
-        native.trial_id !== entry.trial_id ||
-        native.attempt !== entry.attempt ||
-        native.org_id !== scope.org_id ||
-        native.evaluation_id !== scope.evaluation_id ||
-        native.execution_id !== scope.execution_id ||
-        native.config_sha256 !== summary.config_sha256 ||
-        !native.redaction_checked ||
-        ('source' in checkpoint && checkpoint.source_checkpoint.sha256 !== entry.checkpoint.sha256)
-      ) {
-        throw new Error('Report checkpoint differs from the indexed trial.');
-      }
-      bytes += reference.bytes + checkpoint.files.reduce((total, file) => total + file.bytes, 0);
-      if (entry.ordinal !== selected.length || selected.length >= summary.result_entries) {
+      const loaded = await readReportCheckpoint(read, entry, entry.checkpoint);
+      bytes += loaded.bytes;
+      if (entry.ordinal !== selected.length || selected.length >= read.summary.result_entries) {
         throw new Error('Report evidence differs from its selected ordinals.');
       }
-      if (bytes > diskBytes) {
+      if (bytes > read.diskBytes) {
         return false;
       }
-      selected.push(checkpoint);
+      selected.push(loaded.checkpoint);
     }
     ref = page.next;
   }
-  if (selected.length !== summary.result_entries) {
+  if (selected.length !== read.summary.result_entries) {
     throw new Error('Report evidence is missing selected trials.');
   }
-  const failedJudges = await readControllerReportJudgeFailures(pool, scope);
+  return selected;
+};
+
+const writeReportEvidence = async (read: ReportEvidenceRead, selected: ReportCheckpoint[]) => {
+  const failedJudges = await readControllerReportJudgeFailures(read.pool, read.scope);
   for (const [ordinal, checkpoint] of selected.entries()) {
-    const target = join(directory, String(ordinal));
-    await stageCapturedFiles(store, bucket, transfer, target, checkpoint.files, signal);
+    const target = join(read.directory, String(ordinal));
+    await stageCapturedFiles(
+      read.store,
+      read.bucket,
+      read.transfer,
+      target,
+      checkpoint.files,
+      read.signal,
+    );
     await writeFile(join(target, 'checkpoint.json'), JSON.stringify(checkpoint), {
       flag: 'wx',
       mode: 0o444,
@@ -139,5 +196,18 @@ export const stageControllerReportEvidence = async (
       await writeFile(join(target, 'judge-failed'), '', { flag: 'wx', mode: 0o444 });
     }
   }
+};
+
+export const stageControllerReportEvidence = async (input: ReportEvidenceInput) => {
+  if (reportSummaryRefused(input.summary)) {
+    return false;
+  }
+  const scope = controllerActionClaimSchema.strip().parse(input.summary);
+  const read = { ...input, scope, transfer: controllerReportTransfer(input.pool, scope) };
+  const selected = await selectReportCheckpoints(read);
+  if (!selected) {
+    return false;
+  }
+  await writeReportEvidence(read, selected);
   return true;
 };
