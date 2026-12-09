@@ -232,6 +232,7 @@ describe.skipIf(!dbUrl)(
         runtimeManifest: { node: evaluationRuntimeNode, files: {} },
         retryAfter: new Map(),
         automaticReviewFailures: new Map(),
+        captureFailures: new Map(),
         active: new Map(),
         control: new Map(),
         scopes: new Map(),
