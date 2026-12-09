@@ -47,28 +47,28 @@ The CLI never signs in to this server. `up` saves an organization API key in a f
 
 ## Model keys
 
-Trials need a key for the models your agents use. `up` reads them from the environment, or asks in a terminal, where you can skip any:
+`server up` asks for nothing. Add a key for each agent's model once the server is up:
 
 ```bash
-export ANTHROPIC_API_KEY=...
-malm server up
+malm ai-providers add anthropic
 ```
 
-| Agent       | Key                 |
-| ----------- | ------------------- |
-| Claude Code | `ANTHROPIC_API_KEY` |
-| Codex       | `OPENAI_API_KEY`    |
-| OpenCode    | `DEEPSEEK_API_KEY`  |
+| Agent       | Provider    |
+| ----------- | ----------- |
+| Claude Code | `anthropic` |
+| Codex       | `openai`    |
+| OpenCode    | `deepseek`  |
 
-- Without a key, the server starts but can't run trials. You'll see `MODEL_KEY_MISSING`.
-- To add or replace a key, export it and run `malm server up` again: it keeps your data and the keys already set. To remove a key, run `malm server down`, which deletes all data, then `malm server up`.
-- Keys never appear in arguments, logs or output.
+- The key is read at a hidden prompt, or from `<PROVIDER>_API_KEY` with `--from-env`. It never appears in arguments, logs or output.
+- The first `add` installs the trial controller and downloads about 3.3 GB of run images, with progress.
+- `add <provider> --model <id>` also serves another priced model. Run `add` again to replace a key. `malm ai-providers remove <provider>` removes one.
+- `malm server status` shows each provider, the review model and the Claude plan state.
 
 ## Claude plan
 
-Claude Code can run on your Claude plan instead of a key. Start the server with `malm server up --claude-plan`, then connect the plan as [Run an eval](/guides/run-an-eval) shows. Codex and OpenCode in the same eval still use API keys.
+Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. Codex and OpenCode in the same eval still use API keys.
 
-AI-reviewed expectations need a provider key on the server. Without one they fail with `TRIAL_PLAN_REVIEW_UNSUPPORTED`.
+AI-reviewed expectations need a provider key on the server.
 
 <Warning>
   On a plan, each trial holds your Claude token. Anything that runs in the trial, including the
@@ -98,8 +98,6 @@ An admin creates keys after `malm login` with `malm api-keys create`, and manage
 AppArmor is a Linux kernel feature that limits which files, programs and system calls each process may use. If your Docker host has it (`docker info --format '{{.SecurityOptions}}'` lists `name=apparmor`), including Colima, `up` loads the Malm trial profiles itself and trials run under them. You run nothing with `sudo`.
 
 If the host can't use AppArmor, `up` still finishes and prints a warning that names the reason and what to do. Docker Desktop on macOS and Windows has no AppArmor, for example. Trials then run without that extra layer. They keep the rest of their isolation: a non-root user, the default seccomp filter, dropped capabilities, a read-only root filesystem, network policies and resource limits. `malm server status` repeats the warning.
-
-A keyless `up` followed by a model key or `--claude-plan` works without `down`.
 
 ## Remove the server
 

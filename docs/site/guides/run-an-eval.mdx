@@ -47,13 +47,11 @@ First [set up the eval](/guides/set-up-an-eval) and note its eval ID.
 On a local server you can use a Claude Pro or Max plan instead of an API key.
 
 ```bash
-malm server up --claude-plan
-malm plan connect claude --container-token   # runs claude setup-token, then asks you to paste the token
-malm plan status claude
-malm eval execute --evaluation EVAL_ID --claude-plan
+malm ai-providers add claude-plan   # runs claude setup-token, then asks you to paste the token
+malm eval execute --evaluation EVAL_ID
 ```
 
-`malm plan connect claude` runs `claude setup-token` for you (approve the sign-in in the browser), then asks you to paste the token it shows. To skip that, set `CLAUDE_CODE_OAUTH_TOKEN` to an existing token; in a script with no terminal, that is the only way. The token is saved on this machine and Malm never prints it. `--claude-plan` also skips the Anthropic key prompt on `malm server up`. The plan is used by the eval's Claude Code agents, and the eval needs at least one. Codex and OpenCode agents in the same eval use their provider API keys on the server. Provider rate limits show up as `PLAN_RATE_LIMITED`; Malm doesn't cap plan runs. AI-reviewed expectations and analysis never use the plan: they run on any review model the server serves, from an Anthropic, OpenAI or DeepSeek key. With none of those keys, a plan run of an eval that has expectations, and analysis of a plan run, fail with `TRIAL_PLAN_REVIEW_UNSUPPORTED`.
+A Claude Code agent uses the plan when the server has no Anthropic key. To skip the prompt, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env`; in a script with no terminal, that is the only way. Codex and OpenCode agents in the same eval use their provider API keys. AI-reviewed expectations and analysis never use the plan: they need a review model from an Anthropic, OpenAI or DeepSeek key.
 
 ## Options
 

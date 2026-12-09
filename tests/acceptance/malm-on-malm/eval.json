@@ -154,7 +154,7 @@
       "expectations": [
         {
           "id": "server-up",
-          "text": "answer.txt says to start the local server with `malm server up --claude-plan`."
+          "text": "answer.txt says to start the local server with `malm server up`."
         },
         {
           "id": "run-eval",

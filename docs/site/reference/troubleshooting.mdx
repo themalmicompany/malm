@@ -32,10 +32,8 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     Run `malm server status` and `malm server logs api`. Check that Docker has at least 6 GiB of memory.
     See [Run the local server](/guides/local-server) and [Error codes](/reference/error-codes).
   </Accordion>
-  <Accordion title="MODEL_KEY_MISSING: trials stay off after server up">
-    `up` succeeded, but no provider key and no `--claude-plan` were given, so the model gateway and trial controller stay off.
-    Export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` (or enter one at the prompt), or add `--claude-plan`, then run `malm server up` again. It keeps your data.
-    If you cancel the key prompt, `up` stops with `MODEL_KEY_CANCELLED`: run it again and enter a key.
+  <Accordion title="AI_PROVIDER_MISSING: the eval has no provider key">
+    The server has no key for a model the eval needs. Run the `malm ai-providers add` command the error names, then run the eval again.
   </Accordion>
   <Accordion title="Trials run without AppArmor">
     `up` and `malm server status` warn when the Docker host can't use AppArmor, and the warning names the specific reason.
@@ -71,9 +69,8 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     - Images: `IMAGE_BUILD_FAILED`, `IMAGE_IMPORT_FAILED`, `CONTROLLER_IMAGE_BUILD_FAILED`, `CONTROLLER_IMAGE_PUSH_FAILED`, `COMPUTE_IMAGE_BUILD_FAILED`, `COMPUTE_IMAGE_PUSH_FAILED`, `PREPARATION_BUILDER_BUILD_FAILED`, `PREPARATION_BUILDER_IMAGE_PUSH_FAILED`.
     - Cluster and registry: `CLUSTER_CREATE_FAILED`, `KUBECONFIG_GET_FAILED`, `KUBECONFIG_INVALID`, `NAMESPACE_CREATE_FAILED`, `NAMESPACE_QUERY_FAILED`, `REGISTRY_CREATE_FAILED`, `REGISTRY_PKI_FAILED`, `REGISTRY_PKI_MISSING`, `PODS_STATUS_FAILED`, `PODS_STATUS_INVALID`, `NODES_STATUS_FAILED`, `NODES_STATUS_INVALID`, `HELM_STATUS_FAILED`, `HELM_STATUS_INVALID`, `INSTALL_FAILED`.
     - Trials: `CONTROLLER_QUERY_FAILED`, `CONTROLLER_QUERY_INVALID`, `LOCAL_TRIAL_ADDRESS_INVALID`, `MODEL_CONFIG_INVALID`, `MODEL_CONFIG_QUERY_FAILED`, `MODEL_CONFIG_WRITE_FAILED`, `MODEL_GATEWAY_ADDRESS_INVALID`, `MODEL_GATEWAY_QUERY_FAILED`, `MODEL_GATEWAY_TLS_QUERY_FAILED`, `MODEL_GATEWAY_TLS_DELETE_FAILED`, `CONNECTION_KEYS_INVALID`, `CONNECTION_KEYS_QUERY_FAILED`, `CONNECTION_KEYS_WRITE_FAILED`.
-    - First admin: `ADMIN_ENTRY_MISSING`, `ADMIN_CREATE_FAILED`, `ADMIN_RESPONSE_INVALID`. Run `up` again with the same `--admin-*` options.
+    - First admin: `ADMIN_ENTRY_MISSING`, `ADMIN_CREATE_FAILED`, `ADMIN_RESPONSE_INVALID`.
     - `MODEL_CONFIG_SECRET_EXISTS` and `MODEL_GATEWAY_TLS_NOT_OWNED`: a Secret with that name exists that Malm didn't create. Remove it, or use a clean cluster.
-    - `CONTROLLER_RETRY_REQUIRES_MODEL_KEY`: the cluster already runs trials and this `up` has no key. Provide a key or `--claude-plan` again.
   </Accordion>
   <Accordion title="malm login fails">
     - `DEVICE_CODE_EXPIRED`, `LOGIN_CANCELLED`, `DEVICE_LOGIN_DENIED`: run `malm login` again and approve the code in your browser before it expires.
@@ -81,14 +78,12 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     - `ORIGIN_REQUIRED`: no server is chosen. Run `malm server up`, or pass `--api-origin`.
     - `LOGIN_REFRESH_REJECTED`, `LOGIN_REFRESH_UNAVAILABLE`: the saved sign-in can't refresh. Run `malm login` again.
   </Accordion>
-  <Accordion title="malm plan connect claude fails">
-    - `CLAUDE_PLAN_CLI_MISSING`: run `npm install --global @anthropic-ai/claude-code`, then retry.
-    - `CLAUDE_PLAN_CLI_FAILED`: Claude Code is installed but won't start. Check that `claude` runs, then retry.
-    - `CLAUDE_PLAN_TOKEN_INVALID`: run `claude setup-token` again and paste the value it prints. It starts with `sk-ant-oat`.
-    - `CLAUDE_PLAN_TOKEN_CANCELLED`: no token was saved. Run the command again.
-    - `CLAUDE_PLAN_TOKEN_WRITE_FAILED`: the token couldn't be saved. Make `MALM_HOME` writable, then run the command again.
-    - `CLAUDE_PLAN_PROFILE_INVALID`: use a valid profile name.
-    - Later, `malm eval execute --claude-plan` can fail with `CLAUDE_PLAN_TOKEN_MISSING` (run `malm plan connect claude --container-token`), `CLAUDE_PLAN_PERMISSIONS` (run `chmod 600` on the token file the error names) or `CLAUDE_PLAN_SERVER_UNSUPPORTED` (the plan works only with a local Malm server).
+  <Accordion title="malm ai-providers add claude-plan fails">
+    - `AI_PROVIDER_CLI_MISSING`: run `npm install --global @anthropic-ai/claude-code`, then retry.
+    - `AI_PROVIDER_CLI_FAILED` or `AI_PROVIDER_SETUP_FAILED`: check that `claude setup-token` runs, then retry.
+    - `AI_PROVIDER_TOKEN_INVALID`: run `claude setup-token` again and paste the value it prints. It starts with `sk-ant-oat`.
+    - `AI_PROVIDER_TOKEN_WRITE_FAILED`: make `MALM_HOME` writable, then retry.
+    - Later, a plan run can fail with `AI_PROVIDER_TOKEN_MISSING` (run `malm ai-providers add claude-plan`) or `AI_PROVIDER_TOKEN_PERMISSIONS` (run `chmod 600` on the token file the error names).
   </Accordion>
   <Accordion title="An error code I don't recognize">
     Look it up in [Error codes](/reference/error-codes). Each one says what to do next.
