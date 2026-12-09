@@ -145,6 +145,25 @@ describe('server up', () => {
     ).rejects.toMatchObject({ code: 'CLUSTER_NODE_UNHEALTHY', hint });
   });
 
+  test('a stopped cluster node is started before the health wait', async () => {
+    await seedState();
+    const node = 'k3d-malm-agent-0';
+    let started = false;
+    const { calls, run } = runner((argv) => {
+      if (argv[1] === 'start' && argv[2] === node) {
+        started = true;
+        return {};
+      }
+      return argv.at(-1) === node && argv[3] === healthFormat
+        ? { stdout: started ? 'running false 0 ' : 'exited false 0 ' }
+        : runningServer(argv);
+    });
+    const sleep = vi.fn(() => Promise.resolve());
+    await serverUp({ source }, { run, sleep, portInUse: () => Promise.resolve(true) });
+    expect(calls.filter((argv) => argv[1] === 'start')).toStrictEqual([['docker', 'start', node]]);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   test('a different explicit port on an existing cluster needs a rebuild', async () => {
     await seedState({ port: 3200 });
     const { calls, run } = runner(runningServer);
