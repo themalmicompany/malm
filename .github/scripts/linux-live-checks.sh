@@ -50,8 +50,12 @@ redact() { sed -E 's/((token|key|secret|password)[=:" ]+)[^ "&,]+/\1<redacted>/I
 up() { # up <label>
   "$MALM" server up </dev/null >"$WORK/$1.out" 2>"$WORK/$1.err"
   local rc=$?
-  # `up` takes no provider; the first `ai-providers add` installs the trial controller, a later one finds it.
-  [ "$rc" = 0 ] && { "$MALM" ai-providers add anthropic --from-env </dev/null >>"$WORK/$1.out" 2>>"$WORK/$1.err"; rc=$?; }
+  # `up` takes no provider; the first `ai-providers add` installs the trial controller. Only an unconfigured
+  # server gets it: `add` refuses while a cancelled execution is still stopping.
+  if [ "$rc" = 0 ] && ! "$MALM" --json ai-providers list 2>/dev/null |
+    jq -e '.data.providers[] | select(.provider == "anthropic" and .state == "configured")' >/dev/null; then
+    "$MALM" ai-providers add anthropic --from-env </dev/null >>"$WORK/$1.out" 2>>"$WORK/$1.err"; rc=$?
+  fi
   cat "$WORK/$1.out" "$WORK/$1.err" | grep -i apparmor | redact >"$OUT/$1.apparmor.txt"
   tail -n 8 "$WORK/$1.err" | redact >"$OUT/$1.stderr-tail.txt"
   return $rc
