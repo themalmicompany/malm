@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { ApiError, toJsonValue } from '@malm/contracts';
@@ -236,6 +236,9 @@ describe.skipIf(!dbUrl)(
         );
         const report = vi.fn<ControllerLoop['report']>();
         const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        onTestFinished(() => {
+          logged.mockRestore();
+        });
         const loop: ControllerLoop = {
           config,
           pool: controller,
@@ -318,7 +321,6 @@ describe.skipIf(!dbUrl)(
           phase: 'report',
           state: 'claimed',
         });
-        logged.mockRestore();
       },
     );
   },
