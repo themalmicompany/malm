@@ -1,12 +1,11 @@
 import { constants } from 'node:fs';
-import { open, lstat, mkdir, rename } from 'node:fs/promises';
+import { open, lstat, mkdir, readdir, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { inputPathSchema } from '@malm/eval-contracts';
 
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
-/** Descriptor-relative lookups cannot follow paths outside the captured inventory. */
-export const openCaptureFile = async (directory: string, path: string, bytes: number) => {
+const capturePathParts = (directory: string, path: string) => {
   inputPathSchema.parse(path.startsWith('files/') ? path.slice('files/'.length) : path);
   if (resolve(directory) !== directory) {
     throw new Error('Capture directory must be an absolute normalized path.');
@@ -16,6 +15,12 @@ export const openCaptureFile = async (directory: string, path: string, bytes: nu
   if (!name) {
     throw new Error('Capture file name is missing.');
   }
+  return { parts, name };
+};
+
+/** Descriptor-relative lookups cannot follow paths outside the captured inventory. */
+export const openCaptureFile = async (directory: string, path: string, bytes: number) => {
+  const { parts, name } = capturePathParts(directory, path);
   let parent = await open('/', directoryFlags);
   try {
     for (const part of parts) {
@@ -51,6 +56,22 @@ export const captureVault = async (root: string) => {
     throw new Error('Capture vault is not privately owned.');
   }
   return vault;
+};
+
+/** Makes a staged capture tree read-only and durable before it takes custody. */
+export const sealCaptureTree = async (path: string): Promise<void> => {
+  for (const entry of await readdir(path, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      await sealCaptureTree(join(path, entry.name));
+    }
+  }
+  const handle = await open(path, directoryFlags);
+  try {
+    await handle.chmod(0o500);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 };
 
 export const takeCaptureCustody = async (root: string, source: string, owner = 2000) => {
