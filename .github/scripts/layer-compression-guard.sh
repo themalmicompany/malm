@@ -24,7 +24,7 @@ require_compressed_layers() {
     offenders=$(layer_offenders "$raw")
   fi
   [ -z "$offenders" ] || {
-    echo "error: LAYER_UNCOMPRESSED: $ref has uncompressed layers: $offenders" >&2
+    echo "error: LAYER_UNCOMPRESSED: $ref has uncompressed layers: $offenders. Build with Docker's containerd image store, which keeps layers gzipped." >&2
     exit 1
   }
 }

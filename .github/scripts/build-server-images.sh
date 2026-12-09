@@ -51,6 +51,7 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/malm-server-images.XXXXXX")
 trap 'docker rm --force malm-ci-registry >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
 mkdir -- "$work/images" "$work/push"
 : > "$subjects"
+: > "$subjects.layers"
 
 # --- A CI-local registry that, like the local server's, demands a client certificate.
 pki=$work/push
