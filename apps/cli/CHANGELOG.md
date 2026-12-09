@@ -21,6 +21,17 @@
 ## [0.2.0](https://github.com/themalmicompany/malm/compare/v0.1.1...v0.2.0) (2026-12-09)
 
 
+### Upgrading
+
+Breaking changes:
+
+- `malm plan` commands are removed. Use `malm ai-providers add claude-plan` and `malm ai-providers remove claude-plan`.
+- `server up` and `server reset` no longer take admin or Claude plan options, and they no longer prompt for provider keys.
+- `eval execute --claude-plan` is removed. Runs use the Claude plan automatically when one is set up.
+- On the local server, the CLI keeps its API key in a file under `~/.malm/` instead of the keychain.
+
+To update: run `malm server up`, then `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`.
+
 ### Features
 
 * **cli:** Claude plan, served models and status in ai-providers ([#197](https://github.com/themalmicompany/malm/issues/197)) ([2a61040](https://github.com/themalmicompany/malm/commit/2a61040c213fdca9545a4765ea05f8513ba2e6bc))
@@ -56,6 +67,12 @@
 
 ## [0.1.1](https://github.com/themalmicompany/malm/compare/v0.1.0...v0.1.1) (2026-12-07)
 
+
+### Upgrading
+
+- Finish or cancel running executions first. `malm server up` refuses to change the controller while executions are active.
+- A cluster created before 0.1.1 needs `malm server down` and `malm server up` once if it doesn't come back after a host reboot. Clusters created with 0.1.1 keep their node address across reboots.
+- Known limit: at high concurrency on one machine, a run can hang. It was seen at concurrency 9 on 8 cores and 15 GB. Start with concurrency 3 or lower on a laptop.
 
 ### Features
 
