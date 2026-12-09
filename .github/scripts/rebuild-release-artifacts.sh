@@ -66,8 +66,9 @@ cd "$source_dir"
 cli_version=$(node -p "require('./apps/cli/package.json').version")
 [ "$cli_version" = "$version" ] || fail "CLI version is $cli_version, expected $version"
 # Copy only the matching release section. The release PR owns the changelog.
-# Releases up to 0.2.2 kept it under apps/cli/.
-changelog=CHANGELOG.md
+# Release notes live in the docs changelog; older releases kept CHANGELOG.md.
+changelog=docs/site/project/changelog.mdx
+[ -f "$changelog" ] || changelog=CHANGELOG.md
 [ -f "$changelog" ] || changelog=apps/cli/CHANGELOG.md
 awk -v prefix="## [$version]" '
   index($0, prefix) == 1 { found = 1 }
