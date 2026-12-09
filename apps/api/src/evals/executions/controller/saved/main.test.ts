@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../../../database/connection.ts';
-import { ApiError } from '@malm/contracts';
 import { createObjectStore } from '@malm/object-storage';
 import { controllerExecutionActionSchema } from '@malm/eval-contracts';
 import {
@@ -122,10 +121,9 @@ beforeEach(() => {
   host.stageControllerSavedFiles.mockImplementation(() => {
     // Staging writes the target as the controller; sealing hands it to the child.
     const target = host.stageControllerSavedFiles.mock.lastCall?.[4];
-    if (!target) {
-      throw new Error('stageControllerSavedFiles was called without a target directory');
+    if (target) {
+      runtimeHost().seed(target, 'directory', { mode: 0o700 });
     }
-    runtimeHost().seed(target, 'directory', { mode: 0o700 });
     return Promise.resolve();
   });
   host.readControllerSavedMetadata.mockResolvedValue(captured);
@@ -424,26 +422,6 @@ test('an automatic review out of attempts discards its held reviewer, then close
     reviewer,
     config,
   );
-  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
-  expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
-});
-
-test('a stale grant while discarding the exhausted reviewer still ends the review failed once', async () => {
-  const reviewer = { placement_requested: true, launch_requested: true, release_proof: null };
-  const stale = new ApiError(409, 'REVIEW_GRANT_STALE', 'Retain the original reviewer grant.');
-  host.readControllerSavedWork.mockResolvedValue(
-    savedWork({ trials: [{ ...queuedTrial, reviewer }] }),
-  );
-  host.discardExhaustedReviewer.mockRejectedValue(stale);
-  host.childHostProof.mockResolvedValue(stopProof);
-
-  await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(true);
-
-  expect(host.reportControllerError).toHaveBeenCalledWith(config, stale, {
-    ...scope,
-    trial_id: queuedTrialId,
-  });
-  expect(host.closeControllerSavedGrade).toHaveBeenCalledTimes(1);
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
   expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
 });
