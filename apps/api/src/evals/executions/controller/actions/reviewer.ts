@@ -8,11 +8,10 @@ import {
 } from '@malm/eval-contracts';
 import type { controllerActionClaimSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
-import { withSavedControllerAction } from './automatic-judge.ts';
+import { withSavedControllerAction, type SavedReviewTarget as Target } from './automatic-judge.ts';
 import { controllerReviewerRowSchema } from './saved.schema.ts';
 
 type Scope = z.infer<typeof controllerActionClaimSchema>;
-type Target = { scope: Scope; trial: string };
 type Reviewer = z.infer<typeof controllerSavedReviewerSchema>;
 type ReviewerHold = {
   client: Transaction;

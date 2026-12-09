@@ -17,6 +17,8 @@ type Action = z.infer<typeof controllerExecutionActionSchema>;
 type Work = z.infer<typeof controllerActionWorkRowSchema>;
 /** The saved action a call is for; `trial` narrows it to one automatic review. */
 export type SavedActionTarget = { scope: Scope; trial?: string | undefined };
+/** A target that names exactly one automatic review. */
+export type SavedReviewTarget = { scope: Scope; trial: string };
 /** What a saved action callback holds under the action lock. */
 export type SavedActionHold = {
   client: Transaction;
@@ -120,7 +122,7 @@ export const pendingAutomaticJudges = async (
 const claimBlocked = (
   row: Work,
   owner: SavedActionOwner | null,
-  { scope, trial }: { scope: Scope; trial: string },
+  { scope, trial }: SavedReviewTarget,
 ) =>
   !['execute', 'rerun'].includes(row.work_request.action) ||
   row.controller_action?.phase === 'report' ||
@@ -150,7 +152,7 @@ const firstClaimAllowed = async (
 
 const claimedReviewAction = (
   previous: Action | undefined,
-  { scope, trial }: { scope: Scope; trial: string },
+  { scope, trial }: SavedReviewTarget,
   artifact: string,
 ) =>
   controllerExecutionActionSchema.parse(
@@ -171,7 +173,7 @@ const claimedReviewAction = (
 
 export const claimAutomaticJudge = (
   pool: Database,
-  target: { scope: Scope; trial: string },
+  target: SavedReviewTarget,
   { artifact, admitting }: { artifact: string; admitting: boolean },
 ) =>
   pool.transaction(async (client) => {

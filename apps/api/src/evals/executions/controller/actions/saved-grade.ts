@@ -12,6 +12,7 @@ import {
   withSavedControllerAction,
   type SavedActionHold,
   type SavedActionTarget,
+  type SavedReviewTarget,
 } from './automatic-judge.ts';
 import { staleSavedAction as stale } from './saved.ts';
 
@@ -62,7 +63,7 @@ const chargeSavedTransfer = async (
 /** Recovery stays under the review's original sealed invocation fingerprint. */
 const requireOriginalInvocation = async (
   client: Transaction,
-  { scope, trial }: { scope: Scope; trial: string },
+  { scope, trial }: SavedReviewTarget,
   invocation: string,
 ) => {
   const original = await client.execute(
@@ -97,7 +98,7 @@ export const grantControllerSavedTransfer = (
  */
 export const recoverControllerSavedTransfer = (
   pool: Database,
-  target: { scope: Scope; trial: string },
+  target: SavedReviewTarget,
   { invocation, ...charge }: Charge & { invocation: string },
 ) =>
   withSavedControllerAction(pool, target, async (hold) => {
@@ -138,7 +139,7 @@ const saveRequestedAction = async (
 
 export const grantControllerSavedGrade = (
   pool: Database,
-  target: { scope: Scope; trial: string },
+  target: SavedReviewTarget,
   fingerprint: string,
 ) =>
   withSavedControllerAction(pool, target, async (hold) => {
@@ -244,7 +245,7 @@ export const recoverControllerSavedGrade = (
 
 export const closeControllerSavedGrade = (
   pool: Database,
-  target: { scope: Scope; trial: string },
+  target: SavedReviewTarget,
   status: 'failed' | 'cancelled',
 ) =>
   withSavedControllerAction(pool, target, async ({ client, action }) => {
