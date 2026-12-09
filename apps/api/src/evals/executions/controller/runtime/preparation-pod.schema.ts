@@ -16,7 +16,6 @@ export const preparationPodIntentSchema = z
     name: preparationPodNameSchema,
     intent_id: z.uuid(),
     image,
-    disk_mib: z.number().int().positive().max(16320),
     artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
     service_account_name: z.string().min(1).max(63),
   })

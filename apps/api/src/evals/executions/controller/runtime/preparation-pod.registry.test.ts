@@ -57,7 +57,6 @@ test('an unset registry endpoint refuses before any preparation pod exists', asy
       {
         unit,
         directory: '/var/lib/malm/work/preparation',
-        diskMiB: 8192,
         cpuMillis: 1750,
         memoryMiB: 1536,
       },

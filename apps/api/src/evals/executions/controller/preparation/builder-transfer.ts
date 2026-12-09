@@ -19,9 +19,9 @@ export const builderKilledMessage =
   'The preparation builder was killed (exit 137), most likely for running out of memory while installing the package. Retry setup; if it repeats, the package needs more memory than the builder is given, so ask the Malm operator to raise the preparation memory.';
 
 export const builderDiskMessage =
-  'The preparation builder was evicted for using more than its disk allowance while building the image. Retry setup; if it repeats, the package needs more disk than the builder is given, so ask the Malm operator to raise the preparation disk.';
+  'The preparation builder was evicted because the server ran low on disk while building the image. Free disk on the machine that runs the Malm server, then retry setup.';
 
-/** Kubelet's eviction for the pod's ephemeral-storage limit; it also kills the builder with exit 137. */
+/** Kubelet's eviction when the node runs low on disk; it also kills the builder with exit 137. */
 export const builderDiskEvicted = (state: z.infer<typeof builderPodStateSchema>) =>
   state.status.reason === 'Evicted' && /ephemeral/iu.test(state.status.message ?? '');
 

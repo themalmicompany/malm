@@ -1,13 +1,12 @@
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { childServiceAccountMount } from './child-pod-manifests.ts';
 
-export type PreparationPodBudget = { cpuMillis: number; memoryMiB: number; diskMiB: number };
+export type PreparationPodBudget = { cpuMillis: number; memoryMiB: number };
 
 export const preparationPodResources = (budget: PreparationPodBudget) => {
   const grant = {
     cpu: `${String(budget.cpuMillis)}m`,
     memory: `${String(budget.memoryMiB)}Mi`,
-    'ephemeral-storage': `${String(budget.diskMiB)}Mi`,
   };
   return { requests: grant, limits: grant };
 };
@@ -102,11 +101,8 @@ export const preparationPodManifest = (input: PreparationPodInput) => ({
     },
     containers: [preparationPodContainer(input)],
     volumes: [
-      {
-        name: 'workspace',
-        emptyDir: { sizeLimit: preparationPodResources(input).limits['ephemeral-storage'] },
-      },
-      { name: 'scratch', emptyDir: { sizeLimit: String(Math.min(input.diskMiB, 128)) + 'Mi' } },
+      { name: 'workspace', emptyDir: {} },
+      { name: 'scratch', emptyDir: {} },
       {
         name: 'coordinator-token',
         projected: {
@@ -167,52 +163,49 @@ const preparationBuilderContainer = (input: PreparationBuilderPodInput) => ({
   ],
 });
 
-export const preparationBuilderPodManifest = (input: PreparationBuilderPodInput) => {
-  const storage = preparationPodResources(input).limits['ephemeral-storage'];
-  return {
-    apiVersion: 'v1',
-    kind: 'Pod',
-    metadata: {
-      namespace: input.namespace,
-      name: input.name,
-      labels: {
-        'malm.io/runtime-intent': input.intent,
-        'malm.io/runtime-name': input.name,
-        'malm.io/preparation-id': input.preparationId,
-        'app.kubernetes.io/component': 'preparation-builder',
-      },
+export const preparationBuilderPodManifest = (input: PreparationBuilderPodInput) => ({
+  apiVersion: 'v1',
+  kind: 'Pod',
+  metadata: {
+    namespace: input.namespace,
+    name: input.name,
+    labels: {
+      'malm.io/runtime-intent': input.intent,
+      'malm.io/runtime-name': input.name,
+      'malm.io/preparation-id': input.preparationId,
+      'app.kubernetes.io/component': 'preparation-builder',
     },
-    spec: {
-      restartPolicy: 'Never',
-      automountServiceAccountToken: false,
-      enableServiceLinks: false,
-      terminationGracePeriodSeconds: 5,
-      serviceAccountName: input.serviceAccountName,
-      // Rootless BuildKit cannot pass baseline or restricted: rootlesskit needs
-      // user namespaces and mount, and `--oci-worker-no-process-sandbox` is
-      // Kubernetes' documented substitute for an unmasked /proc. No
-      // capabilities are dropped and privilege escalation is left as the image
-      // defines it: newuidmap carries file capabilities from the image, and the
-      // builder holds no secret such a boundary could reach.
-      securityContext: {
-        runAsNonRoot: true,
-        runAsUser: 1000,
-        runAsGroup: 1000,
-        fsGroup: 1000,
-        seccompProfile: { type: 'Unconfined' },
-        // Unconfined plus userns: Ubuntu denies unconfined processes user namespaces,
-        // which rootlesskit needs. `malm server up` loads it with the trial profiles.
-        appArmorProfile:
-          input.apparmor === 'required'
-            ? { type: 'Localhost', localhostProfile: 'malm-buildkit-userns-v1' }
-            : { type: 'Unconfined' },
-      },
-      containers: [preparationBuilderContainer(input)],
-      // Private ephemeral state and the builder's workspace.
-      volumes: [
-        { name: 'buildkit', emptyDir: { sizeLimit: storage } },
-        { name: 'workspace', emptyDir: { sizeLimit: storage } },
-      ],
+  },
+  spec: {
+    restartPolicy: 'Never',
+    automountServiceAccountToken: false,
+    enableServiceLinks: false,
+    terminationGracePeriodSeconds: 5,
+    serviceAccountName: input.serviceAccountName,
+    // Rootless BuildKit cannot pass baseline or restricted: rootlesskit needs
+    // user namespaces and mount, and `--oci-worker-no-process-sandbox` is
+    // Kubernetes' documented substitute for an unmasked /proc. No
+    // capabilities are dropped and privilege escalation is left as the image
+    // defines it: newuidmap carries file capabilities from the image, and the
+    // builder holds no secret such a boundary could reach.
+    securityContext: {
+      runAsNonRoot: true,
+      runAsUser: 1000,
+      runAsGroup: 1000,
+      fsGroup: 1000,
+      seccompProfile: { type: 'Unconfined' },
+      // Unconfined plus userns: Ubuntu denies unconfined processes user namespaces,
+      // which rootlesskit needs. `malm server up` loads it with the trial profiles.
+      appArmorProfile:
+        input.apparmor === 'required'
+          ? { type: 'Localhost', localhostProfile: 'malm-buildkit-userns-v1' }
+          : { type: 'Unconfined' },
     },
-  };
-};
+    containers: [preparationBuilderContainer(input)],
+    // Private ephemeral state and the builder's workspace.
+    volumes: [
+      { name: 'buildkit', emptyDir: {} },
+      { name: 'workspace', emptyDir: {} },
+    ],
+  },
+});

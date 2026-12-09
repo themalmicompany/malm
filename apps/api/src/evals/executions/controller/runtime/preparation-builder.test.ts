@@ -171,8 +171,8 @@ const builderPod = (intent: string) => ({
     serviceAccountName: 'malm-preparation-builder',
     containers: [{ name: 'buildkitd', image: builderImage }],
     volumes: [
-      { name: 'buildkit', emptyDir: { sizeLimit: '8192Mi' } },
-      { name: 'workspace', emptyDir: { sizeLimit: '8192Mi' } },
+      { name: 'buildkit', emptyDir: {} },
+      { name: 'workspace', emptyDir: {} },
     ],
   },
   status: {
@@ -242,10 +242,10 @@ const installKubectl = () => {
 };
 
 const budget = { cpuMillis: 1750, memoryMiB: 1536 };
-const prepare = (diskMiB = 8192) =>
+const prepare = () =>
   preparePreparationPod(
     config,
-    { ...budget, unit, directory: '/var/lib/malm/work/preparation', diskMiB },
+    { ...budget, unit, directory: '/var/lib/malm/work/preparation' },
     new AbortController().signal,
   );
 
@@ -275,7 +275,6 @@ test.each([
         namespace: builderNamespace,
         serviceAccountName: 'malm-preparation-builder',
         apparmor,
-        diskMiB: 8192,
         ...budget,
       }),
     ).toStrictEqual({
@@ -339,8 +338,8 @@ test.each([
               timeoutSeconds: 5,
             },
             resources: {
-              requests: { cpu: '1750m', memory: '1536Mi', 'ephemeral-storage': '8192Mi' },
-              limits: { cpu: '1750m', memory: '1536Mi', 'ephemeral-storage': '8192Mi' },
+              requests: { cpu: '1750m', memory: '1536Mi' },
+              limits: { cpu: '1750m', memory: '1536Mi' },
             },
             volumeMounts: [
               { name: 'buildkit', mountPath: '/home/user/.local/share/buildkit' },
@@ -349,8 +348,8 @@ test.each([
           },
         ],
         volumes: [
-          { name: 'buildkit', emptyDir: { sizeLimit: '8192Mi' } },
-          { name: 'workspace', emptyDir: { sizeLimit: '8192Mi' } },
+          { name: 'buildkit', emptyDir: {} },
+          { name: 'workspace', emptyDir: {} },
         ],
       },
     });
@@ -425,36 +424,13 @@ test('the preparation pod pair uses the requested CPU and memory', async () => {
   }
 });
 
-test('the preparation pod pair shares one ephemeral storage grant', async () => {
-  await prepare(8193);
-
-  const pods = mock.creates.filter(({ kind }) => kind === 'pod');
-  expect(pods).toHaveLength(2);
-  for (const [pod, volumeName, size] of [
-    [pods[0], 'buildkit', '4097Mi'],
-    [pods[1], 'workspace', '4096Mi'],
-  ] as const) {
-    const storage = { 'ephemeral-storage': size };
-    expect(pod?.body).toMatchObject({
-      spec: { containers: [{ resources: { requests: storage, limits: storage } }] },
-    });
-    expect(pod?.body).toHaveProperty(
-      'spec.volumes',
-      expect.arrayContaining([{ name: volumeName, emptyDir: { sizeLimit: size } }]),
-    );
-  }
-});
-
-test('both pods receive a positive storage limit for the smallest grant', async () => {
-  await prepare(1);
+test('the preparation pods have no disk limit, whatever the grant', async () => {
+  await prepare();
 
   const pods = mock.creates.filter(({ kind }) => kind === 'pod');
   expect(pods).toHaveLength(2);
   for (const { body } of pods) {
-    const storage = { 'ephemeral-storage': '0.5Mi' };
-    expect(body).toMatchObject({
-      spec: { containers: [{ resources: { requests: storage, limits: storage } }] },
-    });
+    expect(JSON.stringify(body)).not.toMatch(/ephemeral-storage|sizeLimit/u);
   }
 });
 
@@ -474,7 +450,7 @@ test('an unconfigured builder namespace refuses before any journal fact or pod',
   await expect(
     preparePreparationPod(
       withoutBuilder,
-      { ...budget, unit, directory: '/var/lib/malm/work/preparation', diskMiB: 8192 },
+      { ...budget, unit, directory: '/var/lib/malm/work/preparation' },
       new AbortController().signal,
     ),
   ).rejects.toMatchObject({ code: 'PREPARATION_POD_BUILDER_NAMESPACE_UNCONFIGURED' });

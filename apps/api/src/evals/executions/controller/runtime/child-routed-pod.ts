@@ -39,13 +39,12 @@ export const prepareRoutedPod = async (
 ): Promise<ChildPod | PreparationPod> => {
   const { input, route, observation } = child;
   if (route.preparationPod) {
-    const { cpu_millis, memory_mib, disk_mib } = preparationResources(input.invocation);
+    const { cpu_millis, memory_mib } = preparationResources(input.invocation);
     return await preparePreparationPod(
       config,
       {
         unit: input.unit,
         directory: input.directory,
-        diskMiB: disk_mib,
         cpuMillis: cpu_millis,
         memoryMiB: memory_mib,
       },
