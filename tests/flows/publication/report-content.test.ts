@@ -186,7 +186,13 @@ const review = (testCase: Case) => {
   });
   const approval = testCase.approval ? testCase.approval(built.approval) : built.approval;
   return {
-    result: reviewedReportFiles(store, bucket, draft.prefix, source, approval, draft.secrets),
+    result: reviewedReportFiles(store, {
+      bucket,
+      prefix: draft.prefix,
+      source,
+      approval,
+      secrets: draft.secrets,
+    }),
     bodies: built.bodies,
   };
 };
@@ -280,6 +286,17 @@ const denied: Case[] = [
       renameTrials(draft, [
         { trial_id: trialId, attempt: 1 },
         { trial_id: trialId, attempt: 1 },
+      ]);
+    },
+  },
+  {
+    name: 'results that list a captured trial twice',
+    draft: (draft) => {
+      draft.attempts = [attempt(trialId), attempt(secondTrial)];
+      renameTrials(draft, [
+        { trial_id: trialId, attempt: 1 },
+        { trial_id: trialId, attempt: 1 },
+        { trial_id: secondTrial, attempt: 1 },
       ]);
     },
   },

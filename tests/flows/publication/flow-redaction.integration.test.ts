@@ -152,9 +152,10 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     const { evaluationId, evaluationConfig } = await seedEvaluation();
     const connectionId = randomUUID();
     const connectionName = `unreadable-${connectionId.slice(0, 8)}`;
-    // The stored payload lacks the field the frozen reference names.
+    // The stored payload lacks the field the frozen reference names. Its history
+    // still holds the fingerprinted value, so only the missing field refuses it.
     const sealed = flow.cipher.encrypt(
-      JSON.stringify({ values: {}, history: [] }),
+      JSON.stringify({ values: {}, history: ['unused-frozen-value'] }),
       flow.orgA,
       connectionId,
       1,
@@ -165,12 +166,25 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
         '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
         ${sealed.encrypted_token}, ${sealed.key_id})`);
     const report = await seedReportExecution(evaluationId, evaluationConfig, {
-      connection: { id: connectionId, name: connectionName, revision: 1, value: 'unused' },
+      connection: {
+        id: connectionId,
+        name: connectionName,
+        revision: 1,
+        value: 'unused-frozen-value',
+      },
     });
-    for (const connections of [undefined, flow.cipher]) {
-      const resolve = publicationSecretResolver(flow.api, s3().store, privateBucket, connections);
+    const sources = { tenant: flow.api, store: s3().store, bucket: privateBucket };
+    for (const resolve of [
+      publicationSecretResolver(sources),
+      publicationSecretResolver({ ...sources, connections: flow.cipher }),
+    ]) {
       await expect(
-        resolve(flow.orgA, evaluationId, report.executionId, report.manifestRef),
+        resolve({
+          orgId: flow.orgA,
+          evaluationId,
+          executionId: report.executionId,
+          source: report.manifestRef,
+        }),
       ).rejects.toSatisfy(
         (error: unknown) =>
           error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',

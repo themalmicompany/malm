@@ -49,16 +49,20 @@ export const checkPublicContent = (body: Buffer, secrets: string[]) => {
     }
   }
 };
+type CheckpointReference = z.infer<typeof checkpointReferenceSchema>;
+type ReportApproval = z.infer<typeof publishReportSchema>;
+type CaptureManifest = z.infer<typeof workerCaptureManifestSchema>;
+type ApprovedFile = ReportApproval['files'][number];
+
 export const readPublicationBytes = async (
   store: ObjectStore,
-  bucket: string,
-  reference: z.infer<typeof checkpointReferenceSchema>,
+  object: CheckpointReference & { bucket: string },
   signal?: AbortSignal,
 ) => {
-  if (reference.bytes > 32 * 1024 ** 2) {
+  if (object.bytes > 32 * 1024 ** 2) {
     throw denied();
   }
-  const body = await store.readVerified({ bucket, ...reference }, signal);
+  const body = await store.readVerified(object, signal);
   const chunks: Buffer[] = [];
   try {
     for await (const part of body) {
@@ -69,16 +73,22 @@ export const readPublicationBytes = async (
     body.destroy();
   }
 };
-export const reviewedReportFiles = async (
-  store: ObjectStore,
-  bucket: string,
-  prefix: string,
-  source: z.infer<typeof checkpointReferenceSchema>,
-  approval: z.infer<typeof publishReportSchema>,
-  secrets: string[],
-) => {
+
+type ReportReview = {
+  bucket: string;
+  prefix: string;
+  source: CheckpointReference;
+  approval: ReportApproval;
+  secrets: string[];
+};
+
+/** The approved checkpoint, read back and bound to this execution's prefix and approval. */
+const readReviewedManifest = async (store: ObjectStore, review: ReportReview) => {
+  const { prefix, source, approval } = review;
   const manifest = workerCaptureManifestSchema.parse(
-    parseJson((await readPublicationBytes(store, bucket, source)).toString('utf8')),
+    parseJson(
+      (await readPublicationBytes(store, { bucket: review.bucket, ...source })).toString('utf8'),
+    ),
   );
   if (
     prefix !==
@@ -90,63 +100,89 @@ export const reviewedReportFiles = async (
   ) {
     throw denied();
   }
-  const output: { name: string; body: Buffer }[] = [];
-  for (const file of approval.files) {
-    if (
-      !/^results\/revisions\/[a-zA-Z0-9-]+\/(?:report\.html|results\.json|traces\/[a-zA-Z0-9-]+\.json)$/u.test(
-        file.path,
-      ) ||
-      !file.path.endsWith(`/${file.name}`) ||
-      !manifest.files.some(
-        (item) =>
-          item.path === file.path && item.sha256 === file.sha256 && item.bytes === file.bytes,
-      )
-    ) {
-      throw denied();
-    }
-    const body = await readPublicationBytes(store, bucket, {
-      key: `${prefix}/objects/${file.sha256}`,
-      bytes: file.bytes,
-      sha256: file.sha256,
-    });
-    checkPublicContent(body, secrets);
-    if (file.name === 'results.json') {
-      const results = evaluationResultsArtifactSchema.parse(parseJson(body.toString('utf8')));
-      if (
-        canonicalJson(toJsonValue(results)).hash !==
-          canonicalJson(toJsonValue(approval.projection.results)).hash ||
-        results.execution.trials.length !== manifest.attempts.length ||
-        new Set(results.execution.trials.map((trial) => trial.trial_id)).size !==
-          manifest.attempts.length ||
-        results.execution.trials.some(
-          (trial) =>
-            !manifest.attempts.some(
-              (attempt) => attempt.trial_id === trial.trial_id && attempt.attempt === trial.attempt,
-            ),
-        ) ||
-        results.execution.execution_id !== manifest.execution_id ||
-        results.evaluation_id !== manifest.evaluation_id
-      ) {
-        throw denied();
-      }
-    } else if (file.name.startsWith('traces/')) {
-      const trace = evaluationTraceArtifactSchema.parse(parseJson(body.toString('utf8')));
-      if (
-        trace.execution_id !== manifest.execution_id ||
-        trace.evaluation_id !== manifest.evaluation_id ||
-        !approval.projection.results.execution.trials.some(
-          (trial) =>
-            trial.trial_id === trace.trial_id &&
-            trial.attempt === trace.attempt &&
-            trial.trace.status === 'available' &&
-            trial.trace.path === file.name,
-        )
-      ) {
-        throw denied();
-      }
-    }
-    output.push({ name: file.name, body });
+  return manifest;
+};
+
+const checkApprovedPath = (file: ApprovedFile, manifest: CaptureManifest) => {
+  if (
+    !/^results\/revisions\/[a-zA-Z0-9-]+\/(?:report\.html|results\.json|traces\/[a-zA-Z0-9-]+\.json)$/u.test(
+      file.path,
+    ) ||
+    !file.path.endsWith(`/${file.name}`) ||
+    !manifest.files.some(
+      (item) => item.path === file.path && item.sha256 === file.sha256 && item.bytes === file.bytes,
+    )
+  ) {
+    throw denied();
   }
+};
+
+const checkResults = (body: Buffer, approval: ReportApproval, manifest: CaptureManifest) => {
+  const results = evaluationResultsArtifactSchema.parse(parseJson(body.toString('utf8')));
+  if (
+    canonicalJson(toJsonValue(results)).hash !==
+      canonicalJson(toJsonValue(approval.projection.results)).hash ||
+    results.execution.trials.length !== manifest.attempts.length ||
+    new Set(results.execution.trials.map((trial) => trial.trial_id)).size !==
+      manifest.attempts.length ||
+    results.execution.trials.some(
+      (trial) =>
+        !manifest.attempts.some(
+          (attempt) => attempt.trial_id === trial.trial_id && attempt.attempt === trial.attempt,
+        ),
+    ) ||
+    results.execution.execution_id !== manifest.execution_id ||
+    results.evaluation_id !== manifest.evaluation_id
+  ) {
+    throw denied();
+  }
+};
+
+const checkTrace = (
+  file: { name: string; body: Buffer },
+  approval: ReportApproval,
+  manifest: CaptureManifest,
+) => {
+  const trace = evaluationTraceArtifactSchema.parse(parseJson(file.body.toString('utf8')));
+  if (
+    trace.execution_id !== manifest.execution_id ||
+    trace.evaluation_id !== manifest.evaluation_id ||
+    !approval.projection.results.execution.trials.some(
+      (trial) =>
+        trial.trial_id === trace.trial_id &&
+        trial.attempt === trace.attempt &&
+        trial.trace.status === 'available' &&
+        trial.trace.path === file.name,
+    )
+  ) {
+    throw denied();
+  }
+};
+
+/** Read one approved file and check its bytes against secrets and the checkpoint it came from. */
+const readReviewedFile = async (
+  store: ObjectStore,
+  review: ReportReview & { manifest: CaptureManifest },
+  file: ApprovedFile,
+) => {
+  const { approval, manifest } = review;
+  checkApprovedPath(file, manifest);
+  const body = await readPublicationBytes(store, {
+    bucket: review.bucket,
+    key: `${review.prefix}/objects/${file.sha256}`,
+    bytes: file.bytes,
+    sha256: file.sha256,
+  });
+  checkPublicContent(body, review.secrets);
+  if (file.name === 'results.json') {
+    checkResults(body, approval, manifest);
+  } else if (file.name.startsWith('traces/')) {
+    checkTrace({ name: file.name, body }, approval, manifest);
+  }
+  return { name: file.name, body };
+};
+
+const checkApprovedInventory = (approval: ReportApproval) => {
   if (
     !approval.files.some((file) => file.name === 'results.json') ||
     approval.projection.results.execution.trials.some((trial) => {
@@ -158,17 +194,29 @@ export const reviewedReportFiles = async (
   ) {
     throw denied();
   }
-  checkPublicContent(Buffer.from(JSON.stringify(approval.projection)), secrets);
+};
+
+export const reviewedReportFiles = async (store: ObjectStore, review: ReportReview) => {
+  const manifest = await readReviewedManifest(store, review);
+  const output: { name: string; body: Buffer }[] = [];
+  for (const file of review.approval.files) {
+    output.push(await readReviewedFile(store, { ...review, manifest }, file));
+  }
+  checkApprovedInventory(review.approval);
+  checkPublicContent(Buffer.from(JSON.stringify(review.approval.projection)), review.secrets);
   return output;
 };
 export const copyPublication = async (
   store: ObjectStore,
-  bucket: string,
-  bundle: z.infer<typeof publicationBundleSchema>,
-  files: { name: string; body: Buffer }[],
+  publication: {
+    bucket: string;
+    bundle: z.infer<typeof publicationBundleSchema>;
+    files: { name: string; body: Buffer }[];
+  },
 ) => {
+  const { bucket, bundle } = publication;
   const prefix = `publications/${bundle.kind}/${bundle.slug}/${bundle.revision}`;
-  for (const file of files) {
+  for (const file of publication.files) {
     const sha256 = createHash('sha256').update(file.body).digest('hex');
     const staging = `${prefix}/staging/${sha256}`;
     const ref = { bucket, key: staging, bytes: file.body.length, sha256 };

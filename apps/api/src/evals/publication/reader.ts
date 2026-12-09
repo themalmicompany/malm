@@ -18,7 +18,7 @@ export const createPublicReportReader = (pool: Database, store: ObjectStore, buc
   const load = async (kind: 'report' | 'definition', slug: string) => {
     const ref = await pointer(kind, slug);
     const bundle = publicationBundleSchema.parse(
-      parseJson((await readPublicationBytes(store, bucket, ref.approved)).toString('utf8')),
+      parseJson((await readPublicationBytes(store, { bucket, ...ref.approved })).toString('utf8')),
     );
     if (
       bundle.kind !== kind ||
