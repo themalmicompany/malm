@@ -312,7 +312,7 @@ describe('malm ai-providers on a running local server', () => {
     const enables = () => calls.filter((argv) => argv.includes('controller.enabled=true')).length;
 
     await cli(['ai-providers', 'add', 'openai', '--from-env'], false);
-    expect(output.join('')).toContain('Build: local images');
+    expect(output.join('')).toContain('Images: build or pull the local images');
     expect(output.join('')).toContain('Install: Malm chart');
     expect(output.join('')).toContain('OpenAI key added');
     expect(state.values.controller).toStrictEqual({ enabled: true });
