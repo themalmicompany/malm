@@ -152,7 +152,10 @@ beforeEach(() => {
     host.calls.push('finish verification');
     return Promise.resolve();
   });
-  host.applyTrialCapture.mockResolvedValue('applied');
+  host.applyTrialCapture.mockImplementation(() => {
+    host.calls.push('apply');
+    return Promise.resolve('applied');
+  });
 });
 
 afterAll(async () => {
@@ -163,13 +166,17 @@ test('uploads every file, verifies once and acknowledges the verified capture', 
   await expect(capture()).resolves.toBe('applied');
   expect(host.kubernetesControl).not.toHaveBeenCalled();
   expect(host.holdTrialFinalization).not.toHaveBeenCalled();
-  expect(host.writeStaging.mock.calls.map(([target]) => target)).toStrictEqual(
-    [0, 1].map((index) => ({
-      bucket: config.S3_BUCKET,
-      key: JSON.stringify([manifest, hash, index, `transfer-${String(index)}`]),
-      bytes: 3,
-      sha256: 'a'.repeat(64),
-    })),
+  expect(host.writeStaging.mock.calls).toStrictEqual(
+    [0, 1].map((index) => [
+      {
+        bucket: config.S3_BUCKET,
+        key: JSON.stringify([manifest, hash, index, `transfer-${String(index)}`]),
+        bytes: 3,
+        sha256: 'a'.repeat(64),
+      },
+      'stream',
+      signal,
+    ]),
   );
   expect(host.finishTrialCaptureFile.mock.calls).toStrictEqual([
     [pool, scope, hash, 0, 'transfer-0', true],
@@ -196,9 +203,23 @@ test('uploads every file, verifies once and acknowledges the verified capture', 
     'verify',
     'save capture-verified.json',
     'finish verification',
+    'apply',
     'save capture-acknowledged.json',
   ]);
   expect(host.facts.get('capture-acknowledged.json')).toStrictEqual(verified);
+});
+
+test('stops reserving files once the controller is cancelled', async () => {
+  const controller = new AbortController();
+  host.reserveTrialCaptureFile.mockImplementation(() => {
+    controller.abort();
+    return Promise.resolve(file(0));
+  });
+  await expect(
+    captureControllerAttempt(config, { pool, store, scope }, controller.signal),
+  ).rejects.toThrow('This operation was aborted');
+  expect(host.reserveTrialCaptureFile).toHaveBeenCalledOnce();
+  expect(host.reserveTrialCaptureVerification).not.toHaveBeenCalled();
 });
 
 test.each([

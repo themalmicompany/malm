@@ -125,7 +125,7 @@ const verifyCaptureOnce = async (run: CaptureRun) => {
   await finishTrialCaptureVerification(pool, scope, hash, reserved.transfer.id, reference, outcome);
 };
 
-const finishCaptureVerification = async (run: CaptureRun) => {
+const settleCaptureVerification = async (run: CaptureRun) => {
   const { pool, scope, root, captured } = run;
   const hash = captured.sha256;
   const saved = await optionalControllerFact(
@@ -194,7 +194,7 @@ export const captureControllerAttempt = async (
   }
   await planTrialCapture(pool, scope, captured.manifest, proof);
   await measureControllerPhase('upload', () => uploadCaptureFiles(run), scope);
-  await finishCaptureVerification(run);
+  await settleCaptureVerification(run);
   const applied = await applyTrialCapture(pool, scope, hash);
   await acknowledgeCapture(root);
   return applied;
