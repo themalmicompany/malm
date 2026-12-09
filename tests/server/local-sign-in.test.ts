@@ -1,7 +1,12 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createCli } from '../../apps/cli/src/cli.ts';
 import { fixtureAdminApiKey, localApi } from '../../apps/cli/src/server/registry.fixture.ts';
-import { readServerApiKey, writeServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
+import {
+  readServerApiKey,
+  serverApiKeyPath,
+  writeServerApiKey,
+} from '../../apps/cli/src/server/api-key-file.ts';
+import { readFile, stat } from 'node:fs/promises';
 import type * as Presentation from '../../apps/cli/src/presentation.ts';
 import { seedState, useServerEnvironment } from './server.fixture.ts';
 
@@ -44,5 +49,19 @@ test('login and logout on the local server use the key file, never the keychain'
     code: 'CREDENTIAL_UNAVAILABLE',
     hint: 'Run malm server up to create a new one.',
   });
+
+  // An environment key goes only to an origin named on purpose; it replaces the key file.
+  vi.stubEnv('LOCAL_KEY', fixtureAdminApiKey);
+  const origin = `http://127.0.0.1:${String(port)}`;
+  await malm(
+    '--api-origin',
+    origin,
+    '--allow-loopback-http',
+    'login',
+    '--api-key-env',
+    'LOCAL_KEY',
+  );
+  expect(await readFile(serverApiKeyPath(), 'utf8')).toBe(`${fixtureAdminApiKey}\n`);
+  expect((await stat(serverApiKeyPath())).mode & 0o777).toBe(0o600);
   expect(boundary.keychain).not.toHaveBeenCalled();
 });

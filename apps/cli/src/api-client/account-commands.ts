@@ -84,7 +84,7 @@ export const registerAccountCommands = (
   program
     .command('login')
     .description(
-      'Sign in to the selected Malm API and choose an organization\n\nThe CLI uses the server’s built-in device grant. Open the displayed URL, enter the code and approve the sign-in for one organization. With --api-key-env, it reads an organization API key from that environment variable instead. A server without built-in login refuses the browser flow; use an API key. The CLI saves the verified organization and the sign-in in the operating system credential store, and renews a browser sign-in by itself. On the local server, login only checks the API key file malm server up saved; with --api-key-env it replaces that file.',
+      'Sign in to the selected Malm API and choose an organization\n\nThe CLI uses the server’s built-in device grant. Open the displayed URL, enter the code and approve the sign-in for one organization. With --api-key-env, it reads an organization API key from that environment variable instead. A server without built-in login refuses the browser flow; use an API key. The CLI saves the verified organization and the sign-in in the operating system credential store, and renews a browser sign-in by itself. On the local server, login only checks the API key file malm server up saved; with --api-key-env and --api-origin it replaces that file.',
     )
     .option(
       '--api-key-env <name>',

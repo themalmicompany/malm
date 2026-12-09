@@ -38,6 +38,25 @@ const runtimeStatus = () => {
   };
 };
 
+/**
+ * The local inspection ends a valid configuration with "verify access with whoami";
+ * once the sign-in check passed, the next step is the setup it was waiting for.
+ */
+const withoutWhoamiStep = (
+  local: Awaited<ReturnType<typeof inspectSkills>>,
+  api_access: Awaited<ReturnType<typeof signInStatus>>,
+) =>
+  api_access.status === 'signed_in' && local.next_action?.argv.at(-1) === 'whoami'
+    ? {
+        ...local,
+        api_access,
+        next: 'Review the configuration and inputs before synchronization or preview. Status has not checked input bytes or the cloud revision.',
+        next_action: local.setup_action,
+        setup_action: null,
+        account_setup: null,
+      }
+    : { ...local, api_access };
+
 type StatusResult = Omit<Awaited<ReturnType<typeof inspectSkills>>, 'api_access'> & {
   api_access: Awaited<ReturnType<typeof signInStatus>>;
   runtime: ReturnType<typeof runtimeStatus>;
@@ -140,8 +159,7 @@ export const registerStatusCommand = (
         },
       );
       const result = {
-        ...local,
-        api_access: await signInStatus(options()),
+        ...withoutWhoamiStep(local, await signInStatus(options())),
         runtime: runtimeStatus(),
       };
       printResult(result, mode(), {
