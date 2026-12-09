@@ -233,11 +233,13 @@ export const acceptedSubmissionTests = (server: SubmissionServer) => {
   test('replaying the receipt returns the same execution without new work', async () => {
     expect.assert(first, 'needs the acceptance step; run this file in order');
     const { admin } = server;
-    const { output, receipt } = first;
+    const { output, receipt, receiptPath } = first;
     const rows = (await admin.execute(sql`SELECT * FROM malm.executions ORDER BY id`)).rows,
       attemptRows = (
         await admin.execute(sql`SELECT * FROM malm.attempts ORDER BY execution_id,trial_id`)
       ).rows;
+    const originalNext = output['next'];
+    expect.assert(typeof originalNext === 'string');
     const replayReceipt: Record<string, unknown> = { ...receipt };
     delete replayReceipt['execution_id'];
     const replayPath = await writeReceipt('replay.json', replayReceipt);
@@ -253,6 +255,7 @@ export const acceptedSubmissionTests = (server: SubmissionServer) => {
     expect(jsonObjectSchema.parse(parseJson(replay.stdout))).toStrictEqual({
       ...output,
       data: { ...jsonObjectSchema.parse(output['data']), receipt_path: replayPath, resumed: true },
+      next: originalNext.replace(receiptPath, replayPath),
     });
     expect(
       (await admin.execute(sql`SELECT * FROM malm.executions ORDER BY id`)).rows,

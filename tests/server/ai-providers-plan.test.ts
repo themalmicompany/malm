@@ -107,7 +107,7 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   expect(await cli(['ai-providers', 'add', 'claude-plan', '--from-env'])).toStrictEqual({
     schema_version: '2.0.0',
     ok: true,
-    next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
+    next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
     data: {
       provider: 'claude-plan',
       action: 'added',

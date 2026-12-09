@@ -80,7 +80,7 @@ const registerAdd = ({ providers, selection, interactive, mode }: AiProviderComm
           result.action === 'updated'
             ? `${providerLabels[result.provider]} models updated`
             : `${result.provider === 'claude-plan' ? 'Claude plan' : `${providerLabels[result.provider]} key`} ${result.action}`,
-        next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
+        next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
         fields: [
           ['Models', result.models.join(', ')],
           ['Gateway', gatewayLine[result.gateway]],

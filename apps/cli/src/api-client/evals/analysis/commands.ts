@@ -27,6 +27,13 @@ type Status = z.infer<typeof analysisStatusSchema> | z.infer<typeof analysisStat
 type Submitted = Awaited<ReturnType<typeof submitAnalysis>>;
 type Field = readonly [string, string];
 
+const listNext = (options: z.infer<typeof executionIdsSchema>, latest: string | undefined) => {
+  const ids = `--evaluation ${options.evaluation} --execution ${options.execution}`;
+  return latest
+    ? `Run malm analysis show ${ids} --analysis ${latest} to read the latest analysis.`
+    : `Run malm analysis start ${ids} --dry-run to preview an analysis.`;
+};
+
 const registerList = (analysis: Command, { account, mode }: Context) => {
   analysis
     .command('list')
@@ -59,7 +66,7 @@ const registerList = (analysis: Command, { account, mode }: Context) => {
           ['Latest attempt', result.latest?.id ?? 'None'],
           ['Matching success', result.matching_success?.id ?? 'None'],
         ],
-        next: 'Run malm analysis start to analyze this execution, or malm analysis show to read a saved analysis.',
+        next: listNext(options, result.latest?.id),
       });
     });
 };

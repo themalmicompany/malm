@@ -85,7 +85,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'add', 'openai', '--from-env', 'FIRST_KEY'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
-      next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
+      next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
       data: {
         provider: 'openai',
         action: 'added',
@@ -178,7 +178,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'add', 'anthropic', '--model', haiku])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
-      next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
+      next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
       data: {
         provider: 'anthropic',
         action: 'updated',
@@ -335,7 +335,7 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'add', 'openai', '--from-env'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
-      next: 'Run malm ai-providers list to check every provider, then malm eval execute to use them.',
+      next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
       data: {
         provider: 'openai',
         action: 'replaced',
