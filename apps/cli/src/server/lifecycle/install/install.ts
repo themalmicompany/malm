@@ -2,9 +2,10 @@ import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
 import { apiKeySchema } from '../../../api-client/account.schema.ts';
 import { ApiHttpError, readIdentity } from '../../../api-client/client.ts';
+import { CliError } from '../../../errors.ts';
 import { readServerApiKey, writeServerApiKey } from '../../api-key-file.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
-import { createAdmin, generateAdminPassword } from '../admin.ts';
+import { createAdmin, generateAdminPassword, resumeOrganization } from '../admin.ts';
 import { installChart, type ModelGatewayChartValues } from '../chart.ts';
 import { buildModelGatewayConfig } from '../../model-gateway.ts';
 import { serverCluster, serverOrigin } from '../names.ts';
@@ -90,18 +91,21 @@ const passwordNotShown = [
   'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
 ];
 
-/** False when the saved key is missing, malformed, or refused (expired, deleted, or a rebuilt database). */
-const savedKeyAccepted = async (port: number) => {
+/** Refused for a missing, malformed or refused key (expired, deleted, or a rebuilt database); inactive for a suspended organization. */
+const savedKeyState = async (port: number) => {
   const key = await readServerApiKey();
   if (key === undefined || !apiKeySchema.safeParse(key).success) {
-    return false;
+    return 'refused';
   }
   try {
     await readIdentity(serverOrigin(port), key);
-    return true;
+    return 'accepted';
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 401) {
-      return false;
+      return 'refused';
+    }
+    if (error instanceof CliError && error.code === 'ORGANIZATION_UNAVAILABLE') {
+      return 'inactive';
     }
     throw error;
   }
@@ -115,11 +119,16 @@ const savedKeyAccepted = async (port: number) => {
 const createFirstAdmin = async (context: InstallContext) => {
   const { admin: identity, target, run, existing, port } = context;
   // A finished install keeps a key the server still accepts; its password is never shown again.
-  if (existing?.status === 'ready' && existing.admin && (await savedKeyAccepted(port))) {
+  const saved =
+    existing?.status === 'ready' && existing.admin ? await savedKeyState(port) : 'refused';
+  if (saved === 'accepted') {
     return { admin: null, next: [] };
   }
   const password = generateAdminPassword();
   const created = await createAdmin(run, target, { identity, password });
+  if (saved === 'inactive') {
+    await resumeOrganization(run, target, created.organization.id);
+  }
   await writeServerApiKey(created.apiKey);
   return created.passwordSet
     ? { admin: { email: identity.email, password }, next: [] }

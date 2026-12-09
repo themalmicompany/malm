@@ -24,16 +24,16 @@ export const phaseLines: Record<ServerPhase, string> = {
   profile: 'Profile: save the local profile',
 };
 
-/** The password is shown once, on stderr, so stdout stays the result; --json carries it in the result. */
-export const printAdminPassword = (
-  mode: OutputMode,
-  admin: { email: string; password: string } | null,
-): void => {
-  if (admin && mode === 'human') {
+/** The password is shown once, on stderr in every mode, so stdout and --json never carry it. */
+export const printAdminPassword = <T extends { admin: { email: string; password: string } | null }>(
+  result: T,
+): Omit<T, 'admin'> & { admin: { email: string } | null } => {
+  if (result.admin) {
     process.stderr.write(
-      `Admin email: ${admin.email}\nAdmin password: ${admin.password}\nSave the password now. It is not shown again.\n`,
+      `Admin email: ${result.admin.email}\nAdmin password: ${result.admin.password}\nSave the password now. It is not shown again.\n`,
     );
   }
+  return { ...result, admin: result.admin && { email: result.admin.email } };
 };
 
 const imagesKeptNote =
@@ -86,8 +86,7 @@ const registerUp = (server: Command, mode: () => OutputMode, packageRoot: string
         ['Cluster', `${result.cluster} (${result.context})`],
         ['Profile', result.profile],
       ];
-      printAdminPassword(selectedMode, result.admin);
-      printResult(result, selectedMode, {
+      printResult(printAdminPassword(result), selectedMode, {
         title: 'Local Malm server is running',
         fields,
         next: [...result.next, ...result.warnings].join('\n'),
@@ -185,8 +184,7 @@ const registerReset = (server: Command, mode: () => OutputMode, packageRoot: str
         ['Cluster', `${result.cluster} (${result.runtime})`],
         ['Profile', result.profile],
       ];
-      printAdminPassword(selectedMode, result.admin);
-      printResult(result, selectedMode, {
+      printResult(printAdminPassword(result), selectedMode, {
         title: 'Local Malm server was reset',
         fields,
         next: [...result.next, ...result.warnings].join('\n'),

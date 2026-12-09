@@ -175,13 +175,22 @@ const localIdentity = {
 };
 
 /** A loopback local API that answers /v1/me for `accepted` and `refusedStatus` (401 by default) for any other key. */
-export const localApi = async (accepted: string, refusedStatus = 401) => {
+export const localApi = async (
+  accepted: string,
+  refusedStatus = 401,
+  organizationStatus: 'active' | 'suspended' = 'active',
+) => {
   const authorizations: Array<string | undefined> = [];
   const api = createServer((request, response) => {
     authorizations.push(request.headers.authorization);
     response.setHeader('content-type', 'application/json');
     if (request.headers.authorization === `Bearer ${accepted}`) {
-      response.end(JSON.stringify(localIdentity));
+      response.end(
+        JSON.stringify({
+          ...localIdentity,
+          organization: { ...localIdentity.organization, status: organizationStatus },
+        }),
+      );
       return;
     }
     response.statusCode = refusedStatus;
