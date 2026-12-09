@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { serverDown, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
-import { helmImage, k3dImage, kubectlImage } from './images.ts';
+import { helmImage, k3dImage, kubectlEntrypoint } from './images.ts';
 import { readServerState, serverStatePath } from './state.ts';
 import {
   useGatewayEnvironment,
@@ -36,7 +36,7 @@ useGatewayEnvironment();
 const deployedReleaseReply = (argv: string[]) =>
   argv.includes(helmImage) && argv.includes('list') ? helmReleaseList('deployed') : undefined;
 
-const kubectlReply = (argv: string[]) => (argv.includes(kubectlImage) ? {} : undefined);
+const kubectlReply = (argv: string[]) => (argv.includes(kubectlEntrypoint) ? {} : undefined);
 
 describe('model gateway teardown', () => {
   test('down deletes the recorded Secret by name before the cluster', async () => {
@@ -50,7 +50,9 @@ describe('model gateway teardown', () => {
     const result = await serverDown({ run });
 
     expect(result.removed).toBe(true);
-    const deleted = calls.find((argv) => argv.includes(kubectlImage) && argv.includes('delete'));
+    const deleted = calls.find(
+      (argv) => argv.includes(kubectlEntrypoint) && argv.includes('delete'),
+    );
     expect(deleted).toStrictEqual([
       ...kubectlBase(),
       'delete',
@@ -70,7 +72,7 @@ describe('model gateway teardown', () => {
 
     await serverDown({ run });
 
-    expect(calls.some((argv) => argv.includes(kubectlImage))).toBe(false);
+    expect(calls.some((argv) => argv.includes(kubectlEntrypoint))).toBe(false);
   });
 
   test.each([keylessControllerImages, controllerImages])(

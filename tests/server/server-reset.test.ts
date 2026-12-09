@@ -2,7 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
 import { resetConfirmationMessage, serverReset } from '../../apps/cli/src/server/operations.ts';
-import { apiImageRepository, helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
+import {
+  apiImageRepository,
+  helmImage,
+  kubectlEntrypoint,
+} from '../../apps/cli/src/server/images.ts';
 import { readServerApiKey, writeServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
 import { fixtureAdminApiKey } from '../../apps/cli/src/server/registry.fixture.ts';
@@ -63,7 +67,7 @@ describe('server reset', () => {
         ]),
       };
     }
-    return argv.includes(kubectlImage) ? resetKubectlReply(argv) : runningServer(argv);
+    return argv.includes(kubectlEntrypoint) ? resetKubectlReply(argv) : runningServer(argv);
   };
 
   const adminCommand = (admin: {

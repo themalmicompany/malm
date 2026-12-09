@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
-import { helmImage, k3sImage, kubectlImage } from './images.ts';
+import { helmImage, k3sImage, kubectlEntrypoint } from './images.ts';
 import { readServerState } from './state.ts';
 import {
   useGatewayEnvironment,
@@ -177,7 +177,7 @@ describe('model gateway install', () => {
     ]);
     // The admin exec is covered by the server-up admin tests.
     expect(
-      calls.filter((argv) => argv.includes(kubectlImage) && !argv.includes('create-admin')),
+      calls.filter((argv) => argv.includes(kubectlEntrypoint) && !argv.includes('create-admin')),
     ).toStrictEqual([
       [...kubectlBase(), 'get', 'namespace', 'malm', '--ignore-not-found', '--output', 'name'],
       [...kubectlBase(), 'create', 'namespace', 'malm'],

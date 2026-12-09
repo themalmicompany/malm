@@ -3,7 +3,11 @@ import { describe, expect, test, vi } from 'vitest';
 import { redactToolOutput } from '../../apps/cli/src/server/lifecycle.ts';
 import { serverLogs, serverReset, serverStatus } from '../../apps/cli/src/server/operations.ts';
 import { streamProcess } from '../../apps/cli/src/server/process.ts';
-import { apiImageRepository, helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
+import {
+  apiImageRepository,
+  helmImage,
+  kubectlEntrypoint,
+} from '../../apps/cli/src/server/images.ts';
 import { printProgress } from '../../apps/cli/src/presentation.ts';
 
 import {
@@ -69,7 +73,7 @@ describe('server tool context', () => {
           response({ stdout: JSON.stringify([{ name: 'malm', revision: 1, status: 'deployed' }]) }),
         );
       }
-      if (argv.includes(kubectlImage)) {
+      if (argv.includes(kubectlEntrypoint)) {
         return Promise.resolve(response({ stdout: kubectlStdout(argv) }));
       }
       return Promise.resolve(response(defaultRespond(argv)));
@@ -100,7 +104,9 @@ describe('server tool context', () => {
     );
     await serverReset({ yes: true }, { run });
 
-    const tools = calls.filter((argv) => argv.includes(helmImage) || argv.includes(kubectlImage));
+    const tools = calls.filter(
+      (argv) => argv.includes(helmImage) || argv.includes(kubectlEntrypoint),
+    );
     expect(tools.length).toBeGreaterThan(0);
     for (const argv of tools) {
       expect(argv.includes('--kubeconfig')).toBe(true);

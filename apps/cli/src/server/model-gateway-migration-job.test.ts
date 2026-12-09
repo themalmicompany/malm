@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
-import { helmImage, kubectlImage } from './images.ts';
+import { helmImage, kubectlEntrypoint } from './images.ts';
 import { readServerState } from './state.ts';
 import {
   useGatewayEnvironment,
@@ -111,7 +111,7 @@ const migrationJob = (survivor: Survivor) => {
   const jobReply = (argv: string[]) =>
     jobGetReply(argv) ?? jobDeleteReply(argv) ?? jobWaitReply(argv);
   const kubectlReply = (argv: string[]): Reply | undefined => {
-    if (!argv.includes(kubectlImage)) {
+    if (!argv.includes(kubectlEntrypoint)) {
       return undefined;
     }
     if (argv.includes('malm-trials')) {

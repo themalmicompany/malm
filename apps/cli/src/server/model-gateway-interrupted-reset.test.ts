@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
-import { helmImage, kubectlImage } from './images.ts';
+import { helmImage, kubectlEntrypoint } from './images.ts';
 import { readServerState } from './state.ts';
 import {
   useGatewayEnvironment,
@@ -167,7 +167,7 @@ const interruptedRelease = (teardown: Teardown) => {
     return undefined;
   };
   const getReply = (argv: string[]): Reply | undefined =>
-    argv.includes(kubectlImage) && argv.includes('get')
+    argv.includes(kubectlEntrypoint) && argv.includes('get')
       ? (trialsNamespaceReply(argv) ??
         controllerReply(argv) ??
         bootstrapResourcesReply(argv) ??

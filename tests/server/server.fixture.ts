@@ -10,7 +10,7 @@ import {
   controllerImageRepository,
   helmImage,
   k3dImage,
-  kubectlImage,
+  kubectlEntrypoint,
   preparationBuilderRepository,
   pushToolImage,
 } from '../../apps/cli/src/server/images.ts';
@@ -209,7 +209,7 @@ const defaultRules: Rule[] = [
   (argv) =>
     argv.includes(k3dImage) && argv.includes('kubeconfig') ? { stdout: kubeconfig } : undefined,
   (argv) => (argv.includes(pushToolImage) ? pushReply(argv) : undefined),
-  (argv) => (argv.includes(kubectlImage) ? kubectlReply(argv) : undefined),
+  (argv) => (argv.includes(kubectlEntrypoint) ? kubectlReply(argv) : undefined),
 ];
 
 export const defaultRespond = (argv: string[], calls: string[][] = []): Reply => {
@@ -238,7 +238,7 @@ const dockerInspectReply = (argv: string[]): Reply => {
 };
 
 export const kubectlGets = (argv: string[], noun: string) =>
-  argv.includes(kubectlImage) && argv.includes('get') && argv.includes(noun);
+  argv.includes(kubectlEntrypoint) && argv.includes('get') && argv.includes(noun);
 
 /** A started local server: both containers exist and the server carries our label. */
 export const runningServer = (argv: string[]): Reply => {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { serverDown, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { ensureServerPki, serverPkiDirectory } from './pki.ts';
-import { helmImage, kubectlImage } from './images.ts';
+import { helmImage, k3sImage, kubectlEntrypoint } from './images.ts';
 import { serverKubeconfigPath, serverStatePath, writeServerState } from './state.ts';
 import type { ServerState } from './server.schema.ts';
 import { createAdminReply, engineReply, firstReply, serverRunner } from './registry.fixture.ts';
@@ -75,7 +75,9 @@ const kubectlBase = (stdin = false, namespace = 'malm') => [
   'k3d-malm',
   '--volume',
   `${serverKubeconfigPath()}:/kubeconfig:ro`,
-  kubectlImage,
+  '--entrypoint',
+  kubectlEntrypoint,
+  k3sImage,
   '--kubeconfig',
   '/kubeconfig',
   '--context',
@@ -139,7 +141,9 @@ describe('registry PKI on k3d', () => {
       { run, portInUse: () => Promise.resolve(false), imageTag: contentTag },
     );
 
-    const applies = calls.filter((argv) => argv.includes(kubectlImage) && argv.includes('apply'));
+    const applies = calls.filter(
+      (argv) => argv.includes(kubectlEntrypoint) && argv.includes('apply'),
+    );
     expect(applies).toStrictEqual([[...kubectlBase(true), 'apply', '-f', '-']]);
 
     const manifest = inputs[calls.indexOf(applies[0] ?? [])];
@@ -161,7 +165,7 @@ describe('registry PKI on k3d', () => {
 
   test('a failing apply keeps the claim but never echoes certificate material', async () => {
     const { run } = serverRunner((argv, calls) => {
-      if (argv.includes(kubectlImage) && argv.includes('apply')) {
+      if (argv.includes(kubectlEntrypoint) && argv.includes('apply')) {
         return {
           code: 1,
           stderr:
@@ -191,7 +195,7 @@ describe('registry PKI on k3d', () => {
   test('redacts a PEM block before the stderr tail can cut it into base64 lines', async () => {
     const body = Array.from({ length: 60 }, () => 'QUJD'.repeat(16)).join('\n');
     const { run } = serverRunner((argv, calls) => {
-      if (argv.includes(kubectlImage) && argv.includes('apply')) {
+      if (argv.includes(kubectlEntrypoint) && argv.includes('apply')) {
         return {
           code: 1,
           stderr: `error: invalid object\n-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`,
@@ -233,7 +237,9 @@ describe('registry PKI on k3d', () => {
 
     await serverDown({ run });
 
-    const deleted = calls.filter((argv) => argv.includes(kubectlImage) && argv.includes('delete'));
+    const deleted = calls.filter(
+      (argv) => argv.includes(kubectlEntrypoint) && argv.includes('delete'),
+    );
     expect(deleted).toStrictEqual([
       [
         ...kubectlBase(),
@@ -293,7 +299,9 @@ describe('registry PKI on k3d', () => {
 
     const deleted = calls.find(
       (argv) =>
-        argv.includes(kubectlImage) && argv.includes('delete') && argv.includes('malm-registry-ca'),
+        argv.includes(kubectlEntrypoint) &&
+        argv.includes('delete') &&
+        argv.includes('malm-registry-ca'),
     );
     expect(deleted).toContain('malm-registry-push');
     expect(calls.filter((argv) => argv.includes('apply'))).toHaveLength(1);
