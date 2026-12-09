@@ -1,18 +1,16 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
-  evalConfigSchema,
+  mtestEvalConfigSchema,
   trialRecordSchema,
   type CheckFinding,
   type Grade,
   type JudgeEvidenceManifest,
 } from '@malm/eval-contracts';
-import type { ObjectStore } from '@malm/object-storage';
+import { sha, storeOf } from './grading.fixture.ts';
 import { verifyRetainedGrading } from './grading.ts';
 
-const sha = (body: Buffer) => createHash('sha256').update(body).digest('hex');
 const json = (value: object) => Buffer.from(canonicalJson(toJsonValue(value)).bytes);
 const execution = randomUUID();
 const harbor = randomUUID();
@@ -34,7 +32,7 @@ const reviewer = {
 type Citation = { source_id: string; pointer: string | null; line: number | null };
 
 const world = () => {
-  const config = evalConfigSchema.parse({
+  const config = mtestEvalConfigSchema.parse({
     name: 'Fixture evaluation',
     evaluation_id: 'retained-grading',
     company: {
@@ -71,13 +69,17 @@ const world = () => {
     finished_at: at,
     harbor_trial_id: harbor,
   });
-  const finding: CheckFinding = {
-    requirement_id: 'output',
-    verdict: 'pass',
-    observation: { exists: true },
-    explanation: 'The file exists.',
-    evidence: [{ path: sourcePath, pointer: '/result' }],
-  };
+  const findings: CheckFinding[] = [
+    {
+      requirement_id: 'output',
+      verdict: 'pass',
+      observation: { exists: true },
+      explanation: 'The file exists.',
+      evidence: [{ path: sourcePath, pointer: '/result' }],
+    },
+  ];
+  const extraSources: string[] = [];
+  const receipts: Record<string, string> = {};
   const citations: Citation[] = [
     { source_id: 'source-0.json', pointer: '', line: null },
     { source_id: 'source-0.json', pointer: '/a~1b/1', line: null },
@@ -90,12 +92,15 @@ const world = () => {
     // The last line has no newline, so it still counts as line 5.
     source: '{\n  "a/b": [0, {"k": 1}],\n  "x~2": 1, "x~": 2,\n  "result": "ok"\n}',
     binary: false,
+    // Extra snapshot sources (relative to the snapshot) and controller receipts (by name).
+    extraSources,
+    receipts,
     snapshot: { execution_id: execution, trial_id: trialId },
     frozen: {
       version: 1,
       task_execution_id: harbor,
       task_outcome: 'completed',
-      checks: { requirements: config.scenarios[0]?.requirements ?? [], findings: [finding] },
+      checks: { requirements: config.scenarios[0]?.requirements ?? [], findings },
       limitations: [],
     },
     attempt: {
@@ -155,6 +160,12 @@ const seal = (w: World): Sealed => {
   const body = Buffer.from(w.source);
   const source = `${w.directory}/sources/source-0.json`;
   keep(source, body);
+  for (const [name, text] of Object.entries(w.receipts)) {
+    keep(`${w.directory}/controller-observation/${name}.json`, Buffer.from(text));
+  }
+  for (const path of w.extraSources) {
+    keep(`${w.directory}/${path}`, body);
+  }
   const manifest: JudgeEvidenceManifest = {
     version: 2,
     ...w.snapshot,
@@ -172,6 +183,18 @@ const seal = (w: World): Sealed => {
         original_sha256: sha(body),
         redacted: false,
       },
+      ...w.extraSources.map((path) => ({
+        source_id: path,
+        original: { path },
+        role: 'artifact' as const,
+        status: 'available' as const,
+        path,
+        format: 'json' as const,
+        bytes: body.length,
+        sha256: sha(body),
+        original_sha256: sha(body),
+        redacted: false,
+      })),
     ],
   };
   const evidence = keep(`${w.directory}/manifest.json`, json(manifest));
@@ -216,34 +239,6 @@ const seal = (w: World): Sealed => {
     sha256: sha(file),
   }));
   return { grade, files, listing };
-};
-
-const storeOf = (files: Map<string, Buffer>): ObjectStore => {
-  const objects = new Map(
-    [...files.values()].map((file) => [`retained/objects/${sha(file)}`, file]),
-  );
-  const body = (key: string) => {
-    const file = objects.get(key);
-    expect.assert(file, `missing ${key}`);
-    return file;
-  };
-  const unused = () => {
-    throw new Error('unused');
-  };
-  return {
-    writeStaging: unused,
-    seal: unused,
-    deleteStaging: unused,
-    putJson: unused,
-    close: unused,
-    verify: (input) => {
-      body(input.key);
-      return Promise.resolve(input);
-    },
-    readJson: (reference, schema) =>
-      Promise.resolve(schema.parse(JSON.parse(body(reference.key).toString('utf8')))),
-    readVerified: (input) => Promise.resolve(Readable.from([body(input.key)])),
-  };
 };
 
 type Case = {
@@ -341,6 +336,61 @@ test('an unreviewed grade may keep its snapshot under any judgment id', async ()
   await expect(
     verify(relocate(`judgments/${trialId}/${randomUUID()}/evidence`)),
   ).resolves.toBeUndefined();
+});
+
+const bound = JSON.stringify({ config_sha256: 'c'.repeat(64), source_sha256: 'd'.repeat(64) });
+const unbound = JSON.stringify({ config_sha256: 'e'.repeat(64), source_sha256: 'd'.repeat(64) });
+// A scenario with a Linear observation whose frozen finding is the pre-release placeholder.
+const observe = (receipts: Record<string, string>, extraSources: string[] = []): Case => ({
+  edit: (w) => {
+    const scenario = first(w.config.scenarios);
+    const requirements = [
+      ...(scenario.requirements ?? []),
+      { id: 'protected-fields', kind: 'linear-observation' as const },
+    ];
+    scenario.requirements = requirements;
+    w.frozen.checks.requirements = requirements;
+    w.frozen.checks.findings.push({
+      requirement_id: 'protected-fields',
+      verdict: 'ungradable',
+      observation: null,
+      explanation: 'Graded after release.',
+      evidence: [],
+    });
+    w.receipts = receipts;
+    w.extraSources = extraSources;
+  },
+});
+
+test.each<[string, Case]>([
+  ['no receipts', observe({})],
+  ['only one receipt', observe({ before: unbound })],
+  ['a receipt that is not JSON', observe({ before: 'not json', after: unbound })],
+  [
+    'receipts shadowed by a task source',
+    observe({ after: unbound }, ['controller-observation/before.json']),
+  ],
+  ['bound receipts that are not Linear receipts', observe({ before: bound, after: bound })],
+])('an observation finding with %s keeps its frozen placeholder', async (_name, input) => {
+  await expect(verify(input)).resolves.toBeUndefined();
+});
+
+test.each<[string, Case]>([
+  ['a before receipt bound to another config', observe({ before: unbound, after: bound })],
+  ['an after receipt bound to another config', observe({ before: bound, after: unbound })],
+  [
+    'a rewritten placeholder',
+    {
+      ...observe({}),
+      tamper: ({ grade }) => {
+        const placeholder = grade.checks.findings.at(-1);
+        expect.assert(placeholder);
+        placeholder.explanation = 'Rewritten.';
+      },
+    },
+  ],
+])('an observation finding with %s is invalid', async (_name, input) => {
+  await expect(verify(input)).rejects.toMatchObject({ code: 'TRIAL_CHECKPOINT_GRADE_INVALID' });
 });
 
 const big = 2 * 1024 ** 2;

@@ -12,7 +12,7 @@ import { invalid, type RetainedGrading, type RetainedManifest } from './retained
 import type { RetainedSnapshot } from './snapshot.ts';
 
 type Receipts = { before: ReturnType<typeof parseJson>; after: ReturnType<typeof parseJson> };
-type Revision = NonNullable<NonNullable<Grade['basis']>['checks']>;
+type ChecksRevision = NonNullable<NonNullable<Grade['basis']>['checks']>;
 
 const decodeReceipt = (bytes: Buffer) => {
   try {
@@ -108,7 +108,7 @@ const verifyFindings = (
 /** Retained findings must match the frozen deterministic checks they were graded from. */
 export const verifyFrozenChecks = async (
   context: RetainedGrading,
-  checks: Revision,
+  checks: ChecksRevision,
   snapshot: RetainedSnapshot | undefined,
 ) => {
   const { reader, grade, basis, trial, scenario } = context;

@@ -14,12 +14,12 @@ import { decodeJson, invalid, type RetainedReader } from './retained.ts';
 export type RetainedSnapshot = { snapshot: JudgeEvidenceManifest; directory: string };
 
 const isSnapshotDirectory = (directory: string, trialId: string) => {
-  const [root, trial, revision, leaf, ...rest] = directory.split('/');
+  const [root, trial, reviewId, leaf, ...rest] = directory.split('/');
   return (
     rest.length === 0 &&
     root === 'judgments' &&
     trial === trialId &&
-    retainedGradingIdSchema.safeParse(revision).success &&
+    retainedGradingIdSchema.safeParse(reviewId).success &&
     leaf === 'evidence'
   );
 };
