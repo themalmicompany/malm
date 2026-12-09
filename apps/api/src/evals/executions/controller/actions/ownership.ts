@@ -22,8 +22,11 @@ export const lockControllerActionWork = async (
   scope: Scope,
   trial?: string,
 ) => {
+  await client.execute(sql`SELECT id FROM malm.organizations WHERE id=${scope.org_id} FOR SHARE`);
+  // Lock first so the read below takes a fresh snapshot: a waiter on `FOR UPDATE OF e` would
+  // otherwise re-check only the execution row and keep the stale action state it joined.
   await client.execute(
-    sql`SELECT id FROM malm.organizations WHERE id=${scope.org_id} FOR NO KEY UPDATE`,
+    sql`SELECT id FROM malm.executions WHERE org_id=${scope.org_id}::uuid AND id=${scope.execution_id}::uuid FOR UPDATE`,
   );
   const result = await client.execute(
     sql`SELECT e.org_id,e.evaluation_id,e.id AS execution_id,e.config AS config,e.review_agents,e.uses_plan_auth AS plan_auth,e.inputs AS input_manifest,r.request AS work_request,e.selection->'manifest' AS selection_manifest,e.materialized_count,e.is_materialized AS materialization_complete,r.resources AS resources,s.action AS controller_action,(SELECT jsonb_build_object('trial_id',t.trial_id,'action',t.automatic_action) FROM malm.trial_actions t WHERE t.org_id=e.org_id AND t.execution_id=e.id AND t.automatic_action IS NOT NULL AND (${trial ?? null}::text IS NULL OR t.trial_id=${trial ?? null}) ORDER BY t.created_at,t.trial_id LIMIT 1) AS automatic_review_owner,s.preparation,s.prepared_image,e.status,COALESCE(s.reserved_bytes,0) AS output_reserved_bytes,COALESCE(s.reserved_operations,0) AS output_reserved_operations,e.cancel_requested_at IS NOT NULL AS cancelled,o.status='active' AS organization_live FROM malm.executions e JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id JOIN malm.organizations o ON o.id=e.org_id LEFT JOIN malm.execution_states s ON s.org_id=e.org_id AND s.execution_id=e.id WHERE e.org_id=${scope.org_id}::uuid AND e.evaluation_id=${scope.evaluation_id}::uuid AND e.id=${scope.execution_id}::uuid AND e.current_request_id=${scope.request_id}::uuid AND (r.request->>'action_revision')::int=${scope.action_revision} FOR UPDATE OF e`,

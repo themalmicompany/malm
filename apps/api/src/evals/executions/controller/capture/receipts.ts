@@ -97,7 +97,7 @@ export const acknowledgeTrialReleaseReceipt = async (pool: Database, scope: Cont
   await pool.transaction(async (client) => {
     await scopeControllerConnections(client, scope.org_id);
     await client.execute(
-      sql`SELECT id FROM malm.organizations WHERE id=${scope.org_id}::uuid FOR NO KEY UPDATE`,
+      sql`SELECT id FROM malm.organizations WHERE id=${scope.org_id}::uuid FOR SHARE`,
     );
     await client.execute(
       sql`SELECT id FROM malm.executions WHERE org_id=${scope.org_id}::uuid AND id=${scope.execution_id}::uuid FOR UPDATE`,
