@@ -2,7 +2,6 @@ import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
 import { apiKeySchema } from '../../../api-client/account.schema.ts';
 import { ApiHttpError, readIdentity } from '../../../api-client/client.ts';
-import { CliError } from '../../../errors.ts';
 import { readServerApiKey, writeServerApiKey } from '../../api-key-file.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
 import { createAdmin, generateAdminPassword, resumeOrganization } from '../admin.ts';
@@ -104,7 +103,7 @@ const savedKeyState = async (port: number) => {
     if (error instanceof ApiHttpError && error.status === 401) {
       return 'refused';
     }
-    if (error instanceof CliError && error.code === 'ORGANIZATION_UNAVAILABLE') {
+    if (error instanceof ApiHttpError && error.code === 'ORG_SUSPENDED') {
       return 'inactive';
     }
     throw error;
@@ -126,10 +125,11 @@ const createFirstAdmin = async (context: InstallContext) => {
   }
   const password = generateAdminPassword();
   const created = await createAdmin(run, target, { identity, password });
+  // The new key is saved first, so a rerun after a failed resume still finds the organization suspended.
+  await writeServerApiKey(created.apiKey);
   if (saved === 'inactive') {
     await resumeOrganization(run, target, created.organization.id);
   }
-  await writeServerApiKey(created.apiKey);
   return created.passwordSet
     ? { admin: { email: identity.email, password }, next: [] }
     : { admin: null, next: passwordNotShown };

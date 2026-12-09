@@ -207,7 +207,7 @@ describe('server up admin', () => {
   });
 
   test('an inactive local organization is resumed by up, which saves a new key', async () => {
-    const { port } = await localApi('malm_fixture-saved-key', 401, 'suspended');
+    const { port } = await localApi(fixtureAdminApiKey, 403, 'ORG_SUSPENDED');
     await seedApiKey();
     await seedState({
       port,

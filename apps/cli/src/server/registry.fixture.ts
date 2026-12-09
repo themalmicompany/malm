@@ -174,30 +174,25 @@ const localIdentity = {
   organization: { id: '20000000-0000-4000-8000-000000000001', name: 'Malm', status: 'active' },
 };
 
-/** A loopback local API that answers /v1/me for `accepted` and `refusedStatus` (401 by default) for any other key. */
+/** A loopback local API that answers /v1/me for `accepted` and `refusedStatus` with `refusedCode` (401 ORG_API_KEY_INVALID by default) for any other key. */
 export const localApi = async (
   accepted: string,
   refusedStatus = 401,
-  organizationStatus: 'active' | 'suspended' = 'active',
+  refusedCode = 'ORG_API_KEY_INVALID',
 ) => {
   const authorizations: Array<string | undefined> = [];
   const api = createServer((request, response) => {
     authorizations.push(request.headers.authorization);
     response.setHeader('content-type', 'application/json');
     if (request.headers.authorization === `Bearer ${accepted}`) {
-      response.end(
-        JSON.stringify({
-          ...localIdentity,
-          organization: { ...localIdentity.organization, status: organizationStatus },
-        }),
-      );
+      response.end(JSON.stringify(localIdentity));
       return;
     }
     response.statusCode = refusedStatus;
     response.end(
       JSON.stringify({
         error: {
-          code: 'ORG_API_KEY_INVALID',
+          code: refusedCode,
           message: 'Invalid organization API key.',
           retryable: false,
           request_id: 'req_fixture',
