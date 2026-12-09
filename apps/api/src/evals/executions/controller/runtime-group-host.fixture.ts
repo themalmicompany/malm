@@ -41,7 +41,7 @@ export const host: {
   saveControllerFact: Mock<(path: string, value: object) => Promise<void>>;
   readControllerWork: Mock<(pool: unknown, scope: ControllerScope) => Promise<unknown>>;
   controllerTargetCredentials: Mock<
-    (config: unknown, pool: unknown, scope: ControllerScope) => Promise<unknown>
+    (config: unknown, request: { scope: ControllerScope }) => Promise<unknown>
   >;
   controllerModelCredential: Mock<(request: { owner: ControllerScope }) => Promise<unknown>>;
   holdTrialFinalization: Mock<(...args: unknown[]) => Promise<void>>;

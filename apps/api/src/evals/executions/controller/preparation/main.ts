@@ -10,13 +10,12 @@ import {
   preparedRegistryImageSchema,
 } from '@malm/eval-contracts';
 import type { controllerExecutionActionSchema } from '@malm/eval-contracts';
+import { readControllerActionWork, markControllerActionUncertain } from '../actions/ownership.ts';
+import { requestControllerPreparation } from '../actions/preparation.ts';
 import {
-  readControllerActionWork,
-  requestControllerPreparation,
-  markControllerActionUncertain,
   findReusableControllerPreparation,
   reuseControllerPreparation,
-} from '../actions/ownership.ts';
+} from '../actions/preparation-reuse.ts';
 import type { z } from 'zod';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
@@ -107,12 +106,10 @@ const launchPreparation = async (context: PreparationContext, launch: Launch) =>
     );
     context.signal.throwIfAborted();
     if (
-      await requestControllerPreparation(
-        pool,
-        scope,
-        canonicalJson(toJsonValue(launch.invocation)).hash,
-        launch.policy,
-      )
+      await requestControllerPreparation(pool, scope, {
+        fingerprint: canonicalJson(toJsonValue(launch.invocation)).hash,
+        credentialPolicy: launch.policy,
+      })
     ) {
       await saveControllerFact(issuedPath, context.issuedValue);
       context.issued = context.issuedValue;

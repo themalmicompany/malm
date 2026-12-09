@@ -241,7 +241,7 @@ export const resetHost = () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   replies.length = 0;
   host.readControllerWork.mockImplementation((_pool, scope) => Promise.resolve(workFor(scope)));
-  host.controllerTargetCredentials.mockImplementation((_config, _pool, scope) =>
+  host.controllerTargetCredentials.mockImplementation((_config, { scope }) =>
     Promise.resolve({
       scope,
       config_sha256: configSha,

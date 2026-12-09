@@ -13,6 +13,12 @@ vi.mock('node:fs/promises', async () => {
 vi.mock('../actions/ownership.ts', async () =>
   (await import('./main-host.fixture.ts')).ownershipDouble(),
 );
+vi.mock('../actions/preparation.ts', async () =>
+  (await import('./main-host.fixture.ts')).preparationDouble(),
+);
+vi.mock('../actions/preparation-reuse.ts', async () =>
+  (await import('./main-host.fixture.ts')).reuseDouble(),
+);
 vi.mock('../release.ts', async () => ({
   pinnedControllerRuntime: (await import('./main-host.fixture.ts')).host.pinnedRuntime,
 }));
@@ -59,14 +65,14 @@ test('a restart resumes the recorded coordinator result and commits it', async (
     invocation: { operation: 'verify', image_export: recorded.exported },
   });
   expect(host.commit).toHaveBeenCalledTimes(1);
-  expect(host.commit.mock.calls[0]?.[2]).toStrictEqual(recorded.saved);
-  expect(host.commit.mock.calls[0]?.[3]).toStrictEqual({
+  expect(host.commit.mock.calls[0]?.[2]?.image).toStrictEqual(recorded.saved);
+  expect(host.commit.mock.calls[0]?.[2]?.stopped).toStrictEqual({
     protocol: 'controller_preparation_stop_v1',
     scope,
     host: podHost,
     preparation: recorded.stopped,
   });
-  expect(host.commit.mock.calls[0]?.[4]).toStrictEqual({
+  expect(host.commit.mock.calls[0]?.[2]?.expected).toStrictEqual({
     preparation_pod_namespace: namespace,
     preparation_pod_mode: true,
     preparation_exit_code: 0,
@@ -91,7 +97,7 @@ test('a restart immediately after sealing the transfer reuses its recorded build
   expect(host.runChild.mock.calls[0]?.[1]).toMatchObject({
     invocation: { operation: 'verify' },
   });
-  expect(host.commit.mock.calls[0]?.[2]).toStrictEqual(recorded.saved);
+  expect(host.commit.mock.calls[0]?.[2]?.image).toStrictEqual(recorded.saved);
   expect(host.fail).not.toHaveBeenCalled();
 });
 
@@ -122,7 +128,7 @@ test.each(['verify', 'publish'] as const)(
     expect.assert(lastRegistryCallOrder !== undefined);
     expect(host.recoverPod.mock.invocationCallOrder[1]).toBeGreaterThan(lastRegistryCallOrder);
     expect(host.commit).toHaveBeenCalledTimes(1);
-    expect(host.commit.mock.calls[0]?.[3]).toStrictEqual({
+    expect(host.commit.mock.calls[0]?.[2]?.stopped).toStrictEqual({
       protocol: 'controller_preparation_stop_v1',
       scope,
       host: afterRegistry,
@@ -151,7 +157,7 @@ test('a replacement UID observed after registry work prevents the resumed commit
   ).toBe(false);
   expect(host.commit).not.toHaveBeenCalled();
   expect(host.fail).toHaveBeenCalledTimes(1);
-  expect(host.fail.mock.calls[0]?.[2]).toMatchObject({ host: replaced });
+  expect(host.fail.mock.calls[0]?.[2]?.stopped).toMatchObject({ host: replaced });
 });
 
 test('a restart after verified publish re-saves the identical fact and commits', async () => {
@@ -182,8 +188,8 @@ test('a restart after verified publish re-saves the identical fact and commits',
   expect(reSave[0]?.[1]).toStrictEqual(recorded.saved);
   expect(facts.get('prepared-image.json')).toStrictEqual(recorded.saved);
   expect(host.commit).toHaveBeenCalledTimes(1);
-  expect(host.commit.mock.calls[0]?.[2]).toStrictEqual(recorded.saved);
-  expect(host.commit.mock.calls[0]?.[3]).toStrictEqual({
+  expect(host.commit.mock.calls[0]?.[2]?.image).toStrictEqual(recorded.saved);
+  expect(host.commit.mock.calls[0]?.[2]?.stopped).toStrictEqual({
     protocol: 'controller_preparation_stop_v1',
     scope,
     host: podHost,
@@ -232,20 +238,18 @@ test.each(['verify', 'publish'] as const)(
       expect.stringMatching(/prepared-image\.json$/),
       expect.anything(),
     );
-    expect(host.fail).toHaveBeenCalledExactlyOnceWith(
-      pool,
-      scope,
-      {
+    expect(host.fail).toHaveBeenCalledExactlyOnceWith(pool, scope, {
+      stopped: {
         protocol: 'controller_preparation_stop_v1',
         scope,
         host: afterRegistry,
         preparation: recorded.stopped,
       },
-      {
+      expected: {
         preparation_pod_namespace: namespace,
         preparation_pod_mode: true,
         preparation_exit_code: 0,
       },
-    );
+    });
   },
 );
