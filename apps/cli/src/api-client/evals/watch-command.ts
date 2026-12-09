@@ -6,7 +6,9 @@ import { kubernetesProgressLine, kubernetesStatusFields } from './execution/stat
 import type { watchOptionsSchema } from './execution/execution.schema.ts';
 import type { EvaluationCommandContext } from './command-context.ts';
 
-type WatchedExecution = Parameters<NonNullable<Parameters<typeof watchExecution>[3]>>[0];
+type WatchedExecution = Parameters<
+  NonNullable<NonNullable<Parameters<typeof watchExecution>[2]>['onUpdate']>
+>[0];
 type WatchData = Awaited<ReturnType<typeof watchExecution>>['data'];
 
 const secondsSince = (startedAt: string) =>
@@ -108,13 +110,16 @@ export const registerExecutionWatch = (
       try {
         let previous = '';
         let lastPrintedAt = 0;
-        const result = await watchExecution(account(), query, controller.signal, (execution) => {
-          const { key, line } = progressUpdate(execution);
-          if (mode() === 'human' && (previous !== key || Date.now() - lastPrintedAt >= 60000)) {
-            process.stderr.write(line + '\n');
-            previous = key;
-            lastPrintedAt = Date.now();
-          }
+        const result = await watchExecution(account(), query, {
+          signal: controller.signal,
+          onUpdate: (execution) => {
+            const { key, line } = progressUpdate(execution);
+            if (mode() === 'human' && (previous !== key || Date.now() - lastPrintedAt >= 60000)) {
+              process.stderr.write(line + '\n');
+              previous = key;
+              lastPrintedAt = Date.now();
+            }
+          },
         });
         printResult(result.data, mode(), {
           title: result.data.observation.message,

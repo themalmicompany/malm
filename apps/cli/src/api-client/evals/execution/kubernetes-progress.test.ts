@@ -224,9 +224,10 @@ test('watch requests the status view and preserves timeout and same-request cont
   const reading = watchExecution(
     account,
     { evaluation: id, execution: id, timeout: 1 },
-    undefined,
-    (update) => {
-      observed.push(update.kubernetes_status);
+    {
+      onUpdate: (update) => {
+        observed.push(update.kubernetes_status);
+      },
     },
   );
   const result = await reading;

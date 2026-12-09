@@ -73,7 +73,7 @@ test('an interrupt cancels the execution before deleting its plan Secret', async
   const controller = new AbortController();
   controller.abort();
 
-  await watchExecution(account, { evaluation, execution }, controller.signal);
+  await watchExecution(account, { evaluation, execution }, { signal: controller.signal });
 
   expect(boundary.cancel).toHaveBeenCalledTimes(1);
   expect(boundary.remove).toHaveBeenCalledTimes(1);
