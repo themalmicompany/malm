@@ -282,7 +282,7 @@ jobs:
           for _ in $(seq 30); do docker exec "$name" redis-cli ping && break; sleep 1; done
           docker exec "$name" redis-cli ping # fail here, not in the suite, if Redis never became ready
           export MALM_TEST_REDIS_CONTROL="{\"name\":\"$name\",\"id\":\"$id\",\"owner\":\"$owner\"}"
-          MALM_MODEL_EVIDENCE="$RUNNER_TEMP/model-evidence.json" pnpm exec vitest run tests/kubernetes/model-gateway.integration.test.ts
+          MALM_MODEL_EVIDENCE="$RUNNER_TEMP/model-evidence.json" pnpm exec vitest run --no-file-parallelism tests/kubernetes/model-gateway-*.integration.test.ts
       - name: Verify a controller restart drains one running analysis
         env:
           MALM_ANALYSIS_TEST_REDIS_URL: redis://127.0.0.1:16381

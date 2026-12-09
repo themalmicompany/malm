@@ -1164,9 +1164,12 @@
   "tests/kubernetes/downloads.schema.ts": {
     "judge": 1
   },
-  "tests/kubernetes/model-gateway.integration.test.ts": {
-    "coding-agent": 6,
+  "tests/kubernetes/model-gateway-budgets.integration.test.ts": {
+    "coding-agent": 2,
     "judge": 6
+  },
+  "tests/kubernetes/model-gateway.seed.fixture.ts": {
+    "coding-agent": 4
   },
   "tests/kubernetes/saved-identity.test.ts": {
     "coding-agent": 3
