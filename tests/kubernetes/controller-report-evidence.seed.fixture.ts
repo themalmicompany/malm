@@ -39,13 +39,15 @@ import {
 } from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
 import { acknowledgeTrialReleaseReceipt } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
 import {
-  acknowledgeControllerReportPage,
   claimControllerReport,
   controllerReportKey,
+} from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+import {
+  acknowledgeControllerReportPage,
   grantControllerReportTransfer,
   readControllerReportPage,
-  readControllerReportSummary,
-} from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+} from '../../apps/api/src/evals/executions/controller/actions/report-pages.ts';
+import { readControllerReportSummary } from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 import {
   candidate as preparedCandidate,
   config as frozenConfig,
@@ -348,14 +350,12 @@ export const seedReport = async (services: Services) => {
     bytes: encoded.bytes.length,
     sha256: encoded.hash,
   };
-  await grantControllerReportTransfer(
-    controller,
-    scope,
+  await grantControllerReportTransfer(controller, scope, {
     reference,
-    'page',
-    first.ordinal,
-    built.entries.length,
-  );
+    kind: 'page',
+    nextOrdinal: first.ordinal,
+    entries: built.entries.length,
+  });
   await store.putJson(
     { bucket, key: reference.key },
     parseJson(Buffer.from(encoded.bytes).toString('utf8')),

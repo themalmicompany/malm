@@ -35,7 +35,7 @@ import {
 let suiteDatabase: SuiteDatabase | undefined;
 const connections: Database[] = [];
 let closeServer: (() => Promise<void>) | undefined;
-let controller: Database;
+export let controller: Database;
 export let directory = '';
 export let store: ObjectStore;
 export let summary: z.infer<typeof controllerExecutionSummarySchema>;

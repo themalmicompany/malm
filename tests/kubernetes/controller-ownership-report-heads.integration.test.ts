@@ -15,13 +15,15 @@ import {
 } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import {
-  acknowledgeControllerReportPage,
   claimControllerReport,
   controllerReportKey,
+} from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+import {
+  acknowledgeControllerReportPage,
   grantControllerReportTransfer,
   readControllerReportPage,
-  readControllerReportSummary,
-} from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+} from '../../apps/api/src/evals/executions/controller/actions/report-pages.ts';
+import { readControllerReportSummary } from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 
 import {
   useControllerDatabase,
@@ -254,14 +256,12 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     };
     const first = page.entries[0];
     expect.assert(first);
-    await grantControllerReportTransfer(
-      controller,
-      scope,
-      pageRef,
-      'page',
-      first.ordinal,
-      page.entries.length,
-    );
+    await grantControllerReportTransfer(controller, scope, {
+      reference: pageRef,
+      kind: 'page',
+      nextOrdinal: first.ordinal,
+      entries: page.entries.length,
+    });
     await acknowledgeControllerReportPage(controller, scope, pageRef);
     expect(await readControllerReportPage(controller, scope)).toBeNull();
 

@@ -18,16 +18,20 @@ import {
   pendingControllerActionRecoveries,
 } from '../../apps/api/src/evals/executions/controller/actions/ownership.ts';
 import {
-  acknowledgeControllerReportPage,
   claimControllerReport,
   claimUnownedControllerReport,
-  commitControllerReport,
   controllerReportKey,
-  grantControllerReportTransfer,
   pendingControllerReports,
-  readControllerReportPage,
-  readControllerReportSummary,
 } from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+import {
+  acknowledgeControllerReportPage,
+  grantControllerReportTransfer,
+  readControllerReportPage,
+} from '../../apps/api/src/evals/executions/controller/actions/report-pages.ts';
+import {
+  commitControllerReport,
+  readControllerReportSummary,
+} from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 
 import {
   useControllerDatabase,
@@ -177,14 +181,12 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     };
     const first = page.entries[0];
     expect.assert(first);
-    await grantControllerReportTransfer(
-      controller,
-      scope,
-      pageRef,
-      'page',
-      first.ordinal,
-      page.entries.length,
-    );
+    await grantControllerReportTransfer(controller, scope, {
+      reference: pageRef,
+      kind: 'page',
+      nextOrdinal: first.ordinal,
+      entries: page.entries.length,
+    });
     await acknowledgeControllerReportPage(controller, scope, pageRef);
     expect(await timing(scope.request_id)).toStrictEqual(claimed);
     expect(await readControllerReportPage(controller, scope)).toBeNull();
@@ -204,15 +206,20 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
       sha256: manifestBody.hash,
       bytes: manifestBody.bytes.length,
     };
-    await grantControllerReportTransfer(controller, scope, manifestRef, 'manifest', 0, 0);
-    await commitControllerReport(controller, scope, manifest, manifestRef);
+    await grantControllerReportTransfer(controller, scope, {
+      reference: manifestRef,
+      kind: 'manifest',
+      nextOrdinal: 0,
+      entries: 0,
+    });
+    await commitControllerReport(controller, scope, { manifest, reference: manifestRef });
     const committed = await timing(scope.request_id);
     expect(committed).toHaveLength(1);
     const [committedRow] = committed;
     expect.assert(committedRow);
     expect(committedRow['claimed_at']).toStrictEqual(claimedRow['claimed_at']);
     expect(committedRow['committed_at']).toMatch(/^\d{4}-\d{2}-\d{2} /u);
-    await commitControllerReport(controller, scope, manifest, manifestRef);
+    await commitControllerReport(controller, scope, { manifest, reference: manifestRef });
     expect(await timing(scope.request_id)).toStrictEqual(committed);
     const reported = await inOrganization(
       api,
