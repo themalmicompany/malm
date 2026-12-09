@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { ApiError } from '@malm/contracts';
 import { and, eq } from 'drizzle-orm';
 import { analysisExecutionSchema, controllerReviewerPlacementSchema } from '@malm/eval-contracts';
 import { analysisReviewerContext, withAnalysisController } from '../controller.ts';
@@ -203,30 +204,52 @@ const executeAnalyst = async (
   return runtimeRecord(job.directory, 'analysis-output.json', analysisOutputSchema);
 };
 
+/**
+ * The analyst's own copy of the plan token, only when a new analyst pod will mount it: a recorded
+ * output or an already launched analyst never does.
+ */
+const analystPlanSecret = (
+  job: AnalysisJob,
+  {
+    prepared,
+    planAuth,
+    placesPod,
+  }: { prepared: PreparedAnalysis; planAuth: boolean; placesPod: boolean },
+) => {
+  if (!planAuth || !placesPod || prepared.observed.reviewer?.launch_requested === true) {
+    return undefined;
+  }
+  if (job.config.LOCAL_PLAN_SECRETS !== '1') {
+    throw new ApiError(
+      409,
+      'TRIAL_PLAN_UNSUPPORTED',
+      'This controller does not allow Claude plan Secrets; start the local server with malm server up or connect an API key.',
+    );
+  }
+  return { config: job.config, analysisId: job.row.id, orgId: job.row.org_id };
+};
+
 /** Run the analyst once, or resume the output a previous controller already recorded. */
 export const runAnalyst = async (job: AnalysisJob, prepared: PreparedAnalysis) => {
   const planAuth = await analysisUsesPlan(job);
-  const planSecret = { config: job.config, analysisId: job.row.id, orgId: job.row.org_id };
-  if (planAuth) {
+  const recorded = await runtimeRecord(job.directory, 'analysis-output.json', analysisOutputSchema);
+  const planSecret = analystPlanSecret(job, { prepared, planAuth, placesPod: recorded === null });
+  if (planSecret) {
     await copyAnalysisPlanSecret(planSecret);
   }
   try {
     const model = await analysisModel(job, prepared, planAuth);
     const reviewer = await planAnalysisReviewer(job, prepared, model);
     await assertLaunchHistory(job, prepared, reviewer);
-    const recorded = await runtimeRecord(
-      job.directory,
-      'analysis-output.json',
-      analysisOutputSchema,
-    );
     return {
       output: recorded ?? (await executeAnalyst(job, prepared, { model, reviewer })),
       resumingPublication: recorded !== null,
     };
   } finally {
-    // Success, failure, cancellation and shutdown all end here; a crash leaves it to the sweep.
-    if (planAuth) {
-      await removeAnalysisPlanSecret(planSecret);
+    // Success, failure, cancellation and shutdown all end here. A failed delete must not replace
+    // the analysis outcome: the next sweep or `malm ai-providers remove claude-plan` removes it.
+    if (planSecret) {
+      await removeAnalysisPlanSecret(planSecret).catch(() => undefined);
     }
   }
 };

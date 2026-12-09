@@ -97,6 +97,8 @@ describe.skipIf(drainServicesMissing)('an analysis runs on the auth of its execu
 
   test('a Claude analyst of a plan execution mounts its own copy of the current server plan token', async () => {
     const tokens = [`sk-ant-oat01-${'a'.repeat(40)}`, `sk-ant-oat01-${'b'.repeat(40)}`];
+    // A controller that stopped mid-analysis left a copy; this controller's first copy sweeps it.
+    cluster.live = [JSON.stringify(analystSecret({ org_id: '-', analysis_id: 'left' }, 'stale'))];
     const results = [];
     for (const token of tokens) {
       // A new `malm ai-providers add claude-plan` replaces the server token between analyses.

@@ -4,6 +4,7 @@ import {
   ownershipLabel,
   ownershipValue,
   serverNamespace,
+  trialNamespaceDefault,
 } from '../server/lifecycle/names.ts';
 import { kubectlContainer } from '../server/lifecycle/tools.ts';
 import type { runProcess } from '../server/process.ts';
@@ -72,18 +73,35 @@ export const writeClaudePlanSecret = async (run: Run, token: string) => {
   );
 };
 
-export const deleteClaudePlanSecret = async (run: Run): Promise<boolean> =>
+export const deleteClaudePlanSecret = async (run: Run): Promise<boolean> => {
+  const removed =
+    required(
+      await run([
+        ...kubectlContainer(serverNamespace, { target: k3dTarget() }),
+        'delete',
+        'secret',
+        claudePlanSecret.name,
+        '--ignore-not-found',
+        '--output',
+        'name',
+      ]),
+      'AI_PROVIDER_SECRET_FAILED',
+      'kubectl could not delete the Claude plan Secret.',
+      queryHint,
+    ).stdout.trim() !== '';
+  // An analysis copies the token into a short-lived Secret of its own; none may outlive the plan.
   required(
     await run([
-      ...kubectlContainer(serverNamespace, { target: k3dTarget() }),
+      ...kubectlContainer(trialNamespaceDefault, { target: k3dTarget() }),
       'delete',
       'secret',
-      claudePlanSecret.name,
       '--ignore-not-found',
-      '--output',
-      'name',
+      '--selector',
+      'app.kubernetes.io/managed-by=malm-controller,malm.dev/analysis-id',
     ]),
     'AI_PROVIDER_SECRET_FAILED',
-    'kubectl could not delete the Claude plan Secret.',
+    "kubectl could not delete the analyses' copies of the Claude plan token.",
     queryHint,
-  ).stdout.trim() !== '';
+  );
+  return removed;
+};

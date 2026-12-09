@@ -338,7 +338,9 @@ export const drainSuite = () => {
         shutdown,
       }),
     /** Make the source a plan execution, analysed by its Claude agent as admission picks. */
+    /** A plan execution on a local server, analysed by its Claude agent. */
     usePlan: async (seeded: Seeded) => {
+      seeded.config.LOCAL_PLAN_SECRETS = '1';
       const claude = seeded.fixture.source.config.agents.find((agent) => agent.kind === 'claude');
       expect.assert(claude);
       await admin.execute(

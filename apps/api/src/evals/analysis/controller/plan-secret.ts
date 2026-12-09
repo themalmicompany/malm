@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { ApiError } from '@malm/contracts';
 import { dirname, join } from 'node:path';
 import {
   computeNamespace,
@@ -19,8 +20,10 @@ type PlanAnalysis = { config: ExecutionControllerConfig; analysisId: string; org
 
 // kubectl errors carry its stdout and stderr, so only this fixed text leaves the module.
 const planSecretError = (action: string) =>
-  new Error(
-    `The analysis Claude plan Secret could not be ${action}. Check that the Claude plan is added and the cluster is reachable.`,
+  new ApiError(
+    409,
+    'TRIAL_PLAN_SECRET_READ_FAILED',
+    `The analysis copy of the Claude plan token could not be ${action}. Check that the plan is added with malm ai-providers add claude-plan, then retry the analysis.`,
   );
 
 let swept: Promise<void> | undefined;
