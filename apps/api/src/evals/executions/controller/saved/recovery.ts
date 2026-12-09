@@ -77,14 +77,9 @@ export const rerunOfflineReviewer = async (
     return;
   }
   await stageControllerSavedFiles(
-    run.pool,
-    run.store,
-    run.config.S3_BUCKET,
-    run.scope,
-    target,
-    inputs.staged,
+    run,
+    { directory: target, files: inputs.staged, authorization: site.authorization },
     run.signal,
-    site.authorization,
   );
   await inputs.observe();
   const { cancelled } = await readControllerSavedWork(

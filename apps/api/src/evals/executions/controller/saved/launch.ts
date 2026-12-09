@@ -239,14 +239,9 @@ export const launchQueuedTrial = async (
   await run.confirm(site.unit);
   if (!site.intent) {
     await stageControllerSavedFiles(
-      run.pool,
-      run.store,
-      run.config.S3_BUCKET,
-      run.scope,
-      site.target,
-      inputs.staged,
+      run,
+      { directory: site.target, files: inputs.staged, authorization: site.authorization },
       run.workSignal,
-      site.authorization,
     );
     await saveControllerFact(join(site.directory, 'grade-requested.json'), launch.expected);
   }

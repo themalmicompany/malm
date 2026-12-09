@@ -96,7 +96,7 @@ export const storePage = async (variant: z.infer<typeof controllerResultPageSche
   const saved = await store.putJson(
     { bucket, key: controllerReportKey(scope, encoded.hash, 'page') },
     parseJson(Buffer.from(encoded.bytes).toString('utf8')),
-    nativeCheckpointLimits.metadata,
+    { maxBytes: nativeCheckpointLimits.metadata },
   );
   return { key: saved.key, bytes: saved.bytes, sha256: saved.sha256 };
 };

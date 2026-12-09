@@ -70,8 +70,7 @@ const publishResultPages = async ({ config, pool, store, action, signal }: Repor
     const saved = await store.putJson(
       { bucket: config.S3_BUCKET, key: ref.key },
       parseJson(Buffer.from(body.bytes).toString('utf8')),
-      nativeCheckpointLimits.metadata,
-      signal,
+      { maxBytes: nativeCheckpointLimits.metadata, signal },
     );
     if (saved.sha256 !== ref.sha256 || saved.bytes !== ref.bytes) {
       throw new Error('Result index bytes changed.');
@@ -139,8 +138,7 @@ const publishReport = async (
     await store.putJson(
       { bucket: config.S3_BUCKET, key: controllerReportKey(scope, ref.sha256, 'interactive') },
       descriptor,
-      4096,
-      signal,
+      { maxBytes: 4096, signal },
     );
   }
   await grantControllerReportTransfer(pool, scope, {
@@ -152,8 +150,7 @@ const publishReport = async (
   const saved = await store.putJson(
     { bucket: config.S3_BUCKET, key: ref.key },
     parseJson(Buffer.from(body.bytes).toString('utf8')),
-    nativeCheckpointLimits.metadata,
-    signal,
+    { maxBytes: nativeCheckpointLimits.metadata, signal },
   );
   if (saved.sha256 !== ref.sha256 || saved.bytes !== ref.bytes) {
     throw new Error('Parent checkpoint bytes changed.');

@@ -95,11 +95,13 @@ test('putJson refuses a value over its limit before any request', async () => {
   await expect(fake.store.putJson({ bucket, key }, large)).rejects.toMatchObject({
     code: 'object_metadata_too_large',
   });
-  await expect(fake.store.putJson({ bucket, key }, value, 8)).rejects.toMatchObject({
+  await expect(fake.store.putJson({ bucket, key }, value, { maxBytes: 8 })).rejects.toMatchObject({
     code: 'object_metadata_too_large',
   });
   expect(fake.requests).toStrictEqual([]);
-  await expect(fake.store.putJson({ bucket, key }, large, 2 * 1024 ** 2)).resolves.toMatchObject({
+  await expect(
+    fake.store.putJson({ bucket, key }, large, { maxBytes: 2 * 1024 ** 2 }),
+  ).resolves.toMatchObject({
     key,
   });
 });
@@ -111,11 +113,13 @@ test('readJson refuses an object over its limit', async () => {
     code: 'object_metadata_too_large',
   });
   fake.objects.set(key, valueBody);
-  await expect(fake.store.readJson({ bucket, key }, valueSchema, 8)).rejects.toMatchObject({
+  await expect(
+    fake.store.readJson({ bucket, key }, valueSchema, { maxBytes: 8 }),
+  ).rejects.toMatchObject({
     code: 'object_metadata_too_large',
   });
   await expect(
-    fake.store.readJson({ bucket, key }, valueSchema, valueBody.byteLength),
+    fake.store.readJson({ bucket, key }, valueSchema, { maxBytes: valueBody.byteLength }),
   ).resolves.toStrictEqual(value);
 });
 
@@ -130,6 +134,17 @@ test.each([
   });
 });
 
+test('readJson drops a stored __proto__ key before the schema sees it', async () => {
+  const fake = await startFakeS3();
+  fake.objects.set(
+    key,
+    Buffer.from(`{"__proto__":{"polluted":true},${valueBody.toString().slice(1)}`),
+  );
+  await expect(fake.store.readJson({ bucket, key }, valueSchema.strict())).resolves.toStrictEqual(
+    value,
+  );
+});
+
 test('readJson reports a missing object', async () => {
   const fake = await startFakeS3();
   await expect(fake.store.readJson({ bucket, key }, valueSchema)).rejects.toMatchObject({
@@ -139,9 +154,11 @@ test('readJson reports a missing object', async () => {
 
 test('JSON limits outside 1 byte to 2 MiB are refused', async () => {
   const fake = await startFakeS3();
-  await expect(fake.store.putJson({ bucket, key }, {}, 0)).rejects.toBeInstanceOf(ZodError);
+  await expect(fake.store.putJson({ bucket, key }, {}, { maxBytes: 0 })).rejects.toBeInstanceOf(
+    ZodError,
+  );
   await expect(
-    fake.store.readJson({ bucket, key }, valueSchema, 2 * 1024 ** 2 + 1),
+    fake.store.readJson({ bucket, key }, valueSchema, { maxBytes: 2 * 1024 ** 2 + 1 }),
   ).rejects.toBeInstanceOf(ZodError);
   expect(fake.requests).toStrictEqual([]);
 });
@@ -149,7 +166,7 @@ test('JSON limits outside 1 byte to 2 MiB are refused', async () => {
 test('readJson stops on the caller signal and on the store timeout', async () => {
   const stalled = await startFakeS3({ stallGets: true });
   const controller = new AbortController();
-  const read = stalled.store.readJson({ bucket, key }, valueSchema, undefined, controller.signal);
+  const read = stalled.store.readJson({ bucket, key }, valueSchema, { signal: controller.signal });
   await vi.waitFor(() => {
     expect(stalled.requests).toStrictEqual([`GET ${key}`]);
   });

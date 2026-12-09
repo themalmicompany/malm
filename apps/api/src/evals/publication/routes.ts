@@ -45,7 +45,7 @@ const createPublicationRoute = (
 ) => {
   // No bodyLimit override: Fastify's 1 MiB default is the public JSON transport limit
   // for this request. The stored publication manifest is a separate artifact with its
-  // own 1 MiB cap in `copyPublication` (`putJson(..., 1024 ** 2)`); admission under the
+  // own 1 MiB cap in `copyPublication` (`putJson(..., { maxBytes: 1024 ** 2 })`); admission under the
   // transport limit does not guarantee promotion.
   api.post(root, { config: { access: 'organization_admin' } }, async (request) => {
     const input = publicationCreateSchema.parse(request.body);

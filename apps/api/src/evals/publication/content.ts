@@ -226,6 +226,6 @@ export const copyPublication = async (
   return store.putJson(
     { bucket, key: `${prefix}/manifest.json` },
     toJsonValue(publicationBundleSchema.parse(bundle)),
-    1024 ** 2,
+    { maxBytes: 1024 ** 2 },
   );
 };

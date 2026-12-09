@@ -124,7 +124,7 @@ beforeEach(() => {
   host.saveControllerFact.mockResolvedValue(undefined);
   host.stageControllerSavedFiles.mockImplementation(() => {
     // Staging writes the target as the controller; sealing hands it to the child.
-    const target = host.stageControllerSavedFiles.mock.lastCall?.[4];
+    const target = host.stageControllerSavedFiles.mock.lastCall?.[1].directory;
     if (target) {
       runtimeHost().seed(target, 'directory', { mode: 0o700 });
     }
