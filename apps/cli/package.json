@@ -1,6 +1,6 @@
 {
   "name": "@malmhq/malm",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Open-source evals for agents: see whether Claude Code, Codex and OpenCode can finish real tasks with your CLI, MCP server or docs",
   "keywords": [
     "mcp",
