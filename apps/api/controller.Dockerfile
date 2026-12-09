@@ -17,7 +17,6 @@ FROM mirror.gcr.io/library/node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5c
 WORKDIR /opt/malm/controller
 COPY .local/controller-artifact/package.json .local/controller-artifact/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
-    && rm -rf /tmp/.npm \
     && chmod -R a+rX,go-w node_modules
 
 FROM ${COMPUTE_IMAGE}
