@@ -22,8 +22,8 @@ export const controllerPreparationResources = Object.freeze({
   cpu_millis: 1000,
   // npm install of a plugin peaks near 0.6 GiB beside rootless BuildKit; 1792 MiB was OOM-killed.
   memory_mib: 3072,
-  // The builder gets half: an npm canary's content store, snapshots and export peak near 4 GiB (FOUND-465).
-  disk_mib: 12288,
+  // Not an allowance: pods get no disk limit. This only stops a package that expands without end.
+  disk_mib: 65536,
   pids: 256,
   timeout_seconds: preparationTimeoutSeconds,
   model_calls: 0,

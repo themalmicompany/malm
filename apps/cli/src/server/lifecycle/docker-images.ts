@@ -195,9 +195,13 @@ export const imageContentTag = async (
 };
 
 /** Pull the release API image by digest, which Docker verifies, and tag it by content like a build. */
-export const pullApiImage = async (run: typeof runProcess, reference: string): Promise<string> => {
+export const pullApiImage = async (
+  run: typeof runProcess,
+  reference: string,
+  signal?: AbortSignal,
+): Promise<string> => {
   required(
-    await run(['docker', 'pull', '--quiet', reference]),
+    await run(['docker', 'pull', '--quiet', reference], signal ? { signal } : {}),
     'SERVER_IMAGE_PULL_FAILED',
     'The API image could not be pulled from ghcr.io.',
     'Check the network connection to ghcr.io and Docker, then run malm server up again.',

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { required, serverError } from './failures.ts';
 import type { BuildSteps } from './build-progress.ts';
+import { buildRuntimeCatalog, pushImage } from './controller-image-push.ts';
 import {
   computeBuildImage,
   computeImageRepository,
@@ -11,18 +12,14 @@ import {
   preparationBuilderBuildImage,
   preparationBuilderRepository,
 } from './images.ts';
-import {
-  digestPattern,
-  pushImage,
-  type ControllerImages,
-  type Run,
-} from './local-registry-images.ts';
-import { buildRuntimeCatalog } from './runtime-catalog.ts';
+import type { runProcess } from './process.ts';
+import type { ControllerImages } from './release-images.ts';
+import { digestPattern } from './skopeo.ts';
 import { serverDirectory } from './state.ts';
 
 const manifestPattern = /^[a-f0-9]{64}$/u;
-/** The script's exit status when its compute image build fails. */
-const computeBuildExitCode = 3;
+
+type Run = typeof runProcess;
 type BuildCode =
   | 'CONTROLLER_IMAGE_BUILD_FAILED'
   | 'COMPUTE_IMAGE_BUILD_FAILED'
@@ -77,31 +74,6 @@ const buildController = async (
   },
 ): Promise<string> => {
   const { source, directory, catalog } = options;
-  const built = await run(
-    [
-      'bash',
-      join(source, 'apps/api/scripts/build-controller-image.sh'),
-      '--image',
-      controllerBuildImage,
-      '--compute-image',
-      computeBuildImage,
-      ...(catalog
-        ? ['--platform', catalog.platform, '--runtime-images', catalog.catalogPath]
-        : ['--no-runtime-images']),
-      '--artifact-dir',
-      directory,
-    ],
-    { cwd: source },
-  );
-  if (built.code === computeBuildExitCode) {
-    required(
-      built,
-      'COMPUTE_IMAGE_BUILD_FAILED',
-      'Building the compute image failed.',
-      'See the reported stderr lines, then run malm server up again to rebuild.',
-      { stage: 'build' },
-    );
-  }
   required(
     built,
     'CONTROLLER_IMAGE_BUILD_FAILED',
@@ -160,8 +132,9 @@ const runtimeManifest = async (artifact: string): Promise<string> => {
 /** Tag the compute image the controller build script built from the artifact. */
 const buildCompute = async (
   run: Run,
-  artifact: string,
+  options: { source: string; artifact: string; platform?: string | undefined },
 ): Promise<{ tag: string; runtimeSha256: string }> => {
+  const { source, artifact, platform } = options;
   const runtimeSha256 = await runtimeManifest(artifact);
   return {
     tag: await tagByContent(run, {
@@ -182,7 +155,7 @@ const buildCompute = async (
  */
 const buildPreparationBuilder = async (
   run: Run,
-  options: { source: string; artifacts: string; platform?: string },
+  options: { source: string; artifacts: string; platform?: string | undefined },
 ): Promise<string> => {
   const { source, artifacts, platform } = options;
   const built = required(
@@ -249,13 +222,17 @@ export const buildAndPushControllerImages = async (options: {
       buildController(options.run, { source: options.source, directory: artifacts, catalog }),
     );
     const compute = await step('malm-compute', 1, () =>
-      buildCompute(options.run, join(artifacts, '.local/eval-artifact')),
+      buildCompute(options.run, {
+        source: options.source,
+        artifact: join(artifacts, '.local/eval-artifact'),
+        platform: catalog?.platform,
+      }),
     );
     const builderTag = await step('malm-preparation-builder', 1, () =>
       buildPreparationBuilder(options.run, {
         source: options.source,
         artifacts,
-        ...(catalog ? { platform: catalog.platform } : {}),
+        platform: catalog?.platform,
       }),
     );
     const controller = await pushImage(options.run, {

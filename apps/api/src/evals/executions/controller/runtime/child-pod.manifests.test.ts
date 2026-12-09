@@ -17,7 +17,7 @@ import {
 } from './child-pod.ts';
 
 test('the child pod spec keeps exact limits, no token and the 192-pid pool', () => {
-  expect(childPodSpec({ image, directory, diskMiB: 128 })).toStrictEqual({
+  expect(childPodSpec({ image, directory })).toStrictEqual({
     nodeSelector: { 'malm.io/child-pids': '192' },
     tolerations: [
       { key: 'malm.io/child-pids', operator: 'Equal', value: '192', effect: 'NoSchedule' },
@@ -73,14 +73,14 @@ test('the child pod spec keeps exact limits, no token and the 192-pid pool', () 
       },
     ],
     volumes: [
-      { name: 'workspace', emptyDir: { sizeLimit: '144Mi' } },
-      { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+      { name: 'workspace', emptyDir: {} },
+      { name: 'scratch', emptyDir: {} },
     ],
   });
 });
 
 test('the inspector pod keeps its own 256 MiB profile and 128-pid pool', () => {
-  expect(childPodSpec({ image, directory, diskMiB: 16, profile: 'inspector' })).toStrictEqual({
+  expect(childPodSpec({ image, directory, profile: 'inspector' })).toStrictEqual({
     nodeSelector: { 'malm.io/child-pids': '128' },
     tolerations: [
       { key: 'malm.io/child-pids', operator: 'Equal', value: '128', effect: 'NoSchedule' },
@@ -136,8 +136,8 @@ test('the inspector pod keeps its own 256 MiB profile and 128-pid pool', () => {
       },
     ],
     volumes: [
-      { name: 'workspace', emptyDir: { sizeLimit: '32Mi' } },
-      { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+      { name: 'workspace', emptyDir: {} },
+      { name: 'scratch', emptyDir: {} },
     ],
   });
 });
@@ -184,11 +184,10 @@ test('the inspector policy refuses a non-IPv4 destination', () => {
 });
 
 test('analysis, recovering and report kinds share the offline spec; the inspector does not', () => {
-  expect(childPodSpec({ image, directory, diskMiB: 384 })).toStrictEqual(
+  expect(childPodSpec({ image, directory })).toStrictEqual(
     childPodSpec({
       image,
       directory,
-      diskMiB: 384,
       profile: childEntryProfile('controller-analysis-prepare.js'),
     }),
   );
@@ -210,7 +209,6 @@ test('the online child pod holds one projected token from its own ServiceAccount
     image,
     name,
     directory,
-    diskMiB: 128,
     profile: 'online',
   });
   expect(spec).toStrictEqual({
@@ -274,8 +272,8 @@ test('the online child pod holds one projected token from its own ServiceAccount
       },
     ],
     volumes: [
-      { name: 'workspace', emptyDir: { sizeLimit: '144Mi' } },
-      { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+      { name: 'workspace', emptyDir: {} },
+      { name: 'scratch', emptyDir: {} },
       {
         name: 'api-access',
         projected: {
@@ -307,9 +305,9 @@ const expectOwnVolumes = (volumes: ReturnType<typeof childPodSpec>['volumes']) =
 
 test('no child pod carries the controller or shared child credential', () => {
   const specs = [
-    childPodSpec({ image, directory, diskMiB: 128 }),
-    childPodSpec({ image, directory, diskMiB: 16, profile: 'inspector' }),
-    childPodSpec({ image, name, directory, diskMiB: 128, profile: 'online' }),
+    childPodSpec({ image, directory }),
+    childPodSpec({ image, directory, profile: 'inspector' }),
+    childPodSpec({ image, name, directory, profile: 'online' }),
   ];
   const shared = [
     '/private/child-kubeconfig',
@@ -336,9 +334,9 @@ test('no child pod carries the controller or shared child credential', () => {
 });
 
 test('only the online child pod carries a projected child token', () => {
-  const offline = childPodSpec({ image, name, directory, diskMiB: 128, profile: 'offline' });
-  const inspector = childPodSpec({ image, name, directory, diskMiB: 128, profile: 'inspector' });
-  const online = childPodSpec({ image, name, directory, diskMiB: 128, profile: 'online' });
+  const offline = childPodSpec({ image, name, directory, profile: 'offline' });
+  const inspector = childPodSpec({ image, name, directory, profile: 'inspector' });
+  const online = childPodSpec({ image, name, directory, profile: 'online' });
 
   for (const spec of [offline, inspector]) {
     expect(spec.automountServiceAccountToken).toBe(false);

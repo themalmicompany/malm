@@ -451,7 +451,7 @@ test('a preparation pod receives its invocation without a greeting and is releas
   expect(host.order).toStrictEqual(['uid', 'stage', 'uid', 'spawn']);
   expect(host.preparePreparation).toHaveBeenCalledWith(
     config,
-    { unit: preparationUnit, directory, diskMiB: 8192, cpuMillis: 1750, memoryMiB: 1536 },
+    { unit: preparationUnit, directory, cpuMillis: 1750, memoryMiB: 1536 },
     expect.any(AbortSignal),
   );
   expect(host.spawn.mock.calls[0]?.[1]).toStrictEqual([

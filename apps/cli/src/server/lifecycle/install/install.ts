@@ -18,6 +18,7 @@ import {
   publishImages,
   requireControllerPrerequisites,
   resolveGateway,
+  startReleasePull,
 } from './provision.ts';
 import {
   dropStaleGatewayAddress,
@@ -168,10 +169,17 @@ export const installServer = async (
 ) => {
   const context = await preflight(raw, dependencies);
   const gatewayConfig = await resolveGateway(context);
-  const cluster = await provisionCluster(context, gatewayConfig);
+  // A release's API image downloads while the cluster is created.
+  const pull = new AbortController();
+  const prefetched = startReleasePull(context, pull.signal);
+  const cluster = await provisionCluster(context, gatewayConfig).catch((error: unknown) => {
+    pull.abort();
+    throw error;
+  });
   const published = await publishImages(context, {
     record: cluster.record,
     sealRuntime: gatewayConfig !== undefined,
+    prefetched,
   });
   const state: InstallState = { ...published, gatewayConfig, apparmor: cluster.apparmor };
   await dropStaleGatewayAddress(state);

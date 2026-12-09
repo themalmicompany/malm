@@ -45,7 +45,7 @@ test('a capture pod spec pins its hostname and keeps its token and PVC boundarie
   expect(spec.volumes).toHaveLength(2);
   expect(spec.volumes).toStrictEqual([
     { name: 'workspace', persistentVolumeClaim: { claimName: name } },
-    { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+    { name: 'scratch', emptyDir: {} },
   ]);
   expect(spec.containers[0]?.volumeMounts).toStrictEqual([
     { name: 'workspace', mountPath: '/var/lib/malm-runtime' },

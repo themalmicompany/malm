@@ -320,7 +320,7 @@ test('a builder exit 137 from a disk eviction surfaces a stable disk code, not o
     status: {
       phase: 'Failed',
       reason: 'Evicted',
-      message: 'Pod ephemeral local storage usage exceeds the total limit of containers 4Gi. ',
+      message: 'The node was low on resource: ephemeral-storage. ',
     },
   };
   const calls: string[][] = [];
@@ -353,7 +353,7 @@ test('a builder exit 137 from a disk eviction surfaces a stable disk code, not o
     name: 'ChildPodError',
     code: 'PREPARATION_DISK_EXHAUSTED',
     message:
-      'The preparation builder was evicted for using more than its disk allowance while building the image. Retry setup; if it repeats, the package needs more disk than the builder is given, so ask the Malm operator to raise the preparation disk.',
+      'The preparation builder was evicted because the server ran low on disk while building the image. Free disk on the machine that runs the Malm server, then retry setup.',
   });
   expect(calls).toStrictEqual([
     ['-n', 'malm-builder', 'exec', '-i'],

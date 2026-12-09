@@ -65,7 +65,7 @@ export const registerSavedExecutionActions = (
               ],
             ],
             next:
-              result.next_action && result.receipt_path
+              'next_action' in result && result.receipt_path
                 ? `${result.next_action.argv.map(shellArgument).join(' ')}. Keep receipt: ${shellArgument(result.receipt_path)}`
                 : 'Submit the same selection without --dry-run when ready. Preview does not reserve capacity or prove worker release.',
           },

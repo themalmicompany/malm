@@ -70,7 +70,6 @@ type ChildPodSpecInput = {
   image: string;
   name?: string;
   directory: string;
-  diskMiB: number;
   profile?: ChildPodProfile;
 };
 
@@ -114,9 +113,9 @@ const childPodContainer = (input: ChildPodSpecInput, profile: ChildPodProfile) =
   };
 };
 
-const childPodVolumes = (input: ChildPodSpecInput, profile: ChildPodProfile) => [
-  { name: 'workspace', emptyDir: { sizeLimit: String(input.diskMiB + 16) + 'Mi' } },
-  { name: 'scratch', emptyDir: { sizeLimit: '128Mi' } },
+const childPodVolumes = (profile: ChildPodProfile) => [
+  { name: 'workspace', emptyDir: {} },
+  { name: 'scratch', emptyDir: {} },
   ...(profile === 'online'
     ? [
         {
@@ -170,7 +169,7 @@ export const childPodSpec = (input: ChildPodSpecInput) => {
       seccompProfile: { type: 'RuntimeDefault' },
     },
     containers: [childPodContainer(input, profile)],
-    volumes: childPodVolumes(input, profile),
+    volumes: childPodVolumes(profile),
   };
 };
 

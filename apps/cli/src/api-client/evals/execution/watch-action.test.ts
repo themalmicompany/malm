@@ -162,8 +162,7 @@ test('result reads always identify their action and preserve an incomplete verdi
     await readResults(
       account,
       { evaluation: id, execution: id, check: true },
-      undefined,
-      execution.work_request,
+      { expectedAction: execution.work_request },
     ),
   ).toStrictEqual({
     data: {
@@ -183,16 +182,45 @@ test('result reads always identify their action and preserve an incomplete verdi
 });
 
 test.each([
-  ['verified', { verified: 2, not_started: 0, unverified: 0 }, 'verified'],
-  ['verified with not-started trials', { verified: 2, not_started: 1, unverified: 0 }, 'verified'],
-  ['not started', { verified: 0, not_started: 2, unverified: 0 }, 'not_started'],
-  ['partial stop proof', { verified: 1, not_started: 0, unverified: 1 }, 'unverified'],
-  ['no recorded attempts', { verified: 0, not_started: 0, unverified: 0 }, 'unverified'],
-  ['no stop proof', { verified: 0, not_started: 0, unverified: 2 }, 'unverified'],
-  ['reviewer cleanup pending', { verified: 2, not_started: 0, unverified: 0 }, 'unverified', 1],
+  {
+    name: 'verified',
+    stop: { verified: 2, not_started: 0, unverified: 0 },
+    process_stop: 'verified',
+  },
+  {
+    name: 'verified with not-started trials',
+    stop: { verified: 2, not_started: 1, unverified: 0 },
+    process_stop: 'verified',
+  },
+  {
+    name: 'not started',
+    stop: { verified: 0, not_started: 2, unverified: 0 },
+    process_stop: 'not_started',
+  },
+  {
+    name: 'partial stop proof',
+    stop: { verified: 1, not_started: 0, unverified: 1 },
+    process_stop: 'unverified',
+  },
+  {
+    name: 'no recorded attempts',
+    stop: { verified: 0, not_started: 0, unverified: 0 },
+    process_stop: 'unverified',
+  },
+  {
+    name: 'no stop proof',
+    stop: { verified: 0, not_started: 0, unverified: 2 },
+    process_stop: 'unverified',
+  },
+  {
+    name: 'reviewer cleanup pending',
+    stop: { verified: 2, not_started: 0, unverified: 0 },
+    process_stop: 'unverified',
+    pending: 1,
+  },
 ])(
-  'results derive process_stop from stop evidence: %s',
-  async (_case, stop, process_stop, pending = 0) => {
+  'results derive process_stop from stop evidence: $name',
+  async ({ stop, process_stop, pending = 0 }) => {
     boundary.evidence.mockResolvedValue({
       execution: {
         ...execution,
@@ -211,8 +239,7 @@ test.each([
       await readResults(
         account,
         { evaluation: id, execution: id, check: true },
-        undefined,
-        execution.work_request,
+        { expectedAction: execution.work_request },
       ),
     ).toStrictEqual({
       data: {
@@ -257,8 +284,7 @@ test('result reads carry each recorded trial launch cause', async () => {
   const result = await readResults(
     account,
     { evaluation: id, execution: id, check: true },
-    undefined,
-    execution.work_request,
+    { expectedAction: execution.work_request },
   );
   expect('trial_failures' in result.data ? result.data.trial_failures : undefined).toStrictEqual([
     cause,
