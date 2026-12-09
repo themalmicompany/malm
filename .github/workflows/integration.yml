@@ -53,7 +53,7 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 2s --health-retries 30
       analysis-redis:
-        image: mirror.gcr.io/library/redis:8.12.0-trixie@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+        image: mirror.gcr.io/library/redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
         ports: ['16379:6379']
         options: >-
           --health-cmd "redis-cli ping"
@@ -188,7 +188,7 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 2s --health-retries 30
       drain-redis:
-        image: mirror.gcr.io/library/redis:8.12.0-trixie@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+        image: mirror.gcr.io/library/redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
         ports: ['16381:6379']
         options: >-
           --health-cmd "redis-cli ping"
@@ -280,7 +280,7 @@ jobs:
           name="malm-test-model-redis-$(cat /proc/sys/kernel/random/uuid)"
           owner="integration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-model-gateway"
           trap 'docker rm --force "$name" >/dev/null' EXIT
-          id=$(docker run --detach --name "$name" --label "malm.owner=$owner" --publish 127.0.0.1:16380:6379 mirror.gcr.io/library/redis:8.12.0-trixie@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed)
+          id=$(docker run --detach --name "$name" --label "malm.owner=$owner" --publish 127.0.0.1:16380:6379 mirror.gcr.io/library/redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483)
           for _ in $(seq 30); do docker exec "$name" redis-cli ping && break; sleep 1; done
           docker exec "$name" redis-cli ping # fail here, not in the suite, if Redis never became ready
           export MALM_TEST_REDIS_CONTROL="{\"name\":\"$name\",\"id\":\"$id\",\"owner\":\"$owner\"}"

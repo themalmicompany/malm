@@ -13,7 +13,10 @@ RUN apt-get update \
     && npm install --global --no-audit --no-fund "$PACKAGE" \
     && case "$PACKAGE" in \
         opencode-ai@*) \
-            mkdir -p /opt/malm/reviewer-tools \
+            # On amd64 npm installs two platform packages; keep only the one the postinstall linked.
+            (cd "$(npm root -g)/opencode-ai" && for package in node_modules/opencode-linux-*; do [ "$package/bin/opencode" -ef bin/opencode.exe ] || rm -rf "$package"; done) \
+            && opencode --version \
+            && mkdir -p /opt/malm/reviewer-tools \
             && printf '%s\n' \
                 '{"private":true,' \
                 "\"dependencies\":{\"zod\":\"4.6.7\",\"@opencode-ai/plugin\":\"${PACKAGE#*@}\"}," \
@@ -21,5 +24,6 @@ RUN apt-get update \
                 > /opt/malm/reviewer-tools/package.json \
             && (cd /opt/malm/reviewer-tools && npm install --no-audit --no-fund) \
             ;; \
-    esac
+    esac \
+    && rm -rf /root/.npm
 ENV HOME=/review/home REWARDKIT_LOG_DIR=/review/logs LITELLM_LOCAL_MODEL_COST_MAP=True

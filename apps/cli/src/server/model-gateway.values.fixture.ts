@@ -3,7 +3,8 @@ import {
   apiImageRepository,
   controllerImageRepository,
   helmImage,
-  kubectlImage,
+  k3sImage,
+  kubectlEntrypoint,
 } from './images.ts';
 import {
   buildModelGatewayConfig,
@@ -39,7 +40,9 @@ export const kubectlBase = (
   options.network ?? 'k3d-malm',
   '--volume',
   `${options.kubeconfig ?? serverKubeconfigPath()}:/kubeconfig:ro`,
-  kubectlImage,
+  '--entrypoint',
+  kubectlEntrypoint,
+  k3sImage,
   '--kubeconfig',
   '/kubeconfig',
   '--context',

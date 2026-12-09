@@ -207,14 +207,19 @@ Malm is maintained by Malm Wealth Oy. Contributions are accepted under the Apach
 
 ## Releasing the CLI
 
-Only the release owner publishes, and only through `.github/workflows/release.yml`.
+Only the release owner publishes. Release Please's tag makes `release-please.yml` start
+the one `Release CLI` run (`.github/workflows/release.yml`, dispatched from `main`); it
+builds and pushes the images, writes the image manifest, then publishes to npm.
 
 1. On the Release Please PR's branch, run **Release dry run** by hand and wait for green.
    (Release Please PRs don't trigger it automatically.)
-2. Merge the release PR, then tag its commit on `main` as `vX.Y.Z` and push the tag.
-3. Run **Release CLI** from `main` with the tag and the full commit SHA.
-4. Approve the `publish` job when it asks.
-5. Check `npm view @malmhq/malm@X.Y.Z` and the GitHub release assets.
+2. Merge the release PR. Release Please creates the `vX.Y.Z` tag and a draft release,
+   and starts the run.
+3. Approve the `publish` job when it asks. It never starts, and the run shows no npm
+   step, until you approve; cancelling the run while it waits stops the release there.
+4. Check `npm view @malmhq/malm@X.Y.Z` and the GitHub release assets.
+
+The image build fails the run when a runtime image layer is uncompressed.
 
 If a release fails before `publish`, don't reuse or move the tag: fix `main` and release
 the next patch version. If only `publish` fails, re-run that job within a day.

@@ -16,6 +16,7 @@ on:
       - apps/evals/**
       - infra/kubernetes/preparation/Dockerfile*
       - infra/kubernetes/preparation/smoke-test-builder.sh
+      - infra/kubernetes/trials/runtime/**
       - packages/**
       - package.json
       - pnpm-lock.yaml
@@ -37,6 +38,7 @@ on:
       - apps/evals/**
       - infra/kubernetes/preparation/Dockerfile*
       - infra/kubernetes/preparation/smoke-test-builder.sh
+      - infra/kubernetes/trials/runtime/**
       - packages/**
       - package.json
       - pnpm-lock.yaml

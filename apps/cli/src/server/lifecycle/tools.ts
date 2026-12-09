@@ -1,6 +1,6 @@
 import { parseJson } from '@malm/contracts';
 import { redactToolOutput, required, serverError } from '../failures.ts';
-import { k3dImage, helmImage, kubectlImage } from '../images.ts';
+import { k3dImage, helmImage, k3sImage, kubectlEntrypoint } from '../images.ts';
 import type { runProcess } from '../process.ts';
 import { controllerDeploymentSchema, helmReleaseListSchema } from '../server.schema.ts';
 import {
@@ -29,7 +29,7 @@ export const k3d = (
     ...options.args,
   ]);
 
-/** The pinned kubectl image with an explicit kubeconfig and context. */
+/** The k3s image's kubectl with an explicit kubeconfig and context. */
 export const kubectlContainer = (
   namespace: string = serverNamespace,
   options: { init?: boolean; name?: string; stdin?: boolean; target?: ToolTarget } = {},
@@ -46,7 +46,9 @@ export const kubectlContainer = (
     network,
     '--volume',
     `${target.kubeconfig}:${kubeconfigMount}:ro`,
-    kubectlImage,
+    '--entrypoint',
+    kubectlEntrypoint,
+    k3sImage,
     '--kubeconfig',
     kubeconfigMount,
     '--context',

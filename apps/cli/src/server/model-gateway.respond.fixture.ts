@@ -1,5 +1,5 @@
 import { modelGatewayTlsSecretName } from './lifecycle.ts';
-import { helmImage, kubectlImage, pushToolImage } from './images.ts';
+import { helmImage, kubectlEntrypoint, pushToolImage } from './images.ts';
 import {
   buildModelGatewayConfig,
   modelConfigSecretName,
@@ -141,7 +141,7 @@ const kubectlReply = (options: GatewayOptions): Responder => {
     endpointsReply,
     createFailureReply(options),
   ]);
-  return (argv, calls) => (argv.includes(kubectlImage) ? match(argv, calls) : undefined);
+  return (argv, calls) => (argv.includes(kubectlEntrypoint) ? match(argv, calls) : undefined);
 };
 
 /**

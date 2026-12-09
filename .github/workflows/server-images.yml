@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/server-images.yml
       - .github/scripts/build-server-images.sh
+      - .github/scripts/layer-compression-guard.sh
       - apps/api/Dockerfile
       - apps/api/controller.Dockerfile
       - apps/api/scripts/**
@@ -65,12 +66,32 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Use the containerd image store
+        # The runner's classic image store saves layers uncompressed
+        # (`tar`, not `tar+gzip`), which is what 0.2.0 shipped (#122). The
+        # containerd store saves them gzipped; the build script checks it.
+        run: |
+          echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info --format '{{ .DriverStatus }}'
       - name: Build the images
         run: >-
           .github/scripts/build-server-images.sh
           --version "$(node -p "require('./apps/cli/package.json').version")"
           --output "$RUNNER_TEMP/${{ matrix.arch }}.json"
           --subjects "$RUNNER_TEMP/subjects.txt"
+      - name: Report the compressed download size
+        run: |
+          {
+            echo "### Compressed download size, linux/${{ matrix.arch }} (layers counted once)"
+            echo
+            echo '| Image | MB |'
+            echo '| --- | ---: |'
+            awk -F'\t' '{ s[$1] += $3 } END { for (k in s) printf "| %s | %.1f |\n", k, s[k] / 1e6 }' "$RUNNER_TEMP/subjects.txt.layers" | sort
+            awk -F'\t' '!seen[$2]++ { s += $3 } END { printf "| **all images, layers once** | **%.1f** |\n", s / 1e6 }' "$RUNNER_TEMP/subjects.txt.layers"
+            grep '^malm-runtime:' "$RUNNER_TEMP/subjects.txt.layers" |
+              awk -F'\t' '!seen[$2]++ { s += $3 } END { printf "| runtime images, layers once | %.1f |\n", s / 1e6 }'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: server-images-${{ matrix.arch }}
@@ -104,6 +125,14 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Use the containerd image store
+        # The runner's classic image store saves layers uncompressed
+        # (`tar`, not `tar+gzip`), which is what 0.2.0 shipped (#122). The
+        # containerd store saves them gzipped; the build script checks it.
+        run: |
+          echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info --format '{{ .DriverStatus }}'
       - name: Log in to ghcr.io
         env:
           GITHUB_TOKEN: ${{ github.token }}

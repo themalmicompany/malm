@@ -51,6 +51,7 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/malm-server-images.XXXXXX")
 trap 'docker rm --force malm-ci-registry >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
 mkdir -- "$work/images" "$work/push"
 : > "$subjects"
+: > "$subjects.layers"
 
 # --- A CI-local registry that, like the local server's, demands a client certificate.
 pki=$work/push
@@ -95,21 +96,28 @@ skopeo() {
     "$skopeo_image" "$@"
 }
 source "$root/.github/scripts/image-tag-guard.sh"
+source "$root/.github/scripts/layer-compression-guard.sh"
 # copy_out REPOSITORY TAG SOURCE [skopeo flags...]: prints the copied manifest digest.
 copy_out() {
-  local repository=$1 tag=$2 source=$3 destination
+  local repository=$1 tag=$2 source=$3 destination compress=()
   shift 3
   if [ "$push" = 1 ]; then
     refuse_existing_tag "$repository" "$tag"
     destination=docker://$owner/$repository:$tag
   else
+    # A registry push gzips uncompressed layers; dir: needs the flag to do the same,
+    # so the size report below matches what a push stores.
     destination=dir:/images/out
+    compress=(--dest-compress)
   fi
   rm -rf -- "$work/images/out" "$work/images/digest"
-  skopeo copy --quiet "${skopeo_auth[@]}" --digestfile /images/digest "$@" "$source" "$destination"
+  skopeo copy --quiet "${compress[@]}" "${skopeo_auth[@]}" --digestfile /images/digest "$@" "$source" "$destination"
   local copied
   copied=$(cat "$work/images/digest")
   [[ $copied =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "error: no digest for $repository." >&2; exit 1; }
+  # Without --push, record each layer's compressed size for the workflow's size report.
+  [ "$push" = 1 ] || jq -r --arg name "$repository:$tag" '.layers[] | [$name, .digest, .size] | @tsv' \
+    "$work/images/out/manifest.json" >> "$subjects.layers"
   rm -rf -- "$work/images/out" "$work/images/digest"
   printf '%s  %s/%s\n' "${copied#sha256:}" "$owner" "$repository" >> "$subjects"
   printf '%s\n' "$copied"
@@ -138,6 +146,11 @@ docker run --rm --network host --platform "$platform" --entrypoint python3 \
   --volume "$bundle:/runtime-bundle:ro" --volume "$pki:/etc/malm-push:ro" \
   "$(cat "$bundle/runtime-tool.iid")" \
   infra/images/publish-local-runtime-images.py /runtime-bundle https://localhost:5000 "$catalog_sha"
+# Fail before anything is pushed if a runtime layer is uncompressed.
+while read -r image_id; do
+  require_compressed_layers "docker://localhost:5000/malm/runtime/${image_id#sha256:}@$image_id" \
+    --cert-dir /etc/malm-push --tls-verify=true
+done < <(jq -r '.images[].image_id' "$catalog")
 runtime_images='[]'
 while IFS=$'\t' read -r kind image_id; do
   hex=${image_id#sha256:}
@@ -153,14 +166,13 @@ done < <(jq -r '.images[] | [(if .kind == "agent" then "agent" else "reviewer" e
 # --- Controller (catalog sealed), compute and preparation builder.
 artifacts=$work/artifacts
 mkdir "$artifacts"
-bash apps/api/scripts/build-controller-image.sh --image malm/controller:ci --platform "$platform" \
+bash apps/api/scripts/build-controller-image.sh --image malm/controller:ci \
+  --compute-image malm/eval/compute:ci --platform "$platform" \
   --runtime-images "$catalog" --artifact-dir "$artifacts"
 cmp "$artifacts/.local/eval-artifact/dist/eval-runtime/preparation/runtime/runtime-images.json" "$catalog"
 eval_artifact=$artifacts/.local/eval-artifact
 runtime_sha=$(tr -d '[:space:]' < "$eval_artifact/build-manifest.sha256")
 [[ $runtime_sha =~ ^[a-f0-9]{64}$ ]]
-docker build --platform "$platform" --build-arg "MALM_EVAL_RELEASE_SHA256=$runtime_sha" \
-  --file infra/kubernetes/trials/runtime/Dockerfile --tag malm/eval/compute:ci "$eval_artifact"
 # stdout is only the content tag.
 builder_image=$(bash infra/kubernetes/preparation/build-preparation-builder.sh \
   --artifact-dir "$artifacts" --platform "$platform" --image malm/preparation-builder:ci \

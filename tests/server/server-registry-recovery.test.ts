@@ -14,7 +14,7 @@ import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import {
   helmImage,
   k3dImage,
-  kubectlImage,
+  kubectlEntrypoint,
   pushToolImage,
 } from '../../apps/cli/src/server/images.ts';
 import { serverStatePath } from '../../apps/cli/src/server/state.ts';
@@ -404,7 +404,7 @@ describe('connection keys Secret', () => {
   const secretCreateCall = (calls: string[][]) =>
     calls.findIndex(
       (argv) =>
-        argv.includes(kubectlImage) &&
+        argv.includes(kubectlEntrypoint) &&
         argv.includes('create') &&
         argv.includes('-f') &&
         argv.includes('-i'),
@@ -459,7 +459,7 @@ describe('connection keys Secret', () => {
     await seedKubeconfig();
     const broken = Buffer.from('{"active":"k1"}').toString('base64');
     const { calls, run } = runner((argv) =>
-      argv.includes(kubectlImage) && argv.includes('get') && argv.includes('secret')
+      argv.includes(kubectlEntrypoint) && argv.includes('get') && argv.includes('secret')
         ? { stdout: `${JSON.stringify({ data: { 'connection-keys.json': broken } })}\n` }
         : runningServer(argv),
     );
@@ -482,7 +482,7 @@ describe('connection keys Secret', () => {
     await seedState();
     await seedKubeconfig();
     const { calls, run } = runner((argv) =>
-      argv.includes(kubectlImage) && argv.includes('get') && argv.includes('secret')
+      argv.includes(kubectlEntrypoint) && argv.includes('get') && argv.includes('secret')
         ? { stdout: '{"data":{"other":"Zml4dHVyZQ=="}}\n' }
         : runningServer(argv),
     );

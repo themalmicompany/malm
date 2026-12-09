@@ -245,7 +245,7 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | image | postgres | 18.7-bookworm | PostgreSQL |
 | image | python | 3.12.16-slim-bookworm | PSF-2.0 |
 | image | rancher/k3s | v1.33.4-k3s1 | Apache-2.0 |
-| image | redis | 8.12.0-trixie | AGPL-3.0-only OR SSPL-1.0 OR LicenseRef-RSALv2 |
+| image | redis | 8.12.0-alpine | AGPL-3.0-only OR SSPL-1.0 OR LicenseRef-RSALv2 |
 | pnpm workspace | @aws-sdk/checksums | 3.1002.7 | Apache-2.0 |
 | pnpm workspace | @aws-sdk/client-s3 | 3.1181.0 | Apache-2.0 |
 | pnpm workspace | @aws-sdk/core | 3.981.2 | Apache-2.0 |

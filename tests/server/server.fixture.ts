@@ -10,7 +10,7 @@ import {
   controllerImageRepository,
   helmImage,
   k3dImage,
-  kubectlImage,
+  kubectlEntrypoint,
   preparationBuilderRepository,
   pushToolImage,
 } from '../../apps/cli/src/server/images.ts';
@@ -209,7 +209,7 @@ const defaultRules: Rule[] = [
   (argv) =>
     argv.includes(k3dImage) && argv.includes('kubeconfig') ? { stdout: kubeconfig } : undefined,
   (argv) => (argv.includes(pushToolImage) ? pushReply(argv) : undefined),
-  (argv) => (argv.includes(kubectlImage) ? kubectlReply(argv) : undefined),
+  (argv) => (argv.includes(kubectlEntrypoint) ? kubectlReply(argv) : undefined),
 ];
 
 export const defaultRespond = (argv: string[], calls: string[][] = []): Reply => {
@@ -238,7 +238,7 @@ const dockerInspectReply = (argv: string[]): Reply => {
 };
 
 export const kubectlGets = (argv: string[], noun: string) =>
-  argv.includes(kubectlImage) && argv.includes('get') && argv.includes(noun);
+  argv.includes(kubectlEntrypoint) && argv.includes('get') && argv.includes(noun);
 
 /** A started local server: both containers exist and the server carries our label. */
 export const runningServer = (argv: string[]): Reply => {
@@ -320,28 +320,17 @@ export const seedKubeconfig = async () => {
   await writeFile(serverKubeconfigPath(), kubeconfig, { mode: 0o600 });
 };
 
-/** The controller image script the CLI runs from the checkout. */
+/** The controller image script the CLI runs from the checkout; it builds the compute image too. */
 export const controllerBuildCommand = (directory: string) => [
   'bash',
   join(source, 'apps/api/scripts/build-controller-image.sh'),
   '--image',
   controllerBuildImage,
+  '--compute-image',
+  computeBuildImage,
   '--no-runtime-images',
   '--artifact-dir',
   directory,
-];
-
-/** The compute image, built from the artifact the controller script writes. */
-export const computeBuildCommand = (directory: string) => [
-  'docker',
-  'build',
-  '--build-arg',
-  `MALM_EVAL_RELEASE_SHA256=${runtimeSha256}`,
-  '--file',
-  join(source, 'infra/kubernetes/trials/runtime/Dockerfile'),
-  '--tag',
-  computeBuildImage,
-  join(directory, '.local/eval-artifact'),
 ];
 
 export const helmCommand = (port = 3100) => [

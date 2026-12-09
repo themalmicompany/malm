@@ -9,53 +9,36 @@
 # The controller runs as uid 0 and child processes use the unprivileged
 # malm-runtime user. No credentials, kubeconfigs, .env files or registry
 # authentication belong in this image; the smoke test checks for them.
-FROM mirror.gcr.io/library/node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS node
-FROM mirror.gcr.io/library/python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+# The controller runs on the compute image: both carry the same evaluation
+# runtime (/opt/malm/eval, Node, the Harbor Python environment, tini), so this
+# file adds only the controller bundle, its user, flock and kubectl.
+ARG COMPUTE_IMAGE
+FROM mirror.gcr.io/library/node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS controller-deps
+WORKDIR /opt/malm/controller
+COPY .local/controller-artifact/package.json .local/controller-artifact/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+    && chmod -R a+rX,go-w node_modules
 
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+FROM ${COMPUTE_IMAGE}
+USER 0
+ENV HOME=/tmp
 
-ENV MALM_HOME=/opt/malm \
-    HOME=/tmp \
-    PYTHONDONTWRITEBYTECODE=1
-
-# tini is pinned as in the compute runtime image and util-linux supplies the
-# exclusive flock the controller refuses to start without. curl only downloads
-# kubectl below and is removed before the image is sealed.
+# util-linux supplies the exclusive flock the controller refuses to start
+# without. curl only downloads kubectl below and is removed before the image
+# is sealed.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tini=0.19.0-1+b3 util-linux curl \
+    && apt-get install -y --no-install-recommends util-linux curl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 2000 malm-runtime \
     && useradd --uid 2000 --gid 2000 --no-create-home --home-dir /nonexistent \
         --shell /usr/sbin/nologin malm-runtime
 
-# Evaluation runtime: the controller verifies this inventory is root-owned and
-# has no write bit at all (see verifyControllerRuntime in
-# apps/api/src/evals/executions/controller/release.ts).
-WORKDIR /opt/malm/eval
-COPY .local/eval-artifact/package.json .local/eval-artifact/package-lock.json ./
-RUN node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci \
-        --omit=dev --ignore-scripts --no-audit --no-fund \
-    && rm -rf /tmp/.npm
-COPY .local/eval-artifact/dist ./dist/
-# The sealed manifest lists the static run helper's Go sources, so they ship
-# beside the runtime exactly as the compute image keeps them.
-COPY .local/eval-artifact/helper ./helper/
-COPY .local/eval-artifact/build-manifest.json .local/eval-artifact/build-manifest.sha256 ./
-RUN printf '%s  build-manifest.json\n' "$(cat build-manifest.sha256)" | sha256sum -c -
-
 # Controller bundle and its production dependencies.
 WORKDIR /opt/malm/controller
-COPY .local/controller-artifact/package.json .local/controller-artifact/package-lock.json ./
-RUN node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci \
-        --omit=dev --ignore-scripts --no-audit --no-fund \
-    && rm -rf /tmp/.npm /usr/local/lib/node_modules/npm
-COPY .local/controller-artifact/dist ./dist/
-
-RUN python -m venv /opt/malm/runtime/harbor-0.22.0/.venv \
-    && /opt/malm/runtime/harbor-0.22.0/.venv/bin/pip install --no-cache-dir \
-        harbor==0.22.0 kubernetes==37.0.1
+COPY --from=controller-deps /opt/malm/controller/node_modules ./node_modules/
+COPY --chmod=a+rX,go-w .local/controller-artifact/package.json .local/controller-artifact/package-lock.json ./
+COPY --chmod=a+rX,go-w .local/controller-artifact/dist ./dist/
 
 # kubectl 1.36 is within one minor version of the production k3s server
 # (v1.37.3) and the k3d default (v1.35.x), as the Kubernetes skew policy allows.
@@ -75,10 +58,6 @@ RUN set -eux; \
     rm -f /tmp/kubectl; \
     apt-get purge -y --auto-remove curl; \
     rm -rf /var/lib/apt/lists/*
-
-RUN chown -R 0:0 /opt/malm \
-    && chmod -R a+rX,go-w /opt/malm \
-    && chmod -R a+rX,a-w /opt/malm/eval
 
 ENV CONTROLLER_PYTHON=/opt/malm/runtime/harbor-0.22.0/.venv/bin/python \
     CONTROLLER_KUBECTL=/usr/local/bin/kubectl \
