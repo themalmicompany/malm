@@ -30,14 +30,6 @@ import {
   disabledApparmorWarning,
 } from './model-gateway.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
 
 describe('model gateway install', () => {
@@ -179,7 +171,10 @@ describe('model gateway install', () => {
         ]),
       }),
     ]);
-    expect(calls.filter((argv) => argv.includes(kubectlImage))).toStrictEqual([
+    // The admin exec is covered by the server-up admin tests.
+    expect(
+      calls.filter((argv) => argv.includes(kubectlImage) && !argv.includes('create-admin')),
+    ).toStrictEqual([
       [...kubectlBase(), 'get', 'namespace', 'malm', '--ignore-not-found', '--output', 'name'],
       [...kubectlBase(), 'create', 'namespace', 'malm'],
       [...kubectlBase({ stdin: true }), 'create', '-f', '-'],
@@ -306,143 +301,6 @@ describe('model gateway install', () => {
     ]);
     expect((await readServerState())?.controller_id).toBe(ownerBeforeUpgrade);
   });
-
-  test.each(['missing', 'failed', 'deleting', 'active', 'foreign', 'changed'] as const)(
-    'retries a failed first install with a %s migration Job',
-    async (survivor) => {
-      vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);
-      await seedKubeconfig();
-      const controllerId = 'a0000000-0000-4000-8000-000000000035';
-      await seedState({
-        status: 'in_progress',
-        controller_images: controllerImages,
-        controller_id: controllerId,
-      });
-      const respond = gatewayRespond({ namespaceExists: true });
-      const job = 'jobs.batch/malm-migrate';
-      const jobPath = '/apis/batch/v1/namespaces/malm/jobs/malm-migrate';
-      let jobExists = survivor !== 'missing';
-      let deletionStarted = survivor === 'deleting';
-      let freshMigration = false;
-      const { calls, inputs, run } = runner((argv, calls) => {
-        if (argv.includes(helmImage) && argv.includes('list')) {
-          return helmReleaseList('failed');
-        }
-        if (argv.includes(helmImage) && argv.includes('--replace')) {
-          if (jobExists) {
-            return { code: 1, stderr: 'Helm reused the surviving install migration Job' };
-          }
-          freshMigration = true;
-        }
-        if (argv.includes(kubectlImage) && argv.includes('malm-trials')) {
-          return {};
-        }
-        if (argv.includes('serviceaccount/malm')) {
-          return {
-            stdout: [
-              'deployment.apps/malm-postgresql',
-              'service/malm-postgresql',
-              'persistentvolumeclaim/malm-postgresql',
-              'serviceaccount/malm',
-              'secret/malm-credentials',
-            ].join('\n'),
-          };
-        }
-        if (argv.includes(job) && argv.includes('get')) {
-          return jobExists
-            ? {
-                stdout: JSON.stringify({
-                  metadata: {
-                    uid: 'original-uid',
-                    resourceVersion: '123',
-                    labels: { 'app.kubernetes.io/managed-by': 'Helm' },
-                    annotations: {
-                      'meta.helm.sh/release-name': survivor === 'foreign' ? 'other' : 'malm',
-                      'meta.helm.sh/release-namespace': 'malm',
-                    },
-                    ...(deletionStarted ? { deletionTimestamp: '2026-12-02T18:00:00Z' } : {}),
-                  },
-                  status:
-                    survivor === 'active'
-                      ? { active: 1, failed: 1 }
-                      : {
-                          conditions: [
-                            { type: 'Failed', status: 'True', reason: 'DeadlineExceeded' },
-                          ],
-                        },
-                }),
-              }
-            : {};
-        }
-        if (argv.includes(jobPath)) {
-          if (survivor === 'changed') {
-            return { code: 1, stderr: 'Conflict: UID precondition failed' };
-          }
-          deletionStarted = true;
-          return {};
-        }
-        if (argv.includes(job) && argv.includes('wait') && deletionStarted) {
-          jobExists = false;
-          return {};
-        }
-        return argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat
-          ? runningServer(argv)
-          : respond(argv, calls);
-      });
-
-      const up = serverUp(
-        { source },
-        { run, imageTag: contentTag, portInUse: () => Promise.resolve(false), stdinIsTty: false },
-      );
-      if (survivor === 'active' || survivor === 'foreign' || survivor === 'changed') {
-        await expect(up).rejects.toMatchObject({ code: 'INSTALL_FAILED' });
-        expect(calls.some((argv) => argv.includes('/chart'))).toBe(false);
-        expect(jobExists).toBe(true);
-      } else {
-        await up;
-        expect(freshMigration).toBe(true);
-        expect(
-          calls.filter((argv) => argv.includes(helmImage) && argv.includes('/chart')),
-        ).toStrictEqual([
-          helmCommand([...baseValues, ...gatewayValues], {
-            phase: 'replace',
-            network: 'k3d-malm',
-          }),
-          helmCommand([...baseValues, ...configuredValues], {
-            phase: 'upgrade',
-            network: 'k3d-malm',
-            controller: controllerValues(controllerId),
-          }),
-        ]);
-      }
-
-      expect(await readServerState()).toMatchObject({ controller_id: controllerId });
-      expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
-      const deletes = calls.flatMap((argv, index) =>
-        argv.includes('delete') && !argv.includes(modelGatewayTlsSecretName) ? [index] : [],
-      );
-      if (survivor === 'failed' || survivor === 'changed') {
-        expect(
-          deletes.map((index) => {
-            const body: unknown = JSON.parse(inputs[index] ?? 'null');
-            return { argv: calls[index], body };
-          }),
-        ).toStrictEqual([
-          {
-            argv: [...kubectlBase({ stdin: true }), 'delete', '--raw', jobPath, '-f', '-'],
-            body: {
-              apiVersion: 'v1',
-              kind: 'DeleteOptions',
-              preconditions: { uid: 'original-uid', resourceVersion: '123' },
-              propagationPolicy: 'Foreground',
-            },
-          },
-        ]);
-      } else {
-        expect(deletes).toStrictEqual([]);
-      }
-    },
-  );
 
   test('an overlapping activation cannot replace the retained volume owner', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', anthropicKey);

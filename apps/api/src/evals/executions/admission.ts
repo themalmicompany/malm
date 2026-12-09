@@ -207,11 +207,21 @@ export const modelAccessBlockers = (
     return [];
   }
   if (models.length === 0) {
+    const providers = [
+      ...new Set(
+        config.agents.flatMap((agent) => {
+          try {
+            return [modelRouteForAgent(agent).provider];
+          } catch {
+            return []; // requireSupportedProfile reports an unsupported agent
+          }
+        }),
+      ),
+    ];
     return [
       {
-        code: 'MODEL_ACCESS_UNAVAILABLE',
-        message:
-          'This server has no trial controller or model gateway, so it cannot run trials. Run malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set, and check its warnings for anything else that keeps the controller off.',
+        code: 'AI_PROVIDER_MISSING',
+        message: `No AI provider credential is set${providers.length ? ` for ${providers.join(', ')}` : ''}, so this server cannot run trials. Run malm ai-providers to add an API key or a Claude plan.`,
       },
     ];
   }

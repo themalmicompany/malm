@@ -5,63 +5,25 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { k3dApiPort, registryPort, serverUp } from './lifecycle.ts';
 import { registryPkiPaths } from './pki.ts';
 import { k3dImage, k3sImage, preparationBuilderRepository, pushToolImage } from './images.ts';
-import { nodeImageListing, registryCreateBinds } from './registry.fixture.ts';
+import {
+  controllerArtifactDir,
+  engineReply,
+  firstReply,
+  fixtureAdminApiKey,
+  localApi,
+  registryCreateBinds,
+  serverRunner,
+} from './registry.fixture.ts';
 
-const boundary = vi.hoisted(() => ({ remove: vi.fn() }));
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
-const memory = 8 * 1024 ** 3;
-const registryId = 'c'.repeat(64);
-const imageId = `sha256:${'a'.repeat(64)}`;
 const pushDigest = `sha256:${'d'.repeat(64)}`;
 const builderContentImage = `${preparationBuilderRepository}:sha-${'1'.repeat(12)}`;
 const runtimeSha256 = 'f'.repeat(64);
-const k3dKubeconfig = [
-  'apiVersion: v1',
-  'clusters:',
-  '- cluster:',
-  '    server: https://0.0.0.0:6445',
-  '  name: k3d-malm',
-  'contexts:',
-  '- context:',
-  '    cluster: k3d-malm',
-  '    user: admin@k3d-malm',
-  '  name: k3d-malm',
-  'current-context: k3d-malm',
-  'kind: Config',
-  'users:',
-  '- name: admin@k3d-malm',
-  '  user: {}',
-  '',
-].join('\n');
 
-const response = (value: { code?: number; stdout?: string; stderr?: string }) => ({
-  code: value.code ?? 0,
-  stdout: value.stdout ?? '',
-  stderr: value.stderr ?? '',
-});
-
-const runner = (
-  respond: (
-    argv: string[],
-    calls: string[][],
-  ) => { code?: number; stdout?: string; stderr?: string } = () => ({}),
-) => {
-  const calls: string[][] = [];
+const runner = (respond: Parameters<typeof serverRunner>[0]) => {
+  const tools = serverRunner(respond);
   const run = async (argv: string[]) => {
-    calls.push(argv);
-    const result = response(respond(argv, calls));
-    // Only the controller build writes the artifact; the builder build reads it.
-    const artifactIndex = argv.indexOf('--artifact-dir');
-    const artifactDir =
-      argv[0] === 'bash' && argv[1]?.endsWith('/build-controller-image.sh') && artifactIndex !== -1
-        ? argv[artifactIndex + 1]
-        : undefined;
+    const result = await tools.run(argv);
+    const artifactDir = controllerArtifactDir(argv);
     if (artifactDir && result.code === 0) {
       await cp(join(source, '.local/eval-artifact'), join(artifactDir, '.local/eval-artifact'), {
         recursive: true,
@@ -69,37 +31,18 @@ const runner = (
     }
     return result;
   };
-  return { calls, run };
+  return { calls: tools.calls, run };
 };
 
-const defaultRespond = (argv: string[], calls: string[][]) => {
-  const command = argv.join(' ');
-  if (command === 'docker info --format {{.MemTotal}}') {
-    return { stdout: `${String(memory)}\n` };
-  }
-  if (argv[0] === 'bash' && argv[1]?.endsWith('/build-preparation-builder.sh')) {
-    return { stdout: `${builderContentImage}\n` };
-  }
-  if (argv[0] === 'docker' && argv[1] === 'image' && argv[2] === 'inspect') {
-    return { stdout: `${imageId}\n` };
-  }
-  if (argv[0] === 'docker' && argv[1] === 'inspect') {
-    return argv[3] === '{"id":{{json .Id}},"binds":{{json .HostConfig.Binds}}}'
-      ? { stdout: JSON.stringify({ id: registryId, binds: registryCreateBinds(calls) }) }
-      : { code: 1, stderr: `Error response from daemon: No such container: ${argv.at(-1) ?? ''}` };
-  }
-  const listing = nodeImageListing(argv);
-  if (listing !== undefined) {
-    return { stdout: listing };
-  }
-  if (argv.includes(k3dImage) && argv.includes('kubeconfig')) {
-    return { stdout: k3dKubeconfig };
-  }
-  if (argv.includes(pushToolImage)) {
-    return { stdout: `${pushDigest}\n` };
-  }
-  return {};
-};
+const builderReply = (argv: string[]) =>
+  argv[0] === 'bash' && argv[1]?.endsWith('/build-preparation-builder.sh')
+    ? { stdout: `${builderContentImage}\n` }
+    : undefined;
+
+const pushToolReply = (argv: string[]) =>
+  argv.includes(pushToolImage) ? { stdout: `${pushDigest}\n` } : undefined;
+
+const defaultRespond = firstReply([engineReply(), builderReply, pushToolReply]);
 
 const k3dBase = (socket = '/var/run/docker.sock') => [
   'docker',
@@ -128,8 +71,6 @@ const createSource = async (root: string): Promise<string> => {
 };
 
 beforeEach(async () => {
-  boundary.remove.mockReset();
-  boundary.remove.mockResolvedValue(false);
   home = await mkdtemp(join(tmpdir(), 'malm-runtime-home-'));
   source = await createSource(home);
   vi.stubEnv('MALM_HOME', join(home, 'state'));
@@ -147,10 +88,11 @@ afterEach(() => {
 
 describe('runtime selection', () => {
   test('Docker defaults to k3d on macOS and Linux', async () => {
+    const { port } = await localApi(fixtureAdminApiKey);
     for (const platform of ['darwin', 'linux'] as const) {
       const { calls, run } = runner(defaultRespond);
       const result = await serverUp(
-        { source },
+        { source, port },
         {
           run,
           platform: { platform },

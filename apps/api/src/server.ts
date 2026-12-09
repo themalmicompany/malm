@@ -119,10 +119,16 @@ const storageRoutes = (
     options.browserReport,
     options.reviewModels,
   );
-  executionRoutes(publicApi, withTenant, storage.store, storage.bucket, traceparent, {
-    localPlanSecrets: options.localPlanSecrets === true,
-    ...(options.executionModels ? { executionModels: options.executionModels } : {}),
-    ...(options.reviewModels ? { reviewModels: options.reviewModels } : {}),
+  executionRoutes(publicApi, {
+    withTenant,
+    store: storage.store,
+    bucket: storage.bucket,
+    traceparent,
+    options: {
+      localPlanSecrets: options.localPlanSecrets === true,
+      ...(options.executionModels ? { executionModels: options.executionModels } : {}),
+      ...(options.reviewModels ? { reviewModels: options.reviewModels } : {}),
+    },
   });
   savedActionRoutes(publicApi, withTenant, storage.store, storage.bucket, traceparent);
 };

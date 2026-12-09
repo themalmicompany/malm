@@ -5,10 +5,16 @@
  */
 export const cliErrorCodes = {
   ACTIVE_EXECUTIONS_QUERY_FAILED:
-    'The local server could not list its running executions before changing the controller release.',
+    'The local server could not list its running executions before changing the controller or AI providers.',
   ADMIN_CREATE_FAILED: 'Creating the first local server admin failed.',
   ADMIN_ENTRY_MISSING: 'The local server API image does not contain the built-in admin command.',
-  ADMIN_RESPONSE_INVALID: 'The local server admin command did not print a set-password link.',
+  ADMIN_RESPONSE_INVALID: 'The local server admin command did not report the created admin.',
+  AI_PROVIDER_ACTIVE_EXECUTIONS: 'Executions are active, so the AI providers were not changed.',
+  AI_PROVIDER_CANCELLED: 'The AI provider change was cancelled and nothing was changed.',
+  AI_PROVIDER_CONFIRMATION_REQUIRED: 'Removing an AI provider key needs confirmation.',
+  AI_PROVIDER_CONTROLLER_MISSING: 'The local server has no model gateway for AI provider keys.',
+  AI_PROVIDER_MISSING: 'No AI provider credential is set for the models this evaluation needs.',
+  AI_PROVIDER_REMOTE_UNSUPPORTED: 'AI providers can be managed only on the local server.',
   ANALYSIS_AUTHORIZATION_REQUIRED:
     'Preview the analysis with --dry-run before authorizing it with --yes.',
   ANALYSIS_REJECTED: 'The API rejected the analysis request.',
@@ -177,6 +183,9 @@ export const cliErrorCodes = {
   NAMESPACE_CREATE_FAILED: 'The local server malm namespace could not be created.',
   NAMESPACE_QUERY_FAILED: 'kubectl could not check the local server malm namespace.',
   NETWORK_DELETE_FAILED: 'The local server k3d Docker network could not be deleted.',
+  NODES_STATUS_FAILED: 'kubectl could not list the local server nodes.',
+  NODES_STATUS_INVALID: 'kubectl returned local server node data the CLI cannot read.',
+  NOT_SIGNED_IN: 'No saved sign-in exists for this server and profile.',
   OAUTH_IDENTITY_INVALID: 'The API did not verify a signed-in user.',
   OPTIONS_INVALID: 'The account options are invalid.',
   ORGANIZATION_MISMATCH: 'The selected credential belongs to a different organization.',
@@ -214,8 +223,6 @@ export const cliErrorCodes = {
   RERUN_SELECTION_INVALID: 'The selected rerun trials are not valid for the verified checkpoint.',
   RERUN_UNAVAILABLE: 'Could not validate the saved rerun selection or receipt.',
   RERUN_UNCERTAIN: 'The API may have accepted the rerun; do not create a replacement request.',
-  RESET_ADMIN_REQUIRED:
-    'Reset needs the first admin identity, and the local server record has none.',
   RESET_CANCELLED: 'Local server reset was cancelled and nothing was changed.',
   RESET_CONFIRMATION_REQUIRED:
     'Resetting the local server deletes its data and needs confirmation.',

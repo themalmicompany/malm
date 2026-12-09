@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { serverLogs, serverStatus } from '../../apps/cli/src/server/operations.ts';
 import { serverStatusSchema } from '../../apps/cli/src/server/server.schema.ts';
 import { helmImage, kubectlImage } from '../../apps/cli/src/server/images.ts';
@@ -16,17 +16,6 @@ import {
   logsKubectlBase,
   helmBase,
 } from './server.fixture.ts';
-
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
 
 useServerEnvironment();
 
@@ -65,8 +54,9 @@ describe('server status', () => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: releaseList };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
-        return { stdout: pods };
+      const kind = argv.includes(kubectlImage) && argv.includes('get') ? argv.at(-3) : undefined;
+      if (kind === 'pods' || kind === 'nodes') {
+        return { stdout: kind === 'pods' ? pods : JSON.stringify({ items: [] }) };
       }
       return runningServer(argv);
     };
@@ -89,6 +79,7 @@ describe('server status', () => {
       inspectContainer('k3d-malm-server-0', '{{index .Config.Labels "malm.io/owner"}}'),
       [...helmBase(), 'list', '--namespace', 'malm', '--output', 'json', '--all'],
       [...kubectlBase(), 'get', 'pods', '--output', 'json'],
+      [...kubectlBase(), 'get', 'nodes', '--output', 'json'],
     ]);
     expect(serverStatusSchema.parse(result)).toStrictEqual(result);
     expect(result).toStrictEqual({
@@ -217,8 +208,8 @@ describe('server status', () => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: pending };
       }
-      if (argv.includes(kubectlImage) && argv.includes('get') && argv.includes('pods')) {
-        return { stdout: podJson([]) };
+      if (argv.includes(kubectlImage) && argv.includes('get')) {
+        return { stdout: argv.includes('nodes') ? JSON.stringify({ items: [] }) : podJson([]) };
       }
       return runningServer(argv);
     });

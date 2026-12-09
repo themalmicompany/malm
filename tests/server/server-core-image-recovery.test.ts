@@ -1,6 +1,7 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { k3dImage } from '../../apps/cli/src/server/images.ts';
+import { fixtureAdminApiKey, localApi } from '../../apps/cli/src/server/registry.fixture.ts';
 import {
   defaultRespond,
   runner,
@@ -9,20 +10,14 @@ import {
   useServerEnvironment,
 } from './server.fixture.ts';
 
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: vi.fn(),
-  listCredentialProfiles: vi.fn(() => Promise.resolve([])),
-}));
-
 useServerEnvironment();
 
 describe('server up core image recovery', () => {
   test('up re-imports a core image that eviction or image GC removed from every node', async () => {
+    const { port } = await localApi(fixtureAdminApiKey);
     const dependencies = { portInUse: () => Promise.resolve(false), importRetryDelayMs: 0 };
     const first = runner(defaultRespond);
-    await serverUp({ source }, { ...dependencies, run: first.run });
+    await serverUp({ source, port }, { ...dependencies, run: first.run });
     let imports = 0;
     const rerun = runner((argv) => {
       if (argv.includes(k3dImage) && argv.includes('import')) {
@@ -34,7 +29,7 @@ describe('server up core image recovery', () => {
         : runningServer(argv);
     });
     const result = await serverUp({ source }, { ...dependencies, run: rerun.run });
-    expect(result.origin).toBe('http://127.0.0.1:3100');
+    expect(result.origin).toBe(`http://127.0.0.1:${String(port)}`);
     expect(rerun.calls.filter((argv) => argv.includes('import'))).toHaveLength(1);
   });
 });

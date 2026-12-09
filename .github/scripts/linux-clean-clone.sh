@@ -59,9 +59,7 @@ API_ORIGIN="http://127.0.0.1:$PORT"
 # downloads a pinned Node, builds the packed CLI inside the pinned Docker image,
 # and installs an isolated `malm` launcher under MALM_PORTABLE_ROOT.
 BOOTSTRAP_SCRIPT_REL='apps/cli/tooling/bootstrap-portable.sh'
-ADMIN_EMAIL='acceptance@malm.invalid'
-ADMIN_NAME='Malm acceptance'
-ADMIN_ORG='Malm acceptance'
+ADMIN_EMAIL='admin@malm.local'
 
 BOOTSTRAP_TIMEOUT=900
 CLONE_TIMEOUT=600
@@ -96,6 +94,7 @@ redact() {
     line="$(printf '%s\n' "$line" | sed -E \
       -e 's#(token=)[^&[:space:]"'"'"']+#\1<redacted>#g' \
       -e 's#(Bearer )[A-Za-z0-9._~+/=-]+#\1<redacted>#g' \
+      -e 's#("password":")[^"]*#\1<redacted>#g' \
       -e 's#(sk-[A-Za-z0-9_-]{8,})#<redacted>#g')"
     printf '%s\n' "$line"
   done
@@ -506,7 +505,6 @@ log "starting the local server on port $PORT"
 SERVER_STARTED=1
 if ! up_json="$(timeout --signal=TERM --kill-after=30 "$UP_TIMEOUT" malm --json server up \
   --source "$CLONE" --port "$PORT" \
-  --admin-email "$ADMIN_EMAIL" --admin-name "$ADMIN_NAME" --admin-org "$ADMIN_ORG" \
   2> >(redact | tee -a "$LOG" >&2))"; then
   printf '%s\n' "$up_json" | redact >>"$LOG"
   record up failed SERVER_UP_FAILED "$started"
@@ -514,8 +512,8 @@ if ! up_json="$(timeout --signal=TERM --kill-after=30 "$UP_TIMEOUT" malm --json 
   fail SERVER_UP_FAILED '`malm server up` failed.'
 fi
 printf '%s\n' "$up_json" | redact >>"$LOG"
-reset_url="$(json_field "$up_json" data.admin.set_password_url)" ||
-  fail AUTH_BOOTSTRAP_FAILED 'The new local admin has no set-password link.'
+[[ -s "$MALM_HOME/server/api-key" ]] ||
+  fail AUTH_BOOTSTRAP_FAILED '`malm server up` did not save an API key for this CLI.'
 unset up_json
 
 status_json=''
@@ -546,15 +544,7 @@ record up ok '' "$started"
 # Local account (documented device sign-in, never an external key)
 # ---------------------------------------------------------------------------
 started="$(epoch_ms)"
-# Exercise the local pages' password and approval requests. The CLI itself
-# starts and redeems the device grant and stores its sign-in in Secret Service.
-if ! run_streamed "$AUTH_TIMEOUT" env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u DEEPSEEK_API_KEY \
-  python3 "$CLONE/.github/scripts/linux-device-login.py" \
-  "$API_ORIGIN" "$ADMIN_EMAIL" "$ADMIN_ORG" <<<"$reset_url"; then
-  record auth failed LOCAL_AUTH_FAILED "$started"
-  fail LOCAL_AUTH_FAILED 'The documented local set-password and device approval flow failed.'
-fi
-unset reset_url
+# `up` signed the CLI in with the generated admin; no browser step.
 identity=''
 if ! run_capture "$AUTH_TIMEOUT" identity malm --json \
   --api-origin "$API_ORIGIN" --allow-loopback-http --profile local whoami; then
@@ -562,7 +552,7 @@ if ! run_capture "$AUTH_TIMEOUT" identity malm --json \
   fail LOCAL_AUTH_FAILED '`malm whoami` could not verify the new local sign-in.'
 fi
 if [[ "$(json_field "$identity" data.email)" != "$ADMIN_EMAIL" ||
-      "$(json_field "$identity" data.organization.name)" != "$ADMIN_ORG" ]]; then
+      ! "$(json_field "$identity" data.organization.name)" =~ ^Malm\ [a-f0-9]{6}$ ]]; then
   record auth failed LOCAL_AUTH_IDENTITY_MISMATCH "$started"
   fail LOCAL_AUTH_IDENTITY_MISMATCH 'The local sign-in did not return the synthetic admin and organization.'
 fi

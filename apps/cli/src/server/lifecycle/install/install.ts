@@ -1,7 +1,10 @@
 import type { z } from 'zod';
 import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
+import { apiKeySchema } from '../../../api-client/account.schema.ts';
+import { ApiHttpError, readIdentity } from '../../../api-client/client.ts';
+import { readServerApiKey, writeServerApiKey } from '../../api-key-file.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
-import { createAdmin } from '../admin.ts';
+import { createAdmin, generateAdminPassword } from '../admin.ts';
 import { installChart, type ModelGatewayChartValues } from '../chart.ts';
 import { serverCluster, serverOrigin } from '../names.ts';
 import { clearFailedInstallMigration } from './bootstrap.ts';
@@ -76,27 +79,54 @@ const installRelease = async (context: InstallContext, state: InstallState) => {
   });
 };
 
-const nextSteps = (created: boolean, record: ServerState) => {
-  if (created) {
-    return ['Open the set-password link once, then sign in with malm login.'];
+const passwordNotShown = [
+  'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
+];
+
+/** False when the saved key is missing, malformed, or refused (expired, deleted, or a rebuilt database). */
+const savedKeyAccepted = async (port: number) => {
+  const key = await readServerApiKey();
+  if (key === undefined || !apiKeySchema.safeParse(key).success) {
+    return false;
   }
-  return record.admin
-    ? [
-        'The first admin is already recorded: sign in with malm login. If its creation never finished, run malm server up again with --admin-email, --admin-name and --admin-org.',
-      ]
-    : [
-        'Create the first admin with malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Organization", then sign in with malm login.',
-      ];
+  try {
+    await readIdentity(serverOrigin(port), key);
+    return true;
+  } catch (error) {
+    if (error instanceof ApiHttpError && error.status === 401) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+/**
+ * The admin and its one printed password, or nothing when the admin already has a
+ * sign-in. The organization API key the CLI signs in with is saved before the
+ * install is marked ready, so an interrupted run saves a fresh one on the retry.
+ */
+const createFirstAdmin = async (context: InstallContext) => {
+  const { admin: identity, target, run, existing, port } = context;
+  // A finished install keeps a key the server still accepts; its password is never shown again.
+  if (existing?.status === 'ready' && existing.admin && (await savedKeyAccepted(port))) {
+    return { admin: null, next: [] };
+  }
+  const password = generateAdminPassword();
+  const created = await createAdmin(run, target, { identity, password });
+  await writeServerApiKey(created.apiKey);
+  return created.passwordSet
+    ? { admin: { email: identity.email, password }, next: [] }
+    : { admin: null, next: passwordNotShown };
 };
 
 const finishInstall = async (
   context: InstallContext,
   installed: { record: ServerState; warning: string | undefined },
 ) => {
-  const { admin, target, port } = context;
+  const { target, port } = context;
   const { record, warning } = installed;
   context.progress('admin');
-  const created = admin ? await createAdmin(context.run, target, admin) : undefined;
+  const first = await createFirstAdmin(context);
   context.progress('profile');
   await writeServerState({ ...record, status: 'ready' });
   return {
@@ -106,13 +136,12 @@ const finishInstall = async (
     origin: serverOrigin(port),
     port,
     profile: 'local' as const,
-    admin:
-      created && admin ? { email: admin.email, set_password_url: created.setPasswordUrl } : null,
+    admin: first.admin,
     warnings: [
       ...(warning ? [warning] : []),
       ...(record.trial_apparmor_warning ? [record.trial_apparmor_warning] : []),
     ],
-    next: nextSteps(created !== undefined, record),
+    next: first.next,
   };
 };
 

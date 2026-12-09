@@ -1,11 +1,8 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { join } from 'node:path';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { serverDown } from '../../apps/cli/src/server/lifecycle.ts';
+import { serverApiKeyPath } from '../../apps/cli/src/server/api-key-file.ts';
 import { serverKubeconfigPath, serverStatePath } from '../../apps/cli/src/server/state.ts';
-import { profileEntryName } from '../../apps/cli/src/api-client/account.ts';
 
 import {
   useServerEnvironment,
@@ -14,6 +11,7 @@ import {
   runner,
   absentContainer,
   runningServer,
+  seedApiKey,
   seedState,
   k3dCommand,
   serverInspection,
@@ -27,17 +25,6 @@ import {
   networkRemoval,
   networkSnapshot,
 } from './server.fixture.ts';
-
-const boundary = vi.hoisted(() => ({
-  remove: vi.fn(),
-  list: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
-}));
-vi.mock('../../apps/cli/src/credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: boundary.remove,
-  listCredentialProfiles: boundary.list,
-}));
 
 useServerEnvironment();
 
@@ -86,7 +73,7 @@ describe('server down teardown', () => {
   test('deletes the cluster, registry, kubeconfig and local profile', async () => {
     await seedState();
     await writeFile(serverKubeconfigPath(), kubeconfig, { mode: 0o600 });
-    boundary.remove.mockResolvedValue(true);
+    await seedApiKey();
     const { calls, run } = runner(runningServer);
     const result = await serverDown({ run });
     expect(calls).toStrictEqual([
@@ -103,9 +90,7 @@ describe('server down teardown', () => {
       profile_removed: true,
       warnings: [],
     });
-    expect(boundary.remove).toHaveBeenCalledWith(
-      profileEntryName('http://127.0.0.1:3100', 'local'),
-    );
+    await expect(stat(serverApiKeyPath())).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(serverKubeconfigPath())).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(serverStatePath())).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -133,7 +118,6 @@ describe('server down teardown', () => {
     'with --remove-images, removes only the tags server up built when $description',
     async ({ rmCode, rmStderr, removed, bytes, warnings }) => {
       await seedState();
-      boundary.remove.mockResolvedValue(true);
       const { calls, run } = runner(imageRespond(rmCode, rmStderr));
       const result = await serverDown({ run, removeImages: true });
       expect(calls.filter((argv) => argv[1] === 'image' && argv[2] === 'rm')).toStrictEqual([
@@ -178,40 +162,6 @@ describe('server down teardown', () => {
     ]);
   });
 
-  test('removes every saved sign-in bound to the local origin and no other origin', async () => {
-    await seedState();
-    await writeFile(serverKubeconfigPath(), kubeconfig, { mode: 0o600 });
-    const local = profileEntryName('http://127.0.0.1:3100', 'local');
-    const team = profileEntryName('http://127.0.0.1:3100', 'team');
-    const hosted = profileEntryName('https://api.malmhq.com', 'team');
-    boundary.list.mockResolvedValue([hosted, local, team]);
-    boundary.remove.mockResolvedValue(true);
-    const { run } = runner(runningServer);
-    expect((await serverDown({ run })).profile_removed).toBe(true);
-    expect(boundary.remove.mock.calls).toStrictEqual([[local], [team]]);
-  });
-
-  test('removes the local profile while holding its credential lock', async () => {
-    await seedState();
-    await writeFile(serverKubeconfigPath(), kubeconfig, { mode: 0o600 });
-    const name = profileEntryName('http://127.0.0.1:3100', 'local');
-    const lock = join(
-      process.env['MALM_HOME'] ?? '',
-      'credentials',
-      `${createHash('sha256').update(name).digest('hex')}.refresh.lock`,
-    );
-    let lockedDuringRemoval = false;
-    boundary.remove.mockImplementation(() => {
-      lockedDuringRemoval = existsSync(lock);
-      return Promise.resolve(true);
-    });
-    const { run } = runner(runningServer);
-
-    expect((await serverDown({ run })).profile_removed).toBe(true);
-    expect(lockedDuringRemoval).toBe(true);
-    expect(existsSync(lock)).toBe(false);
-  });
-
   test('succeeds when nothing is present and touches no other cluster', async () => {
     const { calls, run } = runner();
     expect(await serverDown({ run })).toStrictEqual({
@@ -221,7 +171,6 @@ describe('server down teardown', () => {
       warnings: [],
     });
     expect(calls).toStrictEqual([]);
-    expect(boundary.remove).not.toHaveBeenCalled();
   });
 
   test('finishes local cleanup when the cluster is already gone', async () => {
@@ -366,16 +315,4 @@ describe('server down teardown', () => {
       ]);
     },
   );
-
-  test('a credential store failure is reported as a warning and does not block down', async () => {
-    await seedState();
-    boundary.remove.mockRejectedValue(new Error('keyring unavailable'));
-    const { run } = runner(absentContainer);
-    const result = await serverDown({ run });
-    expect(result.profile_removed).toBe(false);
-    expect(result.warnings).toStrictEqual([
-      'The local profile could not be removed from the credential store: keyring unavailable',
-    ]);
-    await expect(stat(serverStatePath())).rejects.toMatchObject({ code: 'ENOENT' });
-  });
 });

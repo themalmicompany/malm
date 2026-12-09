@@ -1,7 +1,18 @@
 {
   "name": "@malmhq/malm",
   "version": "0.1.1",
-  "description": "Evaluate agent interfaces through the Malm platform",
+  "description": "Open-source evals for agents: see whether Claude Code, Codex and OpenCode can finish real tasks with your CLI, MCP server or docs",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "evals",
+    "ai-agents",
+    "agent-experience",
+    "claude-code",
+    "codex",
+    "opencode",
+    "cli"
+  ],
   "license": "Apache-2.0",
   "private": false,
   "type": "module",
@@ -11,7 +22,7 @@
     "directory": "apps/cli"
   },
   "bugs": "https://github.com/themalmicompany/malm/issues",
-  "homepage": "https://github.com/themalmicompany/malm#readme",
+  "homepage": "https://docs.malmhq.com",
   "bin": {
     "malm": "dist/index.js"
   },

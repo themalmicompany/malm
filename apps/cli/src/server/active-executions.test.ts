@@ -18,13 +18,6 @@ import {
   useGatewayEnvironment,
 } from './model-gateway.fixture.ts';
 
-vi.mock('../credentials/credentials.ts', () => ({
-  readCredentialProfile: vi.fn(),
-  writeCredentialProfile: vi.fn(),
-  removeCredentialProfile: vi.fn(),
-  listCredentialProfiles: () => Promise.resolve([]),
-}));
-
 useGatewayEnvironment();
 
 const newRelease = { ...controllerImages, runtime_sha256: 'e'.repeat(64) };
@@ -33,7 +26,7 @@ const keyed = { trial_apparmor: 'local-unavailable' as const, controller_images:
 const check = (
   stdout: string,
   options: {
-    existing?: Parameters<typeof refuseActiveExecutionsOnReleaseChange>[2];
+    existing?: Parameters<typeof refuseActiveExecutionsOnReleaseChange>[1]['existing'];
     next?: typeof newRelease;
     code?: number;
     stderr?: string;
@@ -44,12 +37,11 @@ const check = (
     calls.push(argv);
     return Promise.resolve({ code: options.code ?? 0, stdout, stderr: options.stderr ?? '' });
   };
-  const result = refuseActiveExecutionsOnReleaseChange(
-    run,
-    ['kubectl'],
-    'existing' in options ? options.existing : keyed,
-    options.next ?? newRelease,
-  );
+  const result = refuseActiveExecutionsOnReleaseChange(run, {
+    kubectl: ['kubectl'],
+    existing: 'existing' in options ? options.existing : keyed,
+    next: options.next ?? newRelease,
+  });
   return { calls, result };
 };
 

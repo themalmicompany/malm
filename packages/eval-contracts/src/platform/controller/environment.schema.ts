@@ -30,7 +30,7 @@ const reviewerResourcesSchema = z
   })
   .strict();
 
-export const kubernetesEnvironmentSchema = z
+const kubernetesEnvironmentObject = z
   .object({
     kubeconfig: text,
     namespace: z.string().regex(/^malm-[a-z0-9-]{1,40}$/u),
@@ -97,21 +97,27 @@ export const kubernetesEnvironmentSchema = z
       )
       .optional(),
   })
-  .strict()
-  .refine(
-    (value) =>
-      Boolean(value.model_gateway) === Boolean(value.model_ca) &&
-      (value.purpose === 'reviewer'
-        ? reviewerResourcesSchema.safeParse(value.resources).success &&
-          !value.candidate_env?.length &&
-          !value.egress?.length &&
-          !value.stdio_probe &&
-          !value.plan_auth
-        : value.resources === undefined ||
-          taskEnforcementSchema.shape.main.safeParse(value.resources).success) &&
-      (!value.plan_auth || value.controller_managed === true),
-    'The pod purpose must match its fixed resource and credential profile.',
-  )
+  .strict();
+type KubernetesEnvironmentFields = z.infer<typeof kubernetesEnvironmentObject>;
+
+const reviewerProfileValid = (value: KubernetesEnvironmentFields) =>
+  reviewerResourcesSchema.safeParse(value.resources).success &&
+  !value.candidate_env?.length &&
+  !value.egress?.length &&
+  !value.stdio_probe &&
+  !value.plan_auth;
+
+const taskProfileValid = (value: KubernetesEnvironmentFields) =>
+  value.resources === undefined ||
+  taskEnforcementSchema.shape.main.safeParse(value.resources).success;
+
+const podProfileValid = (value: KubernetesEnvironmentFields) =>
+  Boolean(value.model_gateway) === Boolean(value.model_ca) &&
+  (value.purpose === 'reviewer' ? reviewerProfileValid(value) : taskProfileValid(value)) &&
+  (!value.plan_auth || value.controller_managed === true);
+
+export const kubernetesEnvironmentSchema = kubernetesEnvironmentObject
+  .refine(podProfileValid, 'The pod purpose must match its fixed resource and credential profile.')
   .refine(
     (value) =>
       (value.model_gateway?.namespace === undefined) ===

@@ -14,7 +14,6 @@ import {
   builtInProfile,
   id,
   identity,
-  rotatedPair,
   useAccountBoundary,
   userIdentity,
 } from './account.fixture.ts';
@@ -183,42 +182,6 @@ test('an explicit profile keeps its own entry on the local origin', async () => 
   expect(boundary.save).toHaveBeenCalledExactlyOnceWith(
     profileEntryName(localOrigin, 'team'),
     expect.any(String),
-  );
-});
-test('a later local-profile command refreshes and rewrites the recorded origin entry', async () => {
-  vi.stubEnv('MALM_API_KEY', undefined);
-  boundary.identity.mockResolvedValue(userIdentity);
-  boundary.refresh.mockResolvedValue(rotatedPair);
-  let stored = JSON.stringify({ ...builtInProfile(-1_000), origin: localOrigin });
-  boundary.credential.mockImplementation(() =>
-    Promise.resolve({ status: 'available', value: stored }),
-  );
-  boundary.save.mockImplementation((_name: string, value: string) => {
-    stored = value;
-    return Promise.resolve();
-  });
-  await writeLocalServerRecord();
-  const loaded = await loadAccount(localOptions);
-  expect(loaded.key).toBe('oauth:mcli_at_rotated');
-  expect(loaded.origin).toBe(localOrigin);
-  expect(boundary.credential.mock.calls.map(([name]) => name)).toStrictEqual([
-    profileEntryName(localOrigin, 'local'),
-    profileEntryName(localOrigin, 'local'),
-  ]);
-  expect(boundary.refresh).toHaveBeenCalledExactlyOnceWith(localOrigin, 'mcli_rt_fixture');
-  expect(boundary.save).toHaveBeenCalledOnce();
-  expect(boundary.save.mock.calls[0]?.[0]).toBe(profileEntryName(localOrigin, 'local'));
-  expect(JSON.parse(stored)).toStrictEqual({
-    schema_version: 3,
-    origin: localOrigin,
-    organization_id: id,
-    ...rotatedPair,
-  });
-  expect(boundary.identity).toHaveBeenCalledExactlyOnceWith(
-    localOrigin,
-    'oauth:mcli_at_rotated',
-    undefined,
-    false,
   );
 });
 test('logout on the local profile revokes and removes the recorded origin entry', async () => {
