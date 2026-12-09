@@ -2,7 +2,10 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathExists } from '../../apps/cli/src/files.ts';
 import { describe, expect, test, vi } from 'vitest';
-import { modelKeyMissingWarning, serverUp } from '../../apps/cli/src/server/lifecycle.ts';
+import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
+import { serverStatus } from '../../apps/cli/src/server/operations.ts';
+import { readServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
+import { fixtureAdminApiKey } from '../../apps/cli/src/server/registry.fixture.ts';
 import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
 import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import {
@@ -46,6 +49,8 @@ import {
   runner,
   inspectContainer,
   defaultRespond,
+  kubectlGets,
+  runningServer,
   source,
   k3dCommand,
   pkiPaths,
@@ -207,8 +212,52 @@ describe('server up', () => {
       port: 3100,
       profile: 'local',
       admin: { email: 'admin@malm.local', password: anyString },
-      warnings: [modelKeyMissingWarning],
+      warnings: [],
       next: [],
+    });
+  });
+
+  test('ignores provider keys in the environment: no gateway, controller or run images, the API key saved, status names ai-providers add', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-environment');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-openai-environment');
+    vi.stubEnv('DEEPSEEK_API_KEY', 'sk-deepseek-environment');
+    const { calls, inputs, run } = runner(defaultRespond);
+
+    const result = await serverUp(
+      { source },
+      { run, platform: { platform: 'darwin' }, portInUse: () => Promise.resolve(false) },
+    );
+
+    expect(result.warnings).toStrictEqual([]);
+    const chartValues = calls.filter((argv) => argv.includes(helmImage)).flat();
+    expect(
+      chartValues.filter((value) => /^(?:controller|modelGateway)\./u.test(value)),
+    ).toStrictEqual([]);
+    expect(calls.some((argv) => argv[1]?.endsWith('/build-local-runtime.sh'))).toBe(false);
+    expect(inputs.some((input) => input?.includes('gateway.json'))).toBe(false);
+    expect(JSON.stringify([calls, inputs])).not.toContain('environment');
+    expect(await readServerApiKey()).toBe(fixtureAdminApiKey);
+
+    const status = await serverStatus({
+      run: (argv) => {
+        if (argv.includes(helmImage) && argv.includes('list')) {
+          return Promise.resolve({
+            code: 0,
+            stderr: '',
+            stdout: JSON.stringify([{ name: 'malm', revision: '1', status: 'deployed' }]),
+          });
+        }
+        if (kubectlGets(argv, 'pods') || kubectlGets(argv, 'nodes')) {
+          return Promise.resolve({ code: 0, stderr: '', stdout: '{"items":[]}' });
+        }
+        return Promise.resolve({ code: 0, stdout: '', stderr: '', ...runningServer(argv) });
+      },
+      probe: () => Promise.resolve(200),
+    });
+    expect(status.readiness?.trials_enabled).toStrictEqual({
+      ready: false,
+      reason: 'AI_PROVIDER_MISSING',
+      next: ['malm', 'ai-providers', 'add', '<provider>'],
     });
   });
 

@@ -97,16 +97,19 @@ const sealedRequest = async (target: Target, selection: Selection, claudePlan: b
     expected_revision: evaluation.revision,
     input_sha256: inputs.sha256,
     ...selection,
-    ...(claudePlan ? { auth: { method: 'claude-plan' as const } } : {}),
+    // The plan covers only Claude Code agents; a request without one stays on API keys.
+    ...(claudePlan && evaluation.config.agents.some((agent) => agent.kind === 'claude')
+      ? { auth: { method: 'claude-plan' as const } }
+      : {}),
   });
 };
 
 export const createReceipt = async (
   target: Target,
-  options: ExecuteOptions,
+  options: ExecuteOptions & { claudePlan: boolean },
   selection: Selection,
 ) => {
-  const request = await sealedRequest(target, selection, Boolean(options.claudePlan));
+  const request = await sealedRequest(target, selection, options.claudePlan);
   const receipt = submissionReceiptSchema.parse({
     schema_version: 1,
     ...target.binding,

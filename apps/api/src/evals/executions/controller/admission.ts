@@ -105,16 +105,16 @@ const startTrialRuntime = (
         await measureControllerPhase(
           'runtime',
           () =>
-            runControllerTrials(
+            runControllerTrials({
               config,
               pool,
               store,
-              members,
-              shutdown.signal,
-              placementWatch.wait,
-              runtimeManifest.controller_stdio === true,
+              claims: members,
+              shutdown: shutdown.signal,
+              waitForPlacement: placementWatch.wait,
+              stdio: runtimeManifest.controller_stdio === true,
               launchSecretValues,
-            ),
+            }),
           scope,
         );
       } catch (error) {

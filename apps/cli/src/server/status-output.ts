@@ -1,5 +1,6 @@
 import { shellArgument, type HumanResult } from '../presentation.ts';
 import type { ServerStatus } from './server.schema.ts';
+import type { ServerStatusResult } from './status.ts';
 
 const clusterField = (cluster: { exists: boolean; owned: boolean; running: boolean }): string => {
   if (!cluster.exists) {
@@ -21,12 +22,34 @@ const readinessFields = (
     ['Admin', `${admin.ready ? 'created' : 'not created'}${next(admin.next)}`],
     [
       'Trials',
-      `${trials.ready ? 'enabled' : `off (${trials.reason ?? 'unknown'}: set a provider key or pass --claude-plan)`}${next(trials.next)}`,
+      `${trials.ready ? 'enabled' : `off (${trials.reason ?? 'unknown'}: no AI provider yet)`}${next(trials.next)}`,
     ],
     ['Nodes', `image ${node.image}, AppArmor ${node.apparmor}${next(node.next)}`],
     [
       'Claude plan',
-      `${readiness.claude_plan.connected ? 'connected' : 'not connected'}${next(readiness.claude_plan.next)}`,
+      `${readiness.claude_plan.connected ? 'added' : 'not added'}${next(readiness.claude_plan.next)}`,
+    ],
+  ];
+};
+
+const addProvider = ', next: malm ai-providers add <provider>';
+
+const aiProviderFields = (
+  list: NonNullable<ServerStatusResult['ai_providers']>,
+): Array<readonly [string, string]> => {
+  const configured = list.providers.filter((item) => item.state === 'configured');
+  return [
+    [
+      'AI providers',
+      configured.length
+        ? configured.map((item) => `${item.provider}: ${item.models.join(', ')}`).join('; ')
+        : `none${addProvider}`,
+    ],
+    [
+      'Reviews',
+      list.review_models.length
+        ? `on ${list.review_models.join(', ')}`
+        : `off, they need an API key${addProvider}`,
     ],
   ];
 };
@@ -46,7 +69,7 @@ const apiField = (api: ServerStatus['api']): string =>
     ? `${api.origin} ${api.reachable ? 'reachable' : 'unreachable'}`
     : 'no recorded origin';
 
-const statusFields = (result: ServerStatus): Array<readonly [string, string]> => [
+const statusFields = (result: ServerStatusResult): Array<readonly [string, string]> => [
   [
     'State',
     result.state.exists ? `${result.state.phase} (port ${String(result.state.port)})` : 'no record',
@@ -57,6 +80,7 @@ const statusFields = (result: ServerStatus): Array<readonly [string, string]> =>
   ['Pods', podsField(result.pods)],
   ['API', apiField(result.api)],
   ...(result.readiness ? readinessFields(result.readiness) : []),
+  ...(result.ai_providers ? aiProviderFields(result.ai_providers) : []),
 ];
 
 const notRunningNext = (result: ServerStatus): string =>
@@ -85,7 +109,7 @@ const statusNext = (result: ServerStatus, running: boolean): Pick<HumanResult, '
 };
 
 /** The human view of `malm server status`. */
-export const serverStatusView = (result: ServerStatus): HumanResult => {
+export const serverStatusView = (result: ServerStatusResult): HumanResult => {
   const running = result.cluster.running && result.release !== null;
   return {
     title: running ? 'Local Malm server is running' : 'No local Malm server is running',
