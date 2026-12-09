@@ -216,7 +216,20 @@ jobs:
           if [ "$RELEASE_STATE" = true ]; then
             gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 "$RUNNER_TEMP/malm-release/server-images.json" --clobber
           else
-            gh release create "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 "$RUNNER_TEMP/malm-release/server-images.json" --draft --generate-notes --verify-tag
+            # The release notes are this version's changelog section, without its heading.
+            version="$(node -p "require(process.argv[1]).version" "$RUNNER_TEMP/malm-release/release.json")"
+            # Release notes live in the docs changelog; older releases kept CHANGELOG.md.
+            changelog=docs/site/project/changelog.mdx
+            [ -f "$changelog" ] || changelog=CHANGELOG.md
+            [ -f "$changelog" ] || changelog=apps/cli/CHANGELOG.md
+            awk -v prefix="## [$version]" '
+              index($0, prefix) == 1 { found = 1; next }
+              found && /^## / { exit }
+              found { print }
+              END { if (!found) exit 1 }
+            ' "$changelog" > "$RUNNER_TEMP/release-notes.md" ||
+              { echo "::error::$changelog has no section for $version" >&2; exit 1; }
+            gh release create "$RELEASE_TAG" "$RUNNER_TEMP/malm-release"/*.tgz "$RUNNER_TEMP/malm-release"/*.sha256 "$RUNNER_TEMP/malm-release/server-images.json" --draft --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
           fi
       - name: Publish or verify the npm package
         env:

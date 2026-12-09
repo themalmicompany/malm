@@ -66,12 +66,16 @@ cd "$source_dir"
 cli_version=$(node -p "require('./apps/cli/package.json').version")
 [ "$cli_version" = "$version" ] || fail "CLI version is $cli_version, expected $version"
 # Copy only the matching release section. The release PR owns the changelog.
+# Release notes live in the docs changelog; older releases kept CHANGELOG.md.
+changelog=docs/site/project/changelog.mdx
+[ -f "$changelog" ] || changelog=CHANGELOG.md
+[ -f "$changelog" ] || changelog=apps/cli/CHANGELOG.md
 awk -v prefix="## [$version]" '
   index($0, prefix) == 1 { found = 1 }
   found && /^## / && index($0, prefix) != 1 { exit }
   found { print }
   END { if (!found) exit 1 }
-' apps/cli/CHANGELOG.md > "$stage/CHANGELOG.md" ||
+' "$changelog" > "$stage/CHANGELOG.md" ||
   fail "the final SHA has no CLI changelog section for $version"
 
 pnpm install --frozen-lockfile --ignore-scripts
