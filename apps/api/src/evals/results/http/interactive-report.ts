@@ -8,13 +8,12 @@ import type { readControllerExecutionResultRow } from '../controller-execution.t
 type ControllerReportRow = NonNullable<
   Awaited<ReturnType<typeof readControllerExecutionResultRow>>
 >;
-type ReportPrefix = Pick<ControllerReportRow, 'prefix'>;
 type ReportFile = { path: string; bytes: number; sha256: string };
+type ReportStorage = { store: ObjectStore; bucket: string };
 
 /** The one verified reader for the rendered HTML report of a finalized controller execution. */
 export const readInteractiveReportFile = (
-  store: ObjectStore,
-  bucket: string,
+  { store, bucket }: ReportStorage,
   row: ControllerReportRow,
   signal: AbortSignal,
 ) =>
@@ -58,16 +57,18 @@ export type InteractiveReportDisposition = 'attachment' | 'frame';
 
 export const sendInteractiveReportFile = async (
   reply: FastifyReply,
-  store: ObjectStore,
-  bucket: string,
-  row: ReportPrefix,
-  file: ReportFile,
-  signal: AbortSignal,
-  disposition: InteractiveReportDisposition = 'attachment',
-  filename = 'report.html',
+  { store, bucket }: ReportStorage,
+  report: {
+    prefix: ControllerReportRow['prefix'];
+    file: ReportFile;
+    signal: AbortSignal;
+    disposition?: InteractiveReportDisposition;
+    filename?: string;
+  },
 ) => {
+  const { prefix, file, signal, disposition = 'attachment', filename = 'report.html' } = report;
   const stream = await store.readVerified(
-    { bucket, key: `${row.prefix}/objects/${file.sha256}`, ...file },
+    { bucket, key: `${prefix}/objects/${file.sha256}`, ...file },
     signal,
   );
   const response = reply.header('X-Content-SHA256', file.sha256);

@@ -95,7 +95,7 @@ const storageRoutes = (
     publicPublicationRoutes(publicApi, options.pool, storage.store, publication.bucket);
   }
   inputRoutes(publicApi, withTenant, storage.store, storage.bucket);
-  resultRoutes(publicApi, withTenant, storage.store, storage.bucket);
+  resultRoutes(publicApi, withTenant, storage);
   if (options.browserReport) {
     browserReportRoutes(publicApi, {
       ...options.browserReport,
