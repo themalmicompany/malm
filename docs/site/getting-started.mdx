@@ -6,17 +6,13 @@ sidebarTitle: 'Quickstart'
 
 import { CopyAgentPrompt } from '/snippets/copy-agent-prompt.jsx';
 
-The first `malm server up` downloads about 3.3 GB of images, so the time depends on your connection. On an 8-core machine it took about 3.5 minutes after the downloads.
-
 You need:
 
 - macOS or glibc Linux
 - Node.js 22.14+
 - Git
 - Docker with 6 GiB of memory
-- A model key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`
-
-The local server runs Claude Code, Codex and OpenCode. Claude Code needs `ANTHROPIC_API_KEY`, Codex `OPENAI_API_KEY`, and OpenCode `DEEPSEEK_API_KEY`. A Claude plan (`malm server up --claude-plan`) can run Claude Code instead of a key.
+- Before your first run: an Anthropic, OpenAI or DeepSeek API key, or a Claude plan
 
 <Note>
   **Linux:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org) or nvm, and run
@@ -28,7 +24,7 @@ The local server runs Claude Code, Codex and OpenCode. Claude Code needs `ANTHRO
 
 <CopyAgentPrompt />
 
-The agent installs the CLI, interviews you about your product, writes `eval.json` and runs it after you approve. You run `malm server up` yourself, and the agent never sees your passwords, API keys or tokens.
+The agent installs the CLI, interviews you about your product, writes `eval.json` and runs it after you approve. You run `malm server up` and `malm ai-providers add` yourself, and the agent never sees your passwords, API keys or tokens.
 
 `malm eval setup --init` also installs the Malm Skills into your project for Claude Code, Codex and OpenCode.
 
@@ -42,31 +38,17 @@ The agent installs the CLI, interviews you about your product, writes `eval.json
     ```
   </Step>
   <Step title="Start the server">
-    `up` pulls the server images that match your CLI version. Run it from any folder:
+    Run it from any folder:
 
     ```bash
-    malm server up --admin-email you@example.com --admin-name "Your Name" --admin-org "Your Company"
+    malm server up
     ```
 
-    - It asks for a model key if none of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` is set. To add or replace a key later, export it and run `up` again: it keeps your data.
-    - It prints a one-time **set-password link**. Keep it secret.
-
-  </Step>
-  <Step title="Set your password">
-    Open the link and choose a password.
-  </Step>
-
-  <Step title="Sign in">
-    ```bash
-    malm login
-    malm whoami
-    ```
-
-    Open the URL `login` prints and approve. `malm logout` signs out and revokes the browser sign-in.
+    It asks nothing. It prints the password for `admin@malm.local` once: save it for the web UI. The CLI is ready to use when `up` finishes.
 
   </Step>
   <Step title="Create an eval">
-    This first eval runs as-is when the server has `ANTHROPIC_API_KEY`: Claude Code calls the `semver` CLI. Save this as `eval.json` in a new folder:
+    This first eval runs as-is with an Anthropic key or a Claude plan: Claude Code calls the `semver` CLI. Save this as `eval.json` in a new folder:
 
     ```json eval.json
     {
@@ -152,7 +134,15 @@ The agent installs the CLI, interviews you about your product, writes `eval.json
     malm eval execute --evaluation EVAL_ID --dry-run
     ```
 
-    `setup` prints `EVAL_ID`.
+    `setup` prints `EVAL_ID`. The preview fails with `AI_PROVIDER_MISSING` until you add a provider.
+
+  </Step>
+  <Step title="Add a provider">
+    ```bash
+    malm ai-providers add anthropic
+    ```
+
+    It asks for the key at a hidden prompt. Use `openai`, `deepseek` or `claude-plan` for the other agents or a Claude plan. The first `add` installs the trial controller and downloads about 3.3 GB of run images, so the time depends on your connection.
 
   </Step>
   <Step title="Run">
