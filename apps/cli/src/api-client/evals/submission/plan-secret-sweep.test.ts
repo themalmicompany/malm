@@ -169,7 +169,7 @@ test('the sweep deletes only recorded Secrets of failed or cancelled executions'
     await record(execution);
   }
   boundary.read.mockImplementation((_account: unknown, ids: { execution: string }) =>
-    Promise.resolve({ status: statuses.get(ids.execution) }),
+    Promise.resolve({ status: statuses.get(ids.execution) ?? 'unknown' }),
   );
   const { run, deleted } = runner([...statuses.keys(), unrecorded].map(planSecretName));
   expect(await sweepTerminalPlanSecrets(account, { run })).toStrictEqual({ deleted: 2 });
