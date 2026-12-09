@@ -118,10 +118,12 @@ export const launchParentAction = async (
     .catch(async (error: unknown) => {
       retryDelay = 10000;
       await report(error, action.scope, reviewTrial ?? undefined);
-      if (error instanceof ApiError && error.code === 'REVIEW_RECOVERY_REQUIRED') {
-        retryDelay = 3600000;
-      } else if (reviewTrial) {
+      if (reviewTrial) {
+        // An uncertain reviewer counts too: the next attempts capture and rerun it offline,
+        // and an exhausted review closes failed so its execution can settle.
         await recordAutomaticReviewFailure(loop, { action, key, reviewTrial });
+      } else if (error instanceof ApiError && error.code === 'REVIEW_RECOVERY_REQUIRED') {
+        retryDelay = 3600000;
       }
     })
     .finally(() => {
