@@ -34,28 +34,31 @@ RUN groupadd --gid 2000 malm-runtime \
 # has no write bit at all (see verifyControllerRuntime in
 # apps/api/src/evals/executions/controller/release.ts).
 WORKDIR /opt/malm/eval
-COPY .local/eval-artifact/package.json .local/eval-artifact/package-lock.json ./
+COPY --chmod=a+rX,a-w .local/eval-artifact/package.json .local/eval-artifact/package-lock.json ./
 RUN node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci \
         --omit=dev --ignore-scripts --no-audit --no-fund \
-    && rm -rf /tmp/.npm
-COPY .local/eval-artifact/dist ./dist/
+    && rm -rf /tmp/.npm \
+    && chmod -R a+rX,a-w node_modules
+COPY --chmod=a+rX,a-w .local/eval-artifact/dist ./dist/
 # The sealed manifest lists the static run helper's Go sources, so they ship
 # beside the runtime exactly as the compute image keeps them.
-COPY .local/eval-artifact/helper ./helper/
-COPY .local/eval-artifact/build-manifest.json .local/eval-artifact/build-manifest.sha256 ./
+COPY --chmod=a+rX,a-w .local/eval-artifact/helper ./helper/
+COPY --chmod=a+rX,a-w .local/eval-artifact/build-manifest.json .local/eval-artifact/build-manifest.sha256 ./
 RUN printf '%s  build-manifest.json\n' "$(cat build-manifest.sha256)" | sha256sum -c -
 
 # Controller bundle and its production dependencies.
 WORKDIR /opt/malm/controller
-COPY .local/controller-artifact/package.json .local/controller-artifact/package-lock.json ./
+COPY --chmod=a+rX,go-w .local/controller-artifact/package.json .local/controller-artifact/package-lock.json ./
 RUN node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci \
         --omit=dev --ignore-scripts --no-audit --no-fund \
-    && rm -rf /tmp/.npm /usr/local/lib/node_modules/npm
-COPY .local/controller-artifact/dist ./dist/
+    && rm -rf /tmp/.npm /usr/local/lib/node_modules/npm \
+    && chmod -R a+rX,go-w node_modules
+COPY --chmod=a+rX,go-w .local/controller-artifact/dist ./dist/
 
 RUN python -m venv /opt/malm/runtime/harbor-0.22.0/.venv \
     && /opt/malm/runtime/harbor-0.22.0/.venv/bin/pip install --no-cache-dir \
-        harbor==0.22.0 kubernetes==37.0.1
+        harbor==0.22.0 kubernetes==37.0.1 \
+    && chmod -R a+rX,go-w /opt/malm/runtime
 
 # kubectl 1.36 is within one minor version of the production k3s server
 # (v1.37.3) and the k3d default (v1.35.x), as the Kubernetes skew policy allows.
@@ -76,9 +79,10 @@ RUN set -eux; \
     apt-get purge -y --auto-remove curl; \
     rm -rf /var/lib/apt/lists/*
 
-RUN chown -R 0:0 /opt/malm \
-    && chmod -R a+rX,go-w /opt/malm \
-    && chmod -R a+rX,a-w /opt/malm/eval
+# Files are root-owned with their final modes where they are created, so no
+# recursive chown/chmod copies the Python environment or node_modules into a
+# second layer. The directories below hold only metadata changes.
+RUN chmod a-w /opt/malm/eval
 
 ENV CONTROLLER_PYTHON=/opt/malm/runtime/harbor-0.22.0/.venv/bin/python \
     CONTROLLER_KUBECTL=/usr/local/bin/kubectl \
