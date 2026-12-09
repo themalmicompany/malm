@@ -8,6 +8,10 @@ import { closeSavedTrial, type SavedTrialSite } from './context.ts';
 
 type SavedAgent = NonNullable<SavedTrialSite['work']['review_agents'][number]>;
 
+/** Only a Claude reviewer on a plan execution runs on the plan token. */
+const usesPlan = (site: SavedTrialSite, agent: SavedAgent) =>
+  site.work.plan_auth === true && agent.kind === 'claude';
+
 const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
   const { run, trial, directory } = site;
   return controllerModelCredential({
@@ -26,6 +30,7 @@ const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
     agent,
     directory,
     existingOnly: trial.state !== 'queued',
+    planAuth: usesPlan(site, agent),
   });
 };
 
@@ -36,10 +41,20 @@ const planReviewer = (
   agent: SavedAgent,
 ) => {
   const { run, trial } = site;
+  const { scope } = run;
   return planControllerReviewer(
     { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
     { ...trial, context_id: trial.grade_id },
-    { directory: site.directory, network: model.network, agent: agent.kind },
+    {
+      directory: site.directory,
+      network: usesPlan(site, agent)
+        ? {
+            ...model.network,
+            plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id },
+          }
+        : model.network,
+      agent: agent.kind,
+    },
   ).catch(async (error: unknown) => {
     if (!isUnrecoverableControllerError(error)) {
       throw error;
