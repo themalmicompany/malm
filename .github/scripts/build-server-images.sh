@@ -111,6 +111,9 @@ copy_out() {
   local copied
   copied=$(cat "$work/images/digest")
   [[ $copied =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "error: no digest for $repository." >&2; exit 1; }
+  # Without --push, record each layer's compressed size for the workflow's size report.
+  [ "$push" = 1 ] || jq -r --arg name "$repository:$tag" '.layers[] | [$name, .digest, .size] | @tsv' \
+    "$work/images/out/manifest.json" >> "$subjects.layers"
   rm -rf -- "$work/images/out" "$work/images/digest"
   printf '%s  %s/%s\n' "${copied#sha256:}" "$owner" "$repository" >> "$subjects"
   printf '%s\n' "$copied"
