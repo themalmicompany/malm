@@ -119,6 +119,7 @@ export const acceptedSubmissionTests = (server: SubmissionServer) => {
             request.request_id,
           ],
           cwd: directory,
+          actor: 'agent',
         },
       },
     });

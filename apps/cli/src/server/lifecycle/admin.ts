@@ -119,3 +119,35 @@ export const createAdmin = async (
     'Run malm server up again; the cluster was left running.',
   );
 };
+
+/**
+ * Resumes a suspended organization through the lifecycle command, with the
+ * operator database role the report publisher already holds; the URL stays in the pod.
+ */
+export const resumeOrganization = async (
+  run: typeof runProcess,
+  target: ToolTarget,
+  organizationId: string,
+): Promise<void> => {
+  const result = await run([
+    ...kubectlContainer(serverNamespace, { target }),
+    'exec',
+    `deploy/${serverRelease}-report-publisher`,
+    '--',
+    'env',
+    `ORG_ID=${organizationId}`,
+    'ORGANIZATION_ACTION=resume',
+    'sh',
+    '-c',
+    'POLICY_DATABASE_URL="$DISPATCH_DATABASE_URL" exec node dist/auth/lifecycle/main.js',
+  ]);
+  if (result.code !== 0) {
+    const stderr = redactToolOutput(result.stderr);
+    throw serverError(
+      'ADMIN_CREATE_FAILED',
+      'Resuming the local organization failed.',
+      'Run malm server up again; the cluster was left running.',
+      stderr ? { stderr } : undefined,
+    );
+  }
+};

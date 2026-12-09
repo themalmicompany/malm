@@ -15,8 +15,11 @@ import {
   assertOrganization,
   profileEntryName,
   parseAccount,
+  whoAmI,
   type SavedAccount,
 } from './saved-account.ts';
+import { localServerProfile } from './origin.ts';
+import { removeServerApiKey, writeServerApiKey } from '../server/api-key-file.ts';
 
 export const saveAccount = async (
   options: AccountOptions,
@@ -36,8 +39,13 @@ export const saveAccount = async (
     throw apiClientError('KEY_INVALID', 'Save an organization API key or use malm login.');
   }
   assertOrganization(options.org, identity.organization.id);
-  const { writeCredentialProfile } = await import('../credentials/credentials.ts');
   const profile = await originProfile(origin, options.profile);
+  // The local server never uses the keychain; the CLI reads only its key file.
+  if ((await localServerProfile(origin)) !== undefined) {
+    await writeServerApiKey(key);
+    return { profile, origin, ...identity };
+  }
+  const { writeCredentialProfile } = await import('../credentials/credentials.ts');
   await writeCredentialProfile(
     profileEntryName(origin, profile),
     JSON.stringify({
@@ -86,6 +94,10 @@ export const loginAccount = async (
   signal?: AbortSignal,
 ) => {
   const origin = await selectedOrigin(options);
+  // The local server's sign-in is the key file `malm server up` saved: check it, open no browser.
+  if ((await localServerProfile(origin)) !== undefined) {
+    return whoAmI(options);
+  }
   const profile = await originProfile(origin, options.profile);
   const name = profileEntryName(origin, profile);
   const { assertCredentialStoreUsable } = await import('../credentials/credentials.ts');
@@ -162,6 +174,10 @@ type LogoutResult = {
 export const logoutAccount = async (options: AccountOptions): Promise<LogoutResult> => {
   const origin = await selectedOrigin(options);
   const profile = await originProfile(origin, options.profile);
+  // The local server's key cannot revoke itself; `malm server up` saves a new one.
+  if ((await localServerProfile(origin)) !== undefined) {
+    return { profile, signed_out: await removeServerApiKey() };
+  }
   const name = profileEntryName(origin, profile);
   const { readCredentialProfile, removeCredentialProfile } =
     await import('../credentials/credentials.ts');

@@ -1,5 +1,6 @@
 import { intro, log } from '@clack/prompts';
 import type { RuntimeValue } from '@malm/contracts';
+import { argvActionSchema } from './presentation.schema.ts';
 
 import { CliError, cliErrors, type ErrorValue } from './errors.ts';
 export type OutputMode = 'human' | 'json';
@@ -25,9 +26,40 @@ export const progressHeartbeatMessage = (stage: string, elapsedMs: number): stri
   return `Still working · ${stage} · ${String(minutes)}m ${String(seconds % 60)}s elapsed`;
 };
 
+/** Steps that need a person's consent (browser approval) or secret; an agent runs every other step. */
+const personSteps = ['login', 'connections authorize', 'ai-providers add'];
+const globalValueOptions = new Set(['--api-origin', '--profile', '--org']);
+
+/** The first two command words of a `malm ...` argv, past the global options. */
+const commandWords = (argv: string[]) => {
+  const words: string[] = [];
+  for (let index = 1; index < argv.length && words.length < 2; index += 1) {
+    const token = argv[index] ?? '';
+    if (globalValueOptions.has(token)) {
+      index += 1;
+    } else if (!token.startsWith('-')) {
+      words.push(token);
+    }
+  }
+  return words.join(' ');
+};
+
+/** JSON replacer: every `next_action` says who acts, `agent` or `user`. */
+const withActor = (key: string, value: unknown): unknown => {
+  const action = key === 'next_action' ? argvActionSchema.safeParse(value) : undefined;
+  if (!action?.success) {
+    return value;
+  }
+  const words = commandWords(action.data.argv);
+  const user = personSteps.some((step) => words === step || words.startsWith(`${step} `));
+  return { ...action.data, actor: user ? 'user' : 'agent' };
+};
+
 export const printResult = (data: RuntimeValue, mode: OutputMode, human: HumanResult): void => {
   if (mode === 'json') {
-    process.stdout.write(`${JSON.stringify({ schema_version: '2.0.0', ok: true, data })}\n`);
+    process.stdout.write(
+      `${JSON.stringify({ schema_version: '2.0.0', ok: true, data }, withActor)}\n`,
+    );
     return;
   }
 
@@ -66,24 +98,27 @@ export const printError = (error: Error | RuntimeValue, mode: OutputMode): void 
 
   if (mode === 'json') {
     process.stdout.write(
-      `${JSON.stringify({
-        schema_version: '2.0.0',
-        ok: false,
-        error: {
-          code: value.code,
-          message: value.message,
-          retryable: value.retryable,
-          hint: value.hint,
-          ...(value.details === undefined ? {} : { details: value.details }),
+      `${JSON.stringify(
+        {
+          schema_version: '2.0.0',
+          ok: false,
+          error: {
+            code: value.code,
+            message: value.message,
+            retryable: value.retryable,
+            hint: value.hint,
+            ...(value.details === undefined ? {} : { details: value.details }),
+          },
         },
-      })}\n`,
+        withActor,
+      )}\n`,
     );
   } else {
     log.error(`${value.message} (${value.code})`, { output: process.stderr });
     const details = Object.entries(value.details ?? {}).filter(([key]) => key !== 'source');
     if (details.length) {
       log.message(
-        details.map(([key, item]) => `${key.padEnd(16)} ${detailText(item)}`).join('\n'),
+        details.map(([key, item]) => `${key.padEnd(16)} ${detailText(key, item)}`).join('\n'),
         {
           output: process.stderr,
         },
@@ -96,8 +131,8 @@ export const printError = (error: Error | RuntimeValue, mode: OutputMode): void 
   process.exitCode = value.exitCode;
 };
 
-const detailText = (value: ErrorValue): string => {
-  return typeof value === 'string' ? value : JSON.stringify(value);
+const detailText = (key: string, value: ErrorValue): string => {
+  return typeof value === 'string' ? value : JSON.stringify(withActor(key, value), withActor);
 };
 
 export const withProgress = async <T>(
