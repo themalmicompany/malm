@@ -250,13 +250,13 @@ afterAll(async () => {
 });
 
 test('a pod report child is staged while the controller still owns its directory', async () => {
-  const failure = await runControllerReport(
+  const failure = await runControllerReport({
     config,
     pool,
     store,
     action,
-    new AbortController().signal,
-  ).catch((thrown: unknown) => thrown);
+    signal: new AbortController().signal,
+  }).catch((thrown: unknown) => thrown);
 
   // Staging succeeded, so the run reaches the child and fails only on its exit.
   if (!(failure instanceof Error)) {
@@ -290,7 +290,7 @@ test('a restarted report commits its saved render without starting a new child',
     return Promise.resolve({ ...target, bytes: body.bytes.length, sha256: body.hash });
   });
 
-  await runControllerReport(config, pool, store, action, new AbortController().signal);
+  await runControllerReport({ config, pool, store, action, signal: new AbortController().signal });
 
   const manifest = {
     ...summary,
