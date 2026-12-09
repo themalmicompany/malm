@@ -163,10 +163,11 @@ const planTarget = async (
 };
 
 /**
- * A Secret may go once its execution is finished, or cannot be resolved.
+ * A Secret may go once its execution failed, was cancelled or cannot be resolved.
+ * A completed execution keeps it until `malm server down` or `reset`: its analysis runs on it.
  * `unknown` stays here for a definitely-missing execution (an API 404).
  */
-const removable = new Set(['completed', 'failed', 'cancelled', 'unknown']);
+const removable = new Set(['failed', 'cancelled', 'unknown']);
 
 /** The API definitely reported no such execution, rather than failing to answer. */
 const executionMissing = (error: unknown): boolean => {

@@ -128,7 +128,7 @@ test('the sweep never reads or deletes a Secret recorded for another organizatio
   await writeServerState(serverState());
   await record(foreign, otherOrg);
   await record(terminal);
-  boundary.read.mockResolvedValue({ status: 'completed' });
+  boundary.read.mockResolvedValue({ status: 'failed' });
   const { calls, run } = runner([planSecretName(foreign), planSecretName(terminal)]);
   expect(await sweepTerminalPlanSecrets(account, { run })).toStrictEqual({ deleted: 1 });
   expect(calls).toStrictEqual([
@@ -155,27 +155,35 @@ test('the sweep never reads or deletes a Secret recorded for another organizatio
   });
 });
 
-test('the sweep deletes only recorded, definitely terminal plan Secrets', async () => {
+test('the sweep deletes only recorded Secrets of failed or cancelled executions', async () => {
   await writeServerState(serverState());
-  await record(terminal);
-  await record(running);
-  boundary.read.mockImplementation((_account: unknown, ids: { execution: string }) =>
-    Promise.resolve(ids.execution === terminal ? { status: 'completed' } : { status: 'running' }),
-  );
-  const { run, deleted } = runner([
-    planSecretName(terminal),
-    planSecretName(running),
-    planSecretName(unrecorded),
+  const cancelled = '00000000-0000-4000-8000-000000000007';
+  const completed = '00000000-0000-4000-8000-000000000008';
+  const statuses = new Map([
+    [terminal, 'failed'],
+    [cancelled, 'cancelled'],
+    [completed, 'completed'],
+    [running, 'running'],
   ]);
-  expect(await sweepTerminalPlanSecrets(account, { run })).toStrictEqual({ deleted: 1 });
-  expect(deleted()).toStrictEqual([planSecretName(terminal)]);
+  for (const execution of statuses.keys()) {
+    await record(execution);
+  }
+  boundary.read.mockImplementation((_account: unknown, ids: { execution: string }) =>
+    Promise.resolve({ status: statuses.get(ids.execution) }),
+  );
+  const { run, deleted } = runner([...statuses.keys(), unrecorded].map(planSecretName));
+  expect(await sweepTerminalPlanSecrets(account, { run })).toStrictEqual({ deleted: 2 });
+  expect(deleted()).toStrictEqual([planSecretName(terminal), planSecretName(cancelled)]);
   expect(await readPlanSecretRecord(terminal)).toStrictEqual(undefined);
-  expect(await readPlanSecretRecord(running)).toStrictEqual({
-    schema_version: 1,
-    execution_id: running,
-    evaluation_id: evaluation,
-    org_id: org,
-  });
+  // A completed execution keeps its Secret so its analysis runs on the plan.
+  for (const kept of [completed, running]) {
+    expect(await readPlanSecretRecord(kept)).toStrictEqual({
+      schema_version: 1,
+      execution_id: kept,
+      evaluation_id: evaluation,
+      org_id: org,
+    });
+  }
 });
 
 test('a definitely missing execution releases its recorded Secret', async () => {

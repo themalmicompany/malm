@@ -25,12 +25,6 @@ export const executeOptionsSchema = z
           'Resume only the original request, without new receipt, dry-run, trial or plan flags.',
       });
     }
-    if (value.dryRun && value.claudePlan) {
-      context.addIssue({
-        code: 'custom',
-        message: 'A dry-run preview does not create an execution or a Claude plan Secret.',
-      });
-    }
   });
 export const previewSchema = executionPreviewSchema;
 export const submissionReceiptSchema = setupBindingSchema

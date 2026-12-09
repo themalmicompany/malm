@@ -29,7 +29,7 @@ const submitEvaluation = async (
   const target = { account, binding: scopeFor(account), id: options.evaluation };
   const selection = selectionFor(options.trial);
   if (options.dryRun) {
-    return dryRunOutput(target, await requestPreview(target, selection));
+    return dryRunOutput(target, await requestPreview(target, selection), Boolean(planToken));
   }
   const saved = options.resume
     ? await loadSavedReceipt(options.resume, target)
