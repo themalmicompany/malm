@@ -15,6 +15,7 @@ RUN apt-get update \
         opencode-ai@*) \
             # On amd64 npm installs two platform packages; keep only the one the postinstall linked.
             (cd "$(npm root -g)/opencode-ai" && for package in node_modules/opencode-linux-*; do [ "$package/bin/opencode" -ef bin/opencode.exe ] || rm -rf "$package"; done) \
+            && opencode --version \
             && mkdir -p /opt/malm/reviewer-tools \
             && printf '%s\n' \
                 '{"private":true,' \
