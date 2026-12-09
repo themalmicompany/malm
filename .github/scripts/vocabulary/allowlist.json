@@ -1068,8 +1068,20 @@
   "tests/flows/analysis/inventory.test.ts": {
     "coding-agent": 1
   },
-  "tests/flows/analysis/service.integration.test.ts": {
-    "coding-agent": 19
+  "tests/flows/analysis/service-admission.integration.test.ts": {
+    "coding-agent": 1
+  },
+  "tests/flows/analysis/service-ready-preview.integration.test.ts": {
+    "coding-agent": 2
+  },
+  "tests/flows/analysis/service-ready-submit.integration.test.ts": {
+    "coding-agent": 12
+  },
+  "tests/flows/analysis/service-reviewer.integration.test.ts": {
+    "coding-agent": 2
+  },
+  "tests/flows/analysis/service-sources.integration.test.ts": {
+    "coding-agent": 2
   },
   "tests/flows/analysis/submission.integration.test.ts": {
     "coding-agent": 2
