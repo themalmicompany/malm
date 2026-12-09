@@ -20,9 +20,27 @@
   "apps/api/src/evals/execution-workers/evidence/allocation.ts": {
     "judge": 2
   },
-  "apps/api/src/evals/execution-workers/evidence/grading.ts": {
+  "apps/api/src/evals/execution-workers/evidence/grading.fixture.ts": {
+    "coding-agent": 2,
+    "judge": 12,
+    "judge-type": 2
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading.observation.test.ts": {
+    "judge": 1
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading.test.ts": {
     "coding-agent": 1,
-    "judge": 25,
+    "judge": 12
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading/checks.ts": {
+    "coding-agent": 1,
+    "judge": 1
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading/reviews.ts": {
+    "judge": 7
+  },
+  "apps/api/src/evals/execution-workers/evidence/grading/snapshot.ts": {
+    "judge": 6,
     "judge-type": 3
   },
   "apps/api/src/evals/execution-workers/evidence/native/files.ts": {
@@ -1068,8 +1086,20 @@
   "tests/flows/analysis/inventory.test.ts": {
     "coding-agent": 1
   },
-  "tests/flows/analysis/service.integration.test.ts": {
-    "coding-agent": 19
+  "tests/flows/analysis/service-admission.integration.test.ts": {
+    "coding-agent": 1
+  },
+  "tests/flows/analysis/service-ready-preview.integration.test.ts": {
+    "coding-agent": 2
+  },
+  "tests/flows/analysis/service-ready-submit.integration.test.ts": {
+    "coding-agent": 12
+  },
+  "tests/flows/analysis/service-reviewer.integration.test.ts": {
+    "coding-agent": 2
+  },
+  "tests/flows/analysis/service-sources.integration.test.ts": {
+    "coding-agent": 2
   },
   "tests/flows/analysis/submission.integration.test.ts": {
     "coding-agent": 2
@@ -1121,9 +1151,19 @@
     "coding-agent": 2
   },
   "tests/kubernetes/controller-ownership-review-claims.integration.test.ts": {
-    "coding-agent": 4,
-    "judge": 13,
-    "judge-type": 29
+    "coding-agent": 2,
+    "judge": 5,
+    "judge-type": 17
+  },
+  "tests/kubernetes/controller-ownership-review-grades.integration.test.ts": {
+    "coding-agent": 1,
+    "judge": 5,
+    "judge-type": 7
+  },
+  "tests/kubernetes/controller-ownership-review-settlement.integration.test.ts": {
+    "coding-agent": 1,
+    "judge": 5,
+    "judge-type": 10
   },
   "tests/kubernetes/controller-ownership-saved-review.integration.test.ts": {
     "coding-agent": 6,
@@ -1132,9 +1172,14 @@
   "tests/kubernetes/controller-ownership.fixture.ts": {
     "coding-agent": 3
   },
+  "tests/kubernetes/controller-report-evidence.fixture.ts": {
+    "coding-agent": 2
+  },
   "tests/kubernetes/controller-report-evidence.integration.test.ts": {
-    "coding-agent": 11,
     "judge": 3
+  },
+  "tests/kubernetes/controller-report-evidence.seed.fixture.ts": {
+    "coding-agent": 9
   },
   "tests/kubernetes/controller-saved-review.fixture.ts": {
     "judge": 3
@@ -1154,9 +1199,12 @@
   "tests/kubernetes/downloads.schema.ts": {
     "judge": 1
   },
-  "tests/kubernetes/model-gateway.integration.test.ts": {
-    "coding-agent": 6,
+  "tests/kubernetes/model-gateway-budgets.integration.test.ts": {
+    "coding-agent": 2,
     "judge": 6
+  },
+  "tests/kubernetes/model-gateway.seed.fixture.ts": {
+    "coding-agent": 4
   },
   "tests/kubernetes/saved-identity.test.ts": {
     "coding-agent": 3

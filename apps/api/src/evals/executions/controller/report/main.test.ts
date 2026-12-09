@@ -117,7 +117,7 @@ test('routes a report failure through the settlement handler', async () => {
   host.pinnedControllerRuntime.mockResolvedValueOnce({ runtime: {} });
   host.readControllerReportPage.mockRejectedValueOnce(error);
   await expect(
-    runControllerReport(config, pool, store, action, new AbortController().signal),
+    runControllerReport({ config, pool, store, action, signal: new AbortController().signal }),
   ).rejects.toBe(error);
   expect(host.handleControllerReportFailure).toHaveBeenCalledWith(pool, scope, error);
 });

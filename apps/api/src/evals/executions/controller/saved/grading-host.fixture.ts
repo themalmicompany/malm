@@ -48,6 +48,8 @@ export const host = {
   verifyNative: mock(),
   credential: mock(),
   plan: mock(),
+  copyPlan: mock(),
+  removePlan: mock(),
   place: mock(),
   stopReviewer: mock(),
   releaseReviewer: mock(),
@@ -193,6 +195,12 @@ wire(host.plan, 'plan-reviewer', {
     field(request, 'agent'),
   ],
   answer: () => reviewerPlan,
+});
+wire(host.copyPlan, 'copy-plan', {
+  show: ([secret]) => [field(secret, 'analysisId')],
+});
+wire(host.removePlan, 'remove-plan', {
+  show: ([secret]) => [field(secret, 'analysisId')],
 });
 wire(host.place, 'place-reviewer', {
   show: (args) => [field(field(args[1], 'trial'), 'trial_id')],

@@ -144,7 +144,7 @@ jobs:
       - name: Verify hosted analysis sources with PostgreSQL and Redis
         env:
           MALM_ANALYSIS_TEST_REDIS_URL: redis://127.0.0.1:16379
-        run: pnpm exec vitest run tests/flows/analysis/service.integration.test.ts
+        run: pnpm exec vitest run --no-file-parallelism tests/flows/analysis/service-*.integration.test.ts
 
       - name: Verify Kubernetes controller ownership with PostgreSQL
         env:
@@ -238,7 +238,8 @@ jobs:
       - name: Verify controller report evidence staging with PostgreSQL
         env:
           MALM_KUBERNETES_REHEARSAL: '1'
-        run: pnpm exec vitest run tests/kubernetes/controller-report-evidence.integration.test.ts
+        # Both suites log the controller role in, so they run one at a time.
+        run: pnpm exec vitest run --no-file-parallelism tests/kubernetes/controller-report-evidence
       - name: Verify built-in auth with PostgreSQL
         # The suites share one cluster and each one creates and alters its roles, so they run one at a time.
         run: pnpm exec vitest run --no-file-parallelism tests/api/built-in-auth
@@ -282,7 +283,7 @@ jobs:
           for _ in $(seq 30); do docker exec "$name" redis-cli ping && break; sleep 1; done
           docker exec "$name" redis-cli ping # fail here, not in the suite, if Redis never became ready
           export MALM_TEST_REDIS_CONTROL="{\"name\":\"$name\",\"id\":\"$id\",\"owner\":\"$owner\"}"
-          MALM_MODEL_EVIDENCE="$RUNNER_TEMP/model-evidence.json" pnpm exec vitest run tests/kubernetes/model-gateway.integration.test.ts
+          MALM_MODEL_EVIDENCE="$RUNNER_TEMP/model-evidence.json" pnpm exec vitest run --no-file-parallelism tests/kubernetes/model-gateway-*.integration.test.ts
       - name: Verify a controller restart drains one running analysis
         env:
           MALM_ANALYSIS_TEST_REDIS_URL: redis://127.0.0.1:16381

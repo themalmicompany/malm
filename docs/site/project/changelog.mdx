@@ -5,16 +5,43 @@ description: 'Release notes for Malm.'
 
 Malm is pre-1.0.
 
-## Unreleased
+## 0.2.0
 
-**One-command onboarding**
+Setup takes one command. Run `malm server up`, then add an AI provider.
 
-- `malm server up` needs no flags and asks nothing. It creates `admin@malm.local`, prints the password once and saves an API key for the CLI.
-- `malm ai-providers add <anthropic|openai|deepseek|claude-plan>` sets up a key or a Claude plan on the running server. The first `add` installs the trial controller and downloads the run images.
-- `malm eval execute --dry-run` reports `AI_PROVIDER_MISSING` when an agent has no provider.
-- AI reviews and the analysis of a Claude Code agent's run use the Claude plan when it is used, with no provider key. The dry run says reviews count against the plan's limits.
-- On the local server, `malm login` and `malm logout` use the API key file, not the keychain. `malm status` covers sign-in and the Node.js runtime. The admin password goes to stderr only, never to `--json`.
-- Removed: the admin options and the Claude plan option on `server up` and `server reset`, the provider key prompts, the set-password link, and the `malm plan` commands.
+**Breaking changes**
+
+- `malm plan` commands are removed. Use `malm ai-providers add claude-plan` and `malm ai-providers remove claude-plan`.
+- `server up` and `server reset` no longer take admin or Claude plan options, and they no longer prompt for provider keys.
+- `eval execute --claude-plan` is removed. Runs use the Claude plan automatically when one is set up.
+- On the local server, the CLI keeps its API key in a file under `~/.malm/` instead of the keychain.
+
+To update: run `malm server up`, then `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`.
+
+**New**
+
+- `malm server up` needs no flags and asks nothing. It creates the admin `admin@malm.local`, prints the password once, and signs the CLI in.
+- `malm ai-providers add|remove|list` manages provider keys and the Claude plan on a running server. The first `add` installs the trial controller and downloads the run images, with progress. `add --model` picks the model.
+- AI reviews and analysis of Claude Code runs can use the Claude plan, so no provider key is needed.
+- `malm status` covers sign-in and the Node.js version.
+- `malm login` shows progress while it waits for approval.
+- `eval setup` links the project Skills for Claude Code, and the CLI hints how to add the Malm Skills.
+
+**Fixes**
+
+- `eval execute --dry-run` reports `AI_PROVIDER_MISSING` when an agent has no provider.
+- A trial that runs out of provider credit ends as `MODEL_PROVIDER_CREDIT_EXHAUSTED`.
+- When no credential is saved, the CLI says you are not signed in. Agents are told to supply `MALM_API_KEY`.
+- `server up` replaces a local API key the server refuses.
+- `server status` warns when a node is short on disk or memory, or when the AppArmor profiles are no longer loaded.
+- The local server loads its AppArmor profile reliably on first start.
+- Released images are pulled on each node, so they are no longer imported.
+- Core server pods get scheduling priority and ephemeral-storage requests, which makes them less likely to be evicted under load.
+- Trials with more than 128 files are captured in full.
+- A rerun gets the same resources as the original run.
+- The execution preview shows the connection revision.
+- Email sign-in allows 30 attempts per minute per client address.
+- Reviewing a finished run that used the Claude plan works; it no longer fails with `TRIAL_PLAN_SECRET_MISSING`.
 
 ## 0.1.1
 

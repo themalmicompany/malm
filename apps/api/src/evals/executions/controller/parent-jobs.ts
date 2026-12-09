@@ -110,7 +110,7 @@ export const launchParentAction = async (
             signal: shutdown.signal,
             concurrency,
           })
-        : runControllerReport(config, pool, store, action, shutdown.signal)
+        : runControllerReport({ config, pool, store, action, signal: shutdown.signal })
   )
     .then(() => {
       automaticReviewFailures.delete(key);

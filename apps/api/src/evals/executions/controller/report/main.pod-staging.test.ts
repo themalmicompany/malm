@@ -1,13 +1,17 @@
 import { EventEmitter } from 'node:events';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, beforeEach, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../../../database/connection.ts';
+import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
 import { createObjectStore } from '@malm/object-storage';
 import type * as ReportActions from '../actions/report.ts';
+import { commitControllerReport } from '../actions/report.ts';
 import { controllerExecutionActionSchema } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import { runtimeHost } from '../runtime-host.fixture.ts';
+import { saveControllerFact } from '../state.ts';
 
 const host = vi.hoisted(() => ({
   readControllerActionWork: vi.fn(),
@@ -246,13 +250,13 @@ afterAll(async () => {
 });
 
 test('a pod report child is staged while the controller still owns its directory', async () => {
-  const failure = await runControllerReport(
+  const failure = await runControllerReport({
     config,
     pool,
     store,
     action,
-    new AbortController().signal,
-  ).catch((thrown: unknown) => thrown);
+    signal: new AbortController().signal,
+  }).catch((thrown: unknown) => thrown);
 
   // Staging succeeded, so the run reaches the child and fails only on its exit.
   if (!(failure instanceof Error)) {
@@ -268,4 +272,39 @@ test('a pod report child is staged while the controller still owns its directory
         Array.isArray(args) && args.includes('/opt/malm/eval/dist/controller-report.js'),
     ),
   ).toBe(true);
+});
+
+test('a restarted report commits its saved render without starting a new child', async () => {
+  const root = join('/controller/reports', canonicalJson(toJsonValue(scope)).hash.slice(0, 32));
+  await mkdir(root, { recursive: true, mode: 0o750 });
+  const requested = { scope, artifact_sha256: artifact, summary };
+  const html = '<html>saved</html>';
+  await saveControllerFact(join(root, 'summary-requested.json'), requested);
+  await saveControllerFact(join(root, 'summary-rendered.json'), {
+    ...requested,
+    html,
+    resources: { memory_max: '1', swap_max: '0', pids_max: '1', cpu_max: '1', memory_peak: '1' },
+  });
+  const putJson = vi.spyOn(store, 'putJson').mockImplementation((target, value) => {
+    const body = canonicalJson(toJsonValue(value));
+    return Promise.resolve({ ...target, bytes: body.bytes.length, sha256: body.hash });
+  });
+
+  await runControllerReport({ config, pool, store, action, signal: new AbortController().signal });
+
+  const manifest = {
+    ...summary,
+    inline_report_html: html,
+    files: [
+      { path: 'report.html', bytes: Buffer.byteLength(html), sha256: sha256(Buffer.from(html)) },
+    ],
+  };
+  const body = canonicalJson(toJsonValue(manifest));
+  expect(vi.mocked(commitControllerReport).mock.calls).toStrictEqual([
+    [pool, scope, manifest, { key: undefined, sha256: body.hash, bytes: body.bytes.length }],
+  ]);
+  expect(putJson).toHaveBeenCalledOnce();
+  expect(host.readControllerReportSummary).not.toHaveBeenCalled();
+  expect(host.spawn).not.toHaveBeenCalled();
+  putJson.mockRestore();
 });
