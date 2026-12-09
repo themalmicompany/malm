@@ -207,9 +207,9 @@ Malm is maintained by Malm Wealth Oy. Contributions are accepted under the Apach
 
 ## Releasing the CLI
 
-Only the release owner publishes. Release Please's tag starts the one `Release CLI`
-run (`.github/workflows/release.yml`, called from `release-please.yml`); it builds and
-pushes the images, writes the image manifest, then publishes to npm.
+Only the release owner publishes. Release Please's tag makes `release-please.yml` start
+the one `Release CLI` run (`.github/workflows/release.yml`, dispatched from `main`); it
+builds and pushes the images, writes the image manifest, then publishes to npm.
 
 1. On the Release Please PR's branch, run **Release dry run** by hand and wait for green.
    (Release Please PRs don't trigger it automatically.)
@@ -222,4 +222,4 @@ pushes the images, writes the image manifest, then publishes to npm.
 The image build fails the run when a runtime image layer is uncompressed.
 
 If a release fails before `publish`, don't reuse or move the tag: fix `main` and release
-the next patch version. If only `publish` fails, re-run that job within a day (re-run the failed jobs of the `Release Please` run).
+the next patch version. If only `publish` fails, re-run that job within a day.
