@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { ZodError } from 'zod';
 import { createObjectStore } from './objects.ts';
 import { objectReferenceSchema } from './objects.schema.ts';
 
 const bucket = 'malm-tests';
 const key = 'orgs/o/evaluations/e/manifest.json';
-const stagingKey = 'orgs/o/evaluations/e/executions/x/staging/trials/t/0/a/1/result.json';
+const stagingKey = `orgs/o/evaluations/e/executions/x/staging/trials/t/0/${'a'.repeat(64)}/1/result`;
 
 const startFakeS3 = async (options: { timeoutMs?: number; stallGets?: boolean } = {}) => {
   const objects = new Map<string, Buffer>();
@@ -24,8 +25,14 @@ const startFakeS3 = async (options: { timeoutMs?: number; stallGets?: boolean } 
         objects.set(name, Buffer.concat(chunks));
         response.writeHead(200);
         response.end();
+      } else if (request.method === 'DELETE') {
+        objects.delete(name);
+        response.writeHead(204);
+        response.end();
       } else if (options.stallGets) {
+        // Headers and one byte go out, so the read stalls inside the body.
         response.writeHead(200, { 'content-length': '10' });
+        response.write('{');
       } else if (stored) {
         response.writeHead(200, { 'content-length': String(stored.byteLength) });
         response.end(stored);
@@ -132,10 +139,10 @@ test('readJson reports a missing object', async () => {
 
 test('JSON limits outside 1 byte to 2 MiB are refused', async () => {
   const fake = await startFakeS3();
-  await expect(fake.store.putJson({ bucket, key }, {}, 0)).rejects.toThrow();
+  await expect(fake.store.putJson({ bucket, key }, {}, 0)).rejects.toBeInstanceOf(ZodError);
   await expect(
     fake.store.readJson({ bucket, key }, valueSchema, 2 * 1024 ** 2 + 1),
-  ).rejects.toThrow();
+  ).rejects.toBeInstanceOf(ZodError);
   expect(fake.requests).toStrictEqual([]);
 });
 
@@ -143,6 +150,9 @@ test('readJson stops on the caller signal and on the store timeout', async () =>
   const stalled = await startFakeS3({ stallGets: true });
   const controller = new AbortController();
   const read = stalled.store.readJson({ bucket, key }, valueSchema, undefined, controller.signal);
+  await vi.waitFor(() => {
+    expect(stalled.requests).toStrictEqual([`GET ${key}`]);
+  });
   controller.abort();
   await expect(read).rejects.toMatchObject({ code: 'object_store_cancelled' });
   const timed = await startFakeS3({ stallGets: true, timeoutMs: 50 });
@@ -164,8 +174,11 @@ test('staging writes, seals and deletes keep to their key spaces', async () => {
   await expect(fake.store.seal({ ...object, key: stagingKey }, stagingKey)).rejects.toMatchObject({
     code: 'object_conflict',
   });
-  await expect(fake.store.deleteStaging({ bucket, key: stagingKey })).rejects.toMatchObject({
+  const sealedKey = stagingKey.replace('/staging/', '/');
+  await expect(fake.store.deleteStaging({ bucket, key: sealedKey })).rejects.toMatchObject({
     code: 'object_metadata_corrupt',
   });
   expect(fake.requests).toStrictEqual([]);
+  await expect(fake.store.deleteStaging({ bucket, key: stagingKey })).resolves.toBeUndefined();
+  expect(fake.requests).toStrictEqual([`DELETE ${stagingKey}`]);
 });
