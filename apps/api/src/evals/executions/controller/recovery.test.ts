@@ -5,6 +5,7 @@ import { openDatabase, type Database } from '../../../database/connection.ts';
 import { controllerLaunchAbandonedCause } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from './config.schema.ts';
 import { recoverControllerAttempt } from './recovery.ts';
+import { controllerAttemptDirectory } from './runtime.ts';
 import { computeAllocationSchema } from './runtime/compute.schema.ts';
 import { controllerRuntimeLocation } from './runtime/paths.ts';
 
@@ -197,7 +198,7 @@ test('a released attempt keeps the cause its launch recorded', async () => {
 });
 
 test('a recovered unstarted compute attempt waits for its group before releasing', async () => {
-  const root = '/var/lib/malm-controller/runs/execution/trial/1';
+  const root = controllerAttemptDirectory(inClusterConfig, scope);
   const runtime = controllerRuntimeLocation(inClusterConfig.CONTROLLER_STATE_DIRECTORY, scope);
   const name = 'runtime-' + unit.slice('malm-kube-'.length);
   const requested = {
@@ -253,7 +254,7 @@ test('a recovered unstarted compute attempt waits for its group before releasing
 });
 
 test('a recovered started attempt stops its pod and keeps an unknown outcome for capture', async () => {
-  const root = '/var/lib/malm-controller/runs/execution/trial/1';
+  const root = controllerAttemptDirectory(inClusterConfig, scope);
   const runtime = controllerRuntimeLocation(inClusterConfig.CONTROLLER_STATE_DIRECTORY, scope);
   const launch = {
     protocol: 'kubernetes_attempt_v1',
