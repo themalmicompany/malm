@@ -13,16 +13,20 @@ import {
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { markControllerActionUncertain } from '../../apps/api/src/evals/executions/controller/actions/ownership.ts';
 import {
-  acknowledgeControllerReportPage,
-  commitControllerReport,
   controllerReportFailureIsPermanent,
   controllerReportKey,
-  grantControllerReportTransfer,
   handleControllerReportFailure,
   pendingControllerReports,
-  readControllerReportPage,
-  readControllerReportSummary,
 } from '../../apps/api/src/evals/executions/controller/actions/report.ts';
+import {
+  acknowledgeControllerReportPage,
+  grantControllerReportTransfer,
+  readControllerReportPage,
+} from '../../apps/api/src/evals/executions/controller/actions/report-pages.ts';
+import {
+  commitControllerReport,
+  readControllerReportSummary,
+} from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 
 import {
   useControllerDatabase,
@@ -165,14 +169,12 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     };
     const first = page.entries[0];
     expect.assert(first);
-    await grantControllerReportTransfer(
-      controller,
-      retried.scope,
-      pageRef,
-      'page',
-      first.ordinal,
-      page.entries.length,
-    );
+    await grantControllerReportTransfer(controller, retried.scope, {
+      reference: pageRef,
+      kind: 'page',
+      nextOrdinal: first.ordinal,
+      entries: page.entries.length,
+    });
     await acknowledgeControllerReportPage(controller, retried.scope, pageRef);
     const html = '<html>fixture</html>';
     const summary = await readControllerReportSummary(controller, retried.scope);
@@ -189,8 +191,13 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
       sha256: manifestBody.hash,
       bytes: manifestBody.bytes.length,
     };
-    await grantControllerReportTransfer(controller, retried.scope, manifestRef, 'manifest', 0, 0);
-    await commitControllerReport(controller, retried.scope, manifest, manifestRef);
+    await grantControllerReportTransfer(controller, retried.scope, {
+      reference: manifestRef,
+      kind: 'manifest',
+      nextOrdinal: 0,
+      entries: 0,
+    });
+    await commitControllerReport(controller, retried.scope, { manifest, reference: manifestRef });
     expect(await reportSnapshot(retried.scope.execution_id)).toStrictEqual({
       status: 'failed',
       work_state: 'queued',
@@ -242,9 +249,15 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     };
     const complete = async (
       target: Awaited<ReturnType<typeof seed>>,
-      attempt: number,
-      checkpoint: typeof source,
-      outcome: ReturnType<typeof captureOutcome>,
+      {
+        attempt,
+        checkpoint,
+        outcome,
+      }: {
+        attempt: number;
+        checkpoint: typeof source;
+        outcome: ReturnType<typeof captureOutcome>;
+      },
     ) => {
       await admin.execute(
         sql`UPDATE malm.attempts SET status='completed',controller_id=${target.controller_id},controller_epoch=1,lease_expires_at=clock_timestamp(),released_at=clock_timestamp(),retention_state='released',checkpoint=${toJsonValue(checkpoint)}::jsonb,capture=${toJsonValue({ protocol: 'trial_capture_state_v1', outcome })}::jsonb WHERE execution_id=${target.execution_id} AND trial_id=${target.trial_id} AND attempt=${attempt}`,
@@ -297,12 +310,12 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     };
 
     const exact = await seed(randomUUID(), 'kubernetes_v1');
-    await complete(exact, 1, source, captureOutcome(1, 'passed'));
+    await complete(exact, { attempt: 1, checkpoint: source, outcome: captureOutcome(1, 'passed') });
     await admin.execute(
       sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${org},${exact.execution_id},${exact.trial_id},2,${randomUUID()},${'a'.repeat(64)},0,0,1,'queued','{"calls":0,"tokens":0}'::jsonb)`,
     );
     await prepare(exact, 2, 2);
-    await complete(exact, 2, source, captureOutcome(2, 'passed'));
+    await complete(exact, { attempt: 2, checkpoint: source, outcome: captureOutcome(2, 'passed') });
     await grade(exact, {
       request: randomUUID(),
       revision: 2,
@@ -317,7 +330,11 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
 
     const latest = await seed(randomUUID(), 'kubernetes_v1');
     await prepare(latest, 3, 1);
-    await complete(latest, 1, source, captureOutcome(1, 'passed'));
+    await complete(latest, {
+      attempt: 1,
+      checkpoint: source,
+      outcome: captureOutcome(1, 'passed'),
+    });
     await grade(latest, {
       request: randomUUID(),
       revision: 2,
@@ -340,7 +357,11 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
 
     const provenance = await seed(randomUUID(), 'kubernetes_v1');
     await prepare(provenance, 2, 1);
-    await complete(provenance, 1, source, captureOutcome(1, 'passed'));
+    await complete(provenance, {
+      attempt: 1,
+      checkpoint: source,
+      outcome: captureOutcome(1, 'passed'),
+    });
     await grade(provenance, {
       request: randomUUID(),
       revision: 2,

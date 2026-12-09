@@ -15,11 +15,14 @@ import {
   checkpoints,
   directory,
   entryWith,
+  listing,
   page,
   pageWith,
+  prepare,
   scope,
   stage,
   store,
+  storePage,
   summary,
   useReportEvidence,
 } from './controller-report-evidence.fixture.ts';
@@ -150,6 +153,52 @@ describe.skipIf(!dbUrl)(
           'Report checkpoint differs from the indexed trial.',
         );
       }
+    });
+
+    test('refuses a result page from another selection', async () => {
+      const reference = await storePage({ ...page, selection_sha256: 'a'.repeat(64) });
+      const input = controllerExecutionSummarySchema.parse({ ...summary, result_pages: reference });
+      await expect(stage(input, join(directory, 'other-selection'))).rejects.toThrow(
+        'Report page differs from its frozen selection.',
+      );
+    });
+
+    test('refuses entries out of their selected order', async () => {
+      const reference = await pageWith((entry, index) => ({ ...entry, ordinal: index + 1 }));
+      const input = controllerExecutionSummarySchema.parse({ ...summary, result_pages: reference });
+      await expect(stage(input, join(directory, 'reordered'))).rejects.toThrow(
+        'Report evidence differs from its selected ordinals.',
+      );
+    });
+
+    test('refuses a summary that selects more trials than its pages hold', async () => {
+      const input = controllerExecutionSummarySchema.parse({
+        ...summary,
+        result_entries: 3,
+        progress: { ...summary.progress, total: 3, failed: summary.progress.failed + 1 },
+        grading: undefined,
+      });
+      await expect(stage(input, join(directory, 'missing'))).rejects.toThrow(
+        'Report evidence is missing selected trials.',
+      );
+    });
+
+    test('stages nothing when a selected attempt never started', async () => {
+      const reference = await pageWith((entry, index) =>
+        index === 1
+          ? {
+              ...entry,
+              status: 'failed',
+              task_may_have_started: false,
+              checkpoint: null,
+              grading: undefined,
+            }
+          : entry,
+      );
+      const target = await prepare('unstarted');
+      const input = controllerExecutionSummarySchema.parse({ ...summary, result_pages: reference });
+      expect(await stage(input, target)).toStrictEqual(false);
+      expect(await listing(target)).toStrictEqual([]);
     });
   },
 );

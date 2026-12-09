@@ -20,14 +20,18 @@ vi.mock('../actions/ownership.ts', () => ({
   readControllerActionWork: host.readControllerActionWork,
 }));
 vi.mock('../actions/report.ts', () => ({
-  acknowledgeControllerReportPage: vi.fn(),
-  commitControllerReport: vi.fn(),
   controllerReportKey: vi.fn(),
-  grantControllerReportEvidenceTransfer: vi.fn(),
-  grantControllerReportTransfer: vi.fn(),
   handleControllerReportFailure: host.handleControllerReportFailure,
-  readControllerReportJudgeFailures: vi.fn(),
+}));
+vi.mock('../actions/report-pages.ts', () => ({
+  acknowledgeControllerReportPage: vi.fn(),
+  grantControllerReportTransfer: vi.fn(),
   readControllerReportPage: host.readControllerReportPage,
+}));
+vi.mock('../actions/report-commit.ts', () => ({
+  commitControllerReport: vi.fn(),
+  grantControllerReportEvidenceTransfer: vi.fn(),
+  readControllerReportJudgeFailures: vi.fn(),
   readControllerReportSummary: vi.fn(),
 }));
 vi.mock('../release.ts', () => ({ pinnedControllerRuntime: host.pinnedControllerRuntime }));
