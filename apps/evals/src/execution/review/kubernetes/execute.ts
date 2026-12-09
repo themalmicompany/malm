@@ -105,6 +105,8 @@ const adapterRequest = ({
       schema: input.schema,
       reasoning_effort: input.reasoningEffort ?? null,
     },
+    // Only the controller-side Python sees this; the pod gets it as the grant header.
+    ...(placement.environment.plan_auth ? { plan_grant: input.credential } : {}),
     model_environment: {
       ...credentials.environment,
       ...forwardedReviewerEnvironment(input.reviewer, forwardingBaseUrl, input.credential),
@@ -162,7 +164,11 @@ export const executeKubernetesReview = async (
 ): Promise<ReviewBackendResult> => {
   const placement = controllerReviewerPlacementSchema.parse(options.placement);
   const forwarding = assertAssignedReviewer(input, placement);
-  const credentials = acquireReviewCredentials(input.reviewer, input.credential);
+  const credentials = acquireReviewCredentials(
+    input.reviewer,
+    input.credential,
+    placement.environment.plan_auth !== undefined,
+  );
   const redact = createDiagnosticRedactor(credentials.secrets, 'structured');
   input.signal?.throwIfAborted();
   if (options.recovery) {

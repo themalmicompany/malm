@@ -337,6 +337,16 @@ export const drainSuite = () => {
         signal,
         shutdown,
       }),
+    usePlan: (seeded: Seeded, plan: boolean) =>
+      admin.execute(
+        sql`UPDATE malm.executions SET uses_plan_auth=${plan} WHERE id=${seeded.fixture.execution}`,
+      ),
+    grantPlanAuth: async (seeded: Seeded) =>
+      (
+        await admin.execute(
+          sql`SELECT scope->'plan_auth' AS plan_auth FROM malm.model_grants WHERE execution_id=${seeded.fixture.execution}`,
+        )
+      ).rows.map((row) => row['plan_auth']),
     grantCount: async (seeded: Seeded) =>
       Number(
         (

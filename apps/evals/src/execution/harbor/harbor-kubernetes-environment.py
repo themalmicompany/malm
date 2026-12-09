@@ -242,7 +242,6 @@ class KubernetesEnvironment(BaseEnvironment):
             not self.enforcement
             or self.candidate_environment
             or self.runtime.get("egress")
-            or self.plan_auth
         ):
             raise ValueError(
                 "Reviewers require their bounded profile without candidate credentials."
@@ -731,7 +730,7 @@ class KubernetesEnvironment(BaseEnvironment):
                     ("/review", "review", False),
                     ("/tmp", "tmp", False),
                 ]
-            ]
+            ] + plan_mounts
         if ownership:
             pod["metadata"]["labels"].update(ownership["labels"])
             pod["metadata"]["annotations"] = ownership["annotations"]

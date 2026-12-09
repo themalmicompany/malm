@@ -121,8 +121,14 @@ vi.mock('../../../apps/api/src/evals/executions/controller/model.ts', async () =
       owner,
       agent,
       existingOnly = false,
+      planAuth = false,
     }: Parameters<typeof Model.controllerModelCredential>[0]) => {
-      const scope = schema.parse({ runtime: 'kubernetes_v1', ...owner, ...route(agent) });
+      const scope = schema.parse({
+        runtime: 'kubernetes_v1',
+        ...owner,
+        ...route(agent),
+        ...(planAuth ? { plan_auth: true } : {}),
+      });
       const nonce = createHash('sha256').update(owner.request_id).digest('base64url');
       const digest = sha256(Buffer.from(nonce));
       await bind(pool, scope, digest, !existingOnly);

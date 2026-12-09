@@ -142,26 +142,16 @@ class PlanSecretPodTest(unittest.TestCase):
         api = SimpleNamespace(read_namespaced_pod=lambda *args, **kwargs: pod(['disk']))
         self.assertIsNotNone(without._owned(api))
 
-    def test_reviewer_pods_never_take_a_plan_secret(self):
-        with self.assertRaisesRegex(ValueError, 'Reviewers require'):
-            instance = object.__new__(module.KubernetesEnvironment)
-            module.KubernetesEnvironment.__init__(
-                instance,
-                malm_kubernetes={
-                    'kubeconfig': '/var/run/malm/kubeconfig',
-                    'namespace': 'malm-rehearsal',
-                    'image': IMAGE,
-                    'purpose': 'reviewer',
-                    'resources': {
-                        'cpu_millis': 2000,
-                        'cpu_request_millis': 1000,
-                        'memory_mib': 2048,
-                        'pids': 64,
-                    },
-                    'controller_managed': True,
-                    'plan_auth': PLAN_AUTH,
-                },
-            )
+    def test_reviewer_pod_mounts_the_plan_secret_beside_its_evidence(self):
+        instance = environment()
+        instance.reviewer = True
+        pod = instance.pod_definition()
+        paths = {mount['mountPath'] for mount in pod['spec']['containers'][0]['volumeMounts']}
+        self.assertEqual(paths, {'/evidence', '/request', '/review', '/tmp', '/run/malm-plan/claude'})
+        self.assertEqual(
+            [volume['secret']['secretName'] for volume in pod['spec']['volumes'] if 'secret' in volume],
+            [SECRET_NAME],
+        )
 
 
 class PlanSecretVerificationTest(unittest.TestCase):

@@ -26,7 +26,7 @@ export const trialErrorCodes = {
   TRIAL_PLAN_REVIEW_UNSUPPORTED: {
     status: 400,
     meaning:
-      'Plan authentication cannot run AI-reviewed expectations or analysis when the server serves no review model. Add an Anthropic, OpenAI or DeepSeek provider key.',
+      'Plan authentication cannot run AI analysis of a non-Claude agent when the server serves no review model. Add an Anthropic, OpenAI or DeepSeek provider key.',
   },
   TRIAL_PLAN_SECRET_INVALID: {
     status: 409,

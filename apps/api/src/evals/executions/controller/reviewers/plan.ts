@@ -20,7 +20,7 @@ import type { ReviewerAllocation, ReviewerCall } from './owner.ts';
 
 type ReviewerPlanRequest = {
   directory: string;
-  network: Pick<KubernetesEnvironment, 'model_gateway' | 'model_ca'>;
+  network: Pick<KubernetesEnvironment, 'model_gateway' | 'model_ca' | 'plan_auth'>;
   agent: EvalAgent['kind'];
 };
 

@@ -104,8 +104,7 @@ const reviewerProfileValid = (value: KubernetesEnvironmentFields) =>
   reviewerResourcesSchema.safeParse(value.resources).success &&
   !value.candidate_env?.length &&
   !value.egress?.length &&
-  !value.stdio_probe &&
-  !value.plan_auth;
+  !value.stdio_probe;
 
 const taskProfileValid = (value: KubernetesEnvironmentFields) =>
   value.resources === undefined ||

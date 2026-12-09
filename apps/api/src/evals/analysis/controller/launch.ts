@@ -1,6 +1,8 @@
 import { join } from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { analysisExecutionSchema, controllerReviewerPlacementSchema } from '@malm/eval-contracts';
-import { analysisReviewerContext } from '../controller.ts';
+import { analysisReviewerContext, withAnalysisController } from '../controller.ts';
+import { executions } from '../../database/tables/executions.ts';
 import { launchAnalysisReviewer } from '../reviewer.ts';
 import { analysisOutputSchema, analysisLaunchSchema } from './controller.schema.ts';
 import { analysisChildDiskMiB, type PreparedAnalysis } from './prepare.ts';
@@ -17,8 +19,22 @@ import {
   stopSavedReviewer,
 } from '../../executions/controller/reviewers/runtime.ts';
 
-const analysisModel = (job: AnalysisJob, { observed, anchor }: PreparedAnalysis) =>
-  controllerModelCredential({
+/** A Claude analyst of a plan execution runs on that execution's plan token, as its reviewers do. */
+const analysisUsesPlan = async (job: AnalysisJob) =>
+  job.row.reviewer_agent.kind === 'claude' &&
+  (await withAnalysisController(job.pool, job.scope, async (client) => {
+    const [execution] = await client
+      .select({ plan: executions.uses_plan_auth })
+      .from(executions)
+      .where(
+        and(eq(executions.org_id, job.scope.org_id), eq(executions.id, job.scope.execution_id)),
+      );
+    return execution?.plan === true;
+  }));
+
+const analysisModel = async (job: AnalysisJob, { observed, anchor }: PreparedAnalysis) => {
+  const planAuth = await analysisUsesPlan(job);
+  const model = await controllerModelCredential({
     config: job.runtime,
     pool: job.pool,
     owner: {
@@ -34,7 +50,11 @@ const analysisModel = (job: AnalysisJob, { observed, anchor }: PreparedAnalysis)
     agent: job.row.reviewer_agent,
     directory: job.root,
     existingOnly: observed.reviewer?.launch_requested === true,
+    planAuth,
   });
+  const plan_auth = { execution_id: job.row.execution_id, org_id: job.row.org_id };
+  return planAuth ? { ...model, network: { ...model.network, plan_auth } } : model;
+};
 
 type AnalysisModel = Awaited<ReturnType<typeof analysisModel>>;
 
