@@ -32,14 +32,13 @@ const recordReportCommit = (client: Transaction, scope: Scope) =>
 /** Refuses held attempts and reports whether every started attempt passed redaction. */
 const requireReleasedAttempts = async (client: Transaction, scope: Scope) => {
   const result = await client.execute(sql`SELECT
-    count(*) FILTER (WHERE released_at IS NULL OR capture->>'release_receipt_pending'='true') AS held,
+    malm.report_attempts_held(${scope.org_id}::uuid,${scope.execution_id}::uuid) AS held,
     bool_and(CASE WHEN may_have_started THEN COALESCE((capture->'manifest'->>'redaction_checked')::boolean,false) ELSE true END) AS sanitized
     FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid`);
-  const held = result.rows[0]?.['held'];
-  if (held !== '0' && held !== 0) {
+  if (result.rows[0]?.['held'] !== false) {
     throw conflict();
   }
-  return { sanitized: result.rows[0]?.['sanitized'] !== false };
+  return { sanitized: result.rows[0]['sanitized'] !== false };
 };
 
 const reportStatus = (
