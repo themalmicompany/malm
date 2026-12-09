@@ -337,10 +337,17 @@ export const drainSuite = () => {
         signal,
         shutdown,
       }),
-    usePlan: (seeded: Seeded, plan: boolean) =>
-      admin.execute(
-        sql`UPDATE malm.executions SET uses_plan_auth=${plan} WHERE id=${seeded.fixture.execution}`,
-      ),
+    /** Make the source a plan execution, analysed by its Claude agent as admission picks. */
+    usePlan: async (seeded: Seeded) => {
+      const claude = seeded.fixture.source.config.agents.find((agent) => agent.kind === 'claude');
+      expect.assert(claude);
+      await admin.execute(
+        sql`UPDATE malm.executions SET uses_plan_auth=true WHERE id=${seeded.fixture.execution}`,
+      );
+      await admin.execute(
+        sql`UPDATE malm.analyses SET reviewer_agent=${toJsonValue(claude)}::jsonb WHERE id=${seeded.analysisId}`,
+      );
+    },
     grantPlanAuth: async (seeded: Seeded) =>
       (
         await admin.execute(

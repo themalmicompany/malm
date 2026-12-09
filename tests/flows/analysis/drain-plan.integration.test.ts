@@ -9,7 +9,9 @@ describe.skipIf(drainServicesMissing)('an analysis runs on the auth of its execu
 
   const analyse = async (plan: boolean) => {
     const seeded = await drain.seed();
-    await drain.usePlan(seeded, plan);
+    if (plan) {
+      await drain.usePlan(seeded);
+    }
     const placements: unknown[] = [];
     host.runBoundedChild.mockImplementation(async (_config, input) => {
       state.childCalls++;
