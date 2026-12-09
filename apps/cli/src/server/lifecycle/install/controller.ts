@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { claudePlanModels, claudePlanSecretExists } from '../../../ai-providers/plan-secret.ts';
 import { localControllerValues } from '../../local-controller.ts';
 import type { ModelGatewayConfig } from '../../model-gateway.ts';
 import type { ServerState } from '../../server.schema.ts';
@@ -107,6 +108,7 @@ const clearGatewayRecord = async (record: ServerState) => {
 const controllerActivation = (
   record: ServerState,
   served: { activation: GatewayActivation; servedConfig: ModelGatewayConfig | undefined },
+  planModels: readonly string[],
 ) => {
   const providerModels =
     served.servedConfig?.providers.flatMap((route) => route.allowedModels) ?? [];
@@ -114,7 +116,8 @@ const controllerActivation = (
   return localControllerValues({
     images: record.controller_images,
     gatewayAddress,
-    models: providerModels,
+    // A Claude plan's models are served but never reviewed, as in `ai-providers add`.
+    models: [...new Set([...providerModels, ...planModels])],
     reviewModels: providerModels,
     ...(controller ? { controller } : {}),
   });
@@ -131,7 +134,9 @@ export const applyActivation = async (
   },
 ): Promise<{ record: ServerState; warning: string | undefined }> => {
   const { record, gatewayAddress } = served.activation;
-  const activation = controllerActivation(record, served);
+  const planModels =
+    gatewayAddress && (await claudePlanSecretExists(context.run)) ? claudePlanModels : [];
+  const activation = controllerActivation(record, served, planModels);
   if (!gatewayAddress) {
     await clearGatewayRecord(record);
     return { record, warning: activation.warning };

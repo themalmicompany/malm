@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { serverUp } from './lifecycle.ts';
-import { modelConfigSecretName } from './model-gateway.ts';
+import { buildModelGatewayConfig, modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, kubectlImage } from './images.ts';
 import { serverStatePath } from './state.ts';
 import {
@@ -197,5 +197,39 @@ describe('model gateway without a key', () => {
       trial_apparmor: 'local-unavailable',
       model_gateway_address: clusterIp,
     });
+  });
+
+  test('a re-run on a plan-only server keeps serving the plan model, never for reviews', async () => {
+    await seedKubeconfig();
+    await seedState({
+      model_config_secret: modelConfigSecretName,
+      model_config_secret_created: true,
+      controller_images: controllerImages,
+      controller_id: 'a0000000-0000-4000-8000-000000000031',
+      trial_apparmor: 'local-unavailable',
+      model_gateway_address: clusterIp,
+    });
+    const respond = gatewayRespond({
+      namespaceExists: true,
+      secretExists: true,
+      storedConfig: buildModelGatewayConfig({}),
+    });
+    const { calls, run } = runner((argv, calls) => {
+      if (argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat) {
+        return runningServer(argv);
+      }
+      return argv.includes('malm-claude-plan') && argv.includes('get')
+        ? { stdout: 'secret/malm-claude-plan\n' }
+        : respond(argv, calls);
+    });
+
+    await serverUp(
+      { source },
+      { run, imageTag: contentTag, portInUse: () => Promise.resolve(false) },
+    );
+
+    const upgrade = calls.find((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
+    expect(upgrade).toContain('api.executionModels=["claude-sonnet-5-5"]');
+    expect(upgrade).toContain('api.reviewModels=[]');
   });
 });
