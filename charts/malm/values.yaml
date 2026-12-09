@@ -67,8 +67,8 @@ redis:
   enabled: true
   image:
     repository: redis
-    tag: 8.12.0-trixie
-    digest: sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+    tag: 8.12.0-alpine
+    digest: sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
     pullPolicy: IfNotPresent
   maxmemory: 256mb
   persistence:

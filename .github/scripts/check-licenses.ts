@@ -3,6 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { parseJson } from '@malm/contracts';
 import type { z } from 'zod';
 import {
   lockSchema,
@@ -41,12 +42,12 @@ const python = (name: string, version: string, license: string): Manual => ({
   license,
   pin: `${name}==${version}`,
 });
-const image = (name: string, version: string, license: string, pin?: string): Manual => ({
+const image = (name: string, version: string, license: string): Manual => ({
   source: 'image',
   name,
   version,
   license,
-  pin: pin ?? `${name}:${version}`,
+  pin: `${name}:${version}`,
 });
 
 const manual: Manual[] = [
@@ -56,13 +57,11 @@ const manual: Manual[] = [
   image('node', '22.23.5-bookworm-slim', 'MIT'),
   image('python', '3.12.16-slim-bookworm', 'PSF-2.0'),
   image('postgres', '18.7-bookworm', 'PostgreSQL'),
-  image(
-    'rancher/k3s',
-    'v1.33.4-k3s1',
-    'Apache-2.0',
-    'rancher/k3s:v1.33.4-k3s1@sha256:31a85202039b95a75781d537b35e5756ded4b43949f8e1f9f3db8e69d3b73497',
-  ),
-  image('redis', '8.12.0-trixie', 'AGPL-3.0-only OR SSPL-1.0 OR LicenseRef-RSALv2'),
+  {
+    ...image('rancher/k3s', 'v1.33.4-k3s1', 'Apache-2.0'),
+    pin: 'rancher/k3s:v1.33.4-k3s1@sha256:31a85202039b95a75781d537b35e5756ded4b43949f8e1f9f3db8e69d3b73497',
+  },
+  image('redis', '8.12.0-alpine', 'AGPL-3.0-only OR SSPL-1.0 OR LicenseRef-RSALv2'),
   image('moby/buildkit', 'v0.34.2-rootless', 'Apache-2.0'),
   {
     source: 'binary',
@@ -77,7 +76,7 @@ const manual: Manual[] = [
 // Each value names who decided and where.
 const exceptions = new Map<string, string>([
   [
-    'image:redis@8.12.0-trixie',
+    'image:redis@8.12.0-alpine',
     'Duc, 27 Nov 2026 (FOUND-261): unmodified Redis runs as its own service under the AGPL-3.0 option.',
   ],
 ]);
@@ -87,7 +86,7 @@ const isAllowed = (expression: string): boolean => {
   if (expression.includes(' AND ') && expression.includes(' OR ')) {
     return false;
   }
-  const bare = expression.replace(/[()]/gu, '').trim();
+  const bare = expression.replaceAll(/[()]/gu, '').trim();
   if (bare.includes(' OR ')) {
     return bare.split(' OR ').some(isAllowed);
   }
@@ -103,14 +102,14 @@ assert(!isAllowed('GPL-3.0-only') && !isAllowed('GPL-3.0-only AND (MIT OR Apache
 assert(!isAllowed('(MIT OR Apache-2.0) AND SSPL-1.0') && !isAllowed('UNKNOWN'));
 
 const readJson = <T extends z.ZodType>(path: string, schema: T): z.infer<T> =>
-  schema.parse(JSON.parse(readFileSync(path, 'utf8')));
+  schema.parse(parseJson(readFileSync(path, 'utf8')));
 
 const workspace = (): Entry[] => {
   const output = execFileSync('pnpm', ['licenses', 'list', '--prod', '--json'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 ** 2,
   });
-  const byLicense = pnpmLicensesSchema.parse(JSON.parse(output));
+  const byLicense = pnpmLicensesSchema.parse(parseJson(output));
   return Object.entries(byLicense).flatMap(([license, packages]) =>
     packages.flatMap(({ name, versions, paths }) =>
       versions.map((version, index) => {
