@@ -8,7 +8,7 @@ import { publicationStateSchema, publicationBundleSchema } from '@malm/eval-cont
 import { checkPublicContent, reviewedReportFiles, copyPublication } from './content.ts';
 import { publications } from '../database/tables/publications.ts';
 
-export const promotePublication = async (options: {
+type PromotionOptions = {
   store: ObjectStore;
   privateBucket: string;
   publicationBucket: string;
@@ -18,8 +18,29 @@ export const promotePublication = async (options: {
   pending: z.infer<typeof publicationStateSchema>;
   secrets: () => Promise<string[]>;
   tenant: <T>(work: (client: Transaction, org: Organization) => Promise<T>) => Promise<T>;
-}) => {
-  const { pending, store, orgId, evaluationId, executionId } = options;
+};
+
+// Only a report approval with a captured source has reviewed files to copy.
+const approvedFiles = async (
+  options: PromotionOptions,
+  approval: NonNullable<PromotionOptions['pending']['approval']>,
+  secrets: string[],
+) => {
+  const { store, orgId, evaluationId, executionId, pending } = options;
+  return 'files' in approval && pending.source
+    ? await reviewedReportFiles(
+        store,
+        options.privateBucket,
+        `orgs/${orgId}/evaluations/${evaluationId}/executions/${executionId ?? ''}`,
+        pending.source,
+        approval,
+        secrets,
+      )
+    : [];
+};
+
+export const promotePublication = async (options: PromotionOptions) => {
+  const { pending, store, evaluationId, executionId } = options;
   if (pending.phase === 'published') {
     return { request_id: pending.request_id, phase: pending.phase };
   }
@@ -30,17 +51,7 @@ export const promotePublication = async (options: {
   const definition = executionId === undefined;
   const secrets = await options.secrets();
   checkPublicContent(Buffer.from(JSON.stringify(approval.projection)), secrets);
-  const bodies =
-    'files' in approval && pending.source
-      ? await reviewedReportFiles(
-          store,
-          options.privateBucket,
-          `orgs/${orgId}/evaluations/${evaluationId}/executions/${executionId ?? ''}`,
-          pending.source,
-          approval,
-          secrets,
-        )
-      : [];
+  const bodies = await approvedFiles(options, approval, secrets);
   const bundle = publicationBundleSchema.parse({
     kind: definition ? 'definition' : 'report',
     slug: approval.public_slug,
