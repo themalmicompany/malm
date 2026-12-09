@@ -10,7 +10,6 @@ import { readControllerExecutionResultRow } from '../controller-execution.ts';
 import {
   browserSessionNoSessionReason,
   type BrowserReportAccess,
-  type BrowserSession,
 } from '../../../auth/built-in/browser-session.ts';
 import { inOrganization } from '../../../database/client.ts';
 import { requestTransferSignal } from '../../transfer.ts';
@@ -90,17 +89,8 @@ const sessionRequest = (request: FastifyRequest, options: BrowserReportOptions) 
   });
 };
 
-const redirectToSignIn = (
-  request: FastifyRequest,
-  reply: FastifyReply,
-  options: BrowserReportOptions,
-  session: BrowserSession,
-) =>
-  reply
-    .code(302)
-    .header('Cache-Control', 'no-store')
-    .header('Location', session.signInUrl(reportLink(request, options.reportsOrigin)))
-    .send();
+const redirectToSignIn = (reply: FastifyReply, location: string) =>
+  reply.code(302).header('Cache-Control', 'no-store').header('Location', location).send();
 
 /**
  * Denials are indistinguishable from an unknown report. Infrastructure failures keep
@@ -143,6 +133,61 @@ const sendReportErrorPage = (reply: FastifyReply, status: 404 | 503) =>
   reply.code(status).headers(reportErrorHeaders).send(reportErrorPage(status));
 
 /**
+ * A browser gets the uniform error page for a denial (404) or an outage (503).
+ * Anything else, and any non-browser caller, gets the original error.
+ */
+const sendReportFailure = (request: FastifyRequest, reply: FastifyReply, error: unknown) => {
+  if (!acceptsHtml(request.headers.accept)) {
+    throw error;
+  }
+  const status =
+    error instanceof ApiError && error.status === 503
+      ? 503
+      : error instanceof ApiError
+        ? 404
+        : null;
+  if (status === null) {
+    throw error;
+  }
+  return sendReportErrorPage(reply, status);
+};
+
+/**
+ * Authenticates the session and checks live membership. A missing session
+ * returns the sign-in location; every other failure is a uniform denial.
+ */
+const browserAccess = async <Params extends { orgId: string }>(
+  request: FastifyRequest<{ Params: { orgId: string } }>,
+  options: BrowserReportOptions,
+  paramsSchema: z.ZodType<Params>,
+) => {
+  const orgId = browserOrganizationIdSchema.safeParse(request.params.orgId);
+  if (!orgId.success) {
+    throw notFound();
+  }
+  const access = await options.authenticate(sessionRequest(request, options), orgId.data);
+  if (!access) {
+    throw notFound();
+  }
+  const { session, state } = access;
+  if (state.status === 'signed-out') {
+    if (state.reason === browserSessionNoSessionReason) {
+      return { signIn: session.signInUrl(reportLink(request, options.reportsOrigin)) };
+    }
+    throw notFound();
+  }
+  const params = paramsSchema.safeParse(request.params);
+  if (!params.success) {
+    throw notFound();
+  }
+  const role = await session.member(params.data.orgId, state.user_id);
+  if (!role) {
+    throw notFound();
+  }
+  return { userId: state.user_id, role, params: params.data };
+};
+
+/**
  * One authenticated browser read shared by the report and analysis links:
  * authenticate → sign-in redirect → params → membership → tenant transaction →
  * deny/404/503. Each route supplies its own params and loader.
@@ -150,59 +195,42 @@ const sendReportErrorPage = (reply: FastifyReply, status: 404 | 503) =>
 const browserSessionRoute = <Params extends { orgId: string }>(
   api: FastifyInstance,
   options: BrowserReportOptions,
-  path: string,
-  paramsSchema: z.ZodType<Params>,
-  load: (
-    client: Transaction,
-    org: Organization,
-    params: Params,
-    signal: AbortSignal,
-  ) => Promise<LoadedReport>,
+  route: {
+    path: string;
+    paramsSchema: z.ZodType<Params>;
+    load: (read: {
+      client: Transaction;
+      org: Organization;
+      params: Params;
+      signal: AbortSignal;
+    }) => Promise<LoadedReport>;
+  },
 ) => {
   api.get<{ Params: { orgId: string } }>(
-    path,
+    route.path,
     { exposeHeadRoute: false, config: { access: 'browser_session' } },
     async (request, reply) => {
       const mode = reportMode(request);
       try {
-        const orgId = browserOrganizationIdSchema.safeParse(request.params.orgId);
-        if (!orgId.success) {
-          throw notFound();
-        }
-        const access = await options.authenticate(sessionRequest(request, options), orgId.data);
-        if (!access) {
-          throw notFound();
-        }
-        const { session, state } = access;
-        if (state.status === 'signed-out') {
-          if (state.reason === browserSessionNoSessionReason) {
-            return await redirectToSignIn(request, reply, options, session);
-          }
-          throw notFound();
-        }
-        const params = paramsSchema.safeParse(request.params);
-        if (!params.success) {
-          throw notFound();
-        }
-        const role = await session.member(params.data.orgId, state.user_id);
-        if (!role) {
-          throw notFound();
+        const access = await browserAccess(request, options, route.paramsSchema);
+        if ('signIn' in access) {
+          return await redirectToSignIn(reply, access.signIn);
         }
         // The session and the live membership check already bound this principal;
         // the tenant key accepts both retained and built-in organization IDs.
         const principal: ActorPrincipal = {
-          actor: { kind: 'user', id: state.user_id },
-          org_id: params.data.orgId,
+          actor: { kind: 'user', id: access.userId },
+          org_id: access.params.orgId,
         };
         const transfer = requestTransferSignal(request, reply);
         try {
           const loaded = await inOrganization(options.pool, principal, (client, org) =>
-            load(client, org, params.data, transfer.signal),
+            route.load({ client, org, params: access.params, signal: transfer.signal }),
           ).catch(deny);
           options.reportActor?.(request, {
-            user_id: state.user_id,
-            role,
-            org_id: params.data.orgId,
+            user_id: access.userId,
+            role: access.role,
+            org_id: access.params.orgId,
           });
           if (mode === 'reader') {
             return await sendReaderPage(reply, loaded.reader);
@@ -221,31 +249,17 @@ const browserSessionRoute = <Params extends { orgId: string }>(
           transfer.close();
         }
       } catch (error) {
-        if (!acceptsHtml(request.headers.accept)) {
-          throw error;
-        }
-        const status =
-          error instanceof ApiError && error.status === 503
-            ? 503
-            : error instanceof ApiError
-              ? 404
-              : null;
-        if (status === null) {
-          throw error;
-        }
-        return sendReportErrorPage(reply, status);
+        return sendReportFailure(request, reply, error);
       }
     },
   );
 };
 
 export const browserReportRoutes = (api: FastifyInstance, options: BrowserReportOptions) => {
-  browserSessionRoute(
-    api,
-    options,
-    browserReportApiPath,
-    browserReportParamsSchema,
-    async (client, org, params, signal) => {
+  browserSessionRoute(api, options, {
+    path: browserReportApiPath,
+    paramsSchema: browserReportParamsSchema,
+    load: async ({ client, org, params, signal }) => {
       const row = await readControllerExecutionResultRow(
         client,
         org.id,
@@ -272,13 +286,11 @@ export const browserReportRoutes = (api: FastifyInstance, options: BrowserReport
         downloadName: 'report.html',
       };
     },
-  );
-  browserSessionRoute(
-    api,
-    options,
-    browserAnalysisApiPath,
-    browserAnalysisParamsSchema,
-    async (client, org, params, signal) => {
+  });
+  browserSessionRoute(api, options, {
+    path: browserAnalysisApiPath,
+    paramsSchema: browserAnalysisParamsSchema,
+    load: async ({ client, org, params, signal }) => {
       const row = await readAnalysis(client, org.id, params.analysisId);
       if (
         row.execution_id !== params.executionId ||
@@ -305,5 +317,5 @@ export const browserReportRoutes = (api: FastifyInstance, options: BrowserReport
         downloadName: 'analysis-report.html',
       };
     },
-  );
+  });
 };
