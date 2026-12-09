@@ -19,12 +19,20 @@ type Running = { line: string; text: string; started: number; spinner: ReturnTyp
 /**
  * One reporter per command run. On a terminal each phase is a spinner that ends as
  * `✓ <phase> (<time>)` and `step` replaces its text. In --json and non-terminal runs
- * (`mode` is json whenever stdout or stdin is not a terminal) every phase is one plain
- * stderr line, `step` prints nothing and `log` prints a plain line.
+ * (stdout, stdin or stderr is not a terminal) every phase is one plain stderr line,
+ * `step` prints nothing and `log` prints a plain line.
  */
 export const phaseReporter = (mode: OutputMode, now: () => number = Date.now) => {
   const output = process.stderr;
+  const plain = mode === 'json' || !output.isTTY;
   let running: Running | undefined;
+  // clack's spinner traps SIGINT and only prints "Canceled", so Node would no longer exit on Ctrl-C.
+  // Stop the spinner, drop every SIGINT handler and re-raise, which restores the default exit.
+  const interrupt = (): void => {
+    running?.spinner.clear();
+    process.removeAllListeners('SIGINT');
+    process.kill(process.pid, 'SIGINT');
+  };
   const end = (symbol: string, suffix = ''): void => {
     if (running) {
       running.spinner.clear();
@@ -33,16 +41,18 @@ export const phaseReporter = (mode: OutputMode, now: () => number = Date.now) =>
         output,
       });
       running = undefined;
+      process.removeListener('SIGINT', interrupt);
     }
   };
   return {
     progress: (phase: ServerPhase): void => {
       const line = phaseLines[phase];
-      if (mode === 'json') {
+      if (plain) {
         output.write(`${line}\n`);
         return;
       }
       end(styleText('green', '✓'));
+      process.once('SIGINT', interrupt);
       const live = spinner({ output });
       live.start(line);
       running = { line, text: line, started: now(), spinner: live };
@@ -54,7 +64,7 @@ export const phaseReporter = (mode: OutputMode, now: () => number = Date.now) =>
       }
     },
     log: (message: string): void => {
-      if (mode === 'json' || !running) {
+      if (plain || !running) {
         output.write(`${message}\n`);
         return;
       }

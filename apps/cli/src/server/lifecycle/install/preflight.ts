@@ -164,11 +164,11 @@ const resolveSource = async (
   (await releaseSource(options.source, dependencies.packageRoot)) ??
   (await requireServerSource(options.source, dependencies.cwd));
 
-/** `step` falls back to `log`, so a caller without a spinner still sees each sub-step. */
-const textOutputs = (dependencies: InstallDependencies) => {
-  const log = dependencies.log ?? (() => undefined);
-  return { log, step: dependencies.step ?? log };
-};
+/** A caller without a spinner shows no transient step text. */
+const textOutputs = (dependencies: InstallDependencies) => ({
+  log: dependencies.log ?? (() => undefined),
+  step: dependencies.step ?? (() => undefined),
+});
 
 /** Validate the request and the existing local server before any build or cluster work. */
 export const preflight = async (
