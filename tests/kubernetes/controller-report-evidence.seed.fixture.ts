@@ -199,7 +199,10 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
     await store.writeStaging(
       {
         bucket,
-        key: trialCaptureStaging(manifest, encoded.hash, index, reserved.transfer.id),
+        key: trialCaptureStaging(manifest, encoded.hash, {
+          index,
+          transfer_id: reserved.transfer.id,
+        }),
         bytes: file.bytes,
         sha256: file.sha256,
       },
@@ -217,15 +220,15 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
   }
   const verification = await reserveTrialCaptureVerification(controller, trialScope, encoded.hash);
   expect.assert(verification);
-  const verified = await verifyTrialCapture(
+  const verified = await verifyTrialCapture({
     store,
     bucket,
     manifest,
-    verification.work,
-    encoded.hash,
+    work: verification.work,
+    hash: encoded.hash,
     uploaded,
-    AbortSignal.timeout(30000),
-  );
+    signal: AbortSignal.timeout(30000),
+  });
   await finishTrialCaptureVerification(
     controller,
     trialScope,

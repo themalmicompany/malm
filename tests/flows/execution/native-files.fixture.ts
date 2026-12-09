@@ -361,6 +361,6 @@ export const run = ({ edit, envelope, tamper }: Case = {}) => {
   const reads: string[] = [];
   const store = storeOf(files, reads);
   const row = rowOf();
-  const result = verifyNativeFiles(store, 'private', row, manifest, signal);
+  const result = verifyNativeFiles({ store, bucket: 'private', row, manifest, signal });
   return { result, reads, store, row, manifest };
 };

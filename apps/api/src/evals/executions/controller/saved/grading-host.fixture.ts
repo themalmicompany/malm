@@ -177,7 +177,10 @@ wire(host.observation, 'stage-observation', {
 wire(host.verifyObservation, 'verify-observation', { show: (args) => [args[0], count(args[1])] });
 wire(host.child, 'child', { show: childShow, answer: childExit });
 wire(host.verifyNative, 'verify-native', {
-  show: (args) => [count(field(args[2], 'selected_trials')), count(field(args[3], 'files'))],
+  show: ([input]) => [
+    count(field(field(input, 'row'), 'selected_trials')),
+    count(field(field(input, 'manifest'), 'files')),
+  ],
   answer: () => ({ outcomes: [verifiedGrade] }),
 });
 wire(host.credential, 'model-credential', {

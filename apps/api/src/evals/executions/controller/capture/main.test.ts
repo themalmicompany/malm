@@ -170,7 +170,7 @@ test('uploads every file, verifies once and acknowledges the verified capture', 
     [0, 1].map((index) => [
       {
         bucket: config.S3_BUCKET,
-        key: JSON.stringify([manifest, hash, index, `transfer-${String(index)}`]),
+        key: JSON.stringify([manifest, hash, { index, transfer_id: `transfer-${String(index)}` }]),
         bytes: 3,
         sha256: 'a'.repeat(64),
       },
@@ -187,15 +187,19 @@ test('uploads every file, verifies once and acknowledges the verified capture', 
     [pool, scope, hash, 0, 'transfer-0', true],
     [pool, scope, hash, 1, 'transfer-1', true],
   ]);
-  expect(host.verifyTrialCapture).toHaveBeenCalledWith(
-    store,
-    config.S3_BUCKET,
-    manifest,
-    'work',
-    hash,
-    ['done'],
-    signal,
-  );
+  expect(host.verifyTrialCapture.mock.calls).toStrictEqual([
+    [
+      {
+        store,
+        bucket: config.S3_BUCKET,
+        manifest,
+        work: 'work',
+        hash,
+        uploaded: ['done'],
+        signal,
+      },
+    ],
+  ]);
   expect(host.finishTrialCaptureVerification).toHaveBeenCalledWith(
     pool,
     scope,

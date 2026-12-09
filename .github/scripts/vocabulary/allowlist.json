@@ -44,7 +44,9 @@
     "judge-type": 3
   },
   "apps/api/src/evals/execution-workers/evidence/native/files.ts": {
-    "coding-agent": 2,
+    "coding-agent": 2
+  },
+  "apps/api/src/evals/execution-workers/evidence/native/recovery.ts": {
     "judge": 4,
     "judge-type": 2
   },

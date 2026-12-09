@@ -83,7 +83,10 @@ const uploadCaptureFiles = async ({
         await store.writeStaging(
           {
             bucket: config.S3_BUCKET,
-            key: trialCaptureStaging(captured.manifest, hash, index, reserved.transfer.id),
+            key: trialCaptureStaging(captured.manifest, hash, {
+              index,
+              transfer_id: reserved.transfer.id,
+            }),
             bytes: reserved.file.bytes,
             sha256: reserved.file.sha256,
           },
@@ -111,15 +114,15 @@ const verifyCaptureOnce = async (attempt: CaptureAttempt) => {
   const { reference, outcome } = await measureControllerPhase(
     'verification',
     () =>
-      verifyTrialCapture(
+      verifyTrialCapture({
         store,
-        config.S3_BUCKET,
-        captured.manifest,
-        reserved.work,
+        bucket: config.S3_BUCKET,
+        manifest: captured.manifest,
+        work: reserved.work,
         hash,
-        reserved.state.completed,
+        uploaded: reserved.state.completed,
         signal,
-      ),
+      }),
     scope,
   );
   await saveControllerFact(join(root, 'capture-verified.json'), {

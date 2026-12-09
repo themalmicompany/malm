@@ -298,15 +298,15 @@ export const seedNativeCapture = async (seed: NativeCaptureSeed) => {
     const body = files.get(file.path);
     expect.assert(body);
     const transfer_id = randomUUID();
-    const key = trialCaptureStaging(native, nativeHash, index, transfer_id);
+    const key = trialCaptureStaging(native, nativeHash, { index, transfer_id });
     await store.writeStaging({ ...file, bucket, key }, Readable.from([body]));
     uploaded.push({ index, transfer_id });
   }
-  const { reference: nativeRef, outcome } = await verifyTrialCapture(
+  const { reference: nativeRef, outcome } = await verifyTrialCapture({
     store,
     bucket,
-    native,
-    {
+    manifest: native,
+    work: {
       evaluation_id: evaluation,
       config,
       selected,
@@ -319,10 +319,10 @@ export const seedNativeCapture = async (seed: NativeCaptureSeed) => {
       prepared_image: null,
       plan_auth: null,
     },
-    nativeHash,
+    hash: nativeHash,
     uploaded,
-    AbortSignal.timeout(30_000),
-  );
+    signal: AbortSignal.timeout(30_000),
+  });
   return {
     native,
     nativeHash,
