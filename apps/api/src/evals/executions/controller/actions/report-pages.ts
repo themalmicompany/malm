@@ -19,11 +19,21 @@ import { conflict, controllerReportKey, type Scope } from './report.ts';
 
 type WorkRow = z.infer<typeof controllerActionWorkRowSchema>;
 type Reference = z.infer<typeof checkpointReferenceSchema>;
-type PageItem = Omit<z.infer<typeof controllerReportPageRowSchema>, 'outcome' | 'grading_revision'>;
+type PageItem = Omit<
+  z.infer<typeof controllerReportPageRowSchema>,
+  'outcome' | 'grading_revision' | 'evidence_lost'
+>;
 
-/** A started attempt must carry the checkpoint its frozen result row proves; an unstarted one has none. */
-const requireEntryCheckpoint = async (client: Transaction, scope: Scope, item: PageItem) => {
-  if (item.task_may_have_started) {
+/**
+ * A started attempt must carry the checkpoint its frozen result row proves; an unstarted one, or
+ * a started one whose capture ended failed (evidence lost), has none.
+ */
+const requireEntryCheckpoint = async (
+  client: Transaction,
+  scope: Scope,
+  item: PageItem & { evidenceLost: boolean },
+) => {
+  if (item.task_may_have_started && !item.evidenceLost) {
     const source = await readControllerResultRow(
       client,
       scope.org_id,
@@ -51,6 +61,7 @@ const reportPageEntry = async (
   const {
     outcome,
     grading_revision: gradingRevision,
+    evidence_lost: evidenceLost,
     ...item
   } = controllerReportPageRowSchema.parse(source.raw);
   const trial = trialAt(
@@ -61,7 +72,7 @@ const reportPageEntry = async (
   if (trial.trial_id !== item.trial_id) {
     throw conflict();
   }
-  await requireEntryCheckpoint(client, scope, item);
+  await requireEntryCheckpoint(client, scope, { ...item, evidenceLost });
   return controllerResultEntrySchema.parse({
     ...item,
     ...(outcome ? { grading: outcome } : {}),
@@ -95,8 +106,8 @@ export const readControllerReportPage = (pool: Database, scope: Scope) =>
       return null;
     }
     const result = await client.execute(
-      sql`SELECT a.trial_id,a.attempt,a.status,a.task_may_have_started,a.checkpoint,a.capture->'outcome' AS outcome,a.ordinal::float8 AS ordinal,g.outcome AS grading_revision
-        FROM (SELECT DISTINCT ON (scenario_index,agent_index,repetition) scenario_index,agent_index,repetition,attempt,org_id,execution_id,trial_id,status,may_have_started AS task_may_have_started,checkpoint,capture,((scenario_index*${row.config.agents.length}+agent_index)*${row.config.settings.repetitions}+repetition-1) AS ordinal FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND ((scenario_index*${row.config.agents.length}+agent_index)*${row.config.settings.repetitions}+repetition-1)<${cursor.before_ordinal} ORDER BY scenario_index DESC,agent_index DESC,repetition DESC,attempt DESC LIMIT 100) a
+      sql`SELECT a.trial_id,a.attempt,a.status,a.task_may_have_started,a.checkpoint,a.capture->'outcome' AS outcome,a.ordinal::float8 AS ordinal,g.outcome AS grading_revision,a.retention_state='lost' AS evidence_lost
+        FROM (SELECT DISTINCT ON (scenario_index,agent_index,repetition) scenario_index,agent_index,repetition,attempt,org_id,execution_id,trial_id,status,may_have_started AS task_may_have_started,checkpoint,capture,retention_state,((scenario_index*${row.config.agents.length}+agent_index)*${row.config.settings.repetitions}+repetition-1) AS ordinal FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND ((scenario_index*${row.config.agents.length}+agent_index)*${row.config.settings.repetitions}+repetition-1)<${cursor.before_ordinal} ORDER BY scenario_index DESC,agent_index DESC,repetition DESC,attempt DESC LIMIT 100) a
         ${latestSavedGrade(scope.action_revision)} ORDER BY a.ordinal DESC`,
     );
     const entries = [];

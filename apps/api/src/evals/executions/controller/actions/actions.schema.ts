@@ -36,6 +36,7 @@ export const controllerReportPageRowSchema = z.object({
   ordinal: controllerResultEntrySchema.shape.ordinal,
   outcome: controllerTrialVerdictSchema.nullable(),
   grading_revision: controllerResultEntrySchema.shape.grading_revision.nullable(),
+  evidence_lost: z.boolean(),
 });
 
 export const controllerActionWorkRowSchema = z

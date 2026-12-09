@@ -234,7 +234,8 @@ jobs:
           pnpm exec vitest run --no-file-parallelism \
             tests/kubernetes/controller-capture.integration.test.ts \
             tests/kubernetes/controller-capture-cancel.integration.test.ts \
-            tests/kubernetes/controller-capture-release.integration.test.ts
+            tests/kubernetes/controller-capture-release.integration.test.ts \
+            tests/kubernetes/controller-capture-stuck.integration.test.ts
       - name: Verify controller report evidence staging with PostgreSQL
         env:
           MALM_KUBERNETES_REHEARSAL: '1'
