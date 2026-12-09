@@ -1121,9 +1121,19 @@
     "coding-agent": 2
   },
   "tests/kubernetes/controller-ownership-review-claims.integration.test.ts": {
-    "coding-agent": 4,
-    "judge": 13,
-    "judge-type": 29
+    "coding-agent": 2,
+    "judge": 5,
+    "judge-type": 17
+  },
+  "tests/kubernetes/controller-ownership-review-grades.integration.test.ts": {
+    "coding-agent": 1,
+    "judge": 5,
+    "judge-type": 7
+  },
+  "tests/kubernetes/controller-ownership-review-settlement.integration.test.ts": {
+    "coding-agent": 1,
+    "judge": 5,
+    "judge-type": 10
   },
   "tests/kubernetes/controller-ownership-saved-review.integration.test.ts": {
     "coding-agent": 6,
