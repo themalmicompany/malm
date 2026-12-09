@@ -121,7 +121,7 @@ const savedTargetCredentials = (
 const connectionSecretSource = async (
   config: ControllerCredentialConfig,
   request: TargetCredentialRequest,
-  rows: ConnectionRow[],
+  { rows, observerIds }: Pick<SecretSource, 'rows' | 'observerIds'>,
 ): Promise<SecretSource> => {
   const cipher = rows.length ? await loadConnectionCipher(config.CONNECTION_KEYS_FILE) : undefined;
   const values = new Map<string, Record<string, string>>();
@@ -137,7 +137,7 @@ const connectionSecretSource = async (
     request,
     rows,
     values,
-    observerIds: new Set(observationConnectionReference(request.evaluation).map(({ id }) => id)),
+    observerIds,
     oauthService: cipher ? connectionOAuth(cipher) : undefined,
   };
 };
@@ -282,6 +282,7 @@ export const controllerTargetCredentials = async (
   const configured = Object.entries(evaluation.env ?? {}).filter(
     ([name]) => !evaluation.agents.some((agent) => evalAgentCredentialEnv(agent) === name),
   );
+  const observerIds = new Set(observationConnectionReference(evaluation).map(({ id }) => id));
   const rows = configured.length ? await ownedTargetConnections(request) : [];
   const existing = await optionalControllerFact(path, controllerTargetCredentialsSchema);
   if (existing) {
@@ -290,7 +291,7 @@ export const controllerTargetCredentials = async (
   if (config.CONTROLLER_REHEARSAL === '1' && configured.length) {
     throw new Error('Rehearsal target credentials require their separately approved fixture path.');
   }
-  const source = await connectionSecretSource(config, request, rows);
+  const source = await connectionSecretSource(config, request, { rows, observerIds });
   const { environment, secrets, origins } = await resolveTargetEnvironment(source, configured);
   addTargetEndpoint(config, evaluation, origins);
   const output = controllerTargetCredentialsSchema.parse({

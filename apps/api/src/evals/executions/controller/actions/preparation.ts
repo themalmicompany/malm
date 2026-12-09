@@ -137,7 +137,7 @@ export type PreparationClosure = {
   cause?: ControllerFailureCause | undefined;
 };
 
-const preparationClosed = ({ row, action }: LockedAction) =>
+const preparationNoLongerOpen = ({ row, action }: LockedAction) =>
   action.phase !== 'preparation' ||
   row.preparation ||
   row.output_reserved_bytes ||
@@ -188,7 +188,7 @@ const closeLockedControllerPreparation = async (
 ) => {
   const { row, action } = locked;
   const scope = action.scope;
-  if (preparationClosed(locked)) {
+  if (preparationNoLongerOpen(locked)) {
     throw staleControllerAction();
   }
   if (action.state === 'finished' && action.failure) {
