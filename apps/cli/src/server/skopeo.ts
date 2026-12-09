@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pushToolImage } from './images.ts';
 import { registryPkiPaths } from './pki.ts';
@@ -20,6 +20,11 @@ export const digestPattern = /^sha256:[a-f0-9]{64}$/u;
 export const blobCacheDirectory = (): string => join(serverDirectory(), 'skopeo-cache');
 const blobCacheMount = '/var/lib/containers/cache';
 
+/** Create the cache as the CLI user right before a skopeo run, so `server down` can delete what root writes inside. */
+export const prepareBlobCache = async (): Promise<void> => {
+  await mkdir(blobCacheDirectory(), { recursive: true, mode: 0o700 });
+};
+
 /**
  * The pinned skopeo tool on the registry's network. The registry demands a
  * client certificate for every request, so the push certificate, its key and
@@ -27,8 +32,6 @@ const blobCacheMount = '/var/lib/containers/cache';
  */
 const skopeoContainer = (network: string, volumes: readonly string[]): string[] => {
   const paths = registryPkiPaths();
-  // Created by the CLI user, so `server down` can delete what root writes inside.
-  mkdirSync(blobCacheDirectory(), { recursive: true, mode: 0o700 });
   return [
     'docker',
     'run',

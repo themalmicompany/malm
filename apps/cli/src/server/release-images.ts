@@ -11,7 +11,7 @@ import { localRegistryAddress, redactPem } from './pki.ts';
 import type { runProcess } from './process.ts';
 import { manifestSizesSchema } from './server-images.schema.ts';
 import type { PlatformImages } from './server-images.ts';
-import { skopeoToRegistry } from './skopeo.ts';
+import { prepareBlobCache, skopeoToRegistry } from './skopeo.ts';
 
 /** The digest references and runtime identity the controller install consumes. */
 export type ControllerImages = {
@@ -41,10 +41,11 @@ export const copyReleaseImage = async (
     throw serverError(
       'SERVER_IMAGE_PULL_FAILED',
       message,
-      'Check the network connection to ghcr.io and the local registry, then run malm server up again.',
+      'Check the network connection to ghcr.io and the local registry, then run the command again: malm eval run, or malm server up if the install failed.',
       { image: options.name, stage, ...(stderr ? { stderr } : {}) },
     );
   };
+  await prepareBlobCache();
   const copied = await run(
     skopeoToRegistry({
       network: options.network,

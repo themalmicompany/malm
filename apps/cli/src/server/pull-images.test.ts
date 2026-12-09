@@ -6,6 +6,7 @@ import { pullControllerImages } from './release-images.ts';
 import { k3dImage, pushToolImage } from './images.ts';
 import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';
+import { installController } from './lifecycle/install/install.ts';
 import type { ServerImages } from './server-images.schema.ts';
 import { readServerImages } from './server-images.ts';
 import { readServerState, serverDirectory } from './state.ts';
@@ -234,6 +235,61 @@ describe('server up with a bundled release manifest', () => {
     await expect(readServerImages(packageRoot)).rejects.toMatchObject({
       code: 'SERVER_IMAGES_INVALID',
     });
+  });
+});
+
+describe('the background runtime image download', () => {
+  test('a keyed release install starts it once the records are published', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { run } = runner();
+    // Stops the install right after the start, so the test needs no cluster replies.
+    const start = vi.fn(() => Promise.reject(new Error('download started')));
+    await expect(
+      serverUp(
+        { source },
+        {
+          run,
+          packageRoot,
+          providerKeys: { anthropic: 'fixture-only-key' },
+          startRuntimeDownload: start,
+          platform: { platform: 'linux' },
+          portInUse: () => Promise.resolve(false),
+        },
+      ),
+    ).rejects.toThrow('download started');
+    expect(start).toHaveBeenCalledOnce();
+    expect((await readServerState())?.controller_images?.runtime_images).toHaveLength(2);
+  });
+});
+
+describe('ai-providers add on a release server', () => {
+  test('the controller install starts the download once the records are published', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { run } = runner();
+    const start = vi.fn(() => Promise.reject(new Error('download started')));
+    await expect(
+      installController(
+        {
+          schema_version: 2,
+          runtime: 'k3d',
+          cluster: 'malm',
+          registry: 'malm-registry',
+          registry_created: true,
+          status: 'ready',
+          port: 3100,
+          origin: 'http://127.0.0.1:3100',
+          profile: 'local',
+        },
+        {
+          run,
+          packageRoot,
+          startRuntimeDownload: start,
+          platform: { platform: 'linux' },
+          portInUse: () => Promise.resolve(false),
+        },
+      ),
+    ).rejects.toThrow('download started');
+    expect(start).toHaveBeenCalledOnce();
   });
 });
 

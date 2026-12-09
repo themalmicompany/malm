@@ -1,18 +1,26 @@
 import { spawn } from 'node:child_process';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { serverError } from './failures.ts';
 import { network } from './lifecycle/names.ts';
 import { localRegistryAddress } from './pki.ts';
 import type { runProcess } from './process.ts';
 import { copyReleaseImage } from './release-images.ts';
 import type { PlatformImages } from './server-images.ts';
-import { skopeoInspectRegistry } from './skopeo.ts';
+import { prepareBlobCache, skopeoInspectRegistry } from './skopeo.ts';
 import { openLock, readServerState, serverDirectory } from './state.ts';
 
 type Run = typeof runProcess;
 type RuntimeImage = PlatformImages['runtime_images'][number];
 
 const lockPollMs = 1000;
+/** Longest an eval waits for another process's copy of one image; a stalled download then fails instead of hanging. */
+export const lockWaitMs = 10 * 60 * 1000;
+
+type Progress = { log: (message: string) => void; waitMs?: number };
+
+const logPath = (): string => join(serverDirectory(), 'runtime-images.log');
+const pidPath = (): string => join(serverDirectory(), 'runtime-images.pid');
 
 /** "claude agent", "claude, codex, opencode agent" or "codex reviewer". */
 const imageName = (image: RuntimeImage): string =>
@@ -39,6 +47,28 @@ export const evalRuntimeImages = (
   return [...(agent ? [agent] : []), ...reviewers];
 };
 
+const waitForLock = async (
+  lock: { acquire: () => boolean },
+  image: RuntimeImage,
+  { log, waitMs = lockWaitMs }: Progress,
+): Promise<void> => {
+  log(
+    `Waiting for the ${imageName(image)} runtime image download… Progress: ${logPath()}. Ctrl+C is safe; rerun to resume.`,
+  );
+  const deadline = Date.now() + waitMs;
+  do {
+    if (Date.now() >= deadline) {
+      throw serverError(
+        'SERVER_IMAGE_PULL_FAILED',
+        `The ${imageName(image)} runtime image download in another process did not finish in time.`,
+        `Read ${logPath()}, then run the command again.`,
+        { image: `${imageName(image)} runtime`, stage: 'wait' },
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, lockPollMs));
+  } while (!lock.acquire());
+};
+
 /**
  * Copy one runtime image unless the local registry already has all of it. One
  * process copies an image at a time; another waits for it, then finds the
@@ -49,7 +79,7 @@ export const evalRuntimeImages = (
 const ensureImage = async (
   run: Run,
   image: RuntimeImage,
-  log: (message: string) => void,
+  { log, waitMs = lockWaitMs }: Progress,
 ): Promise<void> => {
   const hex = image.digest.slice('sha256:'.length);
   const repository = `malm/runtime/${hex}`;
@@ -58,11 +88,9 @@ const ensureImage = async (
   const lock = await openLock(join(locks, `${hex}.lock`));
   try {
     if (!lock.acquire()) {
-      log(`Waiting for the ${imageName(image)} runtime image download…`);
-      do {
-        await new Promise((resolve) => setTimeout(resolve, lockPollMs));
-      } while (!lock.acquire());
+      await waitForLock(lock, image, { log, waitMs });
     }
+    await prepareBlobCache();
     const present = await run(
       skopeoInspectRegistry(network, `${localRegistryAddress}/${repository}@${image.digest}`),
     );
@@ -85,10 +113,10 @@ const ensureImage = async (
 export const ensureRuntimeImages = async (
   run: Run,
   images: readonly RuntimeImage[],
-  log: (message: string) => void,
+  progress: Progress,
 ): Promise<void> => {
   for (const image of images) {
-    await ensureImage(run, image, log);
+    await ensureImage(run, image, progress);
   }
 };
 
@@ -102,7 +130,7 @@ export const ensureEvalRuntimeImages = async (
   kinds: readonly string[],
   log: (message: string) => void,
 ): Promise<void> => {
-  await ensureRuntimeImages(run, evalRuntimeImages(await recordedRuntimeImages(), kinds), log);
+  await ensureRuntimeImages(run, evalRuntimeImages(await recordedRuntimeImages(), kinds), { log });
 };
 
 /** The background download: single-agent images first, the all-agents image last. */
@@ -110,12 +138,43 @@ export const downloadRecordedRuntimeImages = async (
   run: Run,
   log: (message: string) => void,
 ): Promise<void> => {
-  const images = await recordedRuntimeImages();
-  await ensureRuntimeImages(
-    run,
-    images.toSorted((left, right) => left.installations.length - right.installations.length),
-    log,
+  const images = (await recordedRuntimeImages()).toSorted(
+    (left, right) => left.installations.length - right.installations.length,
   );
+  let failed = 0;
+  for (const image of images) {
+    try {
+      await ensureRuntimeImages(run, [image], { log });
+    } catch (error) {
+      failed += 1;
+      log(`Failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (failed > 0) {
+    throw serverError(
+      'SERVER_IMAGE_PULL_FAILED',
+      `${String(failed)} of ${String(images.length)} runtime images could not be downloaded.`,
+      'The next malm eval run downloads what it needs again.',
+    );
+  }
+};
+
+/** Stop the detached download `server up` started; a missing, stale or reused PID is ignored. */
+export const stopRuntimeImageDownload = async (run: Run): Promise<void> => {
+  const pid = Number(await readFile(pidPath(), 'utf8').catch(() => ''));
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return;
+  }
+  const command = await run(['ps', '-p', String(pid), '-o', 'command=']).catch(() => undefined);
+  if (command?.code !== 0 || !command.stdout.includes('runtime-images')) {
+    return;
+  }
+  // Its own process group, so the docker client of a running copy stops too.
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
+    // Exited between the check and the kill.
+  }
 };
 
 /**
@@ -129,12 +188,18 @@ export const startRuntimeImageDownload = async (): Promise<void> => {
     return;
   }
   await mkdir(serverDirectory(), { recursive: true, mode: 0o700 });
-  const log = await open(join(serverDirectory(), 'runtime-images.log'), 'a', 0o600);
+  const log = await open(logPath(), 'a', 0o600);
   try {
-    spawn(process.execPath, [...process.execArgv, entry, 'server', 'runtime-images'], {
-      detached: true,
-      stdio: ['ignore', log.fd, log.fd],
-    }).unref();
+    const child = spawn(
+      process.execPath,
+      [...process.execArgv, entry, 'server', 'runtime-images'],
+      {
+        detached: true,
+        stdio: ['ignore', log.fd, log.fd],
+      },
+    );
+    child.unref();
+    await writeFile(pidPath(), String(child.pid), { mode: 0o600 });
   } finally {
     await log.close();
   }
