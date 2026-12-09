@@ -19,7 +19,7 @@ import {
   grantControllerSavedTransfer,
   recoverControllerSavedGrade,
   recoverControllerSavedTransfer,
-} from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+} from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 import {
   grantControllerReviewerLaunch,
   pinControllerReviewer,
@@ -84,10 +84,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     });
     const action = await claimAutomaticJudge(
       controller,
-      scope,
-      trial.trial_id,
-      'a'.repeat(64),
-      true,
+      { scope, trial: trial.trial_id },
+      { artifact: 'a'.repeat(64), admitting: true },
     );
     expect.assert(action);
     const claimed = await timing();
@@ -153,22 +151,26 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       stop_proof: null,
       release_proof: null,
     });
-    await pinControllerReviewer(controller, scope, trial.trial_id, reviewer);
+    await pinControllerReviewer(controller, { scope, trial: trial.trial_id }, reviewer);
     expect(await timing()).toStrictEqual(claimed);
-    expect(await grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64))).toBe(
-      true,
-    );
+    expect(
+      await grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
+    ).toBe(true);
     expect(await timing()).toStrictEqual(claimed);
     expect(await requestControllerReviewerPlacement(controller, scope, trial.trial_id)).toBe(true);
-    await recordControllerReviewerPod(controller, scope, trial.trial_id, {
-      namespace: reviewer.intent.namespace,
-      name: reviewer.intent.pod_name,
-      uid: randomUUID(),
-      disk_uid: randomUUID(),
-      node_name: 'malm-k3s-a',
-      node_uid: randomUUID(),
-      volume_uid: randomUUID(),
-    });
+    await recordControllerReviewerPod(
+      controller,
+      { scope, trial: trial.trial_id },
+      {
+        namespace: reviewer.intent.namespace,
+        name: reviewer.intent.pod_name,
+        uid: randomUUID(),
+        disk_uid: randomUUID(),
+        node_name: 'malm-k3s-a',
+        node_uid: randomUUID(),
+        volume_uid: randomUUID(),
+      },
+    );
     expect(await timing()).toStrictEqual(claimed);
     expect(await grantControllerReviewerLaunch(controller, scope, trial.trial_id)).toBe(true);
     const launched = await timing();
@@ -240,10 +242,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     await enqueueAutomaticReview(scope, { trial_id: trial.trial_id, attempt: trial.attempt });
     const action = await claimAutomaticJudge(
       controller,
-      scope,
-      trial.trial_id,
-      'a'.repeat(64),
-      true,
+      { scope, trial: trial.trial_id },
+      { artifact: 'a'.repeat(64), admitting: true },
     );
     expect.assert(action);
     await admin.execute(sql`UPDATE malm.trial_actions SET claimed_at=NULL,launch_granted_at=NULL
@@ -260,11 +260,15 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       grade_committed_at: null,
     });
     const invocation = 'b'.repeat(64);
-    expect(await grantControllerSavedGrade(controller, scope, trial.trial_id, invocation)).toBe(
-      true,
-    );
+    expect(
+      await grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, invocation),
+    ).toBe(true);
     await expect(
-      recoverControllerSavedTransfer(controller, scope, trial.trial_id, invocation, 64, 1),
+      recoverControllerSavedTransfer(
+        controller,
+        { scope, trial: trial.trial_id },
+        { invocation, bytes: 64, operations: 1 },
+      ),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     await markAutomaticJudgeUncertain(controller, scope, trial.trial_id);
     await admin.execute(sql`UPDATE malm.executions SET
@@ -276,22 +280,31 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     ).rows[0]?.['fingerprint'];
     expect(requestFingerprint).toMatch(/^[a-f0-9]{64}$/u);
     await expect(
-      grantControllerSavedTransfer(controller, scope, trial.trial_id, 64, 1),
+      grantControllerSavedTransfer(
+        controller,
+        { scope, trial: trial.trial_id },
+        { bytes: 64, operations: 1 },
+      ),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     await expect(
       recoverControllerSavedTransfer(
         controller,
-        scope,
-        'scenario-0-coding-agent-0-repeat-2',
-        invocation,
-        64,
-        1,
+        { scope, trial: 'scenario-0-coding-agent-0-repeat-2' },
+        { invocation, bytes: 64, operations: 1 },
       ),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     await expect(
-      recoverControllerSavedTransfer(controller, scope, trial.trial_id, 'c'.repeat(64), 64, 1),
+      recoverControllerSavedTransfer(
+        controller,
+        { scope, trial: trial.trial_id },
+        { invocation: 'c'.repeat(64), bytes: 64, operations: 1 },
+      ),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
-    await recoverControllerSavedTransfer(controller, scope, trial.trial_id, invocation, 64, 1);
+    await recoverControllerSavedTransfer(
+      controller,
+      { scope, trial: trial.trial_id },
+      { invocation, bytes: 64, operations: 1 },
+    );
     const afterTransfer = (
       await admin.execute(
         sql`SELECT state,automatic_action FROM malm.trial_actions WHERE execution_id=${scope.execution_id} AND trial_id=${trial.trial_id}`,
@@ -305,7 +318,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       saved: { active: true },
     });
     await expect(
-      grantControllerSavedGrade(controller, scope, trial.trial_id, invocation),
+      grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, invocation),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     const sha = 'd'.repeat(64);
     const head = controllerSavedTrialHeadSchema.parse({
@@ -327,20 +340,18 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       code: 'EXECUTION_OWNERSHIP_STALE',
     });
     await expect(
-      recoverControllerSavedGrade(controller, scope, head, 'c'.repeat(64)),
+      recoverControllerSavedGrade(controller, scope, { head, invocation: 'c'.repeat(64) }),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     await expect(
-      recoverControllerSavedGrade(controller, scope, { ...head, attempt: 2 }, invocation),
+      recoverControllerSavedGrade(controller, scope, { head: { ...head, attempt: 2 }, invocation }),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     await expect(
-      recoverControllerSavedGrade(
-        controller,
-        scope,
-        { ...head, source_sha256: 'f'.repeat(64) },
+      recoverControllerSavedGrade(controller, scope, {
+        head: { ...head, source_sha256: 'f'.repeat(64) },
         invocation,
-      ),
+      }),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
-    await recoverControllerSavedGrade(controller, scope, head, invocation);
+    await recoverControllerSavedGrade(controller, scope, { head, invocation });
     expect(
       (
         await admin.execute(sql`SELECT state,checkpoint FROM malm.trial_actions
@@ -354,7 +365,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       launch_granted_at: null,
       grade_committed_at: recoveredTiming?.['grade_committed_at'],
     });
-    await recoverControllerSavedGrade(controller, scope, head, invocation);
+    await recoverControllerSavedGrade(controller, scope, { head, invocation });
     expect(await timing()).toStrictEqual(recoveredTiming);
   });
 });

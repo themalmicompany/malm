@@ -14,9 +14,9 @@ import { markControllerActionUncertain } from '../../apps/api/src/evals/executio
 import {
   claimControllerSavedAction,
   pendingControllerSavedActions,
-  grantControllerSavedGrade,
   readControllerSavedWork,
 } from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+import { grantControllerSavedGrade } from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 
 import {
   useControllerDatabase,
@@ -292,24 +292,27 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
     expect.assert(candidate);
     const { resources: candidateResources, ...scope } = candidate;
     expect(candidateResources.concurrency).toBe(30);
-    const manual = await claimControllerSavedAction(controller, scope, baseline, 30);
+    const manual = await claimControllerSavedAction(controller, scope, {
+      artifact: baseline,
+      concurrency: 30,
+    });
     expect(manual?.resources.concurrency).toBe(30);
     const work = await readControllerSavedWork(controller, scope);
     expect(work.trials).toHaveLength(count);
     const fingerprint = 'e'.repeat(64);
     for (const trial of work.trials.slice(0, 30)) {
-      expect(await grantControllerSavedGrade(controller, scope, trial.trial_id, fingerprint)).toBe(
-        true,
-      );
+      expect(
+        await grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, fingerprint),
+      ).toBe(true);
     }
-    expect(await grantControllerSavedGrade(controller, scope, claim.trial_id, fingerprint)).toBe(
-      false,
-    );
+    expect(
+      await grantControllerSavedGrade(controller, { scope, trial: claim.trial_id }, fingerprint),
+    ).toBe(false);
     await markControllerActionUncertain(controller, scope);
     const retained = await readControllerSavedWork(controller, scope);
     expect(retained.trials.filter(({ state }) => state === 'requested')).toHaveLength(30);
     await expect(
-      grantControllerSavedGrade(controller, scope, claim.trial_id, fingerprint),
+      grantControllerSavedGrade(controller, { scope, trial: claim.trial_id }, fingerprint),
     ).rejects.toMatchObject({
       code: 'EXECUTION_OWNERSHIP_STALE',
     });

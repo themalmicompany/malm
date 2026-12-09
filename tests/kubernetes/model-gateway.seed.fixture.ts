@@ -77,7 +77,11 @@ export const seed = async (
     operation: 'responses' as const,
     model: 'model-a',
   };
-  await bindControllerModelGrant(controller, route, sha256(Buffer.from(nonce)), true);
+  await bindControllerModelGrant(controller, {
+    scope: route,
+    nonceSha256: sha256(Buffer.from(nonce)),
+    create: true,
+  });
   const launch = {
     protocol: 'kubernetes_attempt_v1' as const,
     intent_id: randomUUID(),
@@ -174,7 +178,11 @@ export const seedPlan = async () => {
     model: 'claude-sonnet-5-5',
     plan_auth: true as const,
   };
-  await bindControllerModelGrant(controller, route, sha256(Buffer.from(nonce)), true);
+  await bindControllerModelGrant(controller, {
+    scope: route,
+    nonceSha256: sha256(Buffer.from(nonce)),
+    create: true,
+  });
   const launch = {
     protocol: 'kubernetes_attempt_v1' as const,
     intent_id: randomUUID(),

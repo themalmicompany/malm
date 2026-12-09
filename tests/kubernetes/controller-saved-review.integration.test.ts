@@ -389,7 +389,7 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
     const action = await claimControllerSavedAction(
       controller,
       controllerActionClaimSchema.strip().parse(savedCandidate),
-      artifact,
+      { artifact },
     );
     expect.assert(action);
     expect.assert(database);

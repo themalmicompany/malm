@@ -66,11 +66,14 @@
   "apps/api/src/evals/executions/controller/actions/reviewer.ts": {
     "judge": 2
   },
+  "apps/api/src/evals/executions/controller/actions/saved-grade.ts": {
+    "judge": 2
+  },
   "apps/api/src/evals/executions/controller/actions/saved.schema.ts": {
     "judge-type": 1
   },
   "apps/api/src/evals/executions/controller/actions/saved.ts": {
-    "judge": 9
+    "judge": 8
   },
   "apps/api/src/evals/executions/controller/capture/collect.test.ts": {
     "coding-agent": 3,
@@ -1183,6 +1186,10 @@
     "coding-agent": 1,
     "judge": 5,
     "judge-type": 10
+  },
+  "tests/kubernetes/controller-ownership-saved-guards.integration.test.ts": {
+    "judge": 3,
+    "judge-type": 4
   },
   "tests/kubernetes/controller-ownership-saved-review-retry.integration.test.ts": {
     "coding-agent": 1,

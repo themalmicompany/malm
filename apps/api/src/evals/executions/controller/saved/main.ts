@@ -6,10 +6,10 @@ import { controllerSavedStopSchema, controllerSavedIdentity } from '@malm/eval-c
 import type { Database } from '../../../../database/connection.ts';
 import {
   readControllerSavedWork,
-  closeControllerSavedGrade,
   finishControllerSavedAction,
   resumeControllerSavedAction,
 } from '../actions/saved.ts';
+import { closeControllerSavedGrade } from '../actions/saved-grade.ts';
 import { renewControllerAction } from '../actions/ownership.ts';
 import { renewAutomaticJudge } from '../actions/automatic-judge.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
@@ -74,13 +74,12 @@ const settleWithoutRuntime = async (
   for (const trial of work.trials) {
     await closeControllerSavedGrade(
       pool,
-      scope,
-      trial.trial_id,
+      { scope, trial: trial.trial_id },
       work.cancelled ? 'cancelled' : 'failed',
     );
   }
   const stopped = await savedStopProof(config, action, work);
-  await finishControllerSavedAction(pool, scope, stopped, action.automatic_trial_id);
+  await finishControllerSavedAction(pool, { scope, trial: action.automatic_trial_id }, stopped);
   return true;
 };
 
@@ -147,7 +146,11 @@ const admitQueued = async (run: SavedActionContext, work: SavedWork, concurrency
   const queued = work.trials.filter((trial) => trial.state === 'queued');
   if (queued.length && work.controller_action.state === 'unknown') {
     const proof = await savedStopProof(run.config, run.action, work);
-    await resumeControllerSavedAction(run.pool, run.scope, proof, run.action.automatic_trial_id);
+    await resumeControllerSavedAction(
+      run.pool,
+      { scope: run.scope, trial: run.action.automatic_trial_id },
+      proof,
+    );
   }
   if (!concurrency && queued.length && !work.cancelled && work.organization_live) {
     throw new Error('Saved reviewer admission is waiting for host headroom.');
@@ -177,7 +180,11 @@ const runSavedTrials = async (run: SavedActionContext, work: SavedWork, concurre
   if (run.action.automatic_trial_id) {
     await rm(join(run.root, run.action.automatic_trial_id), { recursive: true, force: true });
   }
-  await finishControllerSavedAction(run.pool, run.scope, stopped, run.action.automatic_trial_id);
+  await finishControllerSavedAction(
+    run.pool,
+    { scope: run.scope, trial: run.action.automatic_trial_id },
+    stopped,
+  );
 };
 
 /** Saved actions preserve task evidence; recovery observes the original output without replay. */

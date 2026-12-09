@@ -39,11 +39,13 @@ import {
 } from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 import {
   claimControllerSavedAction,
-  commitControllerSavedGrade,
   finishControllerSavedAction,
-  grantControllerSavedGrade,
   readControllerSavedWork,
 } from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+import {
+  commitControllerSavedGrade,
+  grantControllerSavedGrade,
+} from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 import { createObjectStore } from '@malm/object-storage';
 import { unusedBuiltIn } from '../../apps/api/src/auth/built-in/unused.fixture.ts';
 
@@ -389,15 +391,19 @@ describe.skipIf(!dbUrl)(
           grading_revisions: [{ trial_id: trialId, attempt: 1, source_state: reviewState }],
         });
         const retry = { ...scope, request_id: requestId, action_revision: 2 };
-        const action = await claimControllerSavedAction(controller, retry, artifact);
+        const action = await claimControllerSavedAction(controller, retry, { artifact });
         expect.assert(action);
         expect(await readControllerSavedWork(controller, retry)).toMatchObject({
           judging: true,
           trials: [{ trial_id: trialId, attempt: 1, native_checkpoint: checkpoint }],
         });
-        expect(await grantControllerSavedGrade(controller, retry, trialId, 'f'.repeat(64))).toBe(
-          true,
-        );
+        expect(
+          await grantControllerSavedGrade(
+            controller,
+            { scope: retry, trial: trialId },
+            'f'.repeat(64),
+          ),
+        ).toBe(true);
         // Commit a synthetic reviewer result with fixture digests to exercise result publication.
         const digest = '2'.repeat(64);
         const head = controllerSavedTrialHeadSchema.parse({
@@ -417,18 +423,22 @@ describe.skipIf(!dbUrl)(
         });
         await commitControllerSavedGrade(controller, retry, head);
         const unit = controllerSavedIdentity(action).unit;
-        await finishControllerSavedAction(controller, retry, {
-          protocol: 'controller_saved_stop_v1',
-          scope: retry,
-          host: {
-            unit,
-            group: `/system.slice/${unit}.service`,
-            cgroup_absent: true,
-            descendants_absent: true,
-            boot_id: randomUUID(),
-            observed_at: new Date().toISOString(),
+        await finishControllerSavedAction(
+          controller,
+          { scope: retry },
+          {
+            protocol: 'controller_saved_stop_v1',
+            scope: retry,
+            host: {
+              unit,
+              group: `/system.slice/${unit}.service`,
+              cgroup_absent: true,
+              descendants_absent: true,
+              boot_id: randomUUID(),
+              observed_at: new Date().toISOString(),
+            },
           },
-        });
+        );
         const revised = await publishReport(retry);
         expect(revised.page.entries).toStrictEqual([
           { ...initial.page.entries[0], checkpoint, grading_revision: head },

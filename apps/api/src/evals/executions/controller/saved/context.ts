@@ -5,12 +5,12 @@ import type { ObjectStore } from '@malm/object-storage';
 import type { controllerExecutionActionSchema } from '@malm/eval-contracts';
 import type { Database } from '../../../../database/connection.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
+import type { readControllerSavedWork } from '../actions/saved.ts';
 import {
   closeControllerSavedGrade,
   commitControllerSavedGrade,
   recoverControllerSavedGrade,
-  type readControllerSavedWork,
-} from '../actions/saved.ts';
+} from '../actions/saved-grade.ts';
 import type { childHostProof } from '../runtime/child-pod.ts';
 import type { captureSavedReviewer } from '../reviewers/capture.ts';
 import type { SavedTransferAuthorization } from './files.ts';
@@ -83,7 +83,11 @@ export const savedOutput = (directory: string) =>
   });
 
 export const closeSavedTrial = (run: SavedActionContext, trial: string, cancelled: boolean) =>
-  closeControllerSavedGrade(run.pool, run.scope, trial, cancelled ? 'cancelled' : 'failed');
+  closeControllerSavedGrade(
+    run.pool,
+    { scope: run.scope, trial },
+    cancelled ? 'cancelled' : 'failed',
+  );
 
 /** An automatic review that lost its eligibility recovers its grade instead of committing it. */
 export const recordSavedGrade = (
@@ -92,5 +96,5 @@ export const recordSavedGrade = (
   invocation: string,
 ) =>
   base.run.action.automatic_trial_id && !base.work.eligible
-    ? recoverControllerSavedGrade(base.run.pool, base.run.scope, head, invocation)
+    ? recoverControllerSavedGrade(base.run.pool, base.run.scope, { head, invocation })
     : commitControllerSavedGrade(base.run.pool, base.run.scope, head);
