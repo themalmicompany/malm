@@ -163,11 +163,11 @@ const planTarget = async (
 };
 
 /**
- * A Secret may go once its execution failed, was cancelled or cannot be resolved.
- * A completed execution keeps it until `malm server down` or `reset`: its analysis runs on it.
- * `unknown` stays here for a definitely-missing execution (an API 404).
+ * A Secret goes only with a definitely-missing execution (an API 404), as `unknown`.
+ * Any other execution keeps it until `malm server down` or `reset`: its AI analysis
+ * runs on the plan, whatever the execution's outcome.
  */
-const removable = new Set(['failed', 'cancelled', 'unknown']);
+const removable = new Set(['unknown']);
 
 /** The API definitely reported no such execution, rather than failing to answer. */
 const executionMissing = (error: unknown): boolean => {
@@ -176,9 +176,9 @@ const executionMissing = (error: unknown): boolean => {
 };
 
 /**
- * Remove this execution's Secret and metadata. A no-op when no plan Secret was
- * recorded, so ordinary watch/cancel commands never touch Kubernetes secrets.
- * The local record is dropped only after the Secret delete succeeds.
+ * Remove this execution's Secret and metadata when the execution is definitely missing.
+ * A no-op when no plan Secret was recorded, so ordinary watch/cancel commands never touch
+ * Kubernetes secrets. The local record is dropped only after the Secret delete succeeds.
  */
 export const deleteRecordedPlanSecret = async (
   accountOptions: AccountOptions,
@@ -188,16 +188,8 @@ export const deleteRecordedPlanSecret = async (
   if (!(await readPlanSecretRecord(executionId))) {
     return false;
   }
-  const run = dependencies.run ?? runProcess;
-  const scope = await planTarget(accountOptions, run);
-  if (!scope) {
-    return false;
-  }
-  const deleted = await deletePlanSecret({ ...scope, executionId });
-  if (deleted) {
-    await removePlanSecretRecord(executionId);
-  }
-  return deleted;
+  const scope = await planTarget(accountOptions, dependencies.run ?? runProcess);
+  return scope ? sweepPlanSecret(scope, executionId, () => loadAccount(accountOptions)) : false;
 };
 
 type Account = Awaited<ReturnType<typeof loadAccount>>;
