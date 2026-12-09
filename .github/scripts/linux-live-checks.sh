@@ -4,7 +4,7 @@
 # `malm server up`, rewrites the kernel's AppArmor profiles and restarts Docker.
 #
 # It needs no secret and spends nothing. Preparation only runs after `eval execute` is admitted,
-# and admission wants a model route on the server and an agent key. ANTHROPIC_API_KEY below is a
+# and admission wants a model route on the server and an agent key, added by `up` below. ANTHROPIC_API_KEY below is a
 # fixed placeholder, never a credential: the preparation build never calls a model, and the trial
 # that follows fails at its first model call. Nothing here checks a model-backed outcome.
 #
@@ -50,6 +50,8 @@ redact() { sed -E 's/((token|key|secret|password)[=:" ]+)[^ "&,]+/\1<redacted>/I
 up() { # up <label>
   "$MALM" server up </dev/null >"$WORK/$1.out" 2>"$WORK/$1.err"
   local rc=$?
+  # `up` takes no provider; the first `ai-providers add` installs the trial controller, a later one finds it.
+  [ "$rc" = 0 ] && { "$MALM" ai-providers add anthropic --from-env </dev/null >>"$WORK/$1.out" 2>>"$WORK/$1.err"; rc=$?; }
   cat "$WORK/$1.out" "$WORK/$1.err" | grep -i apparmor | redact >"$OUT/$1.apparmor.txt"
   tail -n 8 "$WORK/$1.err" | redact >"$OUT/$1.stderr-tail.txt"
   return $rc
