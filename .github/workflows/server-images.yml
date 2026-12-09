@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/server-images.yml
       - .github/scripts/build-server-images.sh
+      - .github/scripts/layer-compression-guard.sh
       - apps/api/Dockerfile
       - apps/api/controller.Dockerfile
       - apps/api/scripts/**

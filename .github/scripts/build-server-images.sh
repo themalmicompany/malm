@@ -95,6 +95,7 @@ skopeo() {
     "$skopeo_image" "$@"
 }
 source "$root/.github/scripts/image-tag-guard.sh"
+source "$root/.github/scripts/layer-compression-guard.sh"
 # copy_out REPOSITORY TAG SOURCE [skopeo flags...]: prints the copied manifest digest.
 copy_out() {
   local repository=$1 tag=$2 source=$3 destination
@@ -138,6 +139,11 @@ docker run --rm --network host --platform "$platform" --entrypoint python3 \
   --volume "$bundle:/runtime-bundle:ro" --volume "$pki:/etc/malm-push:ro" \
   "$(cat "$bundle/runtime-tool.iid")" \
   infra/images/publish-local-runtime-images.py /runtime-bundle https://localhost:5000 "$catalog_sha"
+# Fail before anything is pushed if a runtime layer is uncompressed.
+while read -r image_id; do
+  require_compressed_layers "docker://localhost:5000/malm/runtime/${image_id#sha256:}@$image_id" \
+    --cert-dir /etc/malm-push --tls-verify=true
+done < <(jq -r '.images[].image_id' "$catalog")
 runtime_images='[]'
 while IFS=$'\t' read -r kind image_id; do
   hex=${image_id#sha256:}
