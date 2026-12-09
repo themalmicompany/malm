@@ -130,6 +130,8 @@ export const pushCommand = (archive: string, reference: string) => {
     '--volume',
     `${archive}:/image.tar:ro`,
     '--volume',
+    `${join(serverDirectory(), 'skopeo-cache')}:/var/lib/containers/cache`,
+    '--volume',
     `${paths.ca}:/etc/malm-push/ca.crt:ro`,
     '--volume',
     `${paths.pushCertificate}:/etc/malm-push/client.cert:ro`,

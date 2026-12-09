@@ -1,5 +1,8 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { pushToolImage } from './images.ts';
 import { registryPkiPaths } from './pki.ts';
+import { serverDirectory } from './state.ts';
 
 /** Where the push tool reads its client identity; no other PKI file is mounted. */
 const certificateMount = '/etc/malm-push';
@@ -9,6 +12,13 @@ export const clientKeyMount = `${certificateMount}/client.key`;
 /** The push tool writes the pushed manifest digest to stdout. */
 const digestTarget = '/dev/stdout';
 export const digestPattern = /^sha256:[a-f0-9]{64}$/u;
+/**
+ * skopeo's blob-info cache, kept between copies: it records which local
+ * repository already holds a layer, so the next copy mounts it there instead
+ * of downloading it again. It holds digests and repository names only.
+ */
+export const blobCacheDirectory = (): string => join(serverDirectory(), 'skopeo-cache');
+const blobCacheMount = '/var/lib/containers/cache';
 
 /**
  * The pinned skopeo command that copies one image into the local registry. The
@@ -25,6 +35,8 @@ export const skopeoToRegistry = (options: {
 }): string[] => {
   const { network, source, destination, volumes, flags = [] } = options;
   const paths = registryPkiPaths();
+  // Created by the CLI user, so `server down` can delete what root writes inside.
+  mkdirSync(blobCacheDirectory(), { recursive: true, mode: 0o700 });
   return [
     'docker',
     'run',
@@ -33,6 +45,7 @@ export const skopeoToRegistry = (options: {
     network,
     ...[
       ...volumes,
+      `${blobCacheDirectory()}:${blobCacheMount}`,
       `${paths.ca}:${caMount}:ro`,
       `${paths.pushCertificate}:${clientCertificateMount}:ro`,
       `${paths.pushKey}:${clientKeyMount}:ro`,
