@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { apiErrorResponseSchema } from '@malm/contracts';
+import { ApiError, apiErrorResponseSchema } from '@malm/contracts';
 import { publicPublicationSchema } from '@malm/eval-contracts';
+import { publicationSecretResolver } from '../../../apps/api/src/evals/publication/runtime/secrets.ts';
 import { dbUrl } from '../../support/disposable-postgres.fixture.ts';
 import {
   durable,
   iso,
   keyId,
   parseBody,
+  privateBucket,
   promotionResponseSchema,
   traceparent,
   usePublicationFlow,
@@ -17,6 +19,7 @@ import {
 describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () => {
   const flow = usePublicationFlow();
   const {
+    s3,
     secretsByEvaluation,
     stateOf,
     seedEvaluation,
@@ -143,5 +146,49 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     });
     expect(publicReport.statusCode).toBe(200);
     expect(parseBody(publicPublicationSchema, publicReport)).toStrictEqual(expectedPublic(report));
+  });
+
+  test('refuses frozen connection values the publisher cannot read', async () => {
+    const { evaluationId, evaluationConfig } = await seedEvaluation();
+    const connectionId = randomUUID();
+    const connectionName = `unreadable-${connectionId.slice(0, 8)}`;
+    // The stored payload lacks the field the frozen reference names. Its history
+    // still holds the fingerprinted value, so only the missing field refuses it.
+    const sealed = flow.cipher.encrypt(
+      JSON.stringify({ values: {}, history: ['unused-frozen-value'] }),
+      flow.orgA,
+      connectionId,
+      1,
+    );
+    await flow.admin.execute(sql`INSERT INTO malm.connections
+      (id, org_id, name, kind, auth, destinations, encrypted_token, key_id)
+      VALUES (${connectionId}, ${flow.orgA}::uuid, ${connectionName}, 'static',
+        '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
+        ${sealed.encrypted_token}, ${sealed.key_id})`);
+    const report = await seedReportExecution(evaluationId, evaluationConfig, {
+      connection: {
+        id: connectionId,
+        name: connectionName,
+        revision: 1,
+        value: 'unused-frozen-value',
+      },
+    });
+    const sources = { tenant: flow.api, store: s3().store, bucket: privateBucket };
+    for (const resolve of [
+      publicationSecretResolver(sources),
+      publicationSecretResolver({ ...sources, connections: flow.cipher }),
+    ]) {
+      await expect(
+        resolve({
+          orgId: flow.orgA,
+          evaluationId,
+          executionId: report.executionId,
+          source: report.manifestRef,
+        }),
+      ).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+      );
+    }
   });
 });

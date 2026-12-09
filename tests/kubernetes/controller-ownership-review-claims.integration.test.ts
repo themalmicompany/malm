@@ -10,12 +10,14 @@ import {
   renewAutomaticJudge,
 } from '../../apps/api/src/evals/executions/controller/actions/automatic-judge.ts';
 import {
-  closeControllerSavedGrade,
   finishControllerSavedAction,
-  grantControllerSavedGrade,
-  grantControllerSavedTransfer,
   readControllerSavedWork,
 } from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+import {
+  closeControllerSavedGrade,
+  grantControllerSavedGrade,
+  grantControllerSavedTransfer,
+} from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 import {
   useControllerDatabase,
   evaluation,
@@ -65,14 +67,15 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       { ...scope, trial_id: trial.trial_id, recovering: false },
     ]);
     expect(
-      await pendingAutomaticJudges(controller, scope.controller_id, [scope.execution_id]),
+      await pendingAutomaticJudges(controller, scope.controller_id, {
+        executions: [scope.execution_id],
+        reviews: [],
+      }),
     ).toStrictEqual([]);
     const action = await claimAutomaticJudge(
       controller,
-      scope,
-      trial.trial_id,
-      'a'.repeat(64),
-      true,
+      { scope, trial: trial.trial_id },
+      { artifact: 'a'.repeat(64), admitting: true },
     );
     expect.assert(action);
     expect(action).toMatchObject({
@@ -96,10 +99,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     await enqueueAutomaticReview(scope, { trial_id: siblingTrialId, attempt: trial.attempt });
     const sibling = await claimAutomaticJudge(
       controller,
-      scope,
-      siblingTrialId,
-      'f'.repeat(64),
-      true,
+      { scope, trial: siblingTrialId },
+      { artifact: 'f'.repeat(64), admitting: true },
     );
     expect.assert(sibling);
     expect(sibling).toMatchObject({
@@ -117,18 +118,16 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     ]);
     const [allocated] = (await readControllerSavedWork(controller, scope, trial.trial_id)).trials;
     expect.assert(allocated);
-    expect(await grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64))).toBe(
-      true,
-    );
+    expect(
+      await grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
+    ).toBe(true);
     expect((await readControllerSavedWork(controller, scope, siblingTrialId)).trials).toStrictEqual(
       [expect.objectContaining({ trial_id: siblingTrialId, state: 'queued' })],
     );
     const recovered = await claimAutomaticJudge(
       controller,
-      scope,
-      trial.trial_id,
-      'c'.repeat(64),
-      true,
+      { scope, trial: trial.trial_id },
+      { artifact: 'c'.repeat(64), admitting: true },
     );
     expect(recovered).toMatchObject({ state: 'unknown', artifact_sha256: action.artifact_sha256 });
     const work = await readControllerSavedWork(controller, scope, trial.trial_id);
@@ -138,15 +137,15 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       request_sha256: 'b'.repeat(64),
     });
     await expect(
-      grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64)),
+      grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
     ).rejects.toMatchObject({
       code: 'EXECUTION_OWNERSHIP_STALE',
     });
-    await closeControllerSavedGrade(controller, scope, trial.trial_id, 'failed');
+    await closeControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'failed');
     const unit = controllerSavedIdentity(action).unit;
     await finishControllerSavedAction(
       controller,
-      scope,
+      { scope, trial: trial.trial_id },
       {
         protocol: 'controller_saved_stop_v1',
         scope,
@@ -159,7 +158,6 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
           observed_at: new Date().toISOString(),
         },
       },
-      trial.trial_id,
     );
     expect(await pendingAutomaticJudges(controller, scope.controller_id)).toStrictEqual([
       { ...scope, trial_id: siblingTrialId, recovering: true },
@@ -171,7 +169,11 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       ).rows,
     ).toStrictEqual([{ automatic_action: null }]);
     expect(
-      await claimAutomaticJudge(controller, scope, siblingTrialId, 'f'.repeat(64), true),
+      await claimAutomaticJudge(
+        controller,
+        { scope, trial: siblingTrialId },
+        { artifact: 'f'.repeat(64), admitting: true },
+      ),
     ).toMatchObject({ automatic_trial_id: siblingTrialId });
   });
 
@@ -206,10 +208,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     await enqueueAutomaticReview(scope, { trial_id: trial.trial_id, attempt: trial.attempt });
     const action = await claimAutomaticJudge(
       controller,
-      scope,
-      trial.trial_id,
-      'a'.repeat(64),
-      true,
+      { scope, trial: trial.trial_id },
+      { artifact: 'a'.repeat(64), admitting: true },
     );
     expect.assert(action);
     const claimedAt = (
@@ -238,16 +238,14 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     ]);
     const siblingAction = await claimAutomaticJudge(
       controller,
-      scope,
-      siblingTrialId,
-      'f'.repeat(64),
-      true,
+      { scope, trial: siblingTrialId },
+      { artifact: 'f'.repeat(64), admitting: true },
     );
     expect.assert(siblingAction);
     expect(siblingAction).toMatchObject({ automatic_trial_id: siblingTrialId });
-    expect(await grantControllerSavedGrade(controller, scope, siblingTrialId, 'b'.repeat(64))).toBe(
-      true,
-    );
+    expect(
+      await grantControllerSavedGrade(controller, { scope, trial: siblingTrialId }, 'b'.repeat(64)),
+    ).toBe(true);
     expect(
       (
         await admin.execute(sql`SELECT state FROM malm.trial_actions
@@ -273,17 +271,19 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     expect(await renewAutomaticJudge(controller, scope, trial.trial_id)).toBe(false);
     expect(await renewAutomaticJudge(controller, scope, siblingTrialId)).toBe(true);
     await expect(
-      grantControllerSavedTransfer(controller, scope, trial.trial_id, 10, 1),
+      grantControllerSavedTransfer(
+        controller,
+        { scope, trial: trial.trial_id },
+        { bytes: 10, operations: 1 },
+      ),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     await expect(
-      grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64)),
+      grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
     ).rejects.toMatchObject({ code: 'EXECUTION_OWNERSHIP_STALE' });
     const recovered = await claimAutomaticJudge(
       controller,
-      scope,
-      trial.trial_id,
-      'c'.repeat(64),
-      true,
+      { scope, trial: trial.trial_id },
+      { artifact: 'c'.repeat(64), admitting: true },
     );
     expect.assert(recovered);
     expect(recovered).toMatchObject({
@@ -305,11 +305,11 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
         WHERE execution_id=${scope.execution_id} AND trial_id=${trial.trial_id}`)
       ).rows,
     ).toStrictEqual([{ model_budget: { calls: 16, tokens: 524288 } }]);
-    await closeControllerSavedGrade(controller, scope, trial.trial_id, 'cancelled');
+    await closeControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'cancelled');
     const unit = controllerSavedIdentity(action).unit;
     await finishControllerSavedAction(
       controller,
-      scope,
+      { scope, trial: trial.trial_id },
       {
         protocol: 'controller_saved_stop_v1',
         scope,
@@ -322,7 +322,6 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
           observed_at: new Date().toISOString(),
         },
       },
-      trial.trial_id,
     );
     expect(
       (

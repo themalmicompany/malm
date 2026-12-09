@@ -14,12 +14,14 @@ import {
   renewAutomaticJudge,
 } from '../../apps/api/src/evals/executions/controller/actions/automatic-judge.ts';
 import {
-  closeControllerSavedGrade,
   finishControllerSavedAction,
-  grantControllerSavedGrade,
   readControllerSavedWork,
   resumeControllerSavedAction,
 } from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+import {
+  closeControllerSavedGrade,
+  grantControllerSavedGrade,
+} from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 import {
   grantControllerReviewerLaunch,
   pinControllerReviewer,
@@ -75,7 +77,11 @@ describe.skipIf(!dbUrl)(
           attempt: trial.attempt,
         });
         expect.assert(
-          await claimAutomaticJudge(controller, scope, trial.trial_id, 'a'.repeat(64), true),
+          await claimAutomaticJudge(
+            controller,
+            { scope, trial: trial.trial_id },
+            { artifact: 'a'.repeat(64), admitting: true },
+          ),
         );
         const saved = (
           await admin.execute(
@@ -130,9 +136,13 @@ describe.skipIf(!dbUrl)(
           stop_proof: null,
           release_proof: null,
         });
-        await pinControllerReviewer(controller, scope, trial.trial_id, reviewer);
+        await pinControllerReviewer(controller, { scope, trial: trial.trial_id }, reviewer);
         expect(
-          await grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64)),
+          await grantControllerSavedGrade(
+            controller,
+            { scope, trial: trial.trial_id },
+            'b'.repeat(64),
+          ),
         ).toBe(true);
         expect(await requestControllerReviewerPlacement(controller, scope, trial.trial_id)).toBe(
           true,
@@ -158,38 +168,49 @@ describe.skipIf(!dbUrl)(
       };
       await recordControllerReviewerPod(
         controller,
-        launched.scope,
-        launched.trial.trial_id,
+        { scope: launched.scope, trial: launched.trial.trial_id },
         podIdentity,
       );
       await expect(
-        releaseControllerReviewer(controller, launched.scope, launched.trial.trial_id, {
-          ...proof,
-          identity: podIdentity,
-        }),
+        releaseControllerReviewer(
+          controller,
+          { scope: launched.scope, trial: launched.trial.trial_id },
+          {
+            ...proof,
+            identity: podIdentity,
+          },
+        ),
       ).rejects.toMatchObject({ code: 'REVIEW_GRANT_STALE' });
       expect(
         await grantControllerReviewerLaunch(controller, launched.scope, launched.trial.trial_id),
       ).toBe(true);
       await expect(
-        releaseControllerReviewer(controller, launched.scope, launched.trial.trial_id, proof),
+        releaseControllerReviewer(
+          controller,
+          { scope: launched.scope, trial: launched.trial.trial_id },
+          proof,
+        ),
       ).rejects.toMatchObject({ code: 'REVIEW_GRANT_STALE' });
 
       const { trial, scope, reviewer } = await prepareRequestedReviewer();
       // Another identity keeps the original refusal.
       await expect(
-        releaseControllerReviewer(controller, scope, trial.trial_id, {
-          ...proof,
-          identity: {
-            namespace: reviewer.intent.namespace,
-            name: reviewer.intent.pod_name,
-            uid: randomUUID(),
-            disk_uid: randomUUID(),
+        releaseControllerReviewer(
+          controller,
+          { scope, trial: trial.trial_id },
+          {
+            ...proof,
+            identity: {
+              namespace: reviewer.intent.namespace,
+              name: reviewer.intent.pod_name,
+              uid: randomUUID(),
+              disk_uid: randomUUID(),
+            },
           },
-        }),
+        ),
       ).rejects.toMatchObject({ code: 'REVIEW_GRANT_STALE' });
       expect(
-        await releaseControllerReviewer(controller, scope, trial.trial_id, proof),
+        await releaseControllerReviewer(controller, { scope, trial: trial.trial_id }, proof),
       ).toStrictEqual(proof);
       expect(
         (
@@ -200,7 +221,7 @@ describe.skipIf(!dbUrl)(
       ).toStrictEqual([{ proof }]);
       // The idempotent retry returns the recorded proof.
       expect(
-        await releaseControllerReviewer(controller, scope, trial.trial_id, proof),
+        await releaseControllerReviewer(controller, { scope, trial: trial.trial_id }, proof),
       ).toStrictEqual(proof);
     });
 
@@ -245,15 +266,21 @@ describe.skipIf(!dbUrl)(
       await enqueueAutomaticReview(scope, { trial_id: siblingTrialId, attempt: trial.attempt });
       const otherController = randomUUID();
       const [first, duplicate, sibling] = await Promise.all([
-        claimAutomaticJudge(controller, scope, trial.trial_id, 'a'.repeat(64), true),
         claimAutomaticJudge(
           controller,
-          { ...scope, controller_id: otherController },
-          trial.trial_id,
-          'b'.repeat(64),
-          true,
+          { scope, trial: trial.trial_id },
+          { artifact: 'a'.repeat(64), admitting: true },
         ),
-        claimAutomaticJudge(controller, scope, siblingTrialId, 'c'.repeat(64), true),
+        claimAutomaticJudge(
+          controller,
+          { scope: { ...scope, controller_id: otherController }, trial: trial.trial_id },
+          { artifact: 'b'.repeat(64), admitting: true },
+        ),
+        claimAutomaticJudge(
+          controller,
+          { scope, trial: siblingTrialId },
+          { artifact: 'c'.repeat(64), admitting: true },
+        ),
       ]);
       expect([first, duplicate].filter(Boolean)).toHaveLength(1);
       expect.assert(first);
@@ -295,7 +322,7 @@ describe.skipIf(!dbUrl)(
       const unit = controllerSavedIdentity(first).unit;
       await resumeControllerSavedAction(
         controller,
-        scope,
+        { scope, trial: trial.trial_id },
         {
           protocol: 'controller_saved_stop_v1',
           scope,
@@ -308,7 +335,6 @@ describe.skipIf(!dbUrl)(
             observed_at: new Date().toISOString(),
           },
         },
-        trial.trial_id,
       );
       expect(
         (
@@ -319,10 +345,10 @@ describe.skipIf(!dbUrl)(
         { trial_id: trial.trial_id, state: 'requested' },
         { trial_id: siblingTrialId, state: 'claimed' },
       ]);
-      await closeControllerSavedGrade(controller, scope, trial.trial_id, 'failed');
+      await closeControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'failed');
       await finishControllerSavedAction(
         controller,
-        scope,
+        { scope, trial: trial.trial_id },
         {
           protocol: 'controller_saved_stop_v1',
           scope,
@@ -335,7 +361,6 @@ describe.skipIf(!dbUrl)(
             observed_at: new Date().toISOString(),
           },
         },
-        trial.trial_id,
       );
       expect(
         (

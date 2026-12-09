@@ -4,10 +4,21 @@ import type { ObjectStore } from '@malm/object-storage';
 import type { Database } from '../../../../database/connection.ts';
 import type { checkpointFileSchema, controllerActionClaimSchema } from '@malm/eval-contracts';
 import { capturePrefix } from '../../../execution-workers/evidence/allocation.ts';
-import { grantControllerSavedTransfer, recoverControllerSavedTransfer } from '../actions/saved.ts';
+import {
+  grantControllerSavedTransfer,
+  recoverControllerSavedTransfer,
+} from '../actions/saved-grade.ts';
 import { stageCapturedFiles, uploadCapturedFile } from '../capture/transfers.ts';
 
 type Scope = z.infer<typeof controllerActionClaimSchema>;
+/** The saved action's database, storage and claim; the controller run context satisfies it. */
+type SavedStorage = {
+  pool: Database;
+  store: ObjectStore;
+  config: { S3_BUCKET: string };
+  scope: Scope;
+};
+type CheckpointFile = z.infer<typeof checkpointFileSchema>;
 
 /**
  * Fresh transfers need the live owner and lease. A recovered original output is charged
@@ -17,39 +28,38 @@ export type SavedTransferAuthorization =
   | { kind: 'fresh'; trial?: string }
   | { kind: 'recovered-original'; trial: string; invocation: string };
 
-const grantFor = (pool: Database, scope: Scope, authorization: SavedTransferAuthorization) => {
+const grantFor = ({ pool, scope }: SavedStorage, authorization: SavedTransferAuthorization) => {
   if (authorization.kind === 'recovered-original') {
     return (bytes: number, operations: number) =>
       recoverControllerSavedTransfer(
         pool,
-        scope,
-        authorization.trial,
-        authorization.invocation,
-        bytes,
-        operations,
+        { scope, trial: authorization.trial },
+        { invocation: authorization.invocation, bytes, operations },
       );
   }
   return (bytes: number, operations: number) =>
-    grantControllerSavedTransfer(pool, scope, authorization.trial, bytes, operations);
+    grantControllerSavedTransfer(
+      pool,
+      { scope, trial: authorization.trial },
+      { bytes, operations },
+    );
 };
 
 /** Reuse the native verifier with real hash-checked storage reads and durable transfer charges. */
 export const controllerSavedStore = (
-  pool: Database,
-  store: ObjectStore,
-  bucket: string,
-  scope: Scope,
-  files: z.infer<typeof checkpointFileSchema>[],
-  authorization: SavedTransferAuthorization,
+  storage: SavedStorage,
+  pinned: { files: CheckpointFile[]; authorization: SavedTransferAuthorization },
 ) => {
+  const { store, scope } = storage;
+  const bucket = storage.config.S3_BUCKET;
   const prefix =
     capturePrefix({
       org_id: scope.org_id,
       evaluation_id: scope.evaluation_id,
       id: scope.execution_id,
     }) + '/objects/';
-  const inventory = new Map(files.map((file) => [prefix + file.sha256, file]));
-  const grant = grantFor(pool, scope, authorization);
+  const inventory = new Map(pinned.files.map((file) => [prefix + file.sha256, file]));
+  const grant = grantFor(storage, pinned.authorization);
   const check = (reference: { bucket: string; key: string }) => {
     const file = inventory.get(reference.key);
     if (reference.bucket !== bucket || !file) {
@@ -78,11 +88,11 @@ export const controllerSavedStore = (
     readJson: async <S extends z.ZodType>(
       reference: Parameters<ObjectStore['readJson']>[0],
       schema: S,
-      maximum = 262144,
-      signal?: AbortSignal,
+      options: Parameters<ObjectStore['readJson']>[2] = {},
     ): Promise<z.infer<S>> => {
+      const { maxBytes = 262144, signal } = options;
       const file = check(reference);
-      if (file.bytes > maximum) {
+      if (file.bytes > maxBytes) {
         throw new Error('Saved metadata exceeds its pinned read bound.');
       }
       await grant(file.bytes, 1);
@@ -111,53 +121,45 @@ export const controllerSavedStore = (
 };
 
 const transfer = (
-  pool: Database,
-  scope: Scope,
-  staging: string | undefined,
-  authorization: SavedTransferAuthorization,
+  storage: SavedStorage,
+  target: { staging: string | undefined; authorization: SavedTransferAuthorization },
 ) => ({
   prefix: capturePrefix({
-    org_id: scope.org_id,
-    evaluation_id: scope.evaluation_id,
-    id: scope.execution_id,
+    org_id: storage.scope.org_id,
+    evaluation_id: storage.scope.evaluation_id,
+    id: storage.scope.execution_id,
   }),
-  staging: 'saved/' + scope.request_id + (staging ? '/' + staging : ''),
-  grant: grantFor(pool, scope, authorization),
+  staging: 'saved/' + storage.scope.request_id + (target.staging ? '/' + target.staging : ''),
+  grant: grantFor(storage, target.authorization),
 });
 export const stageControllerSavedFiles = (
-  pool: Database,
-  store: ObjectStore,
-  bucket: string,
-  scope: Scope,
-  directory: string,
-  files: z.infer<typeof checkpointFileSchema>[],
+  storage: SavedStorage,
+  target: { directory: string; files: CheckpointFile[]; authorization: SavedTransferAuthorization },
   signal: AbortSignal,
-  authorization: SavedTransferAuthorization,
 ) =>
   stageCapturedFiles(
-    store,
-    bucket,
-    transfer(pool, scope, undefined, authorization),
-    directory,
-    files,
+    storage.store,
+    storage.config.S3_BUCKET,
+    transfer(storage, { staging: undefined, authorization: target.authorization }),
+    target.directory,
+    target.files,
     signal,
   );
 export const uploadControllerSavedFile = (
-  pool: Database,
-  store: ObjectStore,
-  bucket: string,
-  scope: Scope,
-  directory: string,
-  file: z.infer<typeof checkpointFileSchema>,
+  storage: SavedStorage,
+  target: {
+    directory: string;
+    file: CheckpointFile;
+    staging: string | undefined;
+    authorization: SavedTransferAuthorization;
+  },
   signal: AbortSignal,
-  staging: string | undefined,
-  authorization: SavedTransferAuthorization,
 ) =>
   uploadCapturedFile(
-    store,
-    bucket,
-    transfer(pool, scope, staging, authorization),
-    directory,
-    file,
+    storage.store,
+    storage.config.S3_BUCKET,
+    transfer(storage, target),
+    target.directory,
+    target.file,
     signal,
   );

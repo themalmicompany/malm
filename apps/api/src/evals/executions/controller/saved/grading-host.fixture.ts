@@ -148,28 +148,54 @@ wire(host.saveFact, 'save-fact', {
   ],
 });
 wire(host.stage, 'stage', {
-  show: (args) => [args[4], count(args[5]), field(args[7], 'kind')],
+  show: (args) => [
+    field(args[1], 'directory'),
+    count(field(args[1], 'files')),
+    field(field(args[1], 'authorization'), 'kind'),
+  ],
   answer: (args) => {
-    runtimeHost().seed(String(args[4]), 'directory', { mode: 0o700 });
+    runtimeHost().seed(String(field(args[1], 'directory')), 'directory', { mode: 0o700 });
   },
 });
 wire(host.readMetadata, 'read-metadata', {
   show: (args) => [field(args[2], 'key')],
   answer: () => captured,
 });
-wire(host.upload, 'upload', { show: (args) => [args[4], field(args[5], 'path'), args[7]] });
-wire(host.transfer, 'transfer', { show: at(3, 4) });
-wire(host.recoverTransfer, 'recover-transfer', {
-  show: (args) => [eight(args[3]), args[4], args[5]],
+wire(host.upload, 'upload', {
+  show: (args) => [
+    field(args[1], 'directory'),
+    field(field(args[1], 'file'), 'path'),
+    field(args[1], 'staging'),
+  ],
 });
-wire(host.grantGrade, 'grant-grade', { show: at(2, 3), answer: () => true });
+wire(host.transfer, 'transfer', {
+  show: (args) => [field(args[2], 'bytes'), field(args[2], 'operations')],
+});
+wire(host.recoverTransfer, 'recover-transfer', {
+  show: (args) => [
+    eight(field(args[2], 'invocation')),
+    field(args[2], 'bytes'),
+    field(args[2], 'operations'),
+  ],
+});
+wire(host.grantGrade, 'grant-grade', {
+  show: (args) => [field(args[1], 'trial'), args[2]],
+  answer: () => true,
+});
 wire(host.commit, 'commit', { show: (args) => [eight(field(args[2], 'grade_sha256'))] });
 wire(host.recoverGrade, 'recover-grade', {
-  show: (args) => [eight(field(args[2], 'grade_sha256')), eight(args[3])],
+  show: (args) => [
+    eight(field(field(args[2], 'head'), 'grade_sha256')),
+    eight(field(args[2], 'invocation')),
+  ],
 });
-wire(host.close, 'close', { show: at(2, 3) });
-wire(host.finish, 'finish', { show: (args) => [field(field(args[2], 'host'), 'unit'), args[3]] });
-wire(host.resume, 'resume', { show: (args) => [field(field(args[2], 'host'), 'unit'), args[3]] });
+wire(host.close, 'close', { show: (args) => [field(args[1], 'trial'), args[2]] });
+wire(host.finish, 'finish', {
+  show: (args) => [field(field(args[2], 'host'), 'unit'), field(args[1], 'trial')],
+});
+wire(host.resume, 'resume', {
+  show: (args) => [field(field(args[2], 'host'), 'unit'), field(args[1], 'trial')],
+});
 wire(host.observation, 'stage-observation', {
   show: (args) => [field(args[0], 'target'), field(field(args[0], 'trial'), 'trial_id')],
   answer: () => ({ staged: true }),

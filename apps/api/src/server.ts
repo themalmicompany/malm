@@ -64,7 +64,7 @@ type ServerOptions = {
   storage?: { store: ReturnType<typeof createObjectStore>; bucket: string };
   publication?: {
     bucket: string;
-    resolveSecrets?: NonNullable<Parameters<typeof publicationRoutes>[5]['resolveSecrets']>;
+    resolveSecrets?: NonNullable<Parameters<typeof publicationRoutes>[2]['resolveSecrets']>;
   };
   localPlanSecrets?: boolean;
   executionModels?: readonly string[];
@@ -87,7 +87,10 @@ const storageRoutes = (
   }
   const { withTenant, traceparent } = routes;
   if (publication) {
-    publicationRoutes(publicApi, withTenant, storage.store, storage.bucket, publication.bucket, {
+    publicationRoutes(publicApi, withTenant, {
+      store: storage.store,
+      privateBucket: storage.bucket,
+      publicationBucket: publication.bucket,
       ...(publication.resolveSecrets ? { resolveSecrets: publication.resolveSecrets } : {}),
       purge: () => Promise.resolve(),
       traceparent,
@@ -97,7 +100,7 @@ const storageRoutes = (
       bucket: publication.bucket,
     });
   }
-  inputRoutes(publicApi, withTenant, storage.store, storage.bucket);
+  inputRoutes(publicApi, withTenant, storage);
   resultRoutes(publicApi, withTenant, storage);
   if (options.browserReport) {
     browserReportRoutes(publicApi, {
