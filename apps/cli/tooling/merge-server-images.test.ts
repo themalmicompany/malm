@@ -16,6 +16,7 @@ const images = (digit: string) => ({
       kind: 'agent' as const,
       reference: reference('runtime', digit),
       digest: `sha256:${hex(digit)}`,
+      installations: ['claude@2.1.308'],
     },
   ],
   runtime_sha256: hex(digit),
@@ -63,6 +64,7 @@ test('rejects a runtime reference that does not end with its digest', () => {
         kind: 'agent' as const,
         reference: reference('runtime', '2'),
         digest: `sha256:${hex('3')}`,
+        installations: ['claude@2.1.308'],
       },
     ],
   };

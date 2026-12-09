@@ -25,7 +25,7 @@ def publish_bundle(bundle, endpoint, expected_catalog_sha):
         raise ValueError("Local runtime catalog digest does not match the CLI catalog.")
     catalog = json.loads(raw)
     images = catalog.get("images", [])
-    # The agent runtime plus one reviewer image per agent kind.
+    # One agent image per kind, an all-agents image and one reviewer per kind.
     if catalog.get("schema_version") != 1 or not 1 <= len(images) <= 7:
         raise ValueError("Expected a local runtime catalog of one to seven images.")
     sources = []

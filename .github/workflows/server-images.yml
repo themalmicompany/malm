@@ -91,6 +91,11 @@ jobs:
             awk -F'\t' '!seen[$2]++ { s += $3 } END { printf "| **all images, layers once** | **%.1f** |\n", s / 1e6 }' "$RUNNER_TEMP/subjects.txt.layers"
             grep '^malm-runtime:' "$RUNNER_TEMP/subjects.txt.layers" |
               awk -F'\t' '!seen[$2]++ { s += $3 } END { printf "| runtime images, layers once | %.1f |\n", s / 1e6 }'
+            # A fresh install whose first eval is Claude-only downloads only the Claude agent and reviewer runtime images.
+            claude=$(jq -r '.runtime_images[] | select(.installations == [.installations[0]] and (.installations[0] | startswith("claude@"))) | .digest[7:19]' \
+              "$RUNNER_TEMP/${{ matrix.arch }}.json" | paste -sd'|' -)
+            grep -E "^malm-(api|controller|compute|preparation-builder):|^malm-runtime:[^[:space:]]*-($claude)[[:space:]]" "$RUNNER_TEMP/subjects.txt.layers" |
+              awk -F'\t' '!seen[$2]++ { s += $3 } END { printf "| **Malm images for a Claude-only first eval, layers once** | **%.1f** |\n", s / 1e6 }'
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

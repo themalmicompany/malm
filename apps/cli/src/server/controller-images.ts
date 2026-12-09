@@ -18,10 +18,10 @@ import { digestPattern } from './skopeo.ts';
 import { serverDirectory } from './state.ts';
 
 const manifestPattern = /^[a-f0-9]{64}$/u;
-
-type Run = typeof runProcess;
 /** The script's exit status when its compute image build fails. */
 const computeBuildExitCode = 3;
+
+type Run = typeof runProcess;
 type BuildCode =
   | 'CONTROLLER_IMAGE_BUILD_FAILED'
   | 'COMPUTE_IMAGE_BUILD_FAILED'
@@ -236,7 +236,7 @@ export const buildAndPushControllerImages = async (options: {
   try {
     const { step } = options;
     const catalog = options.sealRuntime
-      ? await step('runtime tool, agent runtime and 3 reviewer images', 5, () =>
+      ? await step('runtime tool, 4 agent and 3 reviewer images', 8, () =>
           buildRuntimeCatalog(options.run, {
             source: options.source,
             directory: artifacts,

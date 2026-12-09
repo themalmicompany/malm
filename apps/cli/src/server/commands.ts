@@ -4,6 +4,8 @@ import { printProgress, printResult, type OutputMode } from '../presentation.ts'
 import { serverDown, serverUp } from './lifecycle.ts';
 import { phaseLines, phaseReporter } from './phase-progress.ts';
 import { serverLogs, serverReset, serverStatus } from './operations.ts';
+import { downloadRecordedRuntimeImages } from './runtime-images.ts';
+import { runProcess } from './process.ts';
 import { serverStatusView } from './status-output.ts';
 
 /** Server phases take minutes; a --json run still gets one plain line per phase on stderr. */
@@ -153,6 +155,18 @@ const registerLogs = (server: Command): void => {
     );
 };
 
+/** The detached download `server up` starts; hidden because the next eval retries it anyway. */
+const registerRuntimeImages = (server: Command): void => {
+  server
+    .command('runtime-images', { hidden: true })
+    .description('Download the release runtime images the local server records')
+    .action(async () => {
+      await downloadRecordedRuntimeImages(runProcess, (message) => {
+        process.stdout.write(`${new Date().toISOString()} ${message}\n`);
+      });
+    });
+};
+
 const registerReset = (server: Command, mode: () => OutputMode, packageRoot: string): void => {
   server
     .command('reset')
@@ -200,4 +214,5 @@ export const registerServerCommands = (
   registerStatus(server, mode);
   registerLogs(server);
   registerReset(server, mode, packageRoot);
+  registerRuntimeImages(server);
 };

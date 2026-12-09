@@ -17,6 +17,7 @@ import {
   removeOwnedNetwork,
 } from './docker.ts';
 import { removeLocalImages } from './docker-images.ts';
+import { stopRuntimeImageDownload } from '../runtime-images.ts';
 import {
   chartSelector,
   k3dTarget,
@@ -171,6 +172,7 @@ const removeServer = async (
   } = {},
 ) => {
   const run = dependencies.run ?? runProcess;
+  await stopRuntimeImageDownload(run);
   const state = await readServerState();
   if (!state) {
     return removeWithoutRecord(run, dependencies.removeImages);

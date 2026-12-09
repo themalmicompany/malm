@@ -6,6 +6,7 @@ import { pullControllerImages } from './release-images.ts';
 import { k3dImage, pushToolImage } from './images.ts';
 import { engineReply, firstReply, serverRunner } from './registry.fixture.ts';
 import { serverUp } from './lifecycle.ts';
+import { installController } from './lifecycle/install/install.ts';
 import type { ServerImages } from './server-images.schema.ts';
 import { readServerImages } from './server-images.ts';
 import { readServerState, serverDirectory } from './state.ts';
@@ -23,11 +24,13 @@ const platformImages = (seed: string) => ({
       kind: 'agent' as const,
       reference: ghcr('runtime', '4'),
       digest: `sha256:${hex('4')}`,
+      installations: ['claude@2.1.308'],
     },
     {
       kind: 'reviewer' as const,
       reference: ghcr('runtime', '5'),
       digest: `sha256:${hex('5')}`,
+      installations: ['claude@2.1.308'],
     },
   ],
   runtime_sha256: hex('6'),
@@ -107,14 +110,15 @@ describe('server up with a bundled release manifest', () => {
     await up({ run, packageRoot });
 
     const arm = manifest.platforms['linux/arm64'];
+    // Compute goes first: the controller is built on it and mounts its layers.
     expect(copies(calls)).toStrictEqual([
-      [
-        `docker://${arm.controller}`,
-        `docker://k3d-malm-registry:5000/malm/controller:sha-${hex('1').slice(0, 12)}`,
-      ],
       [
         `docker://${arm.compute}`,
         `docker://k3d-malm-registry:5000/malm/eval/compute:sha-${hex('2').slice(0, 12)}`,
+      ],
+      [
+        `docker://${arm.controller}`,
+        `docker://k3d-malm-registry:5000/malm/controller:sha-${hex('1').slice(0, 12)}`,
       ],
       [
         `docker://${arm.builder}`,
@@ -206,7 +210,7 @@ describe('server up with a bundled release manifest', () => {
     const { run } = runner({ copyDigest: () => `sha256:${hex('f')}` });
     await expect(up({ run, packageRoot })).rejects.toMatchObject({
       code: 'SERVER_IMAGE_PULL_FAILED',
-      details: { image: 'malm-controller', stage: 'digest' },
+      details: { image: 'malm-compute', stage: 'digest' },
     });
     expect(await readServerState()).not.toHaveProperty('controller_images');
   });
@@ -234,6 +238,61 @@ describe('server up with a bundled release manifest', () => {
   });
 });
 
+describe('the background runtime image download', () => {
+  test('a keyed release install starts it once the records are published', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { run } = runner();
+    // Stops the install right after the start, so the test needs no cluster replies.
+    const start = vi.fn(() => Promise.reject(new Error('download started')));
+    await expect(
+      serverUp(
+        { source },
+        {
+          run,
+          packageRoot,
+          providerKeys: { anthropic: 'fixture-only-key' },
+          startRuntimeDownload: start,
+          platform: { platform: 'linux' },
+          portInUse: () => Promise.resolve(false),
+        },
+      ),
+    ).rejects.toThrow('download started');
+    expect(start).toHaveBeenCalledOnce();
+    expect((await readServerState())?.controller_images?.runtime_images).toHaveLength(2);
+  });
+});
+
+describe('ai-providers add on a release server', () => {
+  test('the controller install starts the download once the records are published', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { run } = runner();
+    const start = vi.fn(() => Promise.reject(new Error('download started')));
+    await expect(
+      installController(
+        {
+          schema_version: 2,
+          runtime: 'k3d',
+          cluster: 'malm',
+          registry: 'malm-registry',
+          registry_created: true,
+          status: 'ready',
+          port: 3100,
+          origin: 'http://127.0.0.1:3100',
+          profile: 'local',
+        },
+        {
+          run,
+          packageRoot,
+          startRuntimeDownload: start,
+          platform: { platform: 'linux' },
+          portInUse: () => Promise.resolve(false),
+        },
+      ),
+    ).rejects.toThrow('download started');
+    expect(start).toHaveBeenCalledOnce();
+  });
+});
+
 describe('server up without a bundled manifest', () => {
   test('builds from the source checkout as before', async () => {
     const { calls, run } = runner();
@@ -245,7 +304,7 @@ describe('server up without a bundled manifest', () => {
 });
 
 describe('pullControllerImages', () => {
-  test('copies runtime images to the repository the catalog resolves and records the catalog digest', async () => {
+  test('records the runtime images and the catalog digest without copying any runtime image', async () => {
     const { calls, run } = runner();
     const arm = manifest.platforms['linux/arm64'];
     const images = await pullControllerImages({
@@ -255,16 +314,10 @@ describe('pullControllerImages', () => {
       sealRuntime: true,
       step: () => undefined,
     });
-    // The reviewer goes first, so the agent runtime follows it.
-    expect(copies(calls).slice(0, 2)).toStrictEqual([
-      [
-        `docker://${arm.runtime_images[1]?.reference ?? ''}`,
-        `docker://k3d-malm-registry:5000/malm/runtime/${hex('5')}:sha-${hex('5').slice(0, 12)}`,
-      ],
-      [
-        `docker://${arm.runtime_images[0]?.reference ?? ''}`,
-        `docker://k3d-malm-registry:5000/malm/runtime/${hex('4')}:sha-${hex('4').slice(0, 12)}`,
-      ],
+    expect(copies(calls).map(([from]) => from)).toStrictEqual([
+      `docker://${arm.compute}`,
+      `docker://${arm.controller}`,
+      `docker://${arm.builder}`,
     ]);
     expect(images).toStrictEqual({
       controller: `k3d-malm-registry:5000/malm/controller@sha256:${hex('1')}`,
@@ -272,6 +325,7 @@ describe('pullControllerImages', () => {
       builder: `k3d-malm-registry:5000/malm/preparation-builder@sha256:${hex('3')}`,
       runtime_sha256: hex('6'),
       runtime_catalog_sha256: hex('7'),
+      runtime_images: arm.runtime_images,
     });
   });
 });
@@ -306,10 +360,9 @@ describe('pull progress', () => {
       step: (text) => steps.push(text),
     });
     expect(steps).toStrictEqual([
-      'Pull: malm-controller… (0/3 images)',
-      'Pull: malm-controller, malm-compute… (0/3 images)',
-      'Pull: malm-controller, malm-compute, malm-preparation-builder… (0/3 images)',
-      'Pull: malm-compute, malm-preparation-builder… (1/3 images, 500 MB image size)',
+      'Pull: malm-compute… (0/3 images)',
+      'Pull: malm-controller… (1/3 images, 500 MB image size)',
+      'Pull: malm-controller, malm-preparation-builder… (1/3 images, 500 MB image size)',
       'Pull: malm-preparation-builder… (2/3 images, 1,000 MB image size)',
     ]);
   });
@@ -349,38 +402,27 @@ describe('parallel copies', () => {
       step: () => undefined,
     });
 
-  test('runs at most three copies at a time and starts with one reviewer image alone', async () => {
+  test('copies compute alone first, then the controller and builder together', async () => {
     const timed = timedCopies();
     await pull(timed.run);
-    expect(timed.peak()).toBe(3);
+    expect(timed.peak()).toBe(2);
     expect(timed.events.slice(0, 2)).toStrictEqual([
-      `start ${hex('5').slice(-4)}`,
-      `end ${hex('5').slice(-4)}`,
+      `start ${hex('2').slice(-4)}`,
+      `end ${hex('2').slice(-4)}`,
     ]);
-    expect(timed.events.filter((event) => event.startsWith('start '))).toHaveLength(5);
+    expect(timed.events.filter((event) => event.startsWith('start '))).toHaveLength(3);
   });
 
-  test('a failed copy keeps its own error code and image and starts nothing new', async () => {
-    // The agent runtime is the first of the three concurrent copies to end, before the builder starts.
-    const timed = timedCopies((source) => source.endsWith(hex('4')));
+  test('a failed compute copy keeps its own error code and image and starts nothing new', async () => {
+    const timed = timedCopies((source) => source.endsWith(hex('2')));
     const failure = await pull(timed.run).catch((error: unknown) => error);
     expect(failure).toMatchObject({
       code: 'SERVER_IMAGE_PULL_FAILED',
-      details: { image: 'agent runtime', stage: 'copy', stderr: 'boom' },
-    });
-    expect(timed.events).not.toContain(`start ${hex('3').slice(-4)}`);
-  });
-
-  test('a failed reviewer copy stops the rest before they start', async () => {
-    const timed = timedCopies((source) => source.endsWith(hex('5')));
-    const failure = await pull(timed.run).catch((error: unknown) => error);
-    expect(failure).toMatchObject({
-      code: 'SERVER_IMAGE_PULL_FAILED',
-      details: { image: 'reviewer runtime' },
+      details: { image: 'malm-compute', stage: 'copy', stderr: 'boom' },
     });
     expect(timed.events).toStrictEqual([
-      `start ${hex('5').slice(-4)}`,
-      `end ${hex('5').slice(-4)}`,
+      `start ${hex('2').slice(-4)}`,
+      `end ${hex('2').slice(-4)}`,
     ]);
   });
 });

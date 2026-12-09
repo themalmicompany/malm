@@ -11,6 +11,7 @@ import {
 } from '../../model-gateway.ts';
 import { ensureServerPki } from '../../pki.ts';
 import type { ServerState } from '../../server.schema.ts';
+import { startRuntimeImageDownload } from '../../runtime-images.ts';
 import { requireLocalRuntimeSource } from '../../source.ts';
 import { writeServerState } from '../../state.ts';
 import { activateCluster } from '../cluster.ts';
@@ -19,7 +20,7 @@ import { dockerHasApparmor } from '../docker.ts';
 import { requirePreparationPool, verifyLocalTrialApparmor } from '../node-health.ts';
 import { network, serverNamespace } from '../names.ts';
 import { kubectlContainer } from '../tools.ts';
-import type { InstallContext, TrialApparmor } from './context.ts';
+import type { InstallContext, InstallDependencies, TrialApparmor } from './context.ts';
 
 type ControllerImages = Awaited<ReturnType<typeof pullControllerImages>>;
 type BuildRequest = {
@@ -144,8 +145,8 @@ const buildLocalImages = async (
   { run, source, log }: InstallContext,
   { tag, sealRuntime }: BuildRequest,
 ) => {
-  // The runtime bundle script builds its tool image, the agent image and one reviewer per agent kind.
-  const step = trackBuild((tag === undefined ? 1 : 0) + (sealRuntime ? 5 : 0) + 3, log);
+  // The runtime bundle script builds its tool image, four agent images and one reviewer per agent kind.
+  const step = trackBuild((tag === undefined ? 1 : 0) + (sealRuntime ? 8 : 0) + 3, log);
   let resolved = tag;
   if (resolved === undefined) {
     await step('malm-api', 1, () => buildApiImage(run, source));
@@ -199,4 +200,18 @@ export const publishImages = async (
   const published = { ...record, image_tag: built.tag, controller_images: built.images };
   await writeServerState(published);
   return { tag: built.tag, record: published };
+};
+
+/**
+ * A release's runtime images download in a detached process on every install,
+ * so a rerun resumes a failed or interrupted download; an eval waits only for
+ * its own images.
+ */
+export const startRuntimeDownload = async (
+  { startRuntimeDownload: start = startRuntimeImageDownload }: InstallDependencies,
+  record: ServerState,
+) => {
+  if (record.controller_images?.runtime_images) {
+    await start();
+  }
 };

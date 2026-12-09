@@ -1,11 +1,13 @@
-import { readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { serverDown, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, k3dImage, kubectlEntrypoint } from './images.ts';
-import { readServerState, serverStatePath } from './state.ts';
+import { runProcess } from './process.ts';
+import { readServerState, serverDirectory, serverStatePath } from './state.ts';
 import {
   useGatewayEnvironment,
   anthropicKey,
@@ -63,6 +65,30 @@ describe('model gateway teardown', () => {
     expect(calls.indexOf(deleted ?? [])).toBeLessThan(
       calls.findIndex((argv) => argv.includes(k3dImage) && argv.includes('cluster')),
     );
+  });
+
+  test('down stops the detached runtime image download before removing the server directory', async () => {
+    await seedKubeconfig();
+    await seedState({});
+    const download = spawn(
+      process.execPath,
+      ['-e', 'setInterval(() => undefined, 1000)', 'server', 'runtime-images'],
+      { detached: true, stdio: 'ignore' },
+    );
+    download.unref();
+    const pid = download.pid ?? 0;
+    await writeFile(join(serverDirectory(), 'runtime-images.pid'), String(pid));
+    const { run } = runner(runningServer);
+    const exited = new Promise((resolve) => download.once('exit', resolve));
+
+    // `ps` is real here: the stop only kills a process whose command line is the download.
+    await serverDown({
+      run: (argv, options) => (argv[0] === 'ps' ? runProcess(argv) : run(argv, options)),
+    });
+
+    await exited;
+    expect(() => process.kill(pid, 0)).toThrow();
+    await expect(readFile(join(serverDirectory(), 'runtime-images.pid'))).rejects.toThrow();
   });
 
   test('down leaves a Secret this CLI did not record', async () => {

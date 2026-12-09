@@ -264,8 +264,18 @@ describe('server recovery', () => {
       compute: ghcr('compute', '2'),
       builder: ghcr('preparation-builder', '3'),
       runtime_images: [
-        { kind: 'agent', reference: ghcr('runtime', '4'), digest: `sha256:${hex('4')}` },
-        { kind: 'reviewer', reference: ghcr('runtime', '5'), digest: `sha256:${hex('5')}` },
+        {
+          kind: 'agent',
+          reference: ghcr('runtime', '4'),
+          digest: `sha256:${hex('4')}`,
+          installations: ['claude@2.1.308'],
+        },
+        {
+          kind: 'reviewer',
+          reference: ghcr('runtime', '5'),
+          digest: `sha256:${hex('5')}`,
+          installations: ['claude@2.1.308'],
+        },
       ],
       runtime_sha256: hex('6'),
       runtime_catalog_sha256: hex('7'),

@@ -19,6 +19,7 @@ import {
   requireControllerPrerequisites,
   resolveGateway,
   startReleasePull,
+  startRuntimeDownload,
 } from './provision.ts';
 import {
   dropStaleGatewayAddress,
@@ -181,6 +182,7 @@ export const installServer = async (
     sealRuntime: gatewayConfig !== undefined,
     prefetched,
   });
+  await startRuntimeDownload(context.dependencies, published.record);
   const state: InstallState = { ...published, gatewayConfig, apparmor: cluster.apparmor };
   await dropStaleGatewayAddress(state);
   await importImage(context, state.tag);
@@ -205,6 +207,7 @@ export const installController = async (
   await requireControllerPrerequisites(context);
   const apparmor = await checkTrialApparmor(context);
   const published = await publishImages(context, { record, sealRuntime: true });
+  await startRuntimeDownload(context.dependencies, published.record);
   // A server without a recorded tag has just built its API image; import it like `up` does.
   if (record.image_tag === undefined) {
     await importImage(context, published.tag);

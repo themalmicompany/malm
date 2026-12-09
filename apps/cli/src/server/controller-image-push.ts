@@ -13,6 +13,7 @@ import {
   clientCertificateMount,
   clientKeyMount,
   digestPattern,
+  prepareBlobCache,
   skopeoToRegistry,
 } from './skopeo.ts';
 
@@ -127,6 +128,7 @@ export const pushImage = async (
   if (saved.code !== 0) {
     pushFailure(saved, { code: options.code, name: options.name, stage: 'save' });
   }
+  await prepareBlobCache();
   const pushed = await run(
     skopeoToRegistry({
       network: options.network,

@@ -66,7 +66,8 @@ beforeEach(async () => {
     [readiness, recorder, runtime].map((directory) => mkdir(directory, { recursive: true })),
   );
   await Promise.all([
-    writeFile(join(runtime, 'agents.Dockerfile'), 'FROM synthetic'),
+    writeFile(join(runtime, 'runtime-base.Dockerfile'), 'FROM synthetic AS runtime-base'),
+    writeFile(join(runtime, 'agents.Dockerfile'), 'FROM runtime-base'),
     writeFile(join(recorder, 'cli-recorder.mjs'), 'recorder'),
     writeFile(join(readiness, 'inspect-http.mjs'), 'http'),
     writeFile(join(readiness, 'inspect-stdio.mjs'), 'stdio'),
@@ -79,7 +80,7 @@ beforeEach(async () => {
     ].map(async (file) => {
       const path = join(assets, 'execution/review', file);
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, file);
+      await writeFile(path, `${file}\n# The reviewer's agent CLI layer.\n`);
     }),
   ]);
   vi.mocked(executePreparationDocker).mockImplementation((args) =>
@@ -104,23 +105,22 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-test('builds the pinned agent runtime and one reviewer image per agent kind beside their archives', async () => {
+test('builds one agent runtime per kind, an all-agents runtime and one reviewer image per kind beside their archives', async () => {
   await buildLocalRuntimeImages(destination);
-  const dockerBuild = vi
+  const builds = vi
     .mocked(executePreparationDocker)
-    .mock.calls.find(([args]) => args[0] === 'build');
-  const reference = dockerBuild?.[0][4];
-  expect(dockerBuild?.[0].slice(0, 5)).toStrictEqual([
-    'build',
-    '--platform',
-    platform,
-    '--tag',
-    expect.stringMatching(/^malm-eval-runtime:[a-f0-9]{64}$/u),
-  ]);
+    .mock.calls.filter(([args]) => args[0] === 'build' && args[1] === '--platform')
+    .map(([args]) => args);
+  for (const args of builds) {
+    expect(args.slice(0, 4)).toStrictEqual(['build', '--platform', platform, '--tag']);
+    expect(args[4]).toMatch(/^malm-eval-runtime:[a-f0-9]{64}$/u);
+  }
+  const agentImages = builds.map((args) => args[4]);
+  expect(new Set(agentImages).size).toBe(4);
   const exported = vi.mocked(exportImage).mock.calls.map(([name]) => name);
-  expect(exported[0]).toBe(reference);
-  expect(exported).toHaveLength(4);
-  for (const name of exported.slice(1)) {
+  expect(exported.slice(0, 4)).toStrictEqual(agentImages);
+  expect(exported).toHaveLength(7);
+  for (const name of exported.slice(4)) {
     expect(name).toMatch(/^malm-judge:[a-f0-9]{64}$/u);
   }
   const catalogPath = join(destination, 'runtime-images.json');
@@ -144,18 +144,23 @@ test('builds the pinned agent runtime and one reviewer image per agent kind besi
       JSON.stringify({ platform, references: exported, image_identity: 'oci-manifest-v1' }),
     ),
     images: [
-      {
+      ...[
+        [claudeInstallation.id],
+        [codexInstallation.id],
+        [opencodeInstallation.id],
+        [claudeInstallation.id, codexInstallation.id, opencodeInstallation.id],
+      ].map((installations, index) => ({
         kind: 'agent',
-        installations: [claudeInstallation.id, codexInstallation.id, opencodeInstallation.id],
-        reference,
-        ...archiveEntry(reference),
-      },
+        installations,
+        reference: exported[index],
+        ...archiveEntry(exported[index]),
+      })),
       ...[claudeInstallation, codexInstallation, opencodeInstallation].map(
         (installation, index) => ({
           kind: 'judge',
           installations: [installation.id],
-          reference: exported[index + 1],
-          ...archiveEntry(exported[index + 1]),
+          reference: exported[index + 4],
+          ...archiveEntry(exported[index + 4]),
         }),
       ),
     ],

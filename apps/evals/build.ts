@@ -112,6 +112,7 @@ const runtimeFiles = [
   'execution/kubernetes/kubernetes-control.py',
   'execution/kubernetes/reviewer-capture.py',
   'execution/harbor/handoff/harbor-task-handoff.py',
+  'preparation/runtime/runtime-base.Dockerfile',
   'preparation/runtime/agents.Dockerfile',
   'preparation/docker/build/export_image.py',
   'preparation/docker/build/oci_archive.py',

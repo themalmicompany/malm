@@ -11,7 +11,7 @@ import { localRegistryAddress, redactPem } from './pki.ts';
 import type { runProcess } from './process.ts';
 import { manifestSizesSchema } from './server-images.schema.ts';
 import type { PlatformImages } from './server-images.ts';
-import { skopeoToRegistry } from './skopeo.ts';
+import { prepareBlobCache, skopeoToRegistry } from './skopeo.ts';
 
 /** The digest references and runtime identity the controller install consumes. */
 export type ControllerImages = {
@@ -20,6 +20,8 @@ export type ControllerImages = {
   builder: string;
   runtime_sha256: string;
   runtime_catalog_sha256?: string;
+  /** Release runtime images, downloaded after the install; a source build pushes its own. */
+  runtime_images?: PlatformImages['runtime_images'];
 };
 
 type Run = typeof runProcess;
@@ -39,10 +41,11 @@ export const copyReleaseImage = async (
     throw serverError(
       'SERVER_IMAGE_PULL_FAILED',
       message,
-      'Check the network connection to ghcr.io and the local registry, then run malm server up again.',
+      'Check the network connection to ghcr.io and the local registry, then run the command again: malm eval run, or malm server up if the install failed.',
       { image: options.name, stage, ...(stderr ? { stderr } : {}) },
     );
   };
+  await prepareBlobCache();
   const copied = await run(
     skopeoToRegistry({
       network: options.network,
@@ -129,17 +132,8 @@ const runLimited = async <T>(
 
 type ImageCopy = { name: string; source: string; repository: string };
 
-/** The reviewer image that goes first, and every other image in copy order. */
-const copyPlan = (images: PlatformImages, sealRuntime: boolean) => {
-  const runtime = (sealRuntime ? images.runtime_images : []).map((image) => ({
-    kind: image.kind,
-    copy: {
-      name: `${image.kind} runtime`,
-      source: image.reference,
-      repository: `malm/runtime/${image.digest.slice(7)}`,
-    },
-  }));
-  const lead = runtime.find(({ kind }) => kind === 'reviewer')?.copy;
+/** Compute goes first: the controller is built on it and then mounts its layers. */
+const copyPlan = (images: PlatformImages) => {
   const controller = {
     name: 'malm-controller',
     source: images.controller,
@@ -155,23 +149,15 @@ const copyPlan = (images: PlatformImages, sealRuntime: boolean) => {
     source: images.builder,
     repository: preparationBuilderRepository,
   };
-  const rest: ImageCopy[] = [
-    ...runtime.map(({ copy }) => copy).filter((copy) => copy !== lead),
-    controller,
-    compute,
-    builder,
-  ];
-  return { lead, rest, controller, compute, builder };
+  return { lead: compute, rest: [controller, builder], controller, compute, builder };
 };
 
 /**
  * The pull counterpart of `buildAndPushControllerImages`: copy the release's
- * controller, compute, builder and (when sealing) runtime images into the local
- * registry and return the same record. Runtime images sit at
- * `malm/runtime/<hex>@<digest>`, where the sealed catalog and the controller look them up.
- * One reviewer image goes first and alone: the reviewers share about 260 MB of
- * base layers, so the others then find them in the registry. The rest copy
- * `copyLimit` at a time.
+ * controller, compute and builder images into the local registry and return the
+ * same record. When sealing, the record also lists the runtime images; they are
+ * not copied here but downloaded in the background and on demand
+ * (`runtime-images.ts`), so the install never waits for them.
  */
 export const pullControllerImages = async (options: {
   run: Run;
@@ -181,12 +167,9 @@ export const pullControllerImages = async (options: {
   step: (text: string) => void;
 }): Promise<ControllerImages> => {
   const { run, images, network, step } = options;
-  const { lead, rest, controller, compute, builder } = copyPlan(
-    images,
-    options.sealRuntime === true,
-  );
+  const { lead, rest, controller, compute, builder } = copyPlan(images);
   const running = new Set<string>();
-  const total = rest.length + (lead ? 1 : 0);
+  const total = rest.length + 1;
   let done = 0;
   const references = new Map<string, string>();
   let bytes: number | undefined = 0;
@@ -215,9 +198,7 @@ export const pullControllerImages = async (options: {
     }
     return reference;
   };
-  if (lead) {
-    await runLimited([job(lead)], 1);
-  }
+  await runLimited([job(lead)], 1);
   await runLimited(rest.map(job), copyLimit);
   const reference = (image: ImageCopy): string => {
     const copied = references.get(image.name);
@@ -231,6 +212,11 @@ export const pullControllerImages = async (options: {
     compute: reference(compute),
     builder: reference(builder),
     runtime_sha256: images.runtime_sha256,
-    ...(options.sealRuntime ? { runtime_catalog_sha256: images.runtime_catalog_sha256 } : {}),
+    ...(options.sealRuntime
+      ? {
+          runtime_catalog_sha256: images.runtime_catalog_sha256,
+          runtime_images: images.runtime_images,
+        }
+      : {}),
   };
 };

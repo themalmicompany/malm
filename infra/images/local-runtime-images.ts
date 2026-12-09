@@ -31,12 +31,10 @@ const config: Pick<EvalConfig, 'agents'> = {
   ],
 };
 
-/** Build the agent runtime and one reviewer image per agent kind from the checkout's compiled runtime assets. */
-export const buildLocalRuntimeImages = async (output: string) => {
-  if (process.arch !== 'x64' && process.arch !== 'arm64') {
-    throw new Error('The agent runtime bundle requires an amd64 or arm64 build tool.');
-  }
-  const platform = process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64';
+type Entry = { kind: 'agent' | 'judge'; installations: string[]; reference: string };
+
+/** A fresh, canonical bundle destination, refused before any build. */
+const freshDestination = async (output: string) => {
   if (!output || output.split('/').includes('..')) {
     throw new Error('Provide a fresh runtime bundle path without parent traversal.');
   }
@@ -48,14 +46,21 @@ export const buildLocalRuntimeImages = async (output: string) => {
   if (lstatSync(destination, { throwIfNoEntry: false })) {
     throw new Error('The runtime bundle destination already exists. Use a fresh path.');
   }
+  return { destination, parent };
+};
 
-  const work = await mkdtemp(join(parent, '.local-runtime-'));
-  try {
-    const { image, agentInstallations } = await runtimeImageRecipe(config);
+/**
+ * One agent image per kind, then one with every kind for mixed-agent evals.
+ * They share the base and each CLI layer, so the last adds almost nothing.
+ */
+const buildAgentImages = async (work: string, platform: string): Promise<Entry[]> => {
+  const entries: Entry[] = [];
+  for (const agents of [...config.agents.map((agent) => [agent]), config.agents]) {
+    const { image, agentInstallations } = await runtimeImageRecipe({ agents });
     const installations = agentInstallations.map(({ id }) => id);
-    const context = join(work, 'build');
+    const context = join(work, `build-${String(entries.length)}`);
     await mkdir(context, { mode: 0o700 });
-    const runtime = await ensureRuntimeImage(config, context);
+    const runtime = await ensureRuntimeImage({ agents }, context);
     if (
       runtime.image !== image ||
       runtime.platform !== platform ||
@@ -63,19 +68,64 @@ export const buildLocalRuntimeImages = async (output: string) => {
     ) {
       throw new Error('Built runtime identity differs from the agent recipe.');
     }
-    // The Cloud catalog carries one reviewer image per agent kind; reuse its recipe.
-    const entries: { kind: 'agent' | 'judge'; installations: string[]; reference: string }[] = [
-      { kind: 'agent', installations, reference: image },
-    ];
-    for (const reviewer of config.agents) {
-      const { clientVersion, image: reference } = await reviewRuntimeRecipe(reviewer);
-      await prepareReviewRuntime(reviewer);
-      entries.push({
-        kind: 'judge',
-        installations: [`${reviewer.kind}@${clientVersion}`],
-        reference,
-      });
-    }
+    entries.push({ kind: 'agent', installations, reference: image });
+  }
+  return entries;
+};
+
+/** The Cloud catalog carries one reviewer image per agent kind; reuse its recipe. */
+const buildReviewerImages = async (): Promise<Entry[]> => {
+  const entries: Entry[] = [];
+  for (const reviewer of config.agents) {
+    const { clientVersion, image: reference } = await reviewRuntimeRecipe(reviewer);
+    await prepareReviewRuntime(reviewer);
+    entries.push({
+      kind: 'judge',
+      installations: [`${reviewer.kind}@${clientVersion}`],
+      reference,
+    });
+  }
+  return entries;
+};
+
+/** Export one image and check the archive against its export descriptor. */
+const exportEntry = async (entry: Entry, paths: { archive: string; archives: string }) => {
+  const { image_id, image_bytes, unpacked_bytes, bytes, sha256 } = await exportImage(
+    entry.reference,
+    paths.archive,
+  );
+  const info = await lstat(paths.archive);
+  const hash = createHash('sha256');
+  if (!info.isFile() || info.size !== bytes) {
+    throw new Error('Runtime archive length differs from its export descriptor.');
+  }
+  // Bound the read to the validated descriptor even if the file grows.
+  for await (const chunk of createReadStream(paths.archive, { end: bytes - 1 })) {
+    hash.update(objectChunkSchema.parse(chunk));
+  }
+  if (hash.digest('hex') !== sha256) {
+    throw new Error('Runtime archive digest differs from its export descriptor.');
+  }
+  await rename(paths.archive, join(paths.archives, `${sha256}.tar.gz`));
+  return {
+    ...entry,
+    image_id,
+    image_bytes,
+    unpacked_bytes,
+    archive: { key: `runtime-images/objects/${sha256}.tar.gz`, bytes, sha256 },
+  };
+};
+
+/** Build the agent images, an all-agents image and one reviewer image per kind from the checkout's compiled runtime assets. */
+export const buildLocalRuntimeImages = async (output: string) => {
+  if (process.arch !== 'x64' && process.arch !== 'arm64') {
+    throw new Error('The agent runtime bundle requires an amd64 or arm64 build tool.');
+  }
+  const platform = process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64';
+  const { destination, parent } = await freshDestination(output);
+  const work = await mkdtemp(join(parent, '.local-runtime-'));
+  try {
+    const entries = [...(await buildAgentImages(work, platform)), ...(await buildReviewerImages())];
     const recipe = createHash('sha256')
       .update(
         JSON.stringify({
@@ -89,31 +139,12 @@ export const buildLocalRuntimeImages = async (output: string) => {
     await mkdir(archives, { mode: 0o700 });
     const images = [];
     for (const [index, entry] of entries.entries()) {
-      const archivePath = join(work, `runtime-${String(index)}.tar.gz`);
-      const { image_id, image_bytes, unpacked_bytes, bytes, sha256 } = await exportImage(
-        entry.reference,
-        archivePath,
+      images.push(
+        await exportEntry(entry, {
+          archive: join(work, `runtime-${String(index)}.tar.gz`),
+          archives,
+        }),
       );
-      const info = await lstat(archivePath);
-      const hash = createHash('sha256');
-      if (!info.isFile() || info.size !== bytes) {
-        throw new Error('Runtime archive length differs from its export descriptor.');
-      }
-      // Bound the read to the validated descriptor even if the file grows.
-      for await (const chunk of createReadStream(archivePath, { end: bytes - 1 })) {
-        hash.update(objectChunkSchema.parse(chunk));
-      }
-      if (hash.digest('hex') !== sha256) {
-        throw new Error('Runtime archive digest differs from its export descriptor.');
-      }
-      await rename(archivePath, join(archives, `${sha256}.tar.gz`));
-      images.push({
-        ...entry,
-        image_id,
-        image_bytes,
-        unpacked_bytes,
-        archive: { key: `runtime-images/objects/${sha256}.tar.gz`, bytes, sha256 },
-      });
     }
     const catalog = runtimeImagesSchema.parse({
       schema_version: 1,
