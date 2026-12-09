@@ -64,11 +64,9 @@ const readParentRow = (
     ),
   );
 
-const sendPrivateJson = (reply: FastifyReply, body: unknown) =>
-  reply
-    .header('Cache-Control', 'private, no-store')
-    .header('X-Content-Type-Options', 'nosniff')
-    .send(body);
+// Headers go on before any await so an error reply is not cacheable either.
+const privateJson = (reply: FastifyReply) =>
+  reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff');
 
 const savedGradeRoutes = (routes: ResultRoutes) => {
   const { api, withTenant, store, bucket } = routes;
@@ -102,7 +100,7 @@ const savedGradeRoutes = (routes: ResultRoutes) => {
         try {
           const manifest = await readControllerSavedCheckpoint(store, bucket, row, transfer.signal);
           if (!artifact) {
-            return await sendPrivateJson(reply, manifest);
+            return await privateJson(reply).send(manifest);
           }
           const index = controllerSavedArtifactParamsSchema.parse(request.params).index;
           const file = manifest.files[index];
@@ -178,8 +176,7 @@ const executionResultRoutes = (routes: ResultRoutes, historical: boolean) => {
     const row = await loadExecutionResult(routes, request, historical);
     const transfer = requestTransferSignal(request, reply);
     try {
-      return await sendPrivateJson(
-        reply,
+      return await privateJson(reply).send(
         await readExecutionResultCheckpoint(routes, row, transfer.signal),
       );
     } finally {
@@ -237,7 +234,7 @@ const reportRoutes = (routes: ResultRoutes) => {
     const transfer = requestTransferSignal(request, reply);
     try {
       const file = await readInteractiveReportFile(routes, row, transfer.signal);
-      return await sendPrivateJson(reply, { file });
+      return await privateJson(reply).send({ file });
     } finally {
       transfer.close();
     }
@@ -292,7 +289,7 @@ const resultPageRoute = (routes: ResultRoutes) => {
           query.cursor,
           transfer.signal,
         );
-        return await sendPrivateJson(reply, { checkpoint_sha256: row.ref.sha256, page });
+        return await privateJson(reply).send({ checkpoint_sha256: row.ref.sha256, page });
       } finally {
         transfer.close();
       }
