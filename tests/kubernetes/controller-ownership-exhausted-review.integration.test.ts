@@ -1,18 +1,22 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { ApiError, toJsonValue } from '@malm/contracts';
 import {
+  controllerExecutionActionSchema,
   controllerSavedReviewerSchema,
+  sealTrialSelection,
   evaluationRuntimeNode,
   kubernetesReviewerResources,
 } from '@malm/eval-contracts';
 import { createObjectStore } from '@malm/object-storage';
+import { config as evalConfig } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import {
   claimAutomaticJudge,
   pendingAutomaticJudges,
 } from '../../apps/api/src/evals/executions/controller/actions/automatic-judge.ts';
+import { claimControllerReport } from '../../apps/api/src/evals/executions/controller/actions/report.ts';
 import { grantControllerSavedGrade } from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 import {
   grantControllerReviewerLaunch,
@@ -34,6 +38,8 @@ import {
   controller,
   seed,
   enqueueAutomaticReview,
+  trialId,
+  resources,
 } from './controller-ownership.fixture.ts';
 
 /** Replace only the sealed runtime, kube control child and host proof; PostgreSQL stays real. */
@@ -183,98 +189,139 @@ describe.skipIf(!dbUrl)(
   () => {
     useControllerDatabase();
 
-    test('an automatic review out of attempts with a launched reviewer ends failed once', async () => {
-      const { scope, trial, action, identity } = await launchedReview();
-      const config = executionControllerConfigSchema.parse({
-        CONTROLLER_STATE_DIRECTORY: '/fixture/state',
-        CONTROLLER_ID: scope.controller_id,
-        CONTROLLER_DATABASE_URL: url,
-        CONTROLLER_RUNTIME_DIRECTORY: '/opt/malm/evals',
-        CONTROLLER_RUNTIME_SHA256: 'a'.repeat(64),
-        CONTROLLER_COMPUTE_IMAGE: 'registry.example/malm/eval/compute@sha256:' + 'c'.repeat(64),
-        CONTROLLER_KUBE_API_EGRESS: '["172.18.0.0/16:6443"]',
-        CONTROLLER_PYTHON: '/usr/bin/python3',
-        CONTROLLER_KUBECONFIG: '/fixture/kubeconfig',
-        CONTROLLER_CHILD_KUBECONFIG: '/fixture/child-kubeconfig',
-        CONTROLLER_CHILD_HOME: '/fixture/home',
-        CONTROLLER_REHEARSAL: '1',
-        CONTROLLER_REHEARSAL_INPUTS: '/fixture/inputs',
-        CONTROLLER_REHEARSAL_MODEL_URL: 'http://10.68.0.2:8080/',
-        CONTROLLER_REHEARSAL_MODEL_KEY: 'fixture-model-password',
-        CONTROLLER_ADMISSION_ENABLED: '0',
-        S3_ENDPOINT: 'http://127.0.0.1:8333',
-        S3_REGION: 'test',
-        S3_BUCKET: 'test',
-        S3_ACCESS_KEY_ID: 'fixture-access-key',
-        S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
-      });
-      host.pinnedRuntime.mockResolvedValue({ runtime: config });
-      host.attempt.mockRejectedValue(new Error('Reviewer output export failed.'));
-      host.kube.mockImplementation((_config, request) =>
-        Promise.resolve(
-          request.operation === 'stop'
-            ? { identity, node_runtime_absent: true, observed_at: new Date().toISOString() }
-            : { workspace_absent: true },
-        ),
-      );
-      const report = vi.fn<ControllerLoop['report']>();
-      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      const loop: ControllerLoop = {
-        config,
-        pool: controller,
-        store: createObjectStore({
-          endpoint: config.S3_ENDPOINT,
-          region: config.S3_REGION,
-          accessKeyId: config.S3_ACCESS_KEY_ID,
-          secretAccessKey: config.S3_SECRET_ACCESS_KEY,
-        }),
-        shutdown: new AbortController(),
-        runtimeManifest: { node: evaluationRuntimeNode, files: {} },
-        retryAfter: new Map(),
-        automaticReviewFailures: new Map(),
-        captureFailures: new Map(),
-        active: new Map(),
-        control: new Map(),
-        scopes: new Map(),
-        activeTrials: 0,
-        parentActions: new Map(),
-        parentJobs: new Map(),
-        parentRecoveryAfter: undefined,
-        recoveryAfter: undefined,
-        waitingForHeadroom: false,
-        capacityWaitOn: undefined,
-        counts: [],
-        analysisOldestWaitingSeconds: 0,
-        observedAt: 0,
-        countRetryAt: 0,
-        countsHealthy: false,
-        countJob: undefined,
-        running: () => true,
-        report,
-      };
-      const key = automaticReviewKey(scope.execution_id, trial.trial_id);
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        await launchParentAction(loop, action, []);
-        await loop.parentJobs.get(key);
-      }
+    // REVIEW_RECOVERY_REQUIRED is what a launched reviewer that left no output raises.
+    test.each([
+      ['an export failure', new Error('Reviewer output export failed.'), null],
+      [
+        'a reviewer that left no output',
+        new ApiError(409, 'REVIEW_RECOVERY_REQUIRED', 'Reviewer output is uncertain.'),
+        'REVIEW_RECOVERY_REQUIRED',
+      ],
+    ])(
+      'an automatic review out of attempts after %s ends failed once',
+      async (_name, failure, code) => {
+        vi.clearAllMocks();
+        const { scope, trial, action, identity } = await launchedReview();
+        const config = executionControllerConfigSchema.parse({
+          CONTROLLER_STATE_DIRECTORY: '/fixture/state',
+          CONTROLLER_ID: scope.controller_id,
+          CONTROLLER_DATABASE_URL: url,
+          CONTROLLER_RUNTIME_DIRECTORY: '/opt/malm/evals',
+          CONTROLLER_RUNTIME_SHA256: 'a'.repeat(64),
+          CONTROLLER_COMPUTE_IMAGE: 'registry.example/malm/eval/compute@sha256:' + 'c'.repeat(64),
+          CONTROLLER_KUBE_API_EGRESS: '["172.18.0.0/16:6443"]',
+          CONTROLLER_PYTHON: '/usr/bin/python3',
+          CONTROLLER_KUBECONFIG: '/fixture/kubeconfig',
+          CONTROLLER_CHILD_KUBECONFIG: '/fixture/child-kubeconfig',
+          CONTROLLER_CHILD_HOME: '/fixture/home',
+          CONTROLLER_REHEARSAL: '1',
+          CONTROLLER_REHEARSAL_INPUTS: '/fixture/inputs',
+          CONTROLLER_REHEARSAL_MODEL_URL: 'http://10.68.0.2:8080/',
+          CONTROLLER_REHEARSAL_MODEL_KEY: 'fixture-model-password',
+          CONTROLLER_ADMISSION_ENABLED: '0',
+          S3_ENDPOINT: 'http://127.0.0.1:8333',
+          S3_REGION: 'test',
+          S3_BUCKET: 'test',
+          S3_ACCESS_KEY_ID: 'fixture-access-key',
+          S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
+        });
+        host.pinnedRuntime.mockResolvedValue({ runtime: config });
+        host.attempt.mockRejectedValue(failure);
+        host.kube.mockImplementation((_config, request) =>
+          Promise.resolve(
+            request.operation === 'stop'
+              ? { identity, node_runtime_absent: true, observed_at: new Date().toISOString() }
+              : { workspace_absent: true },
+          ),
+        );
+        const report = vi.fn<ControllerLoop['report']>();
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        onTestFinished(() => {
+          logged.mockRestore();
+        });
+        const loop: ControllerLoop = {
+          config,
+          pool: controller,
+          store: createObjectStore({
+            endpoint: config.S3_ENDPOINT,
+            region: config.S3_REGION,
+            accessKeyId: config.S3_ACCESS_KEY_ID,
+            secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+          }),
+          shutdown: new AbortController(),
+          runtimeManifest: { node: evaluationRuntimeNode, files: {} },
+          retryAfter: new Map(),
+          automaticReviewFailures: new Map(),
+          captureFailures: new Map(),
+          active: new Map(),
+          control: new Map(),
+          scopes: new Map(),
+          activeTrials: 0,
+          parentActions: new Map(),
+          parentJobs: new Map(),
+          parentRecoveryAfter: undefined,
+          recoveryAfter: undefined,
+          waitingForHeadroom: false,
+          capacityWaitOn: undefined,
+          counts: [],
+          analysisOldestWaitingSeconds: 0,
+          observedAt: 0,
+          countRetryAt: 0,
+          countsHealthy: false,
+          countJob: undefined,
+          running: () => true,
+          report,
+        };
+        const key = automaticReviewKey(scope.execution_id, trial.trial_id);
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await launchParentAction(loop, action, []);
+          await loop.parentJobs.get(key);
+          // Each attempt retries promptly instead of holding the execution for an hour.
+          expect(loop.retryAfter.get(key)).toBeLessThanOrEqual(Date.now() + 10000);
+        }
 
-      expect(
-        report.mock.calls.map(([error]) => (error instanceof ApiError ? error.code : null)),
-      ).toStrictEqual([null, null, null]);
-      expect(host.kube.mock.calls.map(([, request]) => request.operation)).toStrictEqual([
-        'stop',
-        'discard-unstarted',
-      ]);
-      const exhausted = logged.mock.calls.filter(([line]) =>
-        String(line).includes('CONTROLLER_REVIEW_ATTEMPTS_EXHAUSTED'),
-      );
-      expect(exhausted).toHaveLength(1);
-      const [stored] = (
-        await admin.execute(sql`SELECT state,automatic_action,reviewer->'release_proof'->>'workspace_absent' AS released
+        expect(
+          report.mock.calls.map(([error]) => (error instanceof ApiError ? error.code : null)),
+        ).toStrictEqual([code, code, code]);
+        expect(host.kube.mock.calls.map(([, request]) => request.operation)).toStrictEqual([
+          'stop',
+          'discard-unstarted',
+        ]);
+        const exhausted = logged.mock.calls.filter(([line]) =>
+          String(line).includes('CONTROLLER_REVIEW_ATTEMPTS_EXHAUSTED'),
+        );
+        expect(exhausted).toHaveLength(1);
+        const [stored] = (
+          await admin.execute(sql`SELECT state,automatic_action,reviewer->'release_proof'->>'workspace_absent' AS released
       FROM malm.trial_actions WHERE execution_id=${scope.execution_id} AND trial_id=${trial.trial_id}`)
-      ).rows;
-      expect(stored).toStrictEqual({ state: 'failed', automatic_action: null, released: 'true' });
-      expect(await pendingAutomaticJudges(controller, scope.controller_id)).toStrictEqual([]);
-    });
+        ).rows;
+        expect(stored).toStrictEqual({ state: 'failed', automatic_action: null, released: 'true' });
+        expect(await pendingAutomaticJudges(controller, scope.controller_id)).toStrictEqual([]);
+
+        // With the review closed, the finished execution's report can be claimed.
+        const finished = controllerExecutionActionSchema.parse({
+          protocol: 'controller_execution_action_v1',
+          scope,
+          phase: 'trials',
+          state: 'finished',
+          artifact_sha256: 'b'.repeat(64),
+          resources,
+          lease_expires_at: new Date(Date.now() + 120000).toISOString(),
+        });
+        const selection = sealTrialSelection({ ...evalConfig, evaluation_id: evaluation }, [
+          trialId,
+        ]);
+        await admin.execute(
+          sql`UPDATE malm.executions SET status='finalizing',selection=jsonb_set(selection,'{manifest}',${toJsonValue(selection)}::jsonb),materialized_count=1,is_materialized=true WHERE id=${scope.execution_id}`,
+        );
+        await admin.execute(
+          sql`UPDATE malm.execution_states SET action=${toJsonValue(finished)}::jsonb WHERE execution_id=${scope.execution_id}`,
+        );
+        expect(await claimControllerReport(controller, scope)).toMatchObject({
+          phase: 'report',
+          state: 'claimed',
+        });
+      },
+    );
   },
 );
