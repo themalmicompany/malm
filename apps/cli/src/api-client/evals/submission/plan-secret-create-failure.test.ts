@@ -99,7 +99,12 @@ const deployment = JSON.stringify({
 const run = (argv: string[]) =>
   Promise.resolve({
     code: 0,
-    stdout: argv.includes('deployment') ? deployment : '',
+    // The plan is added: its cluster Secret exists.
+    stdout: argv.includes('deployment')
+      ? deployment
+      : argv.includes('malm-claude-plan')
+        ? 'secret/malm-claude-plan\n'
+        : '',
     stderr: '',
   });
 

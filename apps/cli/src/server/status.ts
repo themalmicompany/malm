@@ -308,6 +308,7 @@ export const serverStatus = async (
     cluster,
     ...workload,
     api,
-    ...(await readinessFor(run, state, cluster.running)),
+    // Provider reads need the release, so a cluster without one reports none.
+    ...(await readinessFor(run, state, cluster.running && workload.release !== null)),
   });
 };

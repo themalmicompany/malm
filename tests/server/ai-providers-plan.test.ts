@@ -1,5 +1,5 @@
-import { readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type * as Account from '../../apps/cli/src/api-client/account.ts';
 import type * as Client from '../../apps/cli/src/api-client/client.ts';
@@ -161,6 +161,19 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
     inputs.filter((input) => input?.includes(Buffer.from(token).toString('base64'))),
   ).toHaveLength(2);
   expect([...calls.flat(), ...output].join('\n')).not.toContain(token);
+});
+
+test('a token file left without the cluster Secret never runs a Claude agent on the plan', async () => {
+  await seedServer();
+  const { state } = cluster(fake.run, { plan: false });
+  const bodies = acceptRequests();
+  // A file kept after the server was recreated: the plan is not added there.
+  await mkdir(dirname(tokenFile()), { recursive: true });
+  await writeFile(tokenFile(), token, { mode: 0o600 });
+
+  expect(await execute()).toMatchObject({ ok: true });
+  expect(bodies[0]?.auth).toBeUndefined();
+  expect(state.executionSecrets).toStrictEqual({});
 });
 
 test('the old plan commands and the execute flag are gone', async () => {

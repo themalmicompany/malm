@@ -75,7 +75,10 @@ const registerAdd = ({ providers, selection, interactive, mode }: AiProviderComm
               models: raw.model,
             });
       printResult(result, mode(), {
-        title: `${result.provider === 'claude-plan' ? 'Claude plan' : `${providerLabels[result.provider]} key`} ${result.action}`,
+        title:
+          result.action === 'updated'
+            ? `${providerLabels[result.provider]} models updated`
+            : `${result.provider === 'claude-plan' ? 'Claude plan' : `${providerLabels[result.provider]} key`} ${result.action}`,
         fields: [
           ['Models', result.models.join(', ')],
           ['Gateway', gatewayLine[result.gateway]],
