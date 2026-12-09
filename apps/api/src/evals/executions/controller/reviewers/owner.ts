@@ -8,6 +8,7 @@ import type {
   kubernetesReleaseProofSchema,
   kubernetesAbsenceProofSchema,
 } from '@malm/eval-contracts';
+import type { ExecutionControllerConfig } from '../config.schema.ts';
 
 type Scope = z.infer<typeof controllerActionClaimSchema>;
 type Reviewer = z.infer<typeof controllerSavedReviewerSchema>;
@@ -48,4 +49,10 @@ export type ReviewerOwner = {
     | { reviewer: Reviewer | null; checkpoint: z.infer<typeof checkpointReferenceSchema> | null }
     | undefined
   >;
+};
+/** The release, owner and action every reviewer lifecycle step acts for. */
+export type ReviewerCall = {
+  config: ExecutionControllerConfig;
+  owner: ReviewerOwner;
+  scope: Scope;
 };

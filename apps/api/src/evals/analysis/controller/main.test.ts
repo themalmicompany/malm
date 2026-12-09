@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { openDatabase } from '../../../database/connection.ts';
 import { controllerConfig } from '../../executions/controller/config.fixture.ts';
 import { analysisRuntimeUnavailableMessage } from '../selection.ts';
-import { resolveAnalysisRuntime } from './main.ts';
+import { resolveAnalysisRuntime } from './runtime.ts';
 
 const host = vi.hoisted(
   (): {
@@ -44,7 +44,8 @@ const scope = {
   action_revision: 1,
 };
 const pool = openDatabase('postgresql://malm_controller:fixture-db-password@127.0.0.1/malm');
-const run = () => resolveAnalysisRuntime(controllerConfig(), pool, scope, sha);
+const run = () =>
+  resolveAnalysisRuntime({ config: controllerConfig(), pool, scope, artifactSha256: sha });
 
 beforeEach(() => {
   vi.resetAllMocks();

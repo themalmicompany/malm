@@ -49,8 +49,8 @@ vi.mock('../diagnostics.ts', async (original) => ({
   reportControllerError: host.reportControllerError,
 }));
 vi.mock('../model.ts', () => ({ controllerModelCredential: host.controllerModelCredential }));
+vi.mock('../reviewers/plan.ts', () => ({ planControllerReviewer: host.planControllerReviewer }));
 vi.mock('../reviewers/runtime.ts', () => ({
-  planControllerReviewer: host.planControllerReviewer,
   releaseSavedReviewer: vi.fn(),
   recoverUnstartedReviewer: host.recoverUnstartedReviewer,
   discardExhaustedReviewer: host.discardExhaustedReviewer,
@@ -301,6 +301,48 @@ test('a missing reviewer image ends the trial as failed without a retry', async 
   expect(host.grantControllerSavedGrade).not.toHaveBeenCalled();
 });
 
+test('a plan execution plans its reviewer on the plan token and the plan Secret', async () => {
+  reviewRelease();
+  host.readControllerSavedWork.mockResolvedValue(reviewWork({ plan_auth: true }));
+  host.childHostProof.mockResolvedValue(stopProof);
+  host.controllerModelCredential.mockResolvedValue({
+    network: {},
+    nonce: 'n'.repeat(43),
+    base_url: 'http://gateway',
+  });
+  host.planControllerReviewer.mockRejectedValue(missingImage());
+
+  await runControllerSaved({ config, pool, store }, serialAction, {
+    signal: new AbortController().signal,
+    concurrency: 1,
+  });
+
+  expect(host.controllerModelCredential.mock.lastCall?.[0]).toMatchObject({ planAuth: true });
+  expect(host.planControllerReviewer.mock.lastCall?.[2]).toMatchObject({
+    network: { plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id } },
+  });
+});
+
+test('a key execution plans its reviewer without the plan token or Secret', async () => {
+  reviewRelease();
+  host.readControllerSavedWork.mockResolvedValue(reviewWork());
+  host.childHostProof.mockResolvedValue(stopProof);
+  host.controllerModelCredential.mockResolvedValue({
+    network: {},
+    nonce: 'n'.repeat(43),
+    base_url: 'http://gateway',
+  });
+  host.planControllerReviewer.mockRejectedValue(missingImage());
+
+  await runControllerSaved({ config, pool, store }, serialAction, {
+    signal: new AbortController().signal,
+    concurrency: 1,
+  });
+
+  expect(host.controllerModelCredential.mock.lastCall?.[0]).toMatchObject({ planAuth: false });
+  expect(host.planControllerReviewer.mock.lastCall?.[2]).not.toHaveProperty('network.plan_auth');
+});
+
 test('cancelling during a missing reviewer image settles the trial as cancelled', async () => {
   reviewRelease();
   host.readControllerSavedWork
@@ -415,11 +457,8 @@ test('an automatic review out of attempts discards its held reviewer, then close
   await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(true);
 
   expect(host.discardExhaustedReviewer).toHaveBeenCalledWith(
-    config,
-    expect.anything(),
-    scope,
-    queuedTrialId,
-    reviewer,
+    expect.objectContaining({ config, scope }),
+    { trial: queuedTrialId, reviewer },
     config,
   );
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
@@ -442,11 +481,8 @@ test('a failed attempt discards a placed reviewer that was never launched', asyn
   ).rejects.toThrow('non-retryable streaming request');
 
   expect(host.recoverUnstartedReviewer).toHaveBeenCalledWith(
-    config,
-    expect.anything(),
-    scope,
-    queuedTrialId,
-    reviewer,
+    expect.objectContaining({ config, scope }),
+    { trial: queuedTrialId, reviewer },
     config,
   );
 });

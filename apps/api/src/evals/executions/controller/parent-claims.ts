@@ -4,7 +4,8 @@ import {
   claimAutomaticJudge,
   pendingAutomaticJudges,
 } from './actions/automatic-judge.ts';
-import { claimControllerPreparation, pendingControllerPreparations } from './actions/ownership.ts';
+import { pendingControllerPreparations } from './actions/ownership.ts';
+import { claimControllerPreparation } from './actions/preparation.ts';
 import {
   claimControllerReport,
   claimUnownedControllerReport,
@@ -163,12 +164,10 @@ const claimPendingPreparation = async (loop: ControllerLoop) => {
       if (parentJobs.has('parent:' + pending.execution_id)) {
         continue;
       }
-      const claimed = await claimControllerPreparation(
-        pool,
-        pending,
-        config.CONTROLLER_RUNTIME_SHA256,
-        controllerPreparationResources,
-      );
+      const claimed = await claimControllerPreparation(pool, pending, {
+        artifact: config.CONTROLLER_RUNTIME_SHA256,
+        resources: controllerPreparationResources,
+      });
       if (claimed) {
         parent = claimed;
         break;

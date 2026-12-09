@@ -104,11 +104,8 @@ export const closeExhaustedAutomaticReview = async (
     const { runtime } = await pinnedControllerRuntime(config, action.artifact_sha256);
     for (const { trial, reviewer } of held) {
       await discardExhaustedReviewer(
-        runtime,
-        savedReviewerOwner(pool),
-        action.scope,
-        trial,
-        reviewer,
+        { config: runtime, owner: savedReviewerOwner(pool), scope: action.scope },
+        { trial, reviewer },
         config,
       );
     }

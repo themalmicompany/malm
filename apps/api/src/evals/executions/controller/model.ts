@@ -41,6 +41,17 @@ export const groupedRehearsalNonce = (seed: string, scope: ControllerScope) =>
     .update(canonicalJson(toJsonValue(scope)).bytes)
     .digest('base64url');
 
+/** Grouped rehearsal attempts each redact their own nonce derived from the fixture key. */
+const rehearsalRedactionKey = (
+  config: ExecutionControllerConfig,
+  groupedRehearsalScope?: ControllerScope,
+) => {
+  const fixtureKey = config.CONTROLLER_REHEARSAL_MODEL_KEY;
+  return fixtureKey && groupedRehearsalScope
+    ? groupedRehearsalNonce(fixtureKey, groupedRehearsalScope)
+    : fixtureKey;
+};
+
 export const readControllerCaptureSecrets = async (
   config: ExecutionControllerConfig,
   directory: string,
@@ -54,11 +65,7 @@ export const readControllerCaptureSecrets = async (
     join(directory, 'target-credentials.json'),
     controllerTargetCredentialsSchema,
   );
-  const fixtureKey = config.CONTROLLER_REHEARSAL_MODEL_KEY;
-  const rehearsalKey =
-    fixtureKey && groupedRehearsalScope
-      ? groupedRehearsalNonce(fixtureKey, groupedRehearsalScope)
-      : fixtureKey;
+  const rehearsalKey = rehearsalRedactionKey(config, groupedRehearsalScope);
   const grant = fact?.nonce;
   const durable = targets ? controllerTargetRedactionValues(targets) : [];
   if (!grant && rehearsalKey) {
@@ -107,41 +114,49 @@ export const controllerModelScope = (owner: Owner, agent: EvalAgent, planAuth: b
     ...(planAuth && agent.kind === 'claude' ? { plan_auth: true as const } : {}),
   });
 
-/** Only the public trust certificate reaches pods; the controller retains gateway and SQL authority. */
-export const controllerModelCredential = async (
-  config: ExecutionControllerConfig,
-  pool: Database,
-  owner: Owner,
-  agent: EvalAgent,
-  directory: string,
-  existingOnly = false,
-  planAuth = false,
+type ModelCredentialRequest = {
+  config: ExecutionControllerConfig;
+  pool: Database;
+  owner: Owner;
+  agent: EvalAgent;
+  directory: string;
+  existingOnly?: boolean;
+  planAuth?: boolean;
+};
+
+type ModelScope = ReturnType<typeof controllerModelScope>;
+
+const rehearsalModelCredential = (config: ExecutionControllerConfig) => {
+  if (!config.CONTROLLER_REHEARSAL_MODEL_URL || !config.CONTROLLER_REHEARSAL_MODEL_KEY) {
+    throw new Error('Rehearsal model configuration is unavailable.');
+  }
+  return {
+    base_url: config.CONTROLLER_REHEARSAL_MODEL_URL.replace(/\/$/u, ''),
+    nonce: config.CONTROLLER_REHEARSAL_MODEL_KEY,
+    network: {},
+  };
+};
+
+/** A recovering reviewer reuses only its original grant; it never mints a new one. */
+const existingModelCredential = async (
+  { pool, directory }: ModelCredentialRequest,
+  scope: ModelScope,
 ) => {
-  if (rehearsalModelFixture(config)) {
-    if (!config.CONTROLLER_REHEARSAL_MODEL_URL || !config.CONTROLLER_REHEARSAL_MODEL_KEY) {
-      throw new Error('Rehearsal model configuration is unavailable.');
-    }
-    return {
-      base_url: config.CONTROLLER_REHEARSAL_MODEL_URL.replace(/\/$/u, ''),
-      nonce: config.CONTROLLER_REHEARSAL_MODEL_KEY,
-      network: {},
-    };
+  const fact = await optionalControllerFact(
+    join(directory, 'model-nonce.json'),
+    controllerModelNonceFactSchema,
+  );
+  if (
+    !fact ||
+    canonicalJson(toJsonValue(fact.scope)).hash !== canonicalJson(toJsonValue(scope)).hash
+  ) {
+    throw new Error('Original reviewer model binding is unavailable; retain its evidence.');
   }
-  const scope = controllerModelScope(owner, agent, planAuth);
-  if (existingOnly) {
-    const fact = await optionalControllerFact(
-      join(directory, 'model-nonce.json'),
-      controllerModelNonceFactSchema,
-    );
-    if (
-      !fact ||
-      canonicalJson(toJsonValue(fact.scope)).hash !== canonicalJson(toJsonValue(scope)).hash
-    ) {
-      throw new Error('Original reviewer model binding is unavailable; retain its evidence.');
-    }
-    await bindControllerModelGrant(pool, scope, sha256(Buffer.from(fact.nonce)), false);
-    return { base_url: fact.base_url, nonce: fact.nonce, network: {} };
-  }
+  await bindControllerModelGrant(pool, scope, sha256(Buffer.from(fact.nonce)), false);
+  return { base_url: fact.base_url, nonce: fact.nonce, network: {} };
+};
+
+const privateModelGateway = async (config: ExecutionControllerConfig) => {
   if (!config.CONTROLLER_MODEL_BASE_URL || !config.CONTROLLER_MODEL_CA_FILE) {
     throw new Error('The private model gateway is not configured.');
   }
@@ -157,6 +172,14 @@ export const controllerModelCredential = async (
     }),
     model_ca: kubernetesEnvironmentSchema.shape.model_ca.unwrap().parse(certificate),
   };
+  return { url, certificate, network };
+};
+
+const gatewayModelCredential = async (
+  { config, pool, directory }: ModelCredentialRequest,
+  scope: ModelScope,
+) => {
+  const { url, certificate, network } = await privateModelGateway(config);
   const expected = { scope, base_url: url.origin, ca_sha256: sha256(Buffer.from(certificate)) };
   const path = join(directory, 'model-nonce.json');
   let fact = await optionalControllerFact(path, controllerModelNonceFactSchema);
@@ -174,4 +197,15 @@ export const controllerModelCredential = async (
   }
   await bindControllerModelGrant(pool, scope, sha256(Buffer.from(fact.nonce)), create);
   return { base_url: fact.base_url, nonce: fact.nonce, network };
+};
+
+/** Only the public trust certificate reaches pods; the controller retains gateway and SQL authority. */
+export const controllerModelCredential = async (request: ModelCredentialRequest) => {
+  if (rehearsalModelFixture(request.config)) {
+    return rehearsalModelCredential(request.config);
+  }
+  const scope = controllerModelScope(request.owner, request.agent, request.planAuth ?? false);
+  return request.existingOnly
+    ? existingModelCredential(request, scope)
+    : gatewayModelCredential(request, scope);
 };

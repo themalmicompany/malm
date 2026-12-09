@@ -6,7 +6,7 @@ import {
   preparationOptionsFromRequest,
   preparationPodFinishedSchema,
 } from '@malm/eval-contracts';
-import { failControllerPreparation } from '../actions/ownership.ts';
+import { failControllerPreparation } from '../actions/preparation.ts';
 import { controlStrippedText } from '../diagnostics.ts';
 import { recoverPreparationPod } from '../runtime/child-pod.ts';
 import { preparationExpectation, type PreparationContext } from './context.ts';
@@ -79,13 +79,11 @@ export const finishPod = async (context: PreparationContext, input: FinishInput)
   const expected = preparationExpectation(context);
   const code = input.refusal_code ?? 'PREPARATION_POD_FAILED';
   const cause = userCause(input, code);
-  const status = await failControllerPreparation(
-    pool,
-    scope,
-    closureProof(context, recovered, input),
+  const status = await failControllerPreparation(pool, scope, {
+    stopped: closureProof(context, recovered, input),
     expected,
     cause,
-  );
+  });
   if (status === 'failed') {
     await reportPreparationFailure(config, scope, {
       code,

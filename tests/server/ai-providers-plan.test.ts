@@ -147,12 +147,15 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   // Removing the key keeps the plan's model served; removing the plan then drops it.
   await cli(['ai-providers', 'remove', 'anthropic', '--yes']);
   expect(state.values.api).toStrictEqual({ executionModels: [sonnet], reviewModels: [] });
+  // A controller that stopped mid-analysis left its copy of the token behind.
+  state.analysisCopies = ['malm-analysis-plan-00000000-0000-4000-8000-000000000009'];
   expect(await cli(['ai-providers', 'remove', 'claude-plan', '--yes'])).toStrictEqual({
     schema_version: '2.0.0',
     ok: true,
     data: { provider: 'claude-plan', removed: true, gateway: 'reloaded' },
   });
   expect(state.planToken).toBeUndefined();
+  expect(state.analysisCopies).toStrictEqual([]);
   await expect(stat(tokenFile())).rejects.toMatchObject({ code: 'ENOENT' });
   expect(state.values.api).toStrictEqual({ executionModels: [], reviewModels: [] });
 

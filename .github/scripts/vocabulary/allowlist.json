@@ -78,7 +78,7 @@
   "apps/api/src/evals/executions/controller/credential-gates.test.ts": {
     "coding-agent": 1
   },
-  "apps/api/src/evals/executions/controller/credentials.test.ts": {
+  "apps/api/src/evals/executions/controller/credentials.fixture.ts": {
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/diagnostics.test.ts": {
@@ -135,12 +135,11 @@
   "apps/api/src/evals/executions/controller/report/main.test.ts": {
     "judge-type": 1
   },
-  "apps/api/src/evals/executions/controller/reviewers/runtime.test.ts": {
-    "coding-agent": 1,
+  "apps/api/src/evals/executions/controller/reviewers/plan.ts": {
     "judge": 2
   },
-  "apps/api/src/evals/executions/controller/reviewers/runtime.ts": {
-    "coding-agent": 3,
+  "apps/api/src/evals/executions/controller/reviewers/runtime.test.ts": {
+    "coding-agent": 1,
     "judge": 2
   },
   "apps/api/src/evals/executions/controller/reviews.test.ts": {
@@ -370,6 +369,9 @@
   },
   "apps/cli/src/api-client/evals/saved/saved.schema.ts": {
     "judge": 1
+  },
+  "apps/cli/src/api-client/evals/submission/execute-dry-run-plan.test.ts": {
+    "runs-identifier": 1
   },
   "apps/cli/src/api-client/evals/submission/execute-plan-secret.ts": {
     "runs-identifier": 2
@@ -1046,8 +1048,11 @@
   "tests/api/model-usage.integration.test.ts": {
     "run-id": 1
   },
-  "tests/connections/workflow.integration.test.ts": {
-    "coding-agent": 3
+  "tests/connections/connection-readiness.integration.test.ts": {
+    "coding-agent": 2
+  },
+  "tests/connections/static-connections.integration.test.ts": {
+    "coding-agent": 1
   },
   "tests/flows/analysis/analysis.fixture.ts": {
     "coding-agent": 3,
@@ -1057,7 +1062,7 @@
   "tests/flows/analysis/download-report.test.ts": {
     "coding-agent": 1
   },
-  "tests/flows/analysis/drain.integration.test.ts": {
+  "tests/flows/analysis/drain-suite.fixture.ts": {
     "coding-agent": 2
   },
   "tests/flows/analysis/inventory.test.ts": {

@@ -1,10 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { ApiError } from '@malm/contracts';
-import {
-  failControllerPreparation,
-  markControllerActionUncertain,
-  renewControllerAction,
-} from '../actions/ownership.ts';
+import { markControllerActionUncertain, renewControllerAction } from '../actions/ownership.ts';
+import { failControllerPreparation } from '../actions/preparation.ts';
 import { controllerTargetCredentials } from '../credentials.ts';
 import { secretUnavailable } from '../../../../secrets/policy.ts';
 import type { ActionWork, PreparationGrant, PreparationContext } from './context.ts';
@@ -19,7 +16,13 @@ export const claimCredentials = async (
     return null;
   }
   const scope = action.scope;
-  return controllerTargetCredentials(runtime, pool, scope, work.config, directory, signal)
+  return controllerTargetCredentials(runtime, {
+    pool,
+    scope,
+    evaluation: work.config,
+    directory,
+    signal,
+  })
     .then(({ policy, ...credentials }) => ({
       ...credentials,
       policy: policy.map(({ vault, ...binding }) => {

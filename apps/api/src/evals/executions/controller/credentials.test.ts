@@ -1,147 +1,74 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { ApiError, canonicalJson, connectionAuthSchema, toJsonValue } from '@malm/contracts';
-import { NodePgSession, NodePgTransaction } from 'drizzle-orm/node-postgres';
-import { PgDialect } from 'drizzle-orm/pg-core';
-import { openDatabase, type Database, type Transaction } from '../../../database/connection.ts';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
+import { mtestEvalConfigSchema } from '@malm/eval-contracts';
 import {
-  controllerActionClaimSchema,
-  controllerScopeSchema,
-  mtestEvalConfigSchema,
-} from '@malm/eval-contracts';
+  actionScopeFor,
+  company,
+  evaluationFor,
+  host,
+  lockedAction,
+  pool,
+  resetCredentialHost,
+  resolve,
+  scopeFor,
+} from './credentials.fixture.ts';
 
-const host = vi.hoisted(() => ({
-  lookup: vi.fn<(name: string) => Promise<{ address: string; family: number }[]>>(),
-  loadCipher: vi.fn(),
-  optionalFact: vi.fn(),
-  saveFact: vi.fn(),
-  withAttempt:
-    vi.fn<
-      (
-        pool: unknown,
-        scope: unknown,
-        work: (client: unknown, row: unknown, startable: boolean) => Promise<unknown>,
-      ) => Promise<unknown>
-    >(),
-  withAction:
-    vi.fn<
-      (
-        pool: unknown,
-        scope: unknown,
-        work: (
-          client: unknown,
-          row: unknown,
-          action: unknown,
-          eligible: boolean,
-        ) => Promise<unknown>,
-      ) => Promise<unknown>
-    >(),
-  scopeConnections: vi.fn<(client: unknown, orgId: string) => Promise<void>>(),
-  readConnections: vi.fn<(client: unknown, orgId: string, config: unknown) => Promise<unknown[]>>(),
-  provider: vi.fn<(url: unknown, options: unknown) => Promise<Response>>(),
+vi.mock('node:dns/promises', async () => ({
+  lookup: (await import('./credentials.fixture.ts')).host.lookup,
 }));
-
-vi.mock('node:dns/promises', () => ({ lookup: host.lookup }));
 vi.mock('../../../connections/encryption.ts', async (importOriginal) => ({
   ...(await importOriginal()),
-  loadConnectionCipher: host.loadCipher,
+  loadConnectionCipher: (await import('./credentials.fixture.ts')).host.loadCipher,
 }));
 vi.mock(import('../../../connections/oauth.ts'), async (importOriginal) => {
   const original = await importOriginal();
+  const { host } = await import('./credentials.fixture.ts');
   return {
     ...original,
     connectionOAuth: (cipher: Parameters<typeof original.connectionOAuth>[0]) =>
       original.connectionOAuth(cipher, undefined, host.provider),
   };
 });
-vi.mock('./state.ts', () => ({
-  optionalControllerFact: host.optionalFact,
-  saveControllerFact: host.saveFact,
+vi.mock('./state.ts', async () => {
+  const { host } = await import('./credentials.fixture.ts');
+  return { optionalControllerFact: host.optionalFact, saveControllerFact: host.saveFact };
+});
+vi.mock('./ownership.ts', async () => ({
+  withControllerAttempt: (await import('./credentials.fixture.ts')).host.withAttempt,
 }));
-vi.mock('./ownership.ts', () => ({
-  withControllerAttempt: host.withAttempt,
+// The real eligibility rule decides; only the locked transaction is a double.
+vi.mock('./actions/ownership.ts', async (importOriginal) => ({
+  ...(await importOriginal()),
+  withControllerAction: (await import('./credentials.fixture.ts')).host.withAction,
 }));
-vi.mock('./actions/ownership.ts', () => ({
-  withControllerAction: host.withAction,
-}));
-vi.mock('./credential-gates.ts', () => ({
-  scopeControllerConnections: host.scopeConnections,
+vi.mock('./credential-gates.ts', async () => ({
+  scopeControllerConnections: (await import('./credentials.fixture.ts')).host.scopeConnections,
 }));
 vi.mock('../../connections.ts', async (importOriginal) => ({
   ...(await importOriginal()),
-  readExecutionConnections: host.readConnections,
+  readExecutionConnections: (await import('./credentials.fixture.ts')).host.readConnections,
 }));
 
-import { controllerTargetCredentials, resolveTargetEgress } from './credentials.ts';
-import { connectionCipher, readCredentialsPayload } from '../../../connections/encryption.ts';
+beforeEach(resetCredentialHost);
 
-const resolve = (answers: Record<string, string[]>) => {
-  host.lookup.mockImplementation((name) =>
-    Promise.resolve((answers[name] ?? []).map((address) => ({ address, family: 4 }))),
-  );
-};
+import { controllerTargetCredentials, type TargetCredentialRequest } from './credentials.ts';
+import { connectionCipher } from '../../../connections/encryption.ts';
 
-beforeEach(() => {
-  vi.resetAllMocks();
-  host.optionalFact.mockResolvedValue(null);
-  host.withAttempt.mockImplementation((_pool, _scope, work) => work(undefined, {}, true));
-  host.withAction.mockImplementation((_pool, _scope, work) => work(undefined, {}, {}, true));
-  host.scopeConnections.mockResolvedValue(undefined);
-});
-
-const company = {
-  id: 'malm',
-  name: 'Malm',
-  logo_url: 'https://example.invalid/logo.svg',
-  product: { id: 'mtest', name: 'MTEST' },
-};
-const scopeFor = (orgId: string) =>
-  controllerScopeSchema.parse({
-    org_id: orgId,
-    execution_id: orgId,
-    request_id: orgId,
-    controller_id: orgId,
-    controller_epoch: 1,
-    trial_id: 'scenario-0-coding-agent-0-repeat-1',
-    attempt: 1,
-  });
-const actionScopeFor = (orgId: string) =>
-  controllerActionClaimSchema.parse({
-    org_id: orgId,
-    evaluation_id: orgId,
-    execution_id: orgId,
-    request_id: orgId,
-    controller_id: orgId,
-    action_revision: 1,
-  });
-const evaluationFor = (
-  env: Record<string, unknown>,
-  interfaceValue: Record<string, unknown> = { kind: 'cli', command: 'example' },
+const deliver = (
+  database: TargetCredentialRequest['pool'],
+  scope: TargetCredentialRequest['scope'],
+  evaluation: TargetCredentialRequest['evaluation'],
 ) =>
-  mtestEvalConfigSchema.parse({
-    name: 'Fixture evaluation',
-    evaluation_id: 'fixture-evaluation',
-    company,
-    source: { kind: 'npm', package: 'example', version: '1.0.0' },
-    interface: interfaceValue,
-    env: { MODEL_KEY: { kind: 'env', from_env: 'MODEL_KEY' }, ...env },
-    agents: [
-      {
-        kind: 'codex',
-        model: 'gpt-5.5',
-        auth: { kind: 'api-key', key_env: 'MODEL_KEY' },
-      },
-    ],
-    settings: { repetitions: 1, concurrency: 1 },
-    scenarios: [
-      {
-        id: 'observe',
-        prompt: 'Update the fixture.',
-        requirements: [{ id: 'req-1', kind: 'file', path: 'out.txt', expect: { exists: true } }],
-      },
-    ],
-  });
-
-const pool = () => openDatabase('postgresql://fixture@127.0.0.1:1/malm');
+  controllerTargetCredentials(
+    { CONTROLLER_REHEARSAL: '0' },
+    {
+      pool: database,
+      scope,
+      evaluation,
+      directory: '/unused',
+      signal: new AbortController().signal,
+    },
+  );
 
 test('a connection field is delivered with its approved origin and never the store policy', async () => {
   const id = '70000000-0000-4000-8000-000000000001';
@@ -171,14 +98,7 @@ test('a connection field is delivered with its approved origin and never the sto
   resolve({ 'example.invalid': ['203.0.113.10'] });
   const database = pool();
   try {
-    const result = await controllerTargetCredentials(
-      { CONTROLLER_REHEARSAL: '0' },
-      database,
-      scope,
-      evaluation,
-      '/unused',
-      new AbortController().signal,
-    );
+    const result = await deliver(database, scope, evaluation);
     expect(result).toMatchObject({
       environment: { TARGET: 'target-secret' },
       candidate_env: ['TARGET'],
@@ -225,14 +145,7 @@ test('an HTTP MCP header credential is delivered like a stdio one and redacted',
   resolve({ 'mcp.linear.app': ['203.0.113.11'] });
   const database = pool();
   try {
-    const result = await controllerTargetCredentials(
-      { CONTROLLER_REHEARSAL: '0' },
-      database,
-      scope,
-      evaluation,
-      '/unused',
-      new AbortController().signal,
-    );
+    const result = await deliver(database, scope, evaluation);
     expect(result).toMatchObject({
       environment: { LINEAR_KEY: 'linear-secret' },
       candidate_env: ['LINEAR_KEY'],
@@ -272,14 +185,7 @@ test('a preparation claim resolves a stored static connection into its environme
   resolve({ 'example.invalid': ['203.0.113.10'] });
   const database = pool();
   try {
-    const result = await controllerTargetCredentials(
-      { CONTROLLER_REHEARSAL: '0' },
-      database,
-      scope,
-      evaluation,
-      '/unused',
-      new AbortController().signal,
-    );
+    const result = await deliver(database, scope, evaluation);
     expect(result.environment).toStrictEqual({ TARGET: 'target-secret' });
     expect(result.candidate_env).toStrictEqual(['TARGET']);
     expect(result.secrets).toStrictEqual(['target-secret']);
@@ -312,16 +218,9 @@ test('a preparation claim refuses a connection it cannot read in its own organiz
   );
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: 'CONNECTION_CHANGED' });
+    await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
+      code: 'CONNECTION_CHANGED',
+    });
     // Tenant scoping comes from the claim, so a foreign connection is never returned.
     expect(host.readConnections.mock.calls[0]?.[1]).toBe(scope.org_id);
     expect(host.loadCipher).not.toHaveBeenCalled();
@@ -341,16 +240,9 @@ test('a preparation claim whose ownership changed is refused', async () => {
   );
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: 'EXECUTION_ACTION_STALE' });
+    await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
+      code: 'EXECUTION_ACTION_STALE',
+    });
     expect(host.readConnections).not.toHaveBeenCalled();
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
@@ -364,19 +256,12 @@ test('a cancelled preparation claim is refused before any credential is read', a
   const evaluation = evaluationFor({
     TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
   });
-  host.withAction.mockImplementation((_pool, _scope, work) => work(undefined, {}, {}, false));
+  lockedAction({ organization_live: true, cancelled: true });
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: 'EXECUTION_PREPARATION_DENIED' });
+    await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
+      code: 'EXECUTION_PREPARATION_DENIED',
+    });
     expect(host.readConnections).not.toHaveBeenCalled();
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
@@ -399,16 +284,9 @@ test('a preparation claim keeps CONNECTION_CHANGED for a revision that moved on'
   );
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: 'CONNECTION_CHANGED' });
+    await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
+      code: 'CONNECTION_CHANGED',
+    });
     // A revision mismatch surfaces as CONNECTION_CHANGED, never a field gap.
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
@@ -426,16 +304,7 @@ test('a target credential cannot alias infrastructure or model-grant environment
   host.readConnections.mockResolvedValue([]);
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow(
+    await expect(deliver(database, scope, evaluation)).rejects.toThrow(
       'Target credentials cannot alias model grants or infrastructure environment names.',
     );
     expect(host.saveFact).not.toHaveBeenCalled();
@@ -451,16 +320,9 @@ test('a hosted environment reference is refused before any value is delivered', 
   host.readConnections.mockResolvedValue([]);
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow('Hosted target credentials must use approved connection references.');
+    await expect(deliver(database, scope, evaluation)).rejects.toThrow(
+      'Hosted target credentials must use approved connection references.',
+    );
     expect(host.loadCipher).not.toHaveBeenCalled();
     expect(host.saveFact).not.toHaveBeenCalled();
   } finally {
@@ -503,16 +365,9 @@ test('a target credential cannot reuse the scenario observer connection', async 
   host.readConnections.mockResolvedValue([]);
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: 'CONNECTION_CHANGED' });
+    await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
+      code: 'CONNECTION_CHANGED',
+    });
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
     await database.$client.end();
@@ -545,14 +400,7 @@ test('a connection row that decrypts to non-JSON is rejected without leaking the
   const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   let error: unknown;
   try {
-    error = await controllerTargetCredentials(
-      { CONTROLLER_REHEARSAL: '0' },
-      database,
-      scope,
-      evaluation,
-      '/unused',
-      new AbortController().signal,
-    ).catch((caught: unknown) => caught);
+    error = await deliver(database, scope, evaluation).catch((caught: unknown) => caught);
   } finally {
     errorSpy.mockRestore();
     logSpy.mockRestore();
@@ -590,16 +438,7 @@ test('a saved fact without a configured key file is returned without re-reading 
   host.loadCipher.mockResolvedValue(undefined);
   const database = pool();
   try {
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).resolves.toMatchObject({
+    await expect(deliver(database, scope, evaluation)).resolves.toMatchObject({
       environment: { TARGET: 'stored-value' },
       secrets: ['stored-value'],
     });
@@ -607,271 +446,4 @@ test('a saved fact without a configured key file is returned without re-reading 
   } finally {
     await database.$client.end();
   }
-});
-
-test('each resolved peer records its hostname and default HTTPS port', async () => {
-  resolve({ 'learn.microsoft.com': ['203.0.113.10'] });
-  expect(await resolveTargetEgress(['https://learn.microsoft.com'])).toStrictEqual([
-    { address: '203.0.113.10', port: 443, hosts: ['learn.microsoft.com'] },
-  ]);
-  expect(host.lookup).toHaveBeenCalledWith('learn.microsoft.com', { family: 4, all: true });
-});
-
-test('an explicit port and repeated origins keep one stable entry', async () => {
-  resolve({ 'api.linear.app': ['198.51.100.20'] });
-  expect(
-    await resolveTargetEgress(['https://api.linear.app:8443', 'https://api.linear.app:8443']),
-  ).toStrictEqual([{ address: '198.51.100.20', port: 8443, hosts: ['api.linear.app'] }]);
-});
-
-test('hosts sharing an address and port keep one entry listing both hosts', async () => {
-  resolve({
-    'b.example.com': ['203.0.113.7'],
-    'a.example.com': ['203.0.113.7', '203.0.113.9'],
-  });
-  expect(
-    await resolveTargetEgress([
-      'https://b.example.com',
-      'https://a.example.com',
-      'https://a.example.com:80',
-    ]),
-  ).toStrictEqual([
-    { address: '203.0.113.7', port: 80, hosts: ['a.example.com'] },
-    { address: '203.0.113.7', port: 443, hosts: ['a.example.com', 'b.example.com'] },
-    { address: '203.0.113.9', port: 80, hosts: ['a.example.com'] },
-    { address: '203.0.113.9', port: 443, hosts: ['a.example.com'] },
-  ]);
-});
-
-test('three hosts behind one 16-address CDN stay within the 16 entries the addresses need', async () => {
-  const edge = Array.from({ length: 16 }, (_, index) => `203.0.113.${String(index + 1)}`);
-  resolve({ 'a.example.com': edge, 'b.example.com': edge, 'c.example.com': edge });
-  const egress = await resolveTargetEgress([
-    'https://a.example.com',
-    'https://b.example.com',
-    'https://c.example.com',
-  ]);
-  expect(egress).toHaveLength(16);
-  expect(egress[0]).toStrictEqual({
-    address: '203.0.113.1',
-    port: 443,
-    hosts: ['a.example.com', 'b.example.com', 'c.example.com'],
-  });
-});
-
-test('a name the pod cannot pin keeps its egress rule without a pin', async () => {
-  resolve({ 'svc_a.example.com': ['203.0.113.12'] });
-  expect(await resolveTargetEgress(['https://svc_a.example.com'])).toStrictEqual([
-    { address: '203.0.113.12', port: 443 },
-  ]);
-});
-
-test('an IP-literal origin needs no hostname pin', async () => {
-  resolve({ '203.0.113.11': ['203.0.113.11'] });
-  expect(await resolveTargetEgress(['https://203.0.113.11:8080'])).toStrictEqual([
-    { address: '203.0.113.11', port: 8080 },
-  ]);
-});
-
-test('an unbounded or empty answer is rejected', async () => {
-  resolve({ 'empty.example.com': [] });
-  await expect(resolveTargetEgress(['https://empty.example.com'])).rejects.toThrow(
-    'Target endpoint has no bounded public IPv4 route.',
-  );
-  resolve({ 'wide.example.com': Array.from({ length: 17 }, (_, i) => `203.0.113.${String(i)}`) });
-  await expect(resolveTargetEgress(['https://wide.example.com'])).rejects.toThrow(
-    'Target endpoint has no bounded public IPv4 route.',
-  );
-});
-
-describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
-  const id = '70000000-0000-4000-8000-000000000003';
-  const scope = scopeFor(id);
-  const issuer = 'https://oauth.example.com';
-  const evaluation = evaluationFor(
-    { LINEAR_KEY: { kind: 'connection', name: 'linear', field: 'access_token', id, revision: 1 } },
-    {
-      kind: 'mcp-http',
-      server_name: 'linear',
-      url: 'https://mcp.linear.app/mcp',
-      auth: { header: 'Authorization', key_env: 'LINEAR_KEY', prefix: 'Bearer ' },
-    },
-  );
-  const cipher = connectionCipher({ active: 'a', keys: { a: '11'.repeat(32) } });
-  const rowWith = (expiresInMs: number) => ({
-    org_id: scope.org_id,
-    id,
-    revision: 1,
-    name: 'linear',
-    status: 'active',
-    auth: connectionAuthSchema.parse({
-      type: 'oauth2',
-      flow: 'authorization_code',
-      issuer,
-      client_id: 'fixture-client',
-      client_auth: 'none',
-      scopes: [],
-      resource: 'https://mcp.linear.app/mcp',
-    }),
-    destinations: ['https://mcp.linear.app'],
-    ...cipher.encrypt(
-      JSON.stringify({
-        values: {},
-        history: [],
-        authorization: {
-          issuer,
-          client_id: 'fixture-client',
-          client_auth: 'none',
-          scopes: [],
-          metadata: { issuer, token_endpoint: `${issuer}/token` },
-        },
-        oauth: {
-          access_token: 'old-access',
-          refresh_token: 'refresh-1',
-          expires_at: Date.now() + expiresInMs,
-        },
-      }),
-      scope.org_id,
-      id,
-      1,
-    ),
-  });
-  /** A real transaction whose statements are answered here: the update records what the refresh stores. */
-  const storing = () => {
-    const stored: { encrypted_token: string; key_id: string }[] = [];
-    const database = pool();
-    const dialect = new PgDialect();
-    const tx: Transaction = new NodePgTransaction(
-      dialect,
-      new NodePgSession(database.$client, dialect, undefined),
-      undefined,
-    );
-    Object.defineProperty(database.$client, 'query', {
-      value: (_statement: unknown, params: unknown[]) => {
-        stored.push({ encrypted_token: String(params[0]), key_id: String(params[1]) });
-        return Promise.resolve({ rows: [[id]] });
-      },
-    });
-    vi.spyOn(database, 'transaction').mockImplementation((work) => work(tx));
-    return { stored, database };
-  };
-  const run = async (rows: ReturnType<typeof rowWith>[], database: Database) => {
-    host.loadCipher.mockResolvedValue(cipher);
-    host.readConnections.mockResolvedValue(rows);
-    resolve({ 'mcp.linear.app': ['203.0.113.11'] });
-    try {
-      return await controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        evaluation,
-        '/unused',
-        new AbortController().signal,
-      );
-    } finally {
-      await database.$client.end();
-    }
-  };
-
-  test('a token that outlives the trial is delivered without a refresh', async () => {
-    const { stored, database } = storing();
-    const result = await run([rowWith(3_600_000)], database);
-    expect(result).toMatchObject({
-      environment: { LINEAR_KEY: 'old-access' },
-      candidate_env: ['LINEAR_KEY'],
-      secrets: ['old-access'],
-    });
-    expect(host.provider).not.toHaveBeenCalled();
-    expect(stored).toStrictEqual([]);
-  });
-
-  test('an expiring token is refreshed first, the new one is delivered and both are redacted', async () => {
-    host.provider.mockResolvedValue(
-      Response.json({
-        access_token: 'new-access',
-        token_type: 'bearer',
-        expires_in: 3600,
-        refresh_token: 'refresh-2',
-      }),
-    );
-    const { stored, database } = storing();
-    const result = await run([rowWith(60_000)], database);
-    expect(result).toMatchObject({
-      environment: { LINEAR_KEY: 'new-access' },
-      candidate_env: ['LINEAR_KEY'],
-    });
-    expect(result.secrets.toSorted()).toStrictEqual(['new-access', 'old-access']);
-    expect(stored).toHaveLength(1);
-    const payload = readCredentialsPayload(cipher, { ...rowWith(0), ...stored[0] });
-    expect(payload.oauth).toMatchObject({ access_token: 'new-access', refresh_token: 'refresh-2' });
-  });
-
-  test('a failed refresh refuses before the trial with the reconnect code', async () => {
-    host.provider.mockResolvedValue(Response.json({ error: 'invalid_grant' }, { status: 400 }));
-    const { stored, database } = storing();
-    const error = await run([rowWith(60_000)], database).then(
-      () => undefined,
-      (caught: unknown) => caught,
-    );
-    expect(error).toBeInstanceOf(ApiError);
-    expect(
-      error instanceof ApiError && [error.code, error.message.includes('malm connections')],
-    ).toStrictEqual(['CONNECTION_RECONNECT_REQUIRED', true]);
-    expect(stored).toStrictEqual([]);
-    expect(host.saveFact).not.toHaveBeenCalled();
-  });
-
-  test('a grant a concurrent trial already rotated is used instead of failing', async () => {
-    host.provider.mockResolvedValue(Response.json({ error: 'invalid_grant' }, { status: 400 }));
-    const rotated = {
-      ...rowWith(3_600_000),
-      ...cipher.encrypt(
-        JSON.stringify({
-          values: {},
-          history: ['old-access'],
-          oauth: { access_token: 'rotated-access', expires_at: Date.now() + 3_600_000 },
-        }),
-        scope.org_id,
-        id,
-        1,
-      ),
-    };
-    const { database } = storing();
-    host.readConnections.mockResolvedValueOnce([rowWith(60_000)]).mockResolvedValueOnce([rotated]);
-    host.loadCipher.mockResolvedValue(cipher);
-    resolve({ 'mcp.linear.app': ['203.0.113.11'] });
-    const result = await controllerTargetCredentials(
-      { CONTROLLER_REHEARSAL: '0' },
-      database,
-      scope,
-      evaluation,
-      '/unused',
-      new AbortController().signal,
-    );
-    await database.$client.end();
-    expect(result.environment).toStrictEqual({ LINEAR_KEY: 'rotated-access' });
-    expect(host.provider).toHaveBeenCalledTimes(1);
-  });
-
-  test('an OAuth token is delivered only under the header auth variable', async () => {
-    const { database } = storing();
-    const other = evaluationFor(
-      { OTHER_KEY: { kind: 'connection', name: 'linear', field: 'access_token', id, revision: 1 } },
-      evaluation.interface,
-    );
-    host.loadCipher.mockResolvedValue(cipher);
-    host.readConnections.mockResolvedValue([rowWith(3_600_000)]);
-    resolve({ 'mcp.linear.app': ['203.0.113.11'] });
-    await expect(
-      controllerTargetCredentials(
-        { CONTROLLER_REHEARSAL: '0' },
-        database,
-        scope,
-        other,
-        '/unused',
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: 'CONNECTION_FIELD_UNAVAILABLE' });
-    await database.$client.end();
-  });
 });

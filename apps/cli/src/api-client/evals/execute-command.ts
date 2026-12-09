@@ -71,6 +71,7 @@ const previewFields = (result: Preview) => [
   ...previewLimitFields(result),
   ...previewModelFields(result),
   ...previewAccessFields(result),
+  ...(result.reviews ? [['Claude plan', result.reviews] as const] : []),
 ];
 
 export const registerEvaluationExecute = (
