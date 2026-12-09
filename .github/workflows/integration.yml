@@ -224,7 +224,7 @@ jobs:
         run: |
           pnpm exec vitest run tests/kubernetes/analysis-monitoring.integration.test.ts
       - name: Verify publication publish, read, withdraw and recovery with PostgreSQL
-        run: pnpm exec vitest run tests/flows/publication/flow.integration.test.ts
+        run: pnpm exec vitest run --no-file-parallelism tests/flows/publication/flow*.integration.test.ts
       - name: Verify HTTP cancel and saved actions with PostgreSQL
         run: pnpm exec vitest run tests/flows/execution/actions.integration.test.ts
       - name: Verify controller capture custody and upload with PostgreSQL
