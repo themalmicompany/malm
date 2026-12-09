@@ -237,6 +237,8 @@ describe.skipIf(!dbUrl)('publication replay and recovery over real PostgreSQL', 
           action: 'retry_publication_without_rerunning_evaluation',
         },
       ]);
+      // The guard resets after a pass, so the next pass retries the row.
+      await expect(reconcile()).resolves.toStrictEqual({ completed: 0, pending: 1 });
       const pending = await flow.servers.publicApi.inject({
         method: 'GET',
         url: reportUrl(flow.orgA, 'publication'),
