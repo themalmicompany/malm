@@ -179,7 +179,7 @@ test('a resume releases the compute group its original runtime requested', async
   await resume();
 
   expect(host.releaseSettledComputeGroup.mock.calls).toStrictEqual([
-    [config, pool, { name: compute_name }, [scope]],
+    [config, pool, { allocation: { name: compute_name }, scopes: [scope] }],
   ]);
 });
 

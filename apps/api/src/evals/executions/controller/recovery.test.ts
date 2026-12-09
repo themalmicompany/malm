@@ -5,6 +5,8 @@ import { openDatabase, type Database } from '../../../database/connection.ts';
 import { controllerLaunchAbandonedCause } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from './config.schema.ts';
 import { recoverControllerAttempt } from './recovery.ts';
+import { computeAllocationSchema } from './runtime/compute.schema.ts';
+import { controllerRuntimeLocation } from './runtime/paths.ts';
 
 type InClusterHost = { unit: string; runner: string; observed_at: string };
 
@@ -28,9 +30,13 @@ const host = vi.hoisted(
       ) => Promise<void>
     >;
     markUncertain: Mock<() => Promise<void>>;
-    recordPod: Mock<() => Promise<void>>;
-    holdFinalization: Mock<() => Promise<void>>;
+    recordPod: Mock<(pool: Database, scope: unknown, identity: unknown) => Promise<unknown>>;
+    holdFinalization: Mock<(...args: unknown[]) => Promise<void>>;
+    control: Mock<(config: unknown, request: object) => Promise<unknown>>;
     reportError: Mock<(...value: unknown[]) => Promise<void>>;
+    retainedRuntime: Mock<(config: unknown, root: string) => Promise<unknown>>;
+    stopCompute: Mock<(config: unknown, allocation: unknown) => Promise<void>>;
+    releaseCompute: Mock<(config: unknown, pool: Database, group: unknown) => Promise<unknown>>;
   } => ({
     mkdir: vi.fn(),
     optionalControllerFact: vi.fn(),
@@ -40,7 +46,11 @@ const host = vi.hoisted(
     markUncertain: vi.fn(),
     recordPod: vi.fn(),
     holdFinalization: vi.fn(),
+    control: vi.fn(),
     reportError: vi.fn(),
+    retainedRuntime: vi.fn(),
+    stopCompute: vi.fn(),
+    releaseCompute: vi.fn(),
   }),
 );
 
@@ -76,6 +86,13 @@ vi.mock('./ownership.ts', () => ({
   markTrialUncertain: host.markUncertain,
   recordTrialPod: host.recordPod,
   holdTrialFinalization: host.holdFinalization,
+}));
+
+vi.mock('./control.ts', () => ({ kubernetesControl: host.control }));
+vi.mock('./release.ts', () => ({ retainedControllerRuntime: host.retainedRuntime }));
+vi.mock('./runtime/compute-lifecycle.ts', () => ({
+  stopComputeRuntime: host.stopCompute,
+  releaseSettledComputeGroup: host.releaseCompute,
 }));
 
 const now = '2026-11-25T20:00:00.000Z';
@@ -177,4 +194,135 @@ test('a released attempt keeps the cause its launch recorded', async () => {
   expect(host.releaseUnstarted.mock.calls[0]?.[2]?.cause).toStrictEqual(cause);
   // The launch job already reported this failure; recovery must not repeat it.
   expect(host.reportError).not.toHaveBeenCalled();
+});
+
+test('a recovered unstarted compute attempt waits for its group before releasing', async () => {
+  const root = '/var/lib/malm-controller/runs/execution/trial/1';
+  const runtime = controllerRuntimeLocation(inClusterConfig.CONTROLLER_STATE_DIRECTORY, scope);
+  const name = 'runtime-' + unit.slice('malm-kube-'.length);
+  const requested = {
+    scope,
+    unit,
+    artifact_sha256: 'a'.repeat(64),
+    runtime_directory: runtime.directory,
+    compute_name: name,
+  };
+  const compute = computeAllocationSchema.parse({
+    name,
+    namespace: 'malm-trials',
+    image: inClusterConfig.CONTROLLER_COMPUTE_IMAGE,
+    intent_id: '50000000-0000-4000-8000-000000000001',
+    placement: {
+      pod_uid: '60000000-0000-4000-8000-000000000001',
+      claim_uid: '60000000-0000-4000-8000-000000000002',
+      volume_uid: '60000000-0000-4000-8000-000000000003',
+      volume_name: 'pvc-fixture',
+      node_name: 'node-a',
+      node_uid: '60000000-0000-4000-8000-000000000004',
+      artifact_sha256: 'a'.repeat(64),
+    },
+  });
+  const facts: Record<string, unknown> = {
+    [root + '/runtime-requested.json']: requested,
+    [`/var/lib/malm-controller/compute/${name}/placement.json`]: compute,
+  };
+  host.optionalControllerFact.mockImplementation((path: string) =>
+    Promise.resolve(facts[path] ?? null),
+  );
+  host.retainedRuntime.mockResolvedValue(inClusterConfig);
+  host.stopCompute.mockResolvedValue(undefined);
+  host.releaseCompute.mockResolvedValue(null);
+
+  await expect(recoverControllerAttempt(inClusterConfig, pool, scope)).resolves.toBe(
+    'waiting-for-compute-group',
+  );
+
+  expect(host.stopCompute.mock.calls).toStrictEqual([[inClusterConfig, compute]]);
+  expect(host.saveControllerFact.mock.calls).toStrictEqual([
+    [
+      root + '/compute-no-start-ready.json',
+      { scope, compute_name: name, placement: 'not_requested' },
+    ],
+  ]);
+  expect(host.releaseCompute.mock.calls).toStrictEqual([
+    [inClusterConfig, pool, { allocation: compute, scopes: [scope] }],
+  ]);
+  // The group still holds other members, so this attempt keeps its unreleased trial.
+  expect(host.mkdir).not.toHaveBeenCalled();
+  expect(host.releaseUnstarted).not.toHaveBeenCalled();
+});
+
+test('a recovered started attempt stops its pod and keeps an unknown outcome for capture', async () => {
+  const root = '/var/lib/malm-controller/runs/execution/trial/1';
+  const runtime = controllerRuntimeLocation(inClusterConfig.CONTROLLER_STATE_DIRECTORY, scope);
+  const launch = {
+    protocol: 'kubernetes_attempt_v1',
+    intent_id: '50000000-0000-4000-8000-000000000002',
+    pod_name: 'trial-' + 'e'.repeat(32),
+    namespace: 'malm-trials',
+    image: 'registry.example/fixture@sha256:' + 'c'.repeat(64),
+    artifact_sha256: 'a'.repeat(64),
+    pod_spec_sha256: 'd'.repeat(64),
+    created_at: now,
+  };
+  const operation = { protocol: 'controller_kubernetes_v1', directory: root, scope };
+  const identity = {
+    namespace: launch.namespace,
+    name: launch.pod_name,
+    uid: '60000000-0000-4000-8000-000000000011',
+    disk_uid: '60000000-0000-4000-8000-000000000012',
+    node_name: 'node-a',
+    node_uid: '60000000-0000-4000-8000-000000000013',
+    volume_uid: '60000000-0000-4000-8000-000000000014',
+  };
+  const stop = { identity, node_runtime_absent: true, observed_at: now };
+  const facts: Record<string, unknown> = {
+    [root + '/runtime-requested.json']: {
+      scope,
+      unit,
+      artifact_sha256: 'a'.repeat(64),
+      runtime_directory: runtime.directory,
+    },
+    [root + '/launch-intent.json']: { scope, intent: launch, operation },
+  };
+  host.optionalControllerFact.mockImplementation((path: string) =>
+    Promise.resolve(facts[path] ?? null),
+  );
+  host.withControllerAttempt.mockImplementation((_pool, _scope, fn) =>
+    fn({}, { task_may_have_started: true, launch_intent: launch, pod_identity: null }),
+  );
+  host.retainedRuntime.mockResolvedValue(inClusterConfig);
+  host.control.mockImplementation((_config, request) =>
+    Promise.resolve(
+      'operation' in request && request.operation === 'observe'
+        ? { state: 'ready', identity, phase: 'Running', image_ids: [null] }
+        : stop,
+    ),
+  );
+  host.recordPod.mockResolvedValue(identity);
+  host.holdFinalization.mockResolvedValue(undefined);
+
+  await expect(recoverControllerAttempt(inClusterConfig, pool, scope)).resolves.toBe(
+    'retained-for-capture',
+  );
+
+  expect(host.control.mock.calls).toStrictEqual([
+    [inClusterConfig, { ...operation, operation: 'observe' }],
+    [inClusterConfig, { ...operation, operation: 'stop', identity }],
+  ]);
+  expect(host.recordPod.mock.calls).toStrictEqual([[pool, scope, identity]]);
+  // No member completion exists, so the outcome stays unknown and capture keeps it held.
+  expect(host.saveControllerFact.mock.calls).toStrictEqual([
+    [root + '/launch-intent.json', { scope, intent: launch, operation }],
+    [
+      root + '/outcome.json',
+      {
+        scope,
+        result: { execution_id: scope.execution_id, status: 'unknown' },
+        proof: stop,
+        directory: runtime.directory + '/run',
+      },
+    ],
+  ]);
+  expect(host.holdFinalization.mock.calls).toStrictEqual([[pool, scope, stop, true]]);
 });
