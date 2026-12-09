@@ -1121,7 +1121,7 @@
   "tests/flows/publication/credential-provenance.test.ts": {
     "coding-agent": 4
   },
-  "tests/flows/publication/flow.integration.test.ts": {
+  "tests/flows/publication/results.fixture.ts": {
     "coding-agent": 3
   },
   "tests/kubernetes/controller-capture.constants.fixture.ts": {
