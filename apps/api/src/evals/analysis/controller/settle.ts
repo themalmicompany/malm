@@ -119,16 +119,17 @@ export const publishAnalysis = async (
   ) {
     throw new Error('Analysis output differs from the granted input and source identities.');
   }
-  const ref = await publishAnalysisOutput(
-    job.store,
-    job.config.S3_BUCKET,
-    job.root,
-    analysisPrefix(job.row, job.row.id),
-    { directory: output.directory, manifest },
-    (bytes, operations) => grantAnalysisTransfer(job.pool, job.scope, bytes, operations, true),
-    resumingPublication,
-    job.signal,
-  );
+  const ref = await publishAnalysisOutput({
+    store: job.store,
+    bucket: job.config.S3_BUCKET,
+    root: job.root,
+    prefix: analysisPrefix(job.row, job.row.id),
+    output: { directory: output.directory, manifest },
+    grant: (bytes, operations) =>
+      grantAnalysisTransfer(job.pool, job.scope, bytes, operations, true),
+    resuming: resumingPublication,
+    signal: job.signal,
+  });
   const cancelled = Boolean(observed.cancel_requested_at);
   await finishAnalysis(job.pool, job.scope, {
     status: settledStatus(job, cancelled, manifest),

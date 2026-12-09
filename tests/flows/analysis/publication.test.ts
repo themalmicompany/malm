@@ -94,16 +94,16 @@ test('publication resumes after a lost seal acknowledgement and stores the exact
     const prefix = 'fixture/analysis';
     const signal = new AbortController().signal;
     const publish = (resuming: boolean) =>
-      publishAnalysisOutput(
+      publishAnalysisOutput({
         store,
-        'fixture',
-        directory,
+        bucket: 'fixture',
+        root: directory,
         prefix,
-        { directory, manifest },
+        output: { directory, manifest },
         grant,
         resuming,
         signal,
-      );
+      });
     await expect(publish(false)).rejects.toThrow('Lost seal acknowledgement');
     grant.mockClear();
     const ref = await publish(true);
