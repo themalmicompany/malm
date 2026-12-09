@@ -108,17 +108,20 @@ export const provisionCluster = async (
 
 /**
  * Start the downloads that need no registry while the cluster is created: the API
- * image and the copy tool. A failure surfaces when the build phase awaits the pull.
+ * image and the copy tool. A failure surfaces when the build phase awaits the pull;
+ * aborting `signal` stops the downloads.
  */
-export const startReleasePull = (context: InstallContext): Promise<string> | undefined => {
-  const { released, run, step, dependencies } = context;
+export const startReleasePull = (
+  context: InstallContext,
+  signal: AbortSignal,
+): Promise<string> | undefined => {
+  const { released, run, dependencies } = context;
   if (!released || dependencies.imageTag !== undefined) {
     return undefined;
   }
-  step('Pull: malm-api…');
   // Best effort: a failed tool pull is retried, and reported, by the first copy.
-  const tool = run(['docker', 'pull', '--quiet', pushToolImage]).catch(() => undefined);
-  const pulled = Promise.all([pullApiImage(run, released.api), tool]).then(([tag]) => tag);
+  const tool = run(['docker', 'pull', '--quiet', pushToolImage], { signal }).catch(() => undefined);
+  const pulled = Promise.all([pullApiImage(run, released.api, signal), tool]).then(([tag]) => tag);
   pulled.catch(() => undefined);
   return pulled;
 };
@@ -130,9 +133,7 @@ const pullReleaseImages = async (
 ) => {
   let resolved = tag;
   if (resolved === undefined) {
-    if (!prefetched) {
-      step('Pull: malm-api…');
-    }
+    step('Pull: malm-api…');
     resolved = await (prefetched ?? pullApiImage(run, released.api));
   }
   const images = await pullControllerImages({ run, images: released, network, sealRuntime, step });

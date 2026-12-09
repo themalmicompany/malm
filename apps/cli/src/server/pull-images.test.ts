@@ -135,21 +135,50 @@ describe('server up with a bundled release manifest', () => {
     });
   });
 
-  test('starts the API image and copy tool downloads before the cluster is created', async () => {
-    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
-    const { calls, run } = runner({ engine: 'linux/aarch64' });
-    await up({ run, packageRoot });
+  /** A runner whose API image pull stays pending until the cluster is created, and rejects once its signal aborts. */
+  const gatedApiPull = () => {
+    const base = runner({ engine: 'linux/aarch64' });
+    const apiPull = `docker pull --quiet ${manifest.platforms['linux/arm64'].api}`;
+    let aborted = false;
+    const gate = Promise.withResolvers<undefined>();
+    const isClusterCreate = (argv: string[]) =>
+      argv.includes(k3dImage) && argv.includes('cluster') && argv.includes('create');
+    const run = (argv: string[], options: { input?: string; signal?: AbortSignal } = {}) => {
+      if (isClusterCreate(argv)) {
+        gate.resolve(undefined);
+      }
+      if (argv.join(' ') !== apiPull) {
+        return base.run(argv, options);
+      }
+      return new Promise<Awaited<ReturnType<typeof base.run>>>((resolve, reject) => {
+        options.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new Error('aborted'));
+        });
+        void gate.promise.then(() => {
+          resolve(base.run(argv, options));
+        });
+      });
+    };
+    return { aborted: () => aborted, run };
+  };
 
-    const arm = manifest.platforms['linux/arm64'];
-    const first = (match: (argv: string[]) => boolean) => calls.findIndex(match);
-    const apiPull = first((argv) => argv.join(' ') === `docker pull --quiet ${arm.api}`);
-    const toolPull = first((argv) => argv.join(' ') === `docker pull --quiet ${pushToolImage}`);
-    const clusterCreate = first(
-      (argv) => argv.includes(k3dImage) && argv.includes('cluster') && argv.includes('create'),
-    );
-    expect(apiPull).toBeGreaterThanOrEqual(0);
-    expect(toolPull).toBeGreaterThanOrEqual(0);
-    expect(clusterCreate).toBeGreaterThan(Math.max(apiPull, toolPull));
+  test('the API image pull overlaps the cluster creation', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { run } = gatedApiPull();
+    // The pull only finishes once the cluster is being created, so a sequential pull never settles.
+    await expect(up({ run, packageRoot })).resolves.toBeDefined();
+  });
+
+  test('a failed cluster creation stops the API image pull instead of waiting for it', async () => {
+    await writeFile(join(packageRoot, 'server-images.json'), JSON.stringify(manifest));
+    const { aborted, run } = gatedApiPull();
+    const failing: typeof run = (argv, options) =>
+      argv.includes(k3dImage) && argv.includes('cluster') && argv.includes('create')
+        ? Promise.resolve({ code: 1, stdout: '', stderr: 'port in use' })
+        : run(argv, options);
+    await expect(up({ run: failing, packageRoot })).rejects.toThrow();
+    expect(aborted()).toBe(true);
   });
 
   test('uses the bundled chart and AppArmor files when no source is given', async () => {
@@ -280,8 +309,8 @@ describe('pull progress', () => {
       'Pull: malm-controller… (0/3 images)',
       'Pull: malm-controller, malm-compute… (0/3 images)',
       'Pull: malm-controller, malm-compute, malm-preparation-builder… (0/3 images)',
-      'Pull: malm-compute, malm-preparation-builder… (1/3 images, 500 MB done)',
-      'Pull: malm-preparation-builder… (2/3 images, 1,000 MB done)',
+      'Pull: malm-compute, malm-preparation-builder… (1/3 images, 500 MB image size)',
+      'Pull: malm-preparation-builder… (2/3 images, 1,000 MB image size)',
     ]);
   });
 });
@@ -332,16 +361,20 @@ describe('parallel copies', () => {
   });
 
   test('a failed copy keeps its own error code and image and starts nothing new', async () => {
-    const timed = timedCopies((source) => source.endsWith(hex('3')));
-    await expect(pull(timed.run)).rejects.toMatchObject({
+    // The agent runtime is the first of the three concurrent copies to end, before the builder starts.
+    const timed = timedCopies((source) => source.endsWith(hex('4')));
+    const failure = await pull(timed.run).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
       code: 'SERVER_IMAGE_PULL_FAILED',
-      details: { image: 'malm-preparation-builder', stage: 'copy', stderr: 'boom' },
+      details: { image: 'agent runtime', stage: 'copy', stderr: 'boom' },
     });
+    expect(timed.events).not.toContain(`start ${hex('3').slice(-4)}`);
   });
 
   test('a failed reviewer copy stops the rest before they start', async () => {
     const timed = timedCopies((source) => source.endsWith(hex('5')));
-    await expect(pull(timed.run)).rejects.toMatchObject({
+    const failure = await pull(timed.run).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
       code: 'SERVER_IMAGE_PULL_FAILED',
       details: { image: 'reviewer runtime' },
     });

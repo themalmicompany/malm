@@ -140,17 +140,28 @@ const copyPlan = (images: PlatformImages, sealRuntime: boolean) => {
     },
   }));
   const lead = runtime.find(({ kind }) => kind === 'reviewer')?.copy;
+  const controller = {
+    name: 'malm-controller',
+    source: images.controller,
+    repository: controllerImageRepository,
+  };
+  const compute = {
+    name: 'malm-compute',
+    source: images.compute,
+    repository: computeImageRepository,
+  };
+  const builder = {
+    name: 'malm-preparation-builder',
+    source: images.builder,
+    repository: preparationBuilderRepository,
+  };
   const rest: ImageCopy[] = [
     ...runtime.map(({ copy }) => copy).filter((copy) => copy !== lead),
-    { name: 'malm-controller', source: images.controller, repository: controllerImageRepository },
-    { name: 'malm-compute', source: images.compute, repository: computeImageRepository },
-    {
-      name: 'malm-preparation-builder',
-      source: images.builder,
-      repository: preparationBuilderRepository,
-    },
+    controller,
+    compute,
+    builder,
   ];
-  return { lead, rest };
+  return { lead, rest, controller, compute, builder };
 };
 
 /**
@@ -170,43 +181,55 @@ export const pullControllerImages = async (options: {
   step: (text: string) => void;
 }): Promise<ControllerImages> => {
   const { run, images, network, step } = options;
-  const { lead, rest } = copyPlan(images, options.sealRuntime === true);
+  const { lead, rest, controller, compute, builder } = copyPlan(
+    images,
+    options.sealRuntime === true,
+  );
   const running = new Set<string>();
   const total = rest.length + (lead ? 1 : 0);
   let done = 0;
+  const references = new Map<string, string>();
   let bytes: number | undefined = 0;
   const report = (): void => {
-    const size = bytes ? `, ${megabytes(bytes)} done` : '';
+    const size = bytes ? `, ${megabytes(bytes)} image size` : '';
     step(`Pull: ${[...running].join(', ')}… (${String(done)}/${String(total)} images${size})`);
   };
   const job = (image: ImageCopy) => async (): Promise<string> => {
     running.add(image.name);
     report();
+    let copied: [string, number | undefined];
     try {
-      const [reference, size] = await Promise.all([
+      copied = await Promise.all([
         copyReleaseImage(run, { network, ...image }),
         releaseImageBytes(run, image.source),
       ]);
-      done += 1;
-      bytes = addBytes(bytes, size);
-      running.delete(image.name);
-      if (running.size > 0) {
-        report();
-      }
-      return reference;
     } finally {
       running.delete(image.name);
     }
+    const [reference, size] = copied;
+    done += 1;
+    bytes = addBytes(bytes, size);
+    references.set(image.name, reference);
+    if (running.size > 0) {
+      report();
+    }
+    return reference;
   };
   if (lead) {
     await runLimited([job(lead)], 1);
   }
-  const copied = await runLimited(rest.map(job), copyLimit);
-  const [controller = '', compute = '', builder = ''] = copied.slice(-3);
+  await runLimited(rest.map(job), copyLimit);
+  const reference = (image: ImageCopy): string => {
+    const copied = references.get(image.name);
+    if (copied === undefined) {
+      throw new Error(`The ${image.name} copy recorded no reference.`);
+    }
+    return copied;
+  };
   return {
-    controller,
-    compute,
-    builder,
+    controller: reference(controller),
+    compute: reference(compute),
+    builder: reference(builder),
     runtime_sha256: images.runtime_sha256,
     ...(options.sealRuntime ? { runtime_catalog_sha256: images.runtime_catalog_sha256 } : {}),
   };

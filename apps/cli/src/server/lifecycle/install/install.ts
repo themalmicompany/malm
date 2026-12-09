@@ -170,8 +170,12 @@ export const installServer = async (
   const context = await preflight(raw, dependencies);
   const gatewayConfig = await resolveGateway(context);
   // A release's API image downloads while the cluster is created.
-  const prefetched = startReleasePull(context);
-  const cluster = await provisionCluster(context, gatewayConfig);
+  const pull = new AbortController();
+  const prefetched = startReleasePull(context, pull.signal);
+  const cluster = await provisionCluster(context, gatewayConfig).catch((error: unknown) => {
+    pull.abort();
+    throw error;
+  });
   const published = await publishImages(context, {
     record: cluster.record,
     sealRuntime: gatewayConfig !== undefined,
