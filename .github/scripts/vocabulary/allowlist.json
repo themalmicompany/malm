@@ -66,11 +66,14 @@
   "apps/api/src/evals/executions/controller/actions/reviewer.ts": {
     "judge": 2
   },
+  "apps/api/src/evals/executions/controller/actions/saved-grade.ts": {
+    "judge": 2
+  },
   "apps/api/src/evals/executions/controller/actions/saved.schema.ts": {
     "judge-type": 1
   },
   "apps/api/src/evals/executions/controller/actions/saved.ts": {
-    "judge": 9
+    "judge": 8
   },
   "apps/api/src/evals/executions/controller/capture/collect.test.ts": {
     "coding-agent": 3,

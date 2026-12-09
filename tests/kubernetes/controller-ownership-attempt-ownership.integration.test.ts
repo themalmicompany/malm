@@ -16,10 +16,8 @@ import { controllerSavedIdentity } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { pendingControllerReports } from '../../apps/api/src/evals/executions/controller/actions/report.ts';
 import { claimAutomaticJudge } from '../../apps/api/src/evals/executions/controller/actions/automatic-judge.ts';
-import {
-  closeControllerSavedGrade,
-  finishControllerSavedAction,
-} from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+import { finishControllerSavedAction } from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+import { closeControllerSavedGrade } from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 
 import {
   useControllerDatabase,
@@ -240,17 +238,15 @@ describe.skipIf(!dbUrl)(
       ]);
       const drained = await claimAutomaticJudge(
         controller,
-        scope,
-        trial.trial_id,
-        'a'.repeat(64),
-        true,
+        { scope, trial: trial.trial_id },
+        { artifact: 'a'.repeat(64), admitting: true },
       );
       expect.assert(drained);
-      await closeControllerSavedGrade(controller, scope, trial.trial_id, 'cancelled');
+      await closeControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'cancelled');
       const unit = controllerSavedIdentity(drained).unit;
       await finishControllerSavedAction(
         controller,
-        scope,
+        { scope, trial: trial.trial_id },
         {
           protocol: 'controller_saved_stop_v1',
           scope,
@@ -263,7 +259,6 @@ describe.skipIf(!dbUrl)(
             observed_at: new Date().toISOString(),
           },
         },
-        trial.trial_id,
       );
       expect(await states()).toStrictEqual([
         { trial_id: trial.trial_id, state: 'cancelled' },
@@ -288,27 +283,26 @@ describe.skipIf(!dbUrl)(
         await claimAutomaticJudge(
           controller,
           {
-            org_id: other.org_id,
-            evaluation_id: evaluation,
-            execution_id: other.execution_id,
-            request_id: other.request_id,
-            controller_id: other.controller_id,
-            action_revision: 1,
+            scope: {
+              org_id: other.org_id,
+              evaluation_id: evaluation,
+              execution_id: other.execution_id,
+              request_id: other.request_id,
+              controller_id: other.controller_id,
+              action_revision: 1,
+            },
+            trial: other.trial_id,
           },
-          other.trial_id,
-          'b'.repeat(64),
-          true,
+          { artifact: 'b'.repeat(64), admitting: true },
         ),
       ).toMatchObject({ automatic_trial_id: other.trial_id });
       const siblingDrained = await claimAutomaticJudge(
         controller,
-        scope,
-        siblingTrialId,
-        'c'.repeat(64),
-        true,
+        { scope, trial: siblingTrialId },
+        { artifact: 'c'.repeat(64), admitting: true },
       );
       expect.assert(siblingDrained);
-      await closeControllerSavedGrade(controller, scope, siblingTrialId, 'cancelled');
+      await closeControllerSavedGrade(controller, { scope, trial: siblingTrialId }, 'cancelled');
       expect(await states()).toStrictEqual([
         { trial_id: trial.trial_id, state: 'cancelled' },
         { trial_id: siblingTrialId, state: 'cancelled' },

@@ -176,28 +176,25 @@ describe.skipIf(!dbUrl || !redisUrl)(
             sql`SELECT model_budget FROM malm.trial_actions WHERE execution_id=${scope.execution_id} AND trial_id=${scope.trial_id}`,
           )
         ).rows[0]?.['model_budget'];
-      await bindControllerModelGrant(
-        controller,
-        reviewGrant,
-        sha256(Buffer.from(reviewNonce)),
-        true,
-      );
+      await bindControllerModelGrant(controller, {
+        scope: reviewGrant,
+        nonceSha256: sha256(Buffer.from(reviewNonce)),
+        create: true,
+      });
       const allocated = modelBudgetSchema.parse(await allowance());
       expect(allocated.allocation).toMatchObject({ state: 'pending' });
       await expect(
-        bindControllerModelGrant(
-          controller,
-          reviewGrant,
-          sha256(Buffer.from(randomBytes(32).toString('base64url'))),
-          true,
-        ),
+        bindControllerModelGrant(controller, {
+          scope: reviewGrant,
+          nonceSha256: sha256(Buffer.from(randomBytes(32).toString('base64url'))),
+          create: true,
+        }),
       ).rejects.toThrow('Existing model allowance cannot be allocated again.');
-      await bindControllerModelGrant(
-        controller,
-        reviewGrant,
-        sha256(Buffer.from(reviewNonce)),
-        false,
-      );
+      await bindControllerModelGrant(controller, {
+        scope: reviewGrant,
+        nonceSha256: sha256(Buffer.from(reviewNonce)),
+        create: false,
+      });
       expect(modelBudgetSchema.parse(await allowance()).allocation?.id).toBe(
         allocated.allocation?.id,
       );
@@ -217,12 +214,11 @@ describe.skipIf(!dbUrl || !redisUrl)(
       await admin.execute(sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,model_budget,automatic_action)
       VALUES(${org},${scope.execution_id},${scope.request_id},${siblingTrialId},1,'review',${randomUUID()},'{}'::jsonb,'queued','{"calls":0,"tokens":0}'::jsonb,${JSON.stringify({ ...claimed, automatic_trial_id: siblingTrialId })}::jsonb)`);
       const secondReviewGrant = { ...reviewGrant, trial_id: siblingTrialId };
-      await bindControllerModelGrant(
-        controller,
-        secondReviewGrant,
-        sha256(Buffer.from(secondReviewNonce)),
-        true,
-      );
+      await bindControllerModelGrant(controller, {
+        scope: secondReviewGrant,
+        nonceSha256: sha256(Buffer.from(secondReviewNonce)),
+        create: true,
+      });
       const siblingAllowance = async () =>
         (
           await admin.execute(
@@ -235,12 +231,11 @@ describe.skipIf(!dbUrl || !redisUrl)(
       expect(modelBudgetSchema.parse(await allowance()).allocation?.id).toBe(
         allocated.allocation?.id,
       );
-      await bindControllerModelGrant(
-        controller,
-        secondReviewGrant,
-        sha256(Buffer.from(secondReviewNonce)),
-        false,
-      );
+      await bindControllerModelGrant(controller, {
+        scope: secondReviewGrant,
+        nonceSha256: sha256(Buffer.from(secondReviewNonce)),
+        create: false,
+      });
       expect(modelBudgetSchema.parse(await siblingAllowance()).allocation?.id).toBe(
         siblingAllocated.allocation.id,
       );

@@ -11,11 +11,13 @@ import {
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { claimAutomaticJudge } from '../../apps/api/src/evals/executions/controller/actions/automatic-judge.ts';
 import {
-  grantControllerSavedGrade,
-  grantControllerSavedTransfer,
   readControllerSavedWork,
   resumeControllerSavedAction,
 } from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
+import {
+  grantControllerSavedGrade,
+  grantControllerSavedTransfer,
+} from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
 import {
   grantControllerReviewerLaunch,
   pinControllerReviewer,
@@ -69,7 +71,11 @@ const queuedReview = async () => {
 
 const claimedReview = async () => {
   const { trial, scope } = await queuedReview();
-  const action = await claimAutomaticJudge(controller, scope, trial.trial_id, 'a'.repeat(64), true);
+  const action = await claimAutomaticJudge(
+    controller,
+    { scope, trial: trial.trial_id },
+    { artifact: 'a'.repeat(64), admitting: true },
+  );
   expect.assert(action);
   return { trial, scope, action };
 };
@@ -155,7 +161,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
     // Only an unknown action resumes; a live claim is left as it is.
     await resumeControllerSavedAction(
       controller,
-      scope,
+      { scope, trial: trial.trial_id },
       {
         protocol: 'controller_saved_stop_v1',
         scope,
@@ -168,7 +174,6 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
           observed_at: new Date().toISOString(),
         },
       },
-      trial.trial_id,
     );
     expect(await automaticState(review)).toStrictEqual([{ state: 'claimed' }]);
 
@@ -179,7 +184,11 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
     await setAutomaticAction(review, `jsonb_set(automatic_action,'{saved}','{"active":false}')`);
 
     await expect(
-      grantControllerSavedTransfer(controller, scope, trial.trial_id, 10, 4),
+      grantControllerSavedTransfer(
+        controller,
+        { scope, trial: trial.trial_id },
+        { bytes: 10, operations: 4 },
+      ),
     ).rejects.toMatchObject(stale);
 
     const sibling = trial.trial_id.replace('repeat-1', 'repeat-2');
@@ -188,20 +197,28 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
       `jsonb_set(automatic_action,'{automatic_trial_id}','"${sibling}"')`,
     );
     await expect(
-      grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64)),
+      grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
     ).rejects.toMatchObject(stale);
     await setAutomaticAction(
       review,
       `jsonb_set(automatic_action,'{automatic_trial_id}','"${trial.trial_id}"')`,
     );
 
-    await grantControllerSavedTransfer(controller, scope, trial.trial_id, 10, 3);
-    expect(await grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64))).toBe(
-      true,
+    await grantControllerSavedTransfer(
+      controller,
+      { scope, trial: trial.trial_id },
+      { bytes: 10, operations: 3 },
     );
+    expect(
+      await grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
+    ).toBe(true);
     // A review that already left the queue cannot pin a first reviewer.
     await expect(
-      pinControllerReviewer(controller, scope, trial.trial_id, await reviewerFor(review)),
+      pinControllerReviewer(
+        controller,
+        { scope, trial: trial.trial_id },
+        await reviewerFor(review),
+      ),
     ).rejects.toMatchObject(reviewerStale);
   });
 
@@ -209,10 +226,10 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
     const review = await claimedReview();
     const { trial, scope } = review;
     const reviewer = await reviewerFor(review);
-    await pinControllerReviewer(controller, scope, trial.trial_id, reviewer);
-    expect(await grantControllerSavedGrade(controller, scope, trial.trial_id, 'b'.repeat(64))).toBe(
-      true,
-    );
+    await pinControllerReviewer(controller, { scope, trial: trial.trial_id }, reviewer);
+    expect(
+      await grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
+    ).toBe(true);
     expect(await requestControllerReviewerPlacement(controller, scope, trial.trial_id)).toBe(true);
     const placed = {
       namespace: reviewer.intent.namespace,
@@ -222,26 +239,34 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
       node_name: 'malm-k3s-a',
       node_uid: randomUUID(),
     };
-    await recordControllerReviewerPod(controller, scope, trial.trial_id, placed);
+    await recordControllerReviewerPod(controller, { scope, trial: trial.trial_id }, placed);
     await expect(
       grantControllerReviewerLaunch(controller, scope, trial.trial_id),
     ).rejects.toMatchObject(reviewerStale);
     const identity = { ...placed, volume_uid: randomUUID() };
-    await recordControllerReviewerPod(controller, scope, trial.trial_id, identity);
+    await recordControllerReviewerPod(controller, { scope, trial: trial.trial_id }, identity);
     expect(await grantControllerReviewerLaunch(controller, scope, trial.trial_id)).toBe(true);
-    await stopControllerReviewer(controller, scope, trial.trial_id, {
-      identity,
-      node_runtime_absent: true,
-      observed_at: new Date().toISOString(),
-    });
+    await stopControllerReviewer(
+      controller,
+      { scope, trial: trial.trial_id },
+      {
+        identity,
+        node_runtime_absent: true,
+        observed_at: new Date().toISOString(),
+      },
+    );
     // The stopped reviewer's review is still requested, so its output is not verified.
     await expect(
-      releaseControllerReviewer(controller, scope, trial.trial_id, {
-        identity,
-        acknowledgement_sha256: 'e'.repeat(64),
-        workspace_absent: true,
-        observed_at: new Date().toISOString(),
-      }),
+      releaseControllerReviewer(
+        controller,
+        { scope, trial: trial.trial_id },
+        {
+          identity,
+          acknowledgement_sha256: 'e'.repeat(64),
+          workspace_absent: true,
+          observed_at: new Date().toISOString(),
+        },
+      ),
     ).rejects.toMatchObject(reviewerStale);
   });
 
@@ -268,12 +293,20 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
     await admin.execute(sql`UPDATE malm.execution_states SET action=${toJsonValue(report)}::jsonb
       WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id}`);
     expect(
-      await claimAutomaticJudge(controller, scope, trial.trial_id, 'a'.repeat(64), true),
+      await claimAutomaticJudge(
+        controller,
+        { scope, trial: trial.trial_id },
+        { artifact: 'a'.repeat(64), admitting: true },
+      ),
     ).toBeNull();
     await admin.execute(sql`UPDATE malm.execution_states SET action=NULL
       WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id}`);
     expect(
-      await claimAutomaticJudge(controller, scope, trial.trial_id, 'a'.repeat(64), true),
+      await claimAutomaticJudge(
+        controller,
+        { scope, trial: trial.trial_id },
+        { artifact: 'a'.repeat(64), admitting: true },
+      ),
     ).toMatchObject({ automatic_trial_id: trial.trial_id, state: 'claimed' });
   });
 });

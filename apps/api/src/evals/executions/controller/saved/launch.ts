@@ -13,7 +13,7 @@ import {
   grantControllerSavedTransfer,
   recoverControllerSavedTransfer,
   grantControllerSavedGrade,
-} from '../actions/saved.ts';
+} from '../actions/saved-grade.ts';
 import { readControllerSavedMetadata } from '../../../results/controller-saved.ts';
 import { saveControllerFact } from '../state.ts';
 import { runBoundedChild } from '../runtime/child.ts';
@@ -34,7 +34,11 @@ export type SavedLaunch = NonNullable<Awaited<ReturnType<typeof planSavedLaunch>
 export const grantSavedTransfer = async (site: SavedTrialSite, bytes: number, operations = 1) => {
   const { run, work, trial, intent } = site;
   if (work.eligible || !run.action.automatic_trial_id) {
-    await grantControllerSavedTransfer(run.pool, run.scope, trial.trial_id, bytes, operations);
+    await grantControllerSavedTransfer(
+      run.pool,
+      { scope: run.scope, trial: trial.trial_id },
+      { bytes, operations },
+    );
     return;
   }
   if (!intent) {
@@ -46,11 +50,8 @@ export const grantSavedTransfer = async (site: SavedTrialSite, bytes: number, op
   }
   await recoverControllerSavedTransfer(
     run.pool,
-    run.scope,
-    trial.trial_id,
-    intent.invocation_sha256,
-    bytes,
-    operations,
+    { scope: run.scope, trial: trial.trial_id },
+    { invocation: intent.invocation_sha256, bytes, operations },
   );
 };
 
@@ -251,8 +252,7 @@ export const launchQueuedTrial = async (
   await inputs.observe();
   const granted = await grantControllerSavedGrade(
     run.pool,
-    run.scope,
-    trial.trial_id,
+    { scope: run.scope, trial: trial.trial_id },
     launch.expected.invocation_sha256,
   );
   if (!granted) {

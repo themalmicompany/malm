@@ -4,7 +4,10 @@ import type { ObjectStore } from '@malm/object-storage';
 import type { Database } from '../../../../database/connection.ts';
 import type { checkpointFileSchema, controllerActionClaimSchema } from '@malm/eval-contracts';
 import { capturePrefix } from '../../../execution-workers/evidence/allocation.ts';
-import { grantControllerSavedTransfer, recoverControllerSavedTransfer } from '../actions/saved.ts';
+import {
+  grantControllerSavedTransfer,
+  recoverControllerSavedTransfer,
+} from '../actions/saved-grade.ts';
 import { stageCapturedFiles, uploadCapturedFile } from '../capture/transfers.ts';
 
 type Scope = z.infer<typeof controllerActionClaimSchema>;
@@ -30,15 +33,16 @@ const grantFor = ({ pool, scope }: SavedStorage, authorization: SavedTransferAut
     return (bytes: number, operations: number) =>
       recoverControllerSavedTransfer(
         pool,
-        scope,
-        authorization.trial,
-        authorization.invocation,
-        bytes,
-        operations,
+        { scope, trial: authorization.trial },
+        { invocation: authorization.invocation, bytes, operations },
       );
   }
   return (bytes: number, operations: number) =>
-    grantControllerSavedTransfer(pool, scope, authorization.trial, bytes, operations);
+    grantControllerSavedTransfer(
+      pool,
+      { scope, trial: authorization.trial },
+      { bytes, operations },
+    );
 };
 
 /** Reuse the native verifier with real hash-checked storage reads and durable transfer charges. */

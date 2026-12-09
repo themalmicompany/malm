@@ -84,14 +84,16 @@ vi.mock('../observation-grading.ts', () => ({
 }));
 vi.mock('../actions/saved.ts', () => ({
   readControllerSavedWork: host.readControllerSavedWork,
+  finishControllerSavedAction: host.finishControllerSavedAction,
+  resumeControllerSavedAction: vi.fn(),
+}));
+vi.mock('../actions/saved-grade.ts', () => ({
   grantControllerSavedTransfer: vi.fn(),
   recoverControllerSavedTransfer: vi.fn(),
   grantControllerSavedGrade: host.grantControllerSavedGrade,
   commitControllerSavedGrade: vi.fn(),
   recoverControllerSavedGrade: vi.fn(),
   closeControllerSavedGrade: host.closeControllerSavedGrade,
-  finishControllerSavedAction: host.finishControllerSavedAction,
-  resumeControllerSavedAction: vi.fn(),
 }));
 vi.mock('../actions/ownership.ts', () => ({
   renewControllerAction: vi.fn(),
@@ -298,7 +300,11 @@ test('a missing reviewer image ends the trial as failed without a retry', async 
     }),
   ).resolves.toBeUndefined();
 
-  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
+    pool,
+    { scope, trial: queuedTrialId },
+    'failed',
+  );
   expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
   expect(host.reportControllerError).toHaveBeenCalledTimes(1);
   expect(host.markControllerActionUncertain).not.toHaveBeenCalled();
@@ -370,8 +376,7 @@ test('cancelling during a missing reviewer image settles the trial as cancelled'
 
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
     pool,
-    scope,
-    queuedTrialId,
+    { scope, trial: queuedTrialId },
     'cancelled',
   );
   expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
@@ -391,7 +396,11 @@ test('a missing pinned release ends the action as failed without a retry', async
     }),
   ).rejects.toMatchObject({ code: 'CONTROLLER_RELEASE_MISSING' });
 
-  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
+    pool,
+    { scope, trial: queuedTrialId },
+    'failed',
+  );
   expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
   expect(host.runBoundedChild).not.toHaveBeenCalled();
 });
@@ -412,8 +421,7 @@ test('cancelling during a missing pinned release settles the action as cancelled
 
   expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
     pool,
-    scope,
-    queuedTrialId,
+    { scope, trial: queuedTrialId },
     'cancelled',
   );
   expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
@@ -444,12 +452,15 @@ test('an automatic review out of attempts closes its trial as failed and finishe
 
   await expect(closeExhaustedAutomaticReview(config, pool, automaticAction)).resolves.toBe(true);
 
-  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
+    pool,
+    { scope, trial: queuedTrialId },
+    'failed',
+  );
   expect(host.finishControllerSavedAction).toHaveBeenCalledWith(
     pool,
-    scope,
+    { scope, trial: queuedTrialId },
     { protocol: 'controller_saved_stop_v1', scope, host: stopProof },
-    queuedTrialId,
   );
 });
 
@@ -467,7 +478,11 @@ test('an automatic review out of attempts discards its held reviewer, then close
     { trial: queuedTrialId, reviewer },
     config,
   );
-  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(pool, scope, queuedTrialId, 'failed');
+  expect(host.closeControllerSavedGrade).toHaveBeenCalledWith(
+    pool,
+    { scope, trial: queuedTrialId },
+    'failed',
+  );
   expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
 });
 

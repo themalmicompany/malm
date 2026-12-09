@@ -65,7 +65,10 @@ const automaticReviewCandidates = async (loop: ControllerLoop) => {
     ...parentJobs.keys(),
     ...retryAfter.keys(),
   ]);
-  return pendingAutomaticJudges(pool, config.CONTROLLER_ID, excludedExecutions, excludedReviews);
+  return pendingAutomaticJudges(pool, config.CONTROLLER_ID, {
+    executions: excludedExecutions,
+    reviews: excludedReviews,
+  });
 };
 
 const claimAutomaticReview = async (loop: ControllerLoop, admitting: boolean) => {
@@ -80,10 +83,8 @@ const claimAutomaticReview = async (loop: ControllerLoop, admitting: boolean) =>
       parent =
         (await claimAutomaticJudge(
           pool,
-          scope,
-          trial,
-          config.CONTROLLER_RUNTIME_SHA256,
-          admitting,
+          { scope, trial },
+          { artifact: config.CONTROLLER_RUNTIME_SHA256, admitting },
         )) ?? undefined;
       if (parent) {
         break;
@@ -133,12 +134,10 @@ const claimSavedAction = async (loop: ControllerLoop) => {
     if (!available) {
       continue;
     }
-    const claimed = await claimControllerSavedAction(
-      pool,
-      pending,
-      config.CONTROLLER_RUNTIME_SHA256,
-      available,
-    );
+    const claimed = await claimControllerSavedAction(pool, pending, {
+      artifact: config.CONTROLLER_RUNTIME_SHA256,
+      concurrency: available,
+    });
     if (claimed) {
       parent = claimed;
       break;
