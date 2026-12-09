@@ -17,7 +17,12 @@ import {
   type SavedTrialSite,
 } from './context.ts';
 import { inspectLaunchedReviewer, rerunOfflineReviewer } from './recovery.ts';
-import { launchQueuedTrial, planSavedLaunch, readSavedInputs } from './launch.ts';
+import {
+  copyAnalysisPlanSecret,
+  removeAnalysisPlanSecret,
+} from '../../../analysis/controller/plan-secret.ts';
+import { savedPlanSecret } from './reviewer-plan.ts';
+import { launchQueuedTrial, planSavedLaunch, readSavedInputs, type SavedInputs } from './launch.ts';
 import { publishSavedGrade } from './publish.ts';
 
 const releaseReviewer = (run: SavedActionContext, trial: string) =>
@@ -126,6 +131,29 @@ const admitQueuedTrial = async (site: SavedTrialSite) => {
   return false;
 };
 
+/** Plan, launch and publish one trial; its reviewer's plan token copy lives only that long. */
+const launchWithPlanSecret = async (site: SavedTrialSite, inputs: SavedInputs) => {
+  const planSecret = savedPlanSecret(site);
+  if (planSecret) {
+    await copyAnalysisPlanSecret(planSecret);
+  }
+  try {
+    const launch = await planSavedLaunch(site, inputs);
+    if (!launch) {
+      return;
+    }
+    await rerunOfflineReviewer(site, inputs, launch);
+    if (await launchQueuedTrial(site, inputs, launch)) {
+      await publishSavedGrade(site, inputs, launch.expected);
+    }
+  } finally {
+    // A failed delete must not replace the outcome: the next sweep removes the copy.
+    if (planSecret) {
+      await removeAnalysisPlanSecret(planSecret).catch(() => undefined);
+    }
+  }
+};
+
 /** Grade (or review) one trial; every step resumes from the durable markers a crash left. */
 export const runSavedTrial = async (run: SavedActionContext, trial: SavedTrialRow) => {
   run.signal.throwIfAborted();
@@ -149,12 +177,5 @@ export const runSavedTrial = async (run: SavedActionContext, trial: SavedTrialRo
     return;
   }
   const inputs = await readSavedInputs(site);
-  const launch = await planSavedLaunch(site, inputs);
-  if (!launch) {
-    return;
-  }
-  await rerunOfflineReviewer(site, inputs, launch);
-  if (await launchQueuedTrial(site, inputs, launch)) {
-    await publishSavedGrade(site, inputs, launch.expected);
-  }
+  await launchWithPlanSecret(site, inputs);
 };

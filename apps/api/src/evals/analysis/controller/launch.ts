@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { ApiError } from '@malm/contracts';
 import { and, eq } from 'drizzle-orm';
 import { analysisExecutionSchema, controllerReviewerPlacementSchema } from '@malm/eval-contracts';
 import { analysisReviewerContext, withAnalysisController } from '../controller.ts';
@@ -218,13 +217,6 @@ const analystPlanSecret = (
 ) => {
   if (!planAuth || !placesPod || prepared.observed.reviewer?.launch_requested === true) {
     return undefined;
-  }
-  if (job.config.LOCAL_PLAN_SECRETS !== '1') {
-    throw new ApiError(
-      409,
-      'TRIAL_PLAN_UNSUPPORTED',
-      'This controller does not allow Claude plan Secrets; start the local server with malm server up or connect an API key.',
-    );
   }
   return { config: job.config, analysisId: job.row.id, orgId: job.row.org_id };
 };

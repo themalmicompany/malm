@@ -55,6 +55,13 @@ const sweepLeftovers = (config: ExecutionControllerConfig) =>
  * stdin, never argv, environment or disk.
  */
 export const copyAnalysisPlanSecret = async ({ config, analysisId, orgId }: PlanAnalysis) => {
+  if (config.LOCAL_PLAN_SECRETS !== '1') {
+    throw new ApiError(
+      409,
+      'TRIAL_PLAN_UNSUPPORTED',
+      'This controller does not allow Claude plan Secrets; start the local server with malm server up or connect an API key.',
+    );
+  }
   await sweepLeftovers(config);
   const namespace = await readFile(
     join(dirname(controllerInClusterTokenPath), 'namespace'),

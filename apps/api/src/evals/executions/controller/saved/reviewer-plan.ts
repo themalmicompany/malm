@@ -50,7 +50,11 @@ const planReviewer = (
       network: usesPlan(site, agent)
         ? {
             ...model.network,
-            plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id },
+            plan_auth: {
+              execution_id: scope.execution_id,
+              org_id: scope.org_id,
+              analysis_id: trial.grade_id,
+            },
           }
         : model.network,
       agent: agent.kind,
@@ -106,4 +110,15 @@ export const planSavedReviewer = async (site: SavedTrialSite) => {
   }
   assertModelNonce(site, model);
   return { agent, model, reviewer };
+};
+
+/**
+ * The per-run copy of the server plan token a new reviewer pod reads, to exist before the
+ * reviewer is planned: planning waits for it. A started trial's reviewer already has it.
+ */
+export const savedPlanSecret = (site: SavedTrialSite) => {
+  const agent = frozenAgent(site);
+  return site.run.reviewing && agent && usesPlan(site, agent) && site.trial.state === 'queued'
+    ? { config: site.run.runtime, analysisId: site.trial.grade_id, orgId: site.run.scope.org_id }
+    : undefined;
 };
