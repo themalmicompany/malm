@@ -29,19 +29,19 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Runs only when Release Please just created a release tag, never for an
-  # ordinary push to main. The permissions are the most the release workflow's
-  # jobs request.
+  # Starts the Release CLI run for the tag Release Please just created, never for
+  # an ordinary push to main. workflow_dispatch is the one event a GITHUB_TOKEN
+  # call still starts a run for, and it keeps release.yml the top-level workflow
+  # that npm trusted publishing names. Dispatched from main, as release.yml requires.
   release:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
     permissions:
-      actions: read
-      contents: write
-      packages: write
-      id-token: write
-      attestations: write
-    uses: ./.github/workflows/release.yml
-    with:
-      tag: ${{ needs.release-please.outputs.tag_name }}
-      commit: ${{ needs.release-please.outputs.sha }}
+      actions: write
+    steps:
+      - run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main --field tag="$TAG" --field commit="$COMMIT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          COMMIT: ${{ needs.release-please.outputs.sha }}
