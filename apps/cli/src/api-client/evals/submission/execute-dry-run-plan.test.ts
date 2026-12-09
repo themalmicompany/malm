@@ -72,7 +72,8 @@ test('a plan dry run says AI reviews run on the Claude plan, without the token',
     organization_id: org,
     dry_run: true,
     blockers: [],
-    reviews: 'AI reviews and analysis run on the Claude plan and count against its usage limits.',
+    reviews:
+      'AI reviews, and analysis of Claude Code agents, run on the Claude plan and count against its usage limits.',
   });
   expect(JSON.stringify(output)).not.toContain(sentinel);
 });

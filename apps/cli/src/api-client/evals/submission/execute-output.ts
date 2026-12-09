@@ -35,7 +35,7 @@ export const dryRunOutput = (
     ...(plan
       ? {
           reviews:
-            'AI reviews and analysis run on the Claude plan and count against its usage limits.',
+            'AI reviews, and analysis of Claude Code agents, run on the Claude plan and count against its usage limits.',
         }
       : {}),
   };
