@@ -1,6 +1,7 @@
 import { loadAccount } from '../../account.ts';
 import type { accountOptionsSchema } from '../../account.schema.ts';
 import { readDefinition, scopeFor } from '../setup/definition.ts';
+import { serverError } from '../../../server/failures.ts';
 import { runProcess } from '../../../server/process.ts';
 import { ensureEvalRuntimeImages } from '../../../server/runtime-images.ts';
 import { readyLocalServerOrigin } from '../../origin.ts';
@@ -31,11 +32,22 @@ const awaitLocalRuntimeImages = async (
     return;
   }
   const { config } = await readDefinition(account, evaluation);
-  await ensureEvalRuntimeImages(
-    run,
-    config.agents.map((agent) => agent.kind),
-    (message) => process.stderr.write(`${message}\n`),
-  );
+  try {
+    await ensureEvalRuntimeImages(
+      run,
+      config.agents.map((agent) => agent.kind),
+      (message) => process.stderr.write(`${message}\n`),
+    );
+  } catch (error) {
+    if (error instanceof CliError) {
+      throw error;
+    }
+    throw serverError(
+      'SERVER_IMAGE_PULL_FAILED',
+      `The runtime images this eval needs could not be prepared: ${error instanceof Error ? error.message : String(error)}`,
+      'Check that Docker is installed and running and that ~/.malm is writable, then run malm eval run again.',
+    );
+  }
 };
 
 const submitEvaluation = async (
