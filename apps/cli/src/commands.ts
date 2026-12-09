@@ -68,5 +68,5 @@ export const registerCommands = (program: Command, packageRoot: string): void =>
   registerUpdateCommand(program, mode, packageRoot);
   registerWebGradeCommands(program, mode);
   registerServerCommands(program, mode, packageRoot);
-  registerAiProviderCommands(program, mode);
+  registerAiProviderCommands(program, mode, packageRoot);
 };

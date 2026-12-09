@@ -18,6 +18,7 @@ const connectPlan = async () => {
 };
 const adminIdentity = { email: 'a@example.com', name: 'Ada', org: 'Acme' };
 const up = ['malm', 'server', 'up'];
+const addProvider = ['malm', 'ai-providers', 'add', '<provider>'];
 
 describe('server status readiness', () => {
   beforeEach(async () => {
@@ -47,8 +48,19 @@ describe('server status readiness', () => {
         ready: false,
         next: up,
       },
-      trials_enabled: { ready: false, reason: 'MODEL_KEY_MISSING', next: up },
+      trials_enabled: { ready: false, reason: 'AI_PROVIDER_MISSING', next: addProvider },
       node_image: { image: 'not-ready', apparmor: 'not-ready', next: up },
+      claude_plan: { connected: false, next: planArgv },
+    });
+  });
+
+  test('sends a keyless server with its images to ai-providers add, not server up', async () => {
+    await seedState({ admin: adminIdentity, controller_images: controllerImages });
+    const { readiness } = await serverStatus({ run: running });
+    expect(readiness).toStrictEqual({
+      admin_created: { ready: true, next: null },
+      trials_enabled: { ready: false, reason: 'AI_PROVIDER_MISSING', next: addProvider },
+      node_image: { image: 'ready', apparmor: 'not-ready', next: addProvider },
       claude_plan: { connected: false, next: planArgv },
     });
   });
