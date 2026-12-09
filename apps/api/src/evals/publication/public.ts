@@ -10,8 +10,7 @@ import { requestTransferSignal } from '../transfer.ts';
 export const publicPublicationRoutes = (
   api: FastifyInstance,
   pool: Database,
-  store: ObjectStore,
-  bucket: string,
+  { store, bucket }: { store: ObjectStore; bucket: string },
 ) => {
   const { pointer, load, missing } = createPublicReportReader(pool, store, bucket);
   const base = '/v1/public/publications/:slug';

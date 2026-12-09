@@ -92,7 +92,10 @@ const storageRoutes = (
       purge: () => Promise.resolve(),
       traceparent,
     });
-    publicPublicationRoutes(publicApi, options.pool, storage.store, publication.bucket);
+    publicPublicationRoutes(publicApi, options.pool, {
+      store: storage.store,
+      bucket: publication.bucket,
+    });
   }
   inputRoutes(publicApi, withTenant, storage.store, storage.bucket);
   resultRoutes(publicApi, withTenant, storage.store, storage.bucket);
