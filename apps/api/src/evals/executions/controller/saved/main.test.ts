@@ -464,7 +464,7 @@ test('an automatic review out of attempts closes its trial as failed and finishe
   );
 });
 
-test('an automatic review out of attempts discards its held reviewer, then closes', async () => {
+test('an automatic review out of attempts closes its grade, then discards its held reviewer', async () => {
   const reviewer = { placement_requested: true, launch_requested: true, release_proof: null };
   host.readControllerSavedWork
     .mockResolvedValueOnce(savedWork({ trials: [{ ...queuedTrial, reviewer }] }))
@@ -482,6 +482,9 @@ test('an automatic review out of attempts discards its held reviewer, then close
     pool,
     { scope, trial: queuedTrialId },
     'failed',
+  );
+  expect(host.closeControllerSavedGrade.mock.invocationCallOrder[0]).toBeLessThan(
+    host.discardExhaustedReviewer.mock.invocationCallOrder[0] ?? 0,
   );
   expect(host.finishControllerSavedAction).toHaveBeenCalledTimes(1);
 });

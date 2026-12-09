@@ -1173,6 +1173,10 @@
     "judge": 4,
     "judge-type": 4
   },
+  "tests/kubernetes/controller-ownership-exhausted-review.integration.test.ts": {
+    "judge": 3,
+    "judge-type": 4
+  },
   "tests/kubernetes/controller-ownership-report-heads.integration.test.ts": {
     "coding-agent": 1
   },

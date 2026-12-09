@@ -85,8 +85,9 @@ const settleWithoutRuntime = async (
 
 /**
  * Close an automatic review whose attempts ran out as failed, so its execution
- * can report. Its held reviewer is stopped and discarded first: the review is
- * abandoned, so there is no output to keep. Returns false if one is still held.
+ * can report. Each held reviewer's grade is closed first, then the reviewer is stopped and
+ * discarded: the review is abandoned, so there is no output to keep. Returns false if one is
+ * still held.
  */
 export const closeExhaustedAutomaticReview = async (
   config: ExecutionControllerConfig,
@@ -102,6 +103,12 @@ export const closeExhaustedAutomaticReview = async (
   if (held.length) {
     const { runtime } = await pinnedControllerRuntime(config, action.artifact_sha256);
     for (const { trial, reviewer } of held) {
+      // A launched reviewer's output may be discarded only once its grade is closed.
+      await closeControllerSavedGrade(
+        pool,
+        { scope: action.scope, trial },
+        work.cancelled ? 'cancelled' : 'failed',
+      );
       await discardExhaustedReviewer(
         { config: runtime, owner: savedReviewerOwner(pool), scope: action.scope },
         { trial, reviewer },
