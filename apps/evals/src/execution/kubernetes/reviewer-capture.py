@@ -39,6 +39,8 @@ def capture(
     environment.context_id = uuid.uuid5(
         uuid.UUID(request["context_id"]), "readonly-reviewer-capture"
     )
+    # The reader mounts only the disk, never the Claude plan Secret the reviewer had.
+    environment.plan_auth = None
     definition = environment.pod_definition(ownership, local_install=local_install)
     definition["metadata"]["name"] = environment.name
     definition["metadata"]["labels"]["malm-runtime"] = "reviewer-capture"
@@ -80,94 +82,99 @@ def capture(
         raise RuntimeError("Readonly reviewer capture identity changed.")
     environment.uid = observed.metadata.uid
     environment.node_identity = (original["node_name"], original["node_uid"])
-    deadline = time.monotonic() + 90
-    while True:
-        observed = environment._owned(api)
-        if observed.spec.node_name and observed.spec.node_name != original["node_name"]:
-            raise RuntimeError("Reviewer capture moved away from the original disk.")
-        if any(
-            item.name == "main" and item.ready
-            for item in observed.status.container_statuses or []
-        ):
-            break
-        if (
-            observed.status.phase in ("Failed", "Succeeded")
-            or time.monotonic() > deadline
-        ):
-            raise RuntimeError(
-                "Reviewer capture did not become available; retain its disk."
-            )
-        time.sleep(0.2)
-    denied = environment._execute(
-        "python -c "
-        + shlex.quote(
-            "import errno,pathlib; p=pathlib.Path('/disk/.capture-write-probe');\ntry: p.write_text('invalid');raise RuntimeError('Reviewer disk is writable')\nexcept OSError as e: assert e.errno==errno.EROFS"
-        )
-    )
-    if denied.return_code:
-        raise RuntimeError("Reviewer capture did not enforce a read-only mount.")
-    root = Path(request["directory"]) / "reviewer-capture"
-    root.mkdir(mode=0o700, exist_ok=True)
-    listing = environment._execute(
-        "python -c "
-        + shlex.quote("""import json,os,pathlib,stat
-r=pathlib.Path('/disk/review');files=[]
-if r.exists():
- for p in sorted(r.iterdir()):
-  if p.name=='result.json' or (p.name.startswith('submission-') and p.suffix=='.json'):
-   s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=1024**2;files.append(p.relative_to(r).as_posix())
- logs=r/'logs'
- if logs.exists():
-  assert stat.S_ISDIR(logs.lstat().st_mode)
-  for p in sorted(logs.iterdir()):
-   s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=16*1024**2;files.append(p.relative_to(r).as_posix())
-assert len(files)<=194
-print(json.dumps(files))
-"""),
-        limit=65536,
-    )
-    if listing.return_code:
-        raise RuntimeError("Retained reviewer evidence inventory is unsafe.")
-    names = json.loads(listing.stdout)
-    inventory = []
-    total = 0
-    for name in names:
-        if name.startswith("/") or ".." in Path(name).parts or "\\" in name:
-            raise ValueError("Unsafe reviewer evidence path.")
-        result = environment._execute(
+    capture_identity = {**original, "name": environment.name, "uid": environment.uid}
+    try:
+        deadline = time.monotonic() + 90
+        while True:
+            observed = environment._owned(api)
+            if observed.spec.node_name and observed.spec.node_name != original["node_name"]:
+                raise RuntimeError("Reviewer capture moved away from the original disk.")
+            if any(
+                item.name == "main" and item.ready
+                for item in observed.status.container_statuses or []
+            ):
+                break
+            if (
+                observed.status.phase in ("Failed", "Succeeded")
+                or time.monotonic() > deadline
+            ):
+                raise RuntimeError(
+                    "Reviewer capture did not become available; retain its disk."
+                )
+            time.sleep(0.2)
+        denied = environment._execute(
             "python -c "
             + shlex.quote(
-                "import os,stat,sys;fd=os.open(sys.argv[1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK);f=os.fdopen(fd,'rb');s=os.fstat(f.fileno());assert stat.S_ISREG(s.st_mode) and s.st_size<=16*1024**2;b=f.read(s.st_size+1);assert len(b)==s.st_size;sys.stdout.buffer.write(b)"
+                "import errno,pathlib; p=pathlib.Path('/disk/.capture-write-probe');\ntry: p.write_text('invalid');raise RuntimeError('Reviewer disk is writable')\nexcept OSError as e: assert e.errno==errno.EROFS"
             )
-            + " "
-            + shlex.quote("/disk/review/" + name),
-            binary=True,
-            limit=16 * 1024**2,
         )
-        if result.return_code:
-            raise RuntimeError("Retained reviewer evidence read failed.")
-        body = base64.b64decode(result.stdout)
-        total += len(body)
-        if total > 32 * 1024**2:
-            raise ValueError("Retained reviewer evidence exceeds its allowance.")
-        path = root / name
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if path.exists():
-            if path.is_symlink() or path.read_bytes() != body:
-                raise RuntimeError("Interrupted reviewer capture bytes changed.")
-        else:
-            with path.open("xb") as output:
-                output.write(body)
-                output.flush()
-                os.fsync(output.fileno())
-        inventory.append(
-            {
-                "path": name,
-                "bytes": len(body),
-                "sha256": hashlib.sha256(body).hexdigest(),
-            }
+        if denied.return_code:
+            raise RuntimeError("Reviewer capture did not enforce a read-only mount.")
+        root = Path(request["directory"]) / "reviewer-capture"
+        root.mkdir(mode=0o700, exist_ok=True)
+        listing = environment._execute(
+            "python -c "
+            + shlex.quote("""import json,os,pathlib,stat
+    r=pathlib.Path('/disk/review');files=[]
+    if r.exists():
+     for p in sorted(r.iterdir()):
+      if p.name=='result.json' or (p.name.startswith('submission-') and p.suffix=='.json'):
+       s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=1024**2;files.append(p.relative_to(r).as_posix())
+     logs=r/'logs'
+     if logs.exists():
+      assert stat.S_ISDIR(logs.lstat().st_mode)
+      for p in sorted(logs.iterdir()):
+       s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=16*1024**2;files.append(p.relative_to(r).as_posix())
+    assert len(files)<=194
+    print(json.dumps(files))
+    """),
+            limit=65536,
         )
-    capture_identity = {**original, "name": environment.name, "uid": environment.uid}
+        if listing.return_code:
+            raise RuntimeError("Retained reviewer evidence inventory is unsafe.")
+        names = json.loads(listing.stdout)
+        inventory = []
+        total = 0
+        for name in names:
+            if name.startswith("/") or ".." in Path(name).parts or "\\" in name:
+                raise ValueError("Unsafe reviewer evidence path.")
+            result = environment._execute(
+                "python -c "
+                + shlex.quote(
+                    "import os,stat,sys;fd=os.open(sys.argv[1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK);f=os.fdopen(fd,'rb');s=os.fstat(f.fileno());assert stat.S_ISREG(s.st_mode) and s.st_size<=16*1024**2;b=f.read(s.st_size+1);assert len(b)==s.st_size;sys.stdout.buffer.write(b)"
+                )
+                + " "
+                + shlex.quote("/disk/review/" + name),
+                binary=True,
+                limit=16 * 1024**2,
+            )
+            if result.return_code:
+                raise RuntimeError("Retained reviewer evidence read failed.")
+            body = base64.b64decode(result.stdout)
+            total += len(body)
+            if total > 32 * 1024**2:
+                raise ValueError("Retained reviewer evidence exceeds its allowance.")
+            path = root / name
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if path.exists():
+                if path.is_symlink() or path.read_bytes() != body:
+                    raise RuntimeError("Interrupted reviewer capture bytes changed.")
+            else:
+                with path.open("xb") as output:
+                    output.write(body)
+                    output.flush()
+                    os.fsync(output.fileno())
+            inventory.append(
+                {
+                    "path": name,
+                    "bytes": len(body),
+                    "sha256": hashlib.sha256(body).hexdigest(),
+                }
+            )
+    except Exception:
+        # A left-behind reader pins the disk, so its exhausted review could never discard it.
+        stop_runtime(api, capture_identity)
+        raise
     stop_runtime(api, capture_identity)
     if not node_runtime_absent(api, original):
         raise RuntimeError("Original reviewer runtime returned during capture.")
