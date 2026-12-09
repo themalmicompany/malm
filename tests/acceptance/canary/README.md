@@ -38,7 +38,7 @@ unexpected result. Skipped rows don't fail it. It leaves the server running.
 | 3     | Every eval below, one trial each. Must-fail evals must grade fail (`results --check` exit 2, not 3).                   |
 | 4     | On `claude-cli-npm`: grade, review, render, rerun, report download, cancel while queued, cancel while running.        |
 | 5     | In-place upgrade (`up` again): the API answers, evaluations and gateway routes are kept.                               |
-| 6     | `down`, then `up --claude-plan` with no keys, `plan connect claude`, and a `--claude-plan` run of `claude-cli-npm`.    |
+| 6     | `down`, then `up`, `ai-providers add claude-plan`, and a plan run of `claude-cli-npm`.                           |
 | 7     | `down`, then `up` and one more eval.                                                                                   |
 
 ## Evals

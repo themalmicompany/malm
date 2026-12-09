@@ -32,15 +32,15 @@ It installs `@malmhq/malm` 0.1.0 from npm, so it runs only once that version is 
 
 ## Run it
 
-With a local server (`malm server up`) and the provider keys set by name:
+With a local server (`malm server up`) and a key added for each provider:
 
 ```bash
-export ANTHROPIC_API_KEY=...   # Claude Code
-export OPENAI_API_KEY=...      # Codex
-export DEEPSEEK_API_KEY=...    # OpenCode
+malm ai-providers add anthropic   # Claude Code
+malm ai-providers add openai      # Codex
+malm ai-providers add deepseek    # OpenCode
 malm eval setup --config tests/acceptance/malm-on-malm/eval.json
 malm eval execute
 ```
 
-To run Claude Code on a Claude plan instead of a key, start the server with
-`malm server up --claude-plan`, connect the plan, and pass `--claude-plan` to `malm eval execute`.
+To run Claude Code on a Claude plan instead of a key, run
+`malm ai-providers add claude-plan` and leave the Anthropic key unset.

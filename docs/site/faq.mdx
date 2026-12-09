@@ -24,8 +24,8 @@ sidebarTitle: 'FAQ'
 
 <AccordionGroup>
   <Accordion title="What do I need to run Malm?">
-    macOS or glibc Linux, Node.js 22.14+, Git, Docker with 6 GiB of memory, and a model key
-    (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY`). See the
+    macOS or glibc Linux, Node.js 22.14+, Git, Docker with 6 GiB of memory, and an Anthropic, OpenAI
+    or DeepSeek key or a Claude plan, added with `malm ai-providers add`. See the
     [Quickstart](/getting-started).
   </Accordion>
   <Accordion title="Which agents can I test with?">
@@ -33,12 +33,10 @@ sidebarTitle: 'FAQ'
     OpenCode a DeepSeek key. List several agents in one eval to compare them.
   </Accordion>
   <Accordion title="Can I use my Claude subscription instead of an API key?">
-    A Claude plan works on a local server. Start it with `malm server up --claude-plan`, run `malm
-    plan connect claude --container-token` (it runs `claude setup-token` and asks you to paste the
-    token), then run `malm eval execute --evaluation EVAL_ID --claude-plan`. The plan applies to
-    every Claude Code agent in the eval; Codex and OpenCode agents in the same eval keep using their
-    API keys. AI-reviewed expectations and analysis run on any review model the server serves (an
-    Anthropic, OpenAI or DeepSeek key), never on the plan. See [Run an eval](/guides/run-an-eval).
+    Yes, on a local server. Run `malm ai-providers add claude-plan` and paste the token from `claude
+    setup-token`. A Claude Code agent uses the plan when the server has no Anthropic key. Codex and
+    OpenCode agents keep using their API keys. AI reviews and the analysis of a Claude Code agent's
+    run use the plan too and count against its limits. See [Run an eval](/guides/run-an-eval).
   </Accordion>
   <Accordion title="What is the admin password?">
     `malm server up` creates the admin `admin@malm.local` with a generated password and prints the
