@@ -204,7 +204,7 @@ type Account = Awaited<ReturnType<typeof loadAccount>>;
 
 /**
  * The recorded execution's status, `unknown` when the API definitely reports it missing, or
- * undefined when this machine cannot judge it (another organization, network, 5xx, auth).
+ * undefined when this machine cannot tell (another organization, network, 5xx, auth).
  */
 const recordedExecutionStatus = async (
   record: PlanSecretRecord,
