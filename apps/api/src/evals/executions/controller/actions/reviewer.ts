@@ -189,13 +189,16 @@ const wrongReleasePod = (reviewer: Reviewer, input: ReleaseProof) =>
     ? unprovenAbsence(reviewer, input)
     : !reviewer.identity || !sameJson(input.identity, reviewer.identity);
 
-/** A launched reviewer is released only after its stop and its acknowledged verified output. */
+/**
+ * A launched reviewer is released only after its stop, and either its acknowledged verified
+ * output or, without an acknowledgement, a grade already closed so its output is abandoned.
+ */
 const unacknowledgedLaunch = (reviewer: Reviewer, row: ReviewerHold['row'], input: ReleaseProof) =>
   reviewer.launch_requested &&
   (!reviewer.stop_proof ||
-    row.state !== 'verified' ||
-    !('acknowledgement_sha256' in input) ||
-    input.acknowledgement_sha256 !== row.checkpoint?.sha256);
+    ('acknowledgement_sha256' in input
+      ? row.state !== 'verified' || input.acknowledgement_sha256 !== row.checkpoint?.sha256
+      : row.state !== 'failed' && row.state !== 'cancelled'));
 
 export const releaseControllerReviewer = (pool: Database, target: Target, input: ReleaseProof) =>
   withReviewer(pool, target, async ({ client, row }) => {

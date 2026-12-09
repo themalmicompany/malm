@@ -102,6 +102,12 @@ export const closeExhaustedAutomaticReview = async (
   if (held.length) {
     const { runtime } = await pinnedControllerRuntime(config, action.artifact_sha256);
     for (const { trial, reviewer } of held) {
+      // A launched reviewer's output may be discarded only once its grade is closed.
+      await closeControllerSavedGrade(
+        pool,
+        { scope: action.scope, trial },
+        work.cancelled ? 'cancelled' : 'failed',
+      );
       await discardExhaustedReviewer(
         { config: runtime, owner: savedReviewerOwner(pool), scope: action.scope },
         { trial, reviewer },

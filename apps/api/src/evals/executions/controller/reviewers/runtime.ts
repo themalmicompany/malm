@@ -267,5 +267,8 @@ export const discardExhaustedReviewer = async (
     await recoverUnstartedReviewer(call, target, installed);
     return;
   }
+  if (!reviewer.stop_proof) {
+    await stopSavedReviewer(call, target);
+  }
   await discardReviewerPod(call, target, reviewer.identity);
 };
