@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "malm",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Skills for setting up the Malm CLI and authoring, running and inspecting Malm evaluations.",
   "author": {
     "name": "Malm",
