@@ -26,7 +26,7 @@ vi.mock(import('../../supervision/capture/files.ts'), async (importOriginal) => 
 }));
 
 const id = '10000000-0000-4000-8000-000000000001';
-const trial = 'scenario-0-coding-agent-0-repeat-0';
+const trial = 'scenario-0-agent-0-repeat-0';
 const record = 'trials/' + trial + '/attempts/1/trial.json';
 const files = [
   { path: 'execution.json', bytes: Buffer.from('{"execution":true}\n') },
