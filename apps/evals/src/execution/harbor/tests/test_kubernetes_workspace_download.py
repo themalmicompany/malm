@@ -102,6 +102,25 @@ class WorkspaceDownloadTest(unittest.TestCase):
                     ('report.md', 'agent output'),
                 ],
             )
+            self.assertEqual(
+                json.loads(Path(f'{target}.skipped.json').read_text()),
+                ['.claude/skills', 'escape-dir', 'escape.txt', 'latest.md'],
+            )
+
+    def test_a_copy_without_skipped_entries_has_no_skip_record(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, 'empty').mkdir()
+            workspace = Path(root, 'pod', 'workspace')
+            workspace.mkdir(parents=True)
+            Path(workspace, 'report.md').write_text('agent output')
+            Path(root, 'artifacts').mkdir()
+            Path(root, 'artifacts', 'workspace.skipped.json').write_text('["stale"]')
+
+            entry, target = collect(local_trial(), str(workspace), root)
+
+            self.assertEqual(entry['status'], 'ok')
+            self.assertEqual(tree(target), [('report.md', 'agent output')])
+            self.assertFalse(Path(f'{target}.skipped.json').exists())
 
     def test_a_failed_download_is_not_reported_ok(self):
         with tempfile.TemporaryDirectory() as root:

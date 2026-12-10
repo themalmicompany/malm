@@ -17,3 +17,9 @@ export const harborArtifactManifestSchema = z
   .describe(
     'Harbor collection outcomes. Failed/skipped exports do not prove the source file was absent.',
   );
+
+export const harborSkippedEntriesSchema = z
+  .array(z.string())
+  .describe(
+    'Paths, relative to a directory copy, of symlinks and special files its download skipped.',
+  );
