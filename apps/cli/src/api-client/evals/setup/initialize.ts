@@ -18,15 +18,16 @@ import { evalLockSchema, setupOperationSchema } from './setup.schema.ts';
 const starterAgent = evaluationStarter.agents[0];
 
 type StarterOptions = {
-  interface?: string | undefined;
+  interface?: 'cli' | 'mcp-http' | undefined;
   source?: string | undefined;
+  command?: string | undefined;
   url?: string | undefined;
 };
 
 const invalidStarter = (message: string, hint: string) =>
   new CliError({ code: 'SETUP_OPTIONS_INVALID', message, hint });
 
-const cliStarterFor = (source: string | undefined, url: string | undefined) => {
+const cliStarterFor = ({ source, command, url }: StarterOptions) => {
   const match = /^npm:(.+)@([^@]+)$/u.exec(source ?? '');
   if (!match || url) {
     throw invalidStarter(
@@ -34,19 +35,18 @@ const cliStarterFor = (source: string | undefined, url: string | undefined) => {
       'Repeat with, for example, --interface cli --source npm:semver@7.8.6.',
     );
   }
-  return cliStarter({ package: match[1] ?? '', version: match[2] ?? '' });
+  return cliStarter({ package: match[1] ?? '', version: match[2] ?? '' }, command);
 };
 
 /** The starter for the chosen interface; no options keeps the MCP placeholder. */
-const chooseStarter = ({ interface: kind = 'mcp-http', source, url }: StarterOptions) => {
+const chooseStarter = (options: StarterOptions) => {
+  const { interface: kind = 'mcp-http', source, command, url } = options;
   if (kind === 'cli') {
-    return cliStarterFor(source, url);
+    return cliStarterFor(options);
   }
-  if (kind !== 'mcp-http' || source) {
+  if (source || command) {
     throw invalidStarter(
-      kind === 'mcp-http'
-        ? '--interface mcp-http takes --url and no --source.'
-        : `--interface ${kind} is not one of cli or mcp-http.`,
+      '--source and --command need --interface cli; --interface mcp-http takes only --url.',
       'Use --interface cli --source npm:<package>@<version>, or --interface mcp-http --url https://<server>/mcp.',
     );
   }
@@ -153,11 +153,18 @@ const installSkills = async (
 
 const reviewNotes = (starter: ReturnType<typeof chooseStarter>) => {
   const isCli = starter.interface.kind === 'cli';
+  let placeholders = '';
+  if (starter.interface.kind === 'mcp-http') {
+    placeholders =
+      starter.interface.url === evaluationStarter.interface.url
+        ? ' The MCP URL and tool name are placeholders to replace.'
+        : ' The MCP tool name is a placeholder to replace.';
+  }
   return [
     isCli
       ? 'Replace the placeholder company and product, then write the task and requirements for your CLI.'
       : 'Replace the placeholder company, MCP server and tool names with your own supported target, then review the task and requirements.',
-    `The starter runs Claude Code with ${starterAgent.model}; the server needs ${starterAgent.auth.key_env} set.${isCli ? '' : ' The MCP URL and tool name are placeholders to replace.'}`,
+    `The starter runs Claude Code with ${starterAgent.model}; the server needs ${starterAgent.auth.key_env} set.${placeholders}`,
     'Initialization makes no model calls. Executing the evaluation may incur provider charges.',
   ];
 };
@@ -167,6 +174,14 @@ export const initializeEvaluation = async (
   selected = 'eval.json',
   options: z.input<typeof accountOptionsSchema> & StarterOptions = {},
 ) => {
+  const starter = chooseStarter(options);
+  const checked = evaluationSetupConfigSchema.safeParse(starter);
+  if (!checked.success) {
+    throw invalidStarter(
+      `The starter is not a valid evaluation: ${checked.error.issues.map((issue) => issue.message).join('; ')}`,
+      'Correct --source, --command or --url and repeat setup --init.',
+    );
+  }
   const account = options;
   const access = await accountGuidance(account);
   const setup = {
@@ -189,14 +204,6 @@ export const initializeEvaluation = async (
       hint: 'Preserve the lock entry and recover the original configuration, or choose a different --config path for a new draft.',
       details: { config_path: path },
     });
-  }
-  const starter = chooseStarter(options);
-  const checked = evaluationSetupConfigSchema.safeParse(starter);
-  if (!checked.success) {
-    throw invalidStarter(
-      `The starter is not a valid evaluation: ${checked.error.issues.map((issue) => issue.message).join('; ')}`,
-      'Correct --source or --url and repeat setup --init.',
-    );
   }
   await writeDraft(path, starter);
   const lifecycle = await installSkills(packageRoot, path, setup);

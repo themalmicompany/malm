@@ -51,8 +51,27 @@ test('--interface cli --source writes a valid CLI starter and names the next ste
     requirements: ['cli', 'call-limit'],
   });
   expect(out.next).toMatch(
-    /malm-eval-setup Skill.*https:\/\/docs\.malmhq\.com\/reference\/eval-json\.md.*restart the agent/su,
+    /restart your agent.*malm-eval-setup Skill.*https:\/\/docs\.malmhq\.com\/reference\/eval-json\.md/su,
   );
+});
+
+test('--command names an executable that differs from the package name', async () => {
+  await init(
+    '--interface',
+    'cli',
+    '--source',
+    'npm:@anthropic-ai/claude-code@2.1.0',
+    '--command',
+    'claude',
+  );
+  const config = evaluationSetupConfigSchema.parse(
+    JSON.parse(await readFile(join(directory, 'eval.json'), 'utf8')),
+  );
+  expect(config.interface).toStrictEqual({
+    kind: 'cli',
+    command: 'claude',
+    readiness_args: ['--version'],
+  });
 });
 
 test('--interface mcp-http --url keeps the MCP starter with that URL', async () => {
@@ -72,6 +91,9 @@ test('a bad option combination fails with SETUP_OPTIONS_INVALID and writes nothi
     ['--interface', 'cli'],
     ['--interface', 'mcp-http', '--source', 'npm:semver@7.8.6'],
     ['--interface', 'grpc'],
+    ['--interface', 'cli', '--source', 'npm:semver@^7'],
+    ['--interface', 'mcp-http', '--command', 'semver'],
+    ['--command', 'semver', '--config', 'other.json'],
   ]) {
     const { code, out } = await init(...args);
     expect({ code, error: out.error?.code }).toStrictEqual({

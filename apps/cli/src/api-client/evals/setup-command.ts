@@ -30,7 +30,7 @@ const printInitializedDraft = (
       ...(draft.next_action
         ? [`Verify access: ${draft.next_action.argv.map(shellArgument).join(' ')}.`]
         : []),
-      `Next: ask your agent to use the malm-eval-setup Skill to finish eval.json (reference: ${evalJsonReference}), then restart the agent so the new Skills load.`,
+      `Next: restart your agent so it loads the new Skills, then ask it to use the malm-eval-setup Skill to finish eval.json (reference: ${evalJsonReference}).`,
       `After access is verified and the draft is reviewed: ${draft.setup_action.argv.map(shellArgument).join(' ')}.`,
     ].join('\n'),
   });
@@ -84,6 +84,10 @@ export const registerEvaluationSetup = (
       'With --init: starter interface, cli or mcp-http (default mcp-http)',
     )
     .option('--source <source>', 'With --init --interface cli: npm:<package>@<exact-version>')
+    .option(
+      '--command <name>',
+      'With --init --interface cli: the executable the package installs (default: package name)',
+    )
     .option('--url <url>', 'With --init --interface mcp-http: the remote MCP server URL')
     .option(
       '--config <file>',
@@ -110,8 +114,7 @@ export const registerEvaluationSetup = (
       if (!parsed.success) {
         throw new CliError({
           code: 'SETUP_OPTIONS_INVALID',
-          message:
-            'Use --init with only --config, --interface, --source and --url, or normal setup with either --input or --input-manifest and the appropriate recovery flags.',
+          message: parsed.error.issues.map((issue) => issue.message).join(' '),
           hint: 'Run malm eval setup --help and choose initialization or synchronization.',
         });
       }
@@ -121,6 +124,7 @@ export const registerEvaluationSetup = (
           ...context.account(),
           interface: options.interface,
           source: options.source,
+          command: options.command,
           url: options.url,
         });
         printInitializedDraft(draft, context.mode());

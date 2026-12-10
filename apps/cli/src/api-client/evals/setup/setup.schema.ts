@@ -10,20 +10,27 @@ import {
   inputPathSchema,
 } from '@malm/eval-contracts';
 
-type SetupOptionValues = {
-  init: boolean;
-  refreshConnections: boolean;
-  input: string[];
-  inputManifest?: string | undefined;
-  evaluation?: string | undefined;
-  resume: boolean;
-  interface?: string | undefined;
-  source?: string | undefined;
-  url?: string | undefined;
-};
+const setupOptionFields = z
+  .object({
+    init: z.boolean().default(false),
+    refreshConnections: z.boolean().default(false),
+    config: z.string().min(1).optional(),
+    input: z.array(z.string()).default([]),
+    inputManifest: z.string().min(1).optional(),
+    evaluation: resourceIdSchema.optional(),
+    resume: z.boolean().default(false),
+    interface: z
+      .enum(['cli', 'mcp-http'], { error: 'Use --interface cli or mcp-http.' })
+      .optional(),
+    source: z.string().optional(),
+    command: z.string().optional(),
+    url: z.string().optional(),
+  })
+  .strict();
+type SetupOptionValues = z.infer<typeof setupOptionFields>;
 
 const starterFlagsWithoutInit = (value: SetupOptionValues) =>
-  !value.init && Boolean(value.interface || value.source || value.url);
+  !value.init && Boolean(value.interface || value.source || value.command || value.url);
 const initWithSynchronization = (value: SetupOptionValues) =>
   value.init &&
   Boolean(
@@ -34,7 +41,10 @@ const initWithSynchronization = (value: SetupOptionValues) =>
     value.refreshConnections,
   );
 const setupConflictRules: Array<[(value: SetupOptionValues) => boolean, string]> = [
-  [starterFlagsWithoutInit, '--interface, --source and --url shape the starter and need --init.'],
+  [
+    starterFlagsWithoutInit,
+    '--interface, --source, --command and --url shape the starter and need --init.',
+  ],
   [
     initWithSynchronization,
     '--init creates a local draft; do not combine it with synchronization or recovery options.',
@@ -51,25 +61,11 @@ const setupConflictRules: Array<[(value: SetupOptionValues) => boolean, string]>
 const setupConflicts = (value: SetupOptionValues) =>
   setupConflictRules.filter(([conflicts]) => conflicts(value)).map(([, message]) => message);
 
-export const setupOptionsSchema = z
-  .object({
-    init: z.boolean().default(false),
-    refreshConnections: z.boolean().default(false),
-    config: z.string().min(1).optional(),
-    input: z.array(z.string()).default([]),
-    inputManifest: z.string().min(1).optional(),
-    evaluation: resourceIdSchema.optional(),
-    resume: z.boolean().default(false),
-    interface: z.string().optional(),
-    source: z.string().optional(),
-    url: z.string().optional(),
-  })
-  .strict()
-  .superRefine((value, context) => {
-    for (const message of setupConflicts(value)) {
-      context.addIssue({ code: 'custom', message });
-    }
-  });
+export const setupOptionsSchema = setupOptionFields.superRefine((value, context) => {
+  for (const message of setupConflicts(value)) {
+    context.addIssue({ code: 'custom', message });
+  }
+});
 export const setupBindingSchema = z
   .object({
     origin: z.string(),
