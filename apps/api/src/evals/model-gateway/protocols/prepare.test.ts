@@ -3,6 +3,8 @@ import { claudeCode210308Body } from '../fixtures/claude-code-2.1.308-body.ts';
 import { codex0164FirstBody, codex0164ToolSearchBody } from '../fixtures/codex-0.164.0-body.ts';
 import { prepareModelBody } from './prepare.ts';
 
+type Scope = Parameters<typeof prepareModelBody>[1];
+
 const scope = {
   worker_id: '11111111-1111-4111-8111-111111111111',
   token_version: 1,
@@ -15,38 +17,25 @@ const scope = {
   model: 'claude-sonnet-5-5',
   operation: 'messages' as const,
 };
+const prepare = (body: unknown, operationScope: Scope = scope) =>
+  prepareModelBody(Buffer.from(JSON.stringify(body)), operationScope);
 
-const claudeCodeBody = {
-  model: 'claude-sonnet-5-5',
-  max_tokens: 128000,
-  messages: [
-    { role: 'user', content: 'Read the failing test.' },
-    { role: 'system', content: 'Answer briefly.', output_config: { effort: 'high' } },
-  ],
-  stream: true,
-};
+describe('Claude Code /v1/messages bodies', () => {
+  test('forwards the captured 2.1.308 turn unchanged apart from the standard tier', () => {
+    const prepared = prepare({ ...claudeCode210308Body, service_tier: 'priority' });
+    expect(JSON.parse(prepared.body)).toStrictEqual({
+      ...claudeCode210308Body,
+      service_tier: 'standard_only',
+    });
+    expect(prepared.stream).toBe(true);
+  });
 
-test('sends the per-turn-control beta when a message carries output_config', () => {
-  const { betas } = prepareModelBody(Buffer.from(JSON.stringify(claudeCodeBody)), scope);
-  expect(betas).toStrictEqual(['per-turn-control-2026-07-01']);
-});
-
-test('does not send the per-turn-control beta without a per-message output_config', () => {
-  const body = {
-    ...claudeCodeBody,
-    messages: [{ role: 'user', content: 'Read the failing test.' }],
-  };
-  const { betas } = prepareModelBody(Buffer.from(JSON.stringify(body)), scope);
-  expect(betas).toStrictEqual([]);
-});
-
-test('sends every beta the Claude Code 2.1.308 follow-up turn needs', () => {
-  const { betas } = prepareModelBody(Buffer.from(JSON.stringify(claudeCode210308Body)), scope);
-  expect(betas).toStrictEqual([
-    'context-management-2025-06-27',
-    'thinking-display-updates-2026-08-18',
-    'per-turn-control-2026-07-01',
-  ]);
+  test.each([
+    ['another model than the grant', { ...claudeCode210308Body, model: 'claude-opus-5-5' }],
+    ['no output limit', { ...claudeCode210308Body, max_tokens: undefined }],
+  ])('rejects %s', (_name, body) => {
+    expect(() => prepare(body)).toThrow();
+  });
 });
 
 describe('Codex 0.164.0 /v1/responses bodies', () => {
@@ -56,46 +45,22 @@ describe('Codex 0.164.0 /v1/responses bodies', () => {
     model: 'gpt-5.5',
     operation: 'responses' as const,
   };
-  const prepare = (body: unknown) =>
-    prepareModelBody(Buffer.from(JSON.stringify(body)), responsesScope);
 
   test.each([
     ['first request with the client tool_search tool', codex0164FirstBody],
     ['request carrying tool_search_call and tool_search_output', codex0164ToolSearchBody],
   ])('passes the captured %s unchanged', (_name, body) => {
-    expect(JSON.parse(prepare(body).body)).toStrictEqual(body);
+    expect(JSON.parse(prepare(body, responsesScope).body)).toStrictEqual(body);
   });
 
-  const toolSearch = { type: 'tool_search', execution: 'client', parameters: {} };
-  const withTools = (...tools: unknown[]) => ({ ...codex0164FirstBody, tools });
+  // The operator key is shared, so the provider never stores a trial's response.
+  test('forces store off', () => {
+    expect(
+      JSON.parse(prepare({ ...codex0164FirstBody, store: true }, responsesScope).body),
+    ).toStrictEqual(codex0164FirstBody);
+  });
 
-  test.each([
-    ['server-executed tool_search', withTools({ ...toolSearch, execution: 'server' })],
-    ['tool_search with an extra key', withTools({ ...toolSearch, extra: 1 })],
-    ['hosted web_search', withTools({ type: 'web_search' })],
-    ['hosted code_interpreter', withTools({ type: 'code_interpreter', container: 'auto' })],
-    [
-      'tool_search_call without a client execution',
-      {
-        ...codex0164FirstBody,
-        input: [{ type: 'tool_search_call', call_id: 'c', arguments: {}, execution: 'server' }],
-      },
-    ],
-    [
-      'tool_search_output carrying a hosted tool',
-      {
-        ...codex0164FirstBody,
-        input: [
-          {
-            type: 'tool_search_output',
-            call_id: 'c',
-            execution: 'client',
-            tools: [{ type: 'web_search' }],
-          },
-        ],
-      },
-    ],
-  ])('rejects %s', (_name, body) => {
-    expect(() => prepare(body)).toThrow();
+  test('rejects another model than the grant', () => {
+    expect(() => prepare({ ...codex0164FirstBody, model: 'gpt-5.4' }, responsesScope)).toThrow();
   });
 });

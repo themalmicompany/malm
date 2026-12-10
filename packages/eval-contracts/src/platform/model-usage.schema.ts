@@ -44,6 +44,8 @@ export const tokenUsageSchema = z.object({
   cache_read: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   cache_write: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   cache_write_1h: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  // Provider-hosted tool calls (web search, fetch); they have no token price, so the call stays unpriced.
+  hosted_tool_requests: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 export const usageQuerySchema = z
   .object({

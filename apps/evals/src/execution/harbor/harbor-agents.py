@@ -219,7 +219,6 @@ class PreparedCodex(DirectModelCredential, Codex):
             # Pinned Codex ignores OPENAI_BASE_URL; use its native HTTP provider config.
             config.pop('openai_base_url', None)
             config['model_provider'] = 'malm'
-            config['web_search'] = 'disabled'
             config.setdefault('model_providers', {})['malm'] = {
                 'name': 'Malm model gateway', 'base_url': openai_base_url,
                 'env_key': 'OPENAI_API_KEY', 'wire_api': 'responses',

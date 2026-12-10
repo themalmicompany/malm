@@ -210,7 +210,7 @@ const streamResponse = async (
 export const forwardProvider = async (
   config: z.infer<typeof modelProviderConfigSchema>,
   body: string,
-  request: { stream: boolean; betas: string[] },
+  request: { stream: boolean; version?: string; beta?: string },
   signal: AbortSignal,
   accounting?: Accounting,
 ) => {
@@ -228,8 +228,9 @@ export const forwardProvider = async (
           ...(config.operation === 'messages'
             ? {
                 'x-api-key': config.providerKey,
-                'anthropic-version': '2023-06-01',
-                ...(request.betas.length ? { 'anthropic-beta': request.betas.join(',') } : {}),
+                // The caller's own version and betas, so hosted and beta features behave as direct.
+                'anthropic-version': request.version ?? '2023-06-01',
+                ...(request.beta ? { 'anthropic-beta': request.beta } : {}),
               }
             : { authorization: `Bearer ${config.providerKey}` }),
         },

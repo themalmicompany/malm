@@ -83,10 +83,10 @@ class CodexPreparationTest(unittest.TestCase):
         agent = module.PreparedCodex(direct_credential={'source': 'OPENAI_API_KEY', 'target': 'OPENAI_API_KEY'}, logs_dir=Path('/tmp'), model_name='gpt-5.3-codex')
         self.assertEqual(agent._build_effective_config(), {})
 
-    def test_forwarded_codex_pins_native_http_provider_and_disables_server_tools(self):
+    def test_forwarded_codex_pins_native_http_provider(self):
         agent = module.PreparedCodex(direct_credential={'source': 'NONCE', 'target': 'OPENAI_API_KEY'}, logs_dir=Path('/tmp'), model_name='gpt-5.4')
         self.assertEqual(agent._build_effective_config('http://172.17.0.1:43123/v1'), {
-            'model_provider': 'malm', 'web_search': 'disabled',
+            'model_provider': 'malm',
             'model_providers': {'malm': {
                 'name': 'Malm model gateway', 'base_url': 'http://172.17.0.1:43123/v1',
                 'env_key': 'OPENAI_API_KEY', 'wire_api': 'responses',

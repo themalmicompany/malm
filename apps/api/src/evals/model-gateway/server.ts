@@ -205,19 +205,26 @@ export const buildModelGatewayServer = async (options: {
         });
         try {
           const beta = header(request.headers['anthropic-beta']);
+          const anthropic = {
+            version: header(request.headers['anthropic-version']) ?? '2023-06-01',
+            ...(beta ? { beta } : {}),
+          };
           const response =
             planGrant !== undefined && callerAuthorization !== undefined
               ? await options.gateway.forwardPlan(
                   planGrant,
                   callerAuthorization,
-                  {
-                    version: header(request.headers['anthropic-version']) ?? '2023-06-01',
-                    ...(beta ? { beta } : {}),
-                  },
+                  anthropic,
                   payload,
                   controller.signal,
                 )
-              : await options.gateway.forward(grant ?? '', payload, controller.signal, operation);
+              : await options.gateway.forward(
+                  grant ?? '',
+                  payload,
+                  controller.signal,
+                  operation,
+                  anthropic,
+                );
           let settled = false;
           const settle = () => {
             if (settled) {

@@ -137,9 +137,7 @@ const ordinary = (
 ) => {
   const response = upstream(status, text);
   request.mockResolvedValueOnce({ ...response, headers: { ...response.headers, ...headers } });
-  return refusal(
-    forwardProvider({ ...route, ...provider }, body, { stream: false, betas: [] }, signal),
-  );
+  return refusal(forwardProvider({ ...route, ...provider }, body, { stream: false }, signal));
 };
 
 test('a rejected operator key fails at once without echoing the upstream message', async () => {
@@ -238,7 +236,7 @@ test('a stalled error body times out into the retryable refusal', async () => {
       headers: { 'content-type': 'text/plain' },
       body: new Readable({ read: () => undefined }),
     });
-    const pending = refusal(forwardProvider(route, body, { stream: false, betas: [] }, signal));
+    const pending = refusal(forwardProvider(route, body, { stream: false }, signal));
     await vi.advanceTimersByTimeAsync(3500);
     expect((await pending).code).toStrictEqual('MODEL_UNAVAILABLE');
   } finally {

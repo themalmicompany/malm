@@ -37,6 +37,60 @@ test('Messages merges cumulative usage across arbitrarily split SSE chunks witho
   });
 });
 
+// Hosted search fees have no token rate: count them and leave the call unpriced.
+test.each([
+  [
+    'messages',
+    [
+      { type: 'message_start', message: { model: 'claude', usage: { input_tokens: 10 } } },
+      {
+        type: 'message_delta',
+        usage: {
+          output_tokens: 5,
+          server_tool_use: { web_search_requests: 2, web_fetch_requests: 1 },
+        },
+      },
+      { type: 'message_stop' },
+    ],
+  ],
+  [
+    'responses',
+    [
+      { type: 'response.output_item.done', item: { type: 'web_search_call', id: 'ws_1' } },
+      {
+        type: 'response.completed',
+        response: {
+          model: 'gpt',
+          status: 'completed',
+          service_tier: 'default',
+          output: [
+            { type: 'web_search_call', id: 'ws_1' },
+            { type: 'web_search_call', id: 'ws_2' },
+            { type: 'web_search_call', id: 'ws_3' },
+            { type: 'message', content: [] },
+          ],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      },
+    ],
+  ],
+] as const)('%s counts hosted tool requests and leaves the call unpriced', (operation, events) => {
+  const observer = observeUsage(operation, true);
+  observer.chunk(Buffer.from(events.map((data) => `data: ${JSON.stringify(data)}\n\n`).join('')));
+  expect(observer.finish(true)).toStrictEqual({
+    usage: {
+      input: 10,
+      output: 5,
+      cache_read: 0,
+      cache_write: 0,
+      cache_write_1h: 0,
+      hosted_tool_requests: 3,
+    },
+    model: operation === 'messages' ? 'claude' : 'gpt',
+    tier: 'hosted_tool_use',
+  });
+});
+
 test.each(['chat-completions', 'responses'] as const)(
   '%s separates cached input and keeps reasoning inside output totals',
   (operation) => {
@@ -120,7 +174,7 @@ test('streaming Chat Completions always requests usage without changing the sele
   });
 });
 
-test('Codex Luna tool declarations pass the gateway without enabling hosted tools', () => {
+test('Codex Luna tool declarations pass the gateway unchanged', () => {
   const request = {
     model: 'gpt-6-luna',
     input: [
@@ -179,9 +233,6 @@ test('Codex Luna tool declarations pass the gateway without enabling hosted tool
     store: false,
     max_output_tokens: 65_537,
   });
-  expect(() =>
-    prepare({ ...request, input: [{ ...request.input[0], tools: [{ type: 'web_search' }] }] }),
-  ).toThrow();
 });
 
 test.each([false, true])(
@@ -214,7 +265,7 @@ test.each([false, true])(
           allowedModels: ['flash'],
         },
         '{}',
-        { stream: true, betas: [] },
+        { stream: true },
         controller.signal,
         {
           chunk: observer.chunk,
