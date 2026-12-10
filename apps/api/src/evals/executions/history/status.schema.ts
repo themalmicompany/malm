@@ -83,6 +83,7 @@ export const executionStatusMetadataRowSchema = z.object({
   result_head: z.unknown(),
   checkpoint: z.unknown(),
   preparation_failure: controllerFailureCauseSchema.nullable(),
+  execution_failure: controllerFailureCauseSchema.nullable(),
   capacity_wait: executionCapacityWaitSchema.nullable(),
 });
 

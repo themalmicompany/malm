@@ -90,8 +90,6 @@ export const cliErrorCodes = {
   EVALUATIONS_UNAVAILABLE: 'Could not read a valid evaluation page.',
   EVALUATION_SCOPE_INVALID: 'The evaluation response does not match this account.',
   EVAL_CONFIG_MISSING: 'The evaluation configuration file does not exist.',
-  EXECUTIONS_ACTIVE:
-    'The upgrade changes the controller release while executions are still active; finish or cancel them first.',
   EXECUTION_OPTIONS_INVALID: 'The execution options are invalid.',
   EXECUTION_REJECTED: 'The API rejected the execution submission.',
   EXECUTION_SCOPE_INVALID:

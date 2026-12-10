@@ -32,6 +32,7 @@ const status = {
   },
   trial_failures: [],
   preparation_failure: null,
+  execution_failure: null,
   trials: {
     queued: 1,
     preparing: 0,

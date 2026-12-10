@@ -27,6 +27,8 @@ export type ControllerLoop = {
   parentJobs: Map<string, Promise<void>>;
   parentRecoveryAfter: string | undefined;
   recoveryAfter: Pick<ControllerScope, 'execution_id' | 'trial_id' | 'attempt'> | undefined;
+  /** Set once a pass finds no execution pinned to a release this image lacks. */
+  replacedReleasesSettled: boolean;
   waitingForHeadroom: boolean;
   // The execution whose status currently says it waits for machine capacity.
   capacityWaitOn: { org_id: string; execution_id: string } | undefined;

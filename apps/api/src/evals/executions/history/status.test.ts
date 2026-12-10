@@ -151,6 +151,7 @@ const status = (input: Partial<Input> = {}) =>
     reviews: [],
     unmaterialized: null,
     preparation_failure: null,
+    execution_failure: null,
     capacity_wait: null,
     report: { head: null, checkpoint: null },
     ...input,

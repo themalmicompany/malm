@@ -296,6 +296,7 @@ export const buildKubernetesStatus = (input: {
   reviews: Review[];
   unmaterialized: 'failed' | 'cancelled' | null;
   preparation_failure: Status['preparation_failure'];
+  execution_failure: Status['execution_failure'];
   capacity_wait: z.infer<typeof executionCapacityWaitSchema> | null;
   report: {
     head: unknown;
@@ -484,6 +485,7 @@ export const buildKubernetesStatus = (input: {
     total,
     wait: waitExplanation ?? capacityExplanation,
     preparation_failure: input.preparation_failure,
+    execution_failure: input.execution_failure,
     trial_failures: attempts.flatMap((attempt) => {
       const failure = trialFailure(attempt);
       return failure ? [failure] : [];
@@ -571,6 +573,7 @@ export const readKubernetesStatus = async (
     await client.execute(sql`SELECT
       s.result_head,s.checkpoint,
       CASE WHEN s.action->>'failure'='preparation_failed' THEN s.action->'failure_cause' END AS preparation_failure,
+      CASE WHEN s.action->>'failure'='release_replaced' THEN s.action->'failure_cause' END AS execution_failure,
       s.capacity_wait
       FROM malm.execution_states s
       JOIN malm.executions e ON e.org_id=s.org_id AND e.id=s.execution_id
@@ -585,6 +588,7 @@ export const readKubernetesStatus = async (
     reviews,
     unmaterialized,
     preparation_failure: metadata?.preparation_failure ?? null,
+    execution_failure: metadata?.execution_failure ?? null,
     capacity_wait: metadata?.capacity_wait ?? null,
     report: {
       head: metadata?.result_head ?? null,
