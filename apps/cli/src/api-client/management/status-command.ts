@@ -6,6 +6,8 @@ import { managementOptionsSchema } from './lifecycle.schema.ts';
 import { printResult, shellArgument, type OutputMode } from '../../presentation.ts';
 import { whoAmI } from '../account.ts';
 import { CliError } from '../../errors.ts';
+import { readServerState } from '../../server/state.ts';
+import { readyLocalServerOrigin } from '../origin.ts';
 
 /** Keep equal to `engines.node` in apps/cli/package.json. */
 const minimumNode = [22, 14] as const;
@@ -56,6 +58,36 @@ const withoutWhoamiStep = (
         account_setup: null,
       }
     : { ...local, api_access };
+
+const upStep = (cwd: string) => ({
+  next: 'No Malm server is set up. malm server up starts the local server and signs this CLI in, so no separate login step is needed. It needs Docker and host access: the person runs it, or the agent if it has that access.',
+  next_action: { argv: ['malm', 'server', 'up'], cwd },
+});
+
+const providerStep = (cwd: string) => ({
+  next: 'Signed in, but no AI provider is set up. Ask the person to run malm ai-providers add <provider>: they supply the key, and the agent must never handle the key. After that, run malm eval setup --init.',
+  next_action: { argv: ['malm', 'ai-providers', 'add', '<provider>'], cwd },
+});
+
+/**
+ * Before any evaluation step, the local server comes first: `malm server up` starts it and
+ * signs the CLI in, then the person adds an AI provider key. Only for the local server:
+ * an explicit origin names a server this CLI did not start.
+ */
+const serverStep = async (
+  api_access: Awaited<ReturnType<typeof signInStatus>>,
+  account: z.infer<typeof accountOptionsSchema>,
+) => {
+  if ((account.apiOrigin ?? process.env['MALM_API_ORIGIN']) !== undefined) {
+    return null;
+  }
+  const state = await readServerState();
+  if (api_access.status === 'failed') {
+    return state === undefined ? upStep(process.cwd()) : null;
+  }
+  const local = api_access.origin === (await readyLocalServerOrigin());
+  return local && state?.trial_apparmor === undefined ? providerStep(process.cwd()) : null;
+};
 
 type StatusResult = Omit<Awaited<ReturnType<typeof inspectSkills>>, 'api_access'> & {
   api_access: Awaited<ReturnType<typeof signInStatus>>;
@@ -158,8 +190,12 @@ export const registerStatusCommand = (
           allowLoopbackHttp: options().allowLoopbackHttp || undefined,
         },
       );
+      const api_access = await signInStatus(options());
+      const step = local.pending_synchronization ? null : await serverStep(api_access, options());
       const result = {
-        ...withoutWhoamiStep(local, await signInStatus(options())),
+        ...withoutWhoamiStep(local, api_access),
+        ...step,
+        ...(step && { setup_action: null, account_setup: null }),
         runtime: runtimeStatus(),
       };
       printResult(result, mode(), {
