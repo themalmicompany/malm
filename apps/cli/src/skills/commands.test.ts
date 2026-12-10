@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { jsonObjectSchema } from '@malm/contracts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createCli } from '../cli.ts';
+import { CommanderError } from 'commander';
+import { commandInputError, createCli } from '../cli.ts';
 import { printError } from '../presentation.ts';
+import { registerSkillsHint } from './skills-hint.ts';
 
 const packageRoot = join(import.meta.dirname, '../..');
 let home: string;
@@ -29,7 +31,7 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true });
 });
 
-// Runs the real program the way `malm <argv>` does, with stdout piped (not a terminal).
+// Runs the real program the way index.ts does for `malm <argv>`, with stdout piped (not a terminal).
 const malm = async (...argv: string[]) => {
   let stdout = '';
   vi.spyOn(process, 'argv', 'get').mockReturnValue(['node', 'malm', ...argv]);
@@ -37,13 +39,16 @@ const malm = async (...argv: string[]) => {
     stdout += String(chunk);
     return true;
   });
-  try {
-    await createCli(packageRoot).parseAsync(argv, { from: 'user' });
-  } catch (error) {
-    if (!(error instanceof Error) || !('exitCode' in error) || error.exitCode !== 0) {
-      printError(error instanceof Error ? error : new Error('non-error failure'), 'json');
+  const program = createCli(packageRoot);
+  registerSkillsHint(program);
+  await program.parseAsync(argv, { from: 'user' }).catch((error: Error) => {
+    if (!(error instanceof CommanderError) || error.exitCode !== 0) {
+      printError(
+        error instanceof CommanderError ? commandInputError(program, error) : error,
+        'json',
+      );
     }
-  }
+  });
   return stdout;
 };
 
@@ -93,4 +98,32 @@ test('skills install --global in a terminal prints the absolute install paths', 
   expect(output).toContain(join(home, '.agents/skills'));
   expect(output).toContain(join(home, '.claude/skills'));
   expect(output).not.toContain('~/');
+});
+
+test('skills install --global installs Claude Skills through a linked ~/.claude', async () => {
+  await mkdir(join(home, 'dotfiles/claude'), { recursive: true });
+  await symlink(join(home, 'dotfiles/claude'), join(home, '.claude'));
+  const result: unknown = JSON.parse(await malm('skills', 'install', '--global', '--json'));
+  expect(result).toMatchObject({
+    ok: true,
+    data: {
+      skills: {
+        destinations: [
+          { location: join(home, '.agents/skills') },
+          { location: join(home, '.claude/skills') },
+        ],
+      },
+    },
+  });
+  expect(await readdir(join(home, 'dotfiles/claude/skills'))).toContain('malm-eval-setup');
+});
+
+test('skills install without --global names the missing option and writes nothing', async () => {
+  const result: unknown = JSON.parse(await malm('skills', 'install', '--json'));
+  expect(result).toMatchObject({
+    ok: false,
+    error: { code: 'INVALID_ARGUMENTS', hint: 'Run malm skills install --help.' },
+  });
+  expect(await readdir(home)).toStrictEqual([]);
+  expect(await readdir(cwd)).toStrictEqual([]);
 });

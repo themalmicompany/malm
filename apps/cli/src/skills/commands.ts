@@ -13,21 +13,23 @@ export const registerSkillsCommands = (
     .command('skills')
     .description('Manage the Malm Skills for your agent')
     .command('install')
-    .description('Install the Malm Skills in this directory, or for your whole account')
-    .option('--global', 'Install for every project of this user account instead of this directory')
-    .action(async (options: { global?: boolean }) => {
+    .description(
+      'Install the Malm Skills for your whole user account (malm eval setup --init adds them to one project)',
+    )
+    .requiredOption('--global', 'Install for every project of this user account')
+    .action(async () => {
       const currentMode = mode();
       startWorkflow(currentMode, 'Install Malm Skills');
-      const base = options.global ? homedir() : process.cwd();
-      const result = await setupLifecycle(base, packageRoot, options.global ? 'global' : 'project');
-      printResult(result, currentMode, {
-        title: options.global ? 'Malm Skills installed for your account' : 'Malm Skills installed',
+      const result = await setupLifecycle(homedir(), packageRoot, 'global');
+      const destinations = result.skills.destinations.map((destination) => ({
+        ...destination,
+        location: resolve(homedir(), destination.location.replace(/^~\//, '')),
+      }));
+      printResult({ ...result, skills: { ...result.skills, destinations } }, currentMode, {
+        title: 'Malm Skills installed for your account',
         fields: [
           ['Skill version', result.skills.package_version],
-          ...result.skills.destinations.map(
-            (destination) =>
-              ['Location', resolve(base, destination.location.replace(/^~\//, ''))] as const,
-          ),
+          ...destinations.map((destination) => ['Location', destination.location] as const),
         ],
         next: 'Restart your agent so it loads the Skills.',
       });
