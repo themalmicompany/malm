@@ -243,6 +243,19 @@ const savedFailure = async (client: Transaction, scope: Scope, cancelled: boolea
   return failed.rows.length ? ('saved_failed' as const) : undefined;
 };
 
+/**
+ * End an exhausted automatic review whose child a failed export retained. The retained pod
+ * is operator-owned evidence and can never be proven stopped, so the review is released
+ * without a stop proof instead of retrying a stop that always refuses.
+ */
+export const releaseRetainedAutomaticReview = (pool: Database, target: SavedActionTarget) =>
+  withSavedControllerAction(pool, target, async ({ client, action, owner }) => {
+    if (!action.automatic_trial_id || owner.source !== 'review') {
+      throw staleSavedAction();
+    }
+    await persistSavedAction(client, target.scope, { owner, action: null });
+  });
+
 export const finishControllerSavedAction = (
   pool: Database,
   target: SavedActionTarget,

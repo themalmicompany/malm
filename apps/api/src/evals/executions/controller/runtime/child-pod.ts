@@ -54,7 +54,12 @@ export type {
   PreparationPod,
 } from './child-pod-names.ts';
 export { verifyChildNodePids } from './child-pod-placement.ts';
-export { childJournalExists, releaseChildPod, stopChildPod } from './child-retire.ts';
+export {
+  childJournalExists,
+  childRetained,
+  releaseChildPod,
+  stopChildPod,
+} from './child-retire.ts';
 export { releasePreparationBuilder, verifyPreparationBuilder } from './preparation-builder-pod.ts';
 export {
   preparationBuilderPodManifest,

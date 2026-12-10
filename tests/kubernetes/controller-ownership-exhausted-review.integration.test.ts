@@ -45,6 +45,7 @@ const host = vi.hoisted(() => ({
   kube: vi.fn<typeof kubernetesControl>(),
   attempt: vi.fn(),
   pinnedRuntime: vi.fn(),
+  retained: false,
 }));
 vi.mock(import('../../apps/api/src/evals/executions/controller/release.ts'), async (original) => ({
   ...(await original()),
@@ -56,19 +57,31 @@ vi.mock(import('../../apps/api/src/evals/executions/controller/control.ts'), asy
 }));
 vi.mock(
   import('../../apps/api/src/evals/executions/controller/runtime/child-pod.ts'),
-  async (original) => ({
-    ...(await original()),
-    childHostProof: (_config: unknown, unit: string) =>
-      Promise.resolve({
-        kind: 'pod',
-        protocol: 'controller_child_pod_v1',
-        unit,
-        pods: [],
-        node_runtime_absent: true,
-        workspace_absent: true,
-        observed_at: new Date().toISOString(),
-      }),
-  }),
+  async (original) => {
+    const real = await original();
+    return {
+      ...real,
+      // A retained child can never be proven stopped, as the real proof refuses it. Its journal
+      // is root-owned, so the fixture marks it here instead of on disk.
+      childRetained: () => Promise.resolve(host.retained),
+      childHostProof: (_config: unknown, unit: string) => {
+        if (host.retained) {
+          return Promise.reject(
+            new real.ChildPodError('CHILD_POD_RETAINED', 'Child pod was retained.'),
+          );
+        }
+        return Promise.resolve({
+          kind: 'pod',
+          protocol: 'controller_child_pod_v1',
+          unit,
+          pods: [],
+          node_runtime_absent: true,
+          workspace_absent: true,
+          observed_at: new Date().toISOString(),
+        });
+      },
+    };
+  },
 );
 vi.mock(
   import('../../apps/api/src/evals/executions/controller/saved/main.ts'),
@@ -189,17 +202,23 @@ describe.skipIf(!dbUrl)(
 
     // REVIEW_RECOVERY_REQUIRED is what a launched reviewer that left no output raises.
     test.each([
-      ['an export failure', new Error('Reviewer output export failed.'), null],
-      [
-        'a reviewer that left no output',
-        new ApiError(409, 'REVIEW_RECOVERY_REQUIRED', 'Reviewer output is uncertain.'),
-        'REVIEW_RECOVERY_REQUIRED',
-      ],
+      { name: 'an export failure', failure: new Error('Reviewer output export failed.') },
+      {
+        name: 'a reviewer that left no output',
+        failure: new ApiError(409, 'REVIEW_RECOVERY_REQUIRED', 'Reviewer output is uncertain.'),
+        code: 'REVIEW_RECOVERY_REQUIRED',
+      },
+      {
+        name: 'a retained child',
+        failure: new Error('Child output export failed; retain the original pod.'),
+        retained: true,
+      },
     ])(
-      'an automatic review out of attempts after %s ends failed once',
-      async (_name, failure, code) => {
+      'an automatic review out of attempts after $name ends failed once',
+      async ({ failure, code = null, retained = false }) => {
         vi.clearAllMocks();
         const { scope, trial, action, identity } = await launchedReview();
+        host.retained = retained;
         host.attempt.mockRejectedValue(failure);
         host.kube.mockImplementation((_config, request) =>
           Promise.resolve(

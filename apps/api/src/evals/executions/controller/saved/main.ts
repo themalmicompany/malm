@@ -7,6 +7,7 @@ import type { Database } from '../../../../database/connection.ts';
 import {
   readControllerSavedWork,
   finishControllerSavedAction,
+  releaseRetainedAutomaticReview,
   resumeControllerSavedAction,
 } from '../actions/saved.ts';
 import { closeControllerSavedGrade } from '../actions/saved-grade.ts';
@@ -15,7 +16,7 @@ import { renewAutomaticJudge } from '../actions/automatic-judge.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { pinnedControllerRuntime } from '../release.ts';
 import { isUnrecoverableControllerError } from '../diagnostics.ts';
-import { childHostProof } from '../runtime/child-pod.ts';
+import { childHostProof, childRetained } from '../runtime/child-pod.ts';
 import { runSavedReviewers } from './parallel.ts';
 import { discardExhaustedReviewer } from '../reviewers/runtime.ts';
 import { savedReviewerOwner } from './reviewer-owner.ts';
@@ -115,6 +116,25 @@ export const closeExhaustedAutomaticReview = async (
         config,
       );
     }
+  }
+  const unit = savedTrialUnit(action);
+  const retained = await Promise.all(
+    work.trials.map((trial) => childRetained(config, unit(trial.trial_id))),
+  );
+  if (retained.includes(true)) {
+    // Its child holds unproven output for the operator: close the grade, keep the pod.
+    for (const trial of work.trials) {
+      await closeControllerSavedGrade(
+        pool,
+        { scope: action.scope, trial: trial.trial_id },
+        work.cancelled ? 'cancelled' : 'failed',
+      );
+    }
+    await releaseRetainedAutomaticReview(pool, {
+      scope: action.scope,
+      trial: action.automatic_trial_id,
+    });
+    return true;
   }
   return settleWithoutRuntime(config, pool, action);
 };
