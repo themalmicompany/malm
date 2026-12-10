@@ -25,6 +25,7 @@
 
 - [Run the local server](https://docs.malmhq.com/guides/local-server.md): Start, check and remove the Malm server on your machine.
 - [Set up a Malm eval](https://docs.malmhq.com/guides/set-up-an-eval.md): Write eval.json for a CLI, MCP server or plugin, and upload it.
+- [Write good scenarios](https://docs.malmhq.com/guides/write-scenarios.md): Pick tasks and checks that make a Malm report worth reading.
 - [Run a Malm eval](https://docs.malmhq.com/guides/run-an-eval.md): Preview, run and follow an eval.
 - [Results and insights](https://docs.malmhq.com/guides/results-and-insights.md): Check the outcome, open the report and ask for insights.
 - [Users and passwords](https://docs.malmhq.com/self-host/users-and-passwords.md): Invite people, reset passwords and unlock accounts on your server.

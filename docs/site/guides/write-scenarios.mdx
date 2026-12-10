@@ -1,0 +1,62 @@
+---
+title: 'Write good scenarios'
+description: 'Pick tasks and checks that make a Malm report worth reading.'
+sidebarTitle: 'Write good scenarios'
+---
+
+A scenario is one task plus the checks that decide if it passed. The fields are in [Set up an eval](/guides/set-up-an-eval#scenarios). This page is about choosing them well.
+
+## Pick the task
+
+Use a task a real user would give their agent. Support tickets, your quickstart and your most used commands are good sources.
+
+Start with 1 to 3 scenarios. Add more once the first report makes sense.
+
+## Write the prompt
+
+Write it the way a user would say it. Give the goal, not the steps.
+
+| Prompt                                                          | Why                                     |
+| --------------------------------------------------------------- | --------------------------------------- |
+| ✅ "Export last month's sales report as JSON into report.json." | A real goal with a clear result.        |
+| ❌ "Run `example report export --format json`."                 | Names the command, so it tests nothing. |
+| ❌ "Check out our reporting features."                          | No result to check.                     |
+
+If the task needs data, such as a customer to find, create it first with `preparation` or in your test account.
+
+## Write the checks
+
+A good check is:
+
+- **Observable.** It reads recorded evidence: a command, a tool call or a file.
+- **About one thing.** Split "exports the report and emails it" into two checks.
+- **About the result.** Check the file, the exit code or the output. Check for a specific command only when using that command is the point.
+
+| Check                                                        | Why                                              |
+| ------------------------------------------------------------ | ------------------------------------------------ |
+| ✅ `file`: `report.json` exists and isn't empty              | The result the user asked for.                   |
+| ✅ `cli`: `example report export` ran with exit code 0       | One observable call.                             |
+| ✅ `call-limit`: at most 6 calls                             | Shows if the agent struggled.                    |
+| ❌ Expectation: "The agent used the CLI well."               | Two reviewers would disagree.                    |
+| ❌ `cli` matching only `example report export --format json` | Fails an agent that used a valid alias or order. |
+
+List every valid form of a command in `any_of`. A check that is too strict fails good runs.
+
+## Requirement or expectation
+
+| Use             | When                                                                                      |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| **Requirement** | Evidence can prove it: a call, an exit code, a file.                                      |
+| **Expectation** | Only the answer shows it, such as "the answer names the month". An AI reviewer grades it. |
+
+Prefer requirements. Write each expectation as one statement that is plainly true or false.
+
+## Repeat the run
+
+Agents don't do the same thing every time. Set `repetitions` to 3 or more before you compare agents or versions.
+
+## When a trial fails
+
+Open the trial's **Trace** in the report before you change your product. The agent may have done the task in a valid way your check didn't allow. Then fix the check, not the product.
+
+Next: [Run an eval](/guides/run-an-eval).

@@ -116,10 +116,6 @@
       "destination": "/guides/run-an-eval"
     },
     {
-      "source": "/guides/write-scenarios",
-      "destination": "/guides/run-an-eval"
-    },
-    {
       "source": "/self-host/quickstart",
       "destination": "/getting-started"
     },
@@ -223,6 +219,7 @@
         "pages": [
           "guides/local-server",
           "guides/set-up-an-eval",
+          "guides/write-scenarios",
           "guides/run-an-eval",
           "guides/results-and-insights",
           "self-host/users-and-passwords"
