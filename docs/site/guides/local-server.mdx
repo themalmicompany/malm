@@ -60,7 +60,7 @@ malm ai-providers add anthropic
 | OpenCode    | `deepseek`  |
 
 - The key is read at a hidden prompt, or from `<PROVIDER>_API_KEY` with `--from-env`. It never appears in arguments, logs or output.
-- The first `add` installs the trial controller and downloads about 3.3 GB of run images, with progress.
+- The first `add` installs the trial controller. The images your agents run in then download in the background, and your first eval waits only for the ones it uses.
 - `add <provider> --model <id>` also serves another priced model. Run `add` again to replace a key. `malm ai-providers remove <provider>` removes one.
 - `malm server status` shows each provider, the review model and the Claude plan state.
 
