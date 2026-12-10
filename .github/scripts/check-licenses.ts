@@ -61,7 +61,6 @@ const manual: Manual[] = [
     ...image('rancher/k3s', 'v1.33.4-k3s1', 'Apache-2.0'),
     pin: 'rancher/k3s:v1.33.4-k3s1@sha256:31a85202039b95a75781d537b35e5756ded4b43949f8e1f9f3db8e69d3b73497',
   },
-  image('redis', '8.12.0-alpine', 'AGPL-3.0-only OR SSPL-1.0 OR LicenseRef-RSALv2'),
   image('moby/buildkit', 'v0.34.2-rootless', 'Apache-2.0'),
   {
     source: 'binary',
@@ -74,12 +73,7 @@ const manual: Manual[] = [
 
 // Decided exceptions, keyed `source:name@version` so a new version is decided again.
 // Each value names who decided and where.
-const exceptions = new Map<string, string>([
-  [
-    'image:redis@8.12.0-alpine',
-    'Duc, 27 Nov 2026 (FOUND-261): unmodified Redis runs as its own service under the AGPL-3.0 option.',
-  ],
-]);
+const exceptions = new Map<string, string>();
 
 const isAllowed = (expression: string): boolean => {
   // shortcut: no SPDX precedence parser; an expression mixing AND and OR needs a decision instead.

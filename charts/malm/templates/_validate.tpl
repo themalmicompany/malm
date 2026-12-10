@@ -20,9 +20,6 @@ Failures stop rendering with an actionable message.
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if and (not .Values.redis.enabled) (not .Values.external.redis.url) }}
-{{- fail "external.redis.url is required when redis.enabled is false (or set secrets.existingSecret)." }}
-{{- end }}
 {{- if not .Values.objectStore.enabled }}
 {{- if or (not .Values.external.objectStore.accessKeyId) (not .Values.external.objectStore.secretAccessKey) }}
 {{- fail "external.objectStore.accessKeyId and secretAccessKey are required when objectStore.enabled is false (or set secrets.existingSecret)." }}

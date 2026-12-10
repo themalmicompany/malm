@@ -19,8 +19,6 @@ const resources = {
   disk_mib: 256,
   pids: 256,
   timeout_seconds: 0,
-  model_calls: 0,
-  model_tokens: 0,
 };
 
 type Action = z.infer<typeof controllerExecutionActionSchema>;

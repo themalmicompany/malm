@@ -48,7 +48,7 @@ describe.skipIf(!dbUrl)('analysis waiting age on actual isolated PostgreSQL', ()
       sql`INSERT INTO malm.execution_states(execution_id,org_id) VALUES (${execution}::uuid,${org}::uuid)`,
     );
     await admin.execute(
-      sql`INSERT INTO malm.analyses(id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,model_budget,status,released_at) VALUES (${base}::uuid,${org}::uuid,${execution}::uuid,${request}::uuid,${'b'.repeat(64)},'{}'::jsonb,0,'{"kind":"claude","model":"claude-sonnet-5-5","auth":{"kind":"api-key","key_env":"ANTHROPIC_API_KEY"}}'::jsonb,'{"calls":0,"tokens":0}'::jsonb,'completed',now())`,
+      sql`INSERT INTO malm.analyses(id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,status,released_at) VALUES (${base}::uuid,${org}::uuid,${execution}::uuid,${request}::uuid,${'b'.repeat(64)},'{}'::jsonb,0,'{"kind":"claude","model":"claude-sonnet-5-5","auth":{"kind":"api-key","key_env":"ANTHROPIC_API_KEY"}}'::jsonb,'completed',now())`,
     );
   }, 30000);
 
@@ -70,8 +70,8 @@ describe.skipIf(!dbUrl)('analysis waiting age on actual isolated PostgreSQL', ()
         await session.execute(sql`RESET ROLE`);
         await session.execute(sql`
           INSERT INTO malm.analyses
-            (id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,model_budget,status,created_at,released_at,cancel_requested_at)
-          SELECT '83000000-0000-4000-8000-000000000016'::uuid,a.org_id,a.execution_id,'83000000-0000-4000-8000-000000000017'::uuid,a.request_sha256,a.source,a.reviewer_index,a.reviewer_agent,a.model_budget,'queued',date_trunc('second',now())-interval '901 seconds',NULL,NULL
+            (id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,status,created_at,released_at,cancel_requested_at)
+          SELECT '83000000-0000-4000-8000-000000000016'::uuid,a.org_id,a.execution_id,'83000000-0000-4000-8000-000000000017'::uuid,a.request_sha256,a.source,a.reviewer_index,a.reviewer_agent,'queued',date_trunc('second',now())-interval '901 seconds',NULL,NULL
           FROM malm.analyses a
           WHERE a.released_at IS NOT NULL LIMIT 1
         `);
@@ -81,8 +81,8 @@ describe.skipIf(!dbUrl)('analysis waiting age on actual isolated PostgreSQL', ()
         await session.execute(sql`RESET ROLE`);
         await session.execute(sql`
           INSERT INTO malm.analyses
-            (id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,model_budget,status,created_at,released_at,cancel_requested_at)
-          SELECT '83000000-0000-4000-8000-000000000018'::uuid,a.org_id,a.execution_id,'83000000-0000-4000-8000-000000000019'::uuid,a.request_sha256,a.source,a.reviewer_index,a.reviewer_agent,a.model_budget,'preparing',date_trunc('second',now())-interval '1200 seconds',NULL,NULL
+            (id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,status,created_at,released_at,cancel_requested_at)
+          SELECT '83000000-0000-4000-8000-000000000018'::uuid,a.org_id,a.execution_id,'83000000-0000-4000-8000-000000000019'::uuid,a.request_sha256,a.source,a.reviewer_index,a.reviewer_agent,'preparing',date_trunc('second',now())-interval '1200 seconds',NULL,NULL
           FROM malm.analyses a
           WHERE a.released_at IS NOT NULL LIMIT 1
         `);

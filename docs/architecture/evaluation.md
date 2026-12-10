@@ -62,7 +62,7 @@ re-run the agent. Rerun runs only the selected trials, as new attempts.
 Trials never hold model provider keys. Each trial gets a short-lived grant for
 the model gateway (`apps/api/src/evals/model-gateway`,
 `apps/api/src/evals/model-gateway/`), which checks the organization's
-policy and budget, forwards the call and records it in `model_calls`.
+policy, forwards the call and records it in `model_calls`.
 
 ## Recovery
 

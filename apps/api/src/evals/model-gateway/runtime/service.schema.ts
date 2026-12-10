@@ -6,7 +6,6 @@ import { modelPriceSyncSchema } from '../prices.schema.ts';
 /** Environment for the private model gateway process. */
 export const modelGatewayServiceConfigSchema = z.object({
   DISPATCH_DATABASE_URL: z.url(),
-  REDIS_URL: z.url(),
   MODEL_DATABASE_URL: blankIsUnset(z.url()),
   MODEL_GATEWAY_CONFIG_FILE: z.string().optional(),
   MODEL_PRICE_SYNC: modelPriceSyncSchema,

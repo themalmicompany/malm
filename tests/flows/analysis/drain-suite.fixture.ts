@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { v4 as randomUUID } from 'uuid';
-import { Redis } from 'ioredis';
 import { sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
@@ -34,10 +33,8 @@ import {
 type AnalysisInvocation = z.infer<typeof analysisExecutionSchema>;
 type AnalysisRow = z.infer<typeof analysisRowSchema>;
 
-const redisUrl = process.env['MALM_ANALYSIS_TEST_REDIS_URL'];
-
-/** The drain suites need the loopback PostgreSQL cluster and a Redis instance. */
-export const drainServicesMissing = !dbUrl || !redisUrl;
+/** The drain suites need the loopback PostgreSQL cluster. */
+export const drainServicesMissing = !dbUrl;
 
 const createStore = () => {
   const written: Array<{ key: string; sha256: string; bytes: number }> = [];
@@ -162,16 +159,15 @@ export const analystUntilTerm =
     return { code: 0, stdout: '{"ok":true}', stderr: '' };
   };
 
-/** Register one disposable database, Redis and state root, and return the suite's flow steps. */
+/** Register one disposable database and state root, and return the suite's flow steps. */
 export const drainSuite = () => {
   let url = '';
   let suiteDatabase: SuiteDatabase | undefined;
-  let admin: Database, controller: Database, redis: Redis, directory: string;
+  let admin: Database, controller: Database, directory: string;
   const connections: Database[] = [];
   const store = createStore();
 
   beforeAll(async () => {
-    expect.assert(redisUrl);
     // A short, symlink-free base keeps controller socket paths under 100 bytes on macOS and Linux.
     directory = await mkdtemp(join(await realpath('/tmp'), 'malm208-'));
     process.env['MALM_FOUND208_STATE_ROOT'] = join(directory, 'state');
@@ -189,21 +185,8 @@ export const drainSuite = () => {
     target.password = 'analysis-local-fixture';
     controller = openDatabase(target.toString());
     connections.push(controller);
-    redis = new Redis(redisUrl, {
-      lazyConnect: true,
-      maxRetriesPerRequest: 0,
-      enableOfflineQueue: false,
-      commandTimeout: 1000,
-      connectTimeout: 1000,
-    });
-    await redis.connect();
-    await redis.config('SET', 'appendonly', 'yes');
-    await redis.config('SET', 'appendfsync', 'always');
-    await redis.config('SET', 'maxmemory', '256mb');
-    await redis.config('SET', 'maxmemory-policy', 'noeviction');
   }, 60000);
   afterAll(async () => {
-    redis.disconnect();
     await Promise.all(connections.map((pool) => pool.$client.end()));
     await suiteDatabase?.drop();
     if (directory) {
@@ -228,8 +211,6 @@ export const drainSuite = () => {
       disk_mib: 4096,
       pids: 256,
       timeout_seconds: 120,
-      model_calls: 16,
-      model_tokens: 524288,
     };
     const work = {
       action: 'execute',
@@ -269,10 +250,10 @@ export const drainSuite = () => {
     const config = controllerConfig(directory, fixture.controller, url);
     const artifact = config.CONTROLLER_RUNTIME_SHA256;
     await admin.execute(sql`INSERT INTO malm.analyses(
-      id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
+      id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,
       settings_sha256,status,artifact_sha256,input_sha256,anchor,reserved_bytes,reserved_operations)
       VALUES(${analysisId},${fixture.org},${fixture.execution},${randomUUID()},${'d'.repeat(64)},
-        ${toJsonValue(fixture.source)}::jsonb,0,${toJsonValue(fixture.source.config.agents[0])}::jsonb,false,${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,
+        ${toJsonValue(fixture.source)}::jsonb,0,${toJsonValue(fixture.source.config.agents[0])}::jsonb,false,
         ${fixture.input.settings_sha256},'queued',${artifact},${'b'.repeat(64)},${toJsonValue(anchor)}::jsonb,4096,16)`);
     const scope = {
       org_id: fixture.org,

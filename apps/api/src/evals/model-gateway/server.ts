@@ -24,7 +24,6 @@ const modelErrorStatus: Partial<Record<ModelError['code'], number>> = {
   MODEL_PROVIDER_PERMISSION_DENIED: 403,
   MODEL_PROVIDER_CREDIT_EXHAUSTED: 402,
   MODEL_BUSY: 429,
-  MODEL_BUDGET_EXHAUSTED: 429,
   PLAN_RATE_LIMITED: 429,
 };
 
@@ -218,28 +217,6 @@ export const buildModelGatewayServer = async (options: {
                   controller.signal,
                 )
               : await options.gateway.forward(grant ?? '', payload, signal, operation, anthropic);
-          let settled = false;
-          const settle = () => {
-            if (settled) {
-              return;
-            }
-            settled = true;
-            void response
-              .settle?.(
-                reply.raw.writableFinished &&
-                  response.body.readableEnded &&
-                  !response.body.errored &&
-                  !controller.signal.aborted,
-              )
-              .catch(() => {
-                request.log.error({
-                  event: 'controller_model_settlement_uncertain',
-                  request_id: request.id,
-                });
-              });
-          };
-          reply.raw.once('finish', settle);
-          reply.raw.once('close', settle);
           return await reply.code(response.status).type(response.contentType).send(response.body);
         } catch (error) {
           // Closing a caller-owned request stream before replying loses the HTTP error.

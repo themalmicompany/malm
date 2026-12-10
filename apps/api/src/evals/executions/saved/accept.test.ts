@@ -67,8 +67,6 @@ const resources = executionResourcesSchema.parse({
   disk_mib: 256,
   pids: 192,
   timeout_seconds: 0,
-  model_calls: 0,
-  model_tokens: 0,
 });
 const executeRequest = workRequestSchema.parse({
   request_id: request,

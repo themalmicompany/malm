@@ -19,28 +19,19 @@ const requestDiffers = (work: Exclude<WorkRequest, { action: 'execute' }>, recei
   work.action_revision !== receipt.request.expected_revision + 1 ||
   work.baseline.manifest_sha256 !== receipt.request.baseline_sha256;
 
-/** Grading spends no model budget; only a budgeted judge without a frozen selection may. */
 const gradedResponseDiffers = (execution: Execution, receipt: Receipt) => {
   const work = execution.work_request;
   if (work.action !== 'grade' && work.action !== 'judge') {
     return false;
   }
-  const budgetedJudge = work.action === 'judge' && !execution.selection_manifest;
-  const { model_calls: calls, model_tokens: tokens } = execution.resources;
-  return (
-    (budgetedJudge ? calls < 1 : calls !== 0) ||
-    (budgetedJudge ? tokens < 1 : tokens !== 0) ||
-    jsonHash(sortedAttempts(work.grading_revisions)) !== jsonHash(receipt.request.trials)
-  );
+  return jsonHash(sortedAttempts(work.grading_revisions)) !== jsonHash(receipt.request.trials);
 };
 
 const renderResponseDiffers = (execution: Execution, receipt: Receipt) => {
   const work = execution.work_request;
   return (
     work.action === 'render' &&
-    (execution.resources.model_calls !== 0 ||
-      execution.resources.model_tokens !== 0 ||
-      work.grading_revisions.length !== 0 ||
+    (work.grading_revisions.length !== 0 ||
       jsonHash(sortedAttempts(execution.selection_manifest ? [] : execution.selected_trials)) !==
         jsonHash(receipt.request.trials))
   );

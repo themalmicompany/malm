@@ -12,7 +12,6 @@
     "secrets",
     "connections",
     "postgresql",
-    "redis",
     "objectStore",
     "external",
     "telemetry",
@@ -479,41 +478,6 @@
         "affinity": { "type": "object" }
       }
     },
-    "redis": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "enabled",
-        "image",
-        "maxmemory",
-        "persistence",
-        "resources",
-        "podAnnotations",
-        "nodeSelector",
-        "tolerations",
-        "affinity"
-      ],
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "image": { "$ref": "#/definitions/image" },
-        "maxmemory": {
-          "type": "string",
-          "pattern": "^[0-9]+(kb|mb|gb|k|m|g)$"
-        },
-        "persistence": { "$ref": "#/definitions/persistence" },
-        "resources": { "$ref": "#/definitions/resources" },
-        "podAnnotations": {
-          "type": "object",
-          "additionalProperties": { "type": "string" }
-        },
-        "nodeSelector": {
-          "type": "object",
-          "additionalProperties": { "type": "string" }
-        },
-        "tolerations": { "type": "array", "items": { "type": "object" } },
-        "affinity": { "type": "object" }
-      }
-    },
     "objectStore": {
       "type": "object",
       "additionalProperties": false,
@@ -558,7 +522,7 @@
     "external": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["postgresql", "redis", "objectStore"],
+      "required": ["postgresql", "objectStore"],
       "properties": {
         "postgresql": {
           "type": "object",
@@ -590,14 +554,6 @@
               "type": "string",
               "pattern": "^$|^postgres(ql)?://"
             }
-          }
-        },
-        "redis": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["url"],
-          "properties": {
-            "url": { "type": "string", "pattern": "^$|^rediss?://" }
           }
         },
         "objectStore": {

@@ -8,12 +8,11 @@ import { modelRowSchema } from '../model-gateway/gateway.schema.ts';
 import { ModelError } from '../model-gateway/limits.ts';
 import { withAnalysisController } from './controller.ts';
 
-/** An analyst has its own allocation and reviewer route; task/grading budgets are never selected. */
+/** An analyst has its own reviewer route; the task and grading routes are never selected. */
 export const withAnalysisModelAttempt = async <T>(
   pool: Database,
   scope: z.infer<typeof controllerModelScopeSchema>,
   work: (client: Transaction, row: z.infer<typeof modelRowSchema>) => Promise<T>,
-  settlement = false,
 ) => {
   const context = await pool.transaction(async (client) => {
     await client.execute(sql`SELECT set_config('malm.org_id', ${scope.org_id}, true)`);
@@ -57,13 +56,12 @@ export const withAnalysisModelAttempt = async <T>(
               model: scope.model,
             }),
           ).hash ||
-        (!settlement &&
-          (active.rows[0]?.['live'] !== true ||
-            row.status !== 'running' ||
-            row.cancel_requested_at ||
-            !row.reviewer?.launch_requested ||
-            row.reviewer.stop_proof ||
-            row.reviewer.release_proof))
+        active.rows[0]?.['live'] !== true ||
+        row.status !== 'running' ||
+        row.cancel_requested_at ||
+        !row.reviewer?.launch_requested ||
+        row.reviewer.stop_proof ||
+        row.reviewer.release_proof
       ) {
         throw new ModelError('MODEL_SCOPE_INVALID');
       }
@@ -72,12 +70,10 @@ export const withAnalysisModelAttempt = async <T>(
         modelRowSchema.parse({
           org_id: row.org_id,
           action_revision: 1,
-          model_budget: row.model_budget,
           config_snapshot: { agents: [row.reviewer_agent] },
           selected_trials: [{ ...row.anchor, coding_agent_index: 0 }],
         }),
       );
     },
-    { settlement },
   );
 };

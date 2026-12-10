@@ -203,7 +203,7 @@ describe.skipIf(!helmAvailable)('charts/malm: migration and install lifecycle', 
 
   test('keeps bundled data and the generated Secret on uninstall', () => {
     const { docs } = render(join(chart, 'ci/bundled.yaml'));
-    for (const name of ['malm-postgresql', 'malm-redis', 'malm-object-store', 'malm-credentials']) {
+    for (const name of ['malm-postgresql', 'malm-object-store', 'malm-credentials']) {
       const resource = docs.find((doc) => nameOf(doc) === name);
       expect(resource, name).toBeDefined();
       expect(child(resource?.metadata, 'annotations')).toMatchObject({

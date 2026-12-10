@@ -2,8 +2,6 @@ import { z } from 'zod';
 export const modelErrorCodeSchema = z.enum([
   'MODEL_GRANT_INVALID',
   'MODEL_SCOPE_INVALID',
-  'MODEL_BUDGET_EXHAUSTED',
-  'MODEL_BUDGET_UNAVAILABLE',
   'MODEL_BUSY',
   'MODEL_BODY_INVALID',
   'MODEL_UNAVAILABLE',

@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
-import { Redis } from 'ioredis';
 import { apiErrorResponseSchema } from '@malm/contracts';
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../database/connection.ts';
@@ -15,14 +14,7 @@ import { controllerModelScopeSchema } from './gateway.schema.ts';
 import { ModelError } from './limits.ts';
 
 const host = vi.hoisted(() => ({
-  resolve:
-    vi.fn<
-      (
-        pool: unknown,
-        redis: unknown,
-        nonce: string,
-      ) => Promise<{ scope: unknown; redis_run_id: string }>
-    >(),
+  resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
   begin: vi.fn<(pool: unknown, claims: unknown) => Promise<() => Promise<void>>>(),
   plan: vi.fn<
@@ -40,9 +32,6 @@ const host = vi.hoisted(() => ({
 vi.mock('./controller.ts', () => ({
   resolveControllerModelNonce: host.resolve,
   withControllerModelAttempt: host.attempt,
-}));
-vi.mock('./redis.ts', () => ({
-  requireModelRedis: () => Promise.resolve('a'.repeat(40)),
 }));
 vi.mock('./metering.ts', () => ({
   beginModelCall: host.begin,
@@ -63,13 +52,6 @@ const execute = promisify(execFile);
 const order: string[] = [];
 
 const pool = openDatabase('postgresql://malm:fixture@127.0.0.1:1/malm_plan_route_test');
-const redis = new Redis({
-  maxRetriesPerRequest: 0,
-  enableOfflineQueue: false,
-  commandTimeout: 1000,
-  connectTimeout: 1000,
-  lazyConnect: true,
-});
 const scope = controllerModelScopeSchema.parse({
   runtime: 'kubernetes_v1',
   org_id: '00000000-0000-4000-8000-000000000001',
@@ -87,7 +69,6 @@ const scope = controllerModelScopeSchema.parse({
 });
 const gateway = createModelGateway(
   pool,
-  redis,
   {
     signingKey: 's'.repeat(32),
     providers: [
@@ -222,7 +203,7 @@ beforeEach(() => {
   output = [];
   order.length = 0;
   vi.clearAllMocks();
-  host.resolve.mockResolvedValue({ scope, redis_run_id: 'a'.repeat(40) });
+  host.resolve.mockResolvedValue(scope);
   host.attempt.mockImplementation((_pool, _scope, work) => {
     order.push('check');
     return work();
@@ -261,7 +242,6 @@ afterAll(async () => {
     spy.mockRestore();
   }
   await Promise.all(servers.map((api) => api.close()));
-  redis.disconnect();
   await pool.$client.end();
   await Promise.all(readinessPools.map((database) => database.$client.end()));
   await rm(directory, { recursive: true, force: true });
@@ -292,7 +272,7 @@ test('the handler forwards the caller header and trial grant unchanged on the pl
   expect(host.forward).not.toHaveBeenCalled();
   expect(host.plan).toHaveBeenCalledTimes(1);
   const call = host.plan.mock.calls[0];
-  expect(host.resolve.mock.calls[0]?.[2]).toStrictEqual(grant);
+  expect(host.resolve.mock.calls[0]?.[1]).toStrictEqual(grant);
   expect(call?.[0]).toStrictEqual(bearer);
   expect(JSON.parse(call?.[1] ?? '{}')).toStrictEqual(JSON.parse(body));
   expect(call?.[2]).toStrictEqual({

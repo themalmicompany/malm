@@ -43,7 +43,7 @@ export const verifyControllerThroughput = async (input: {
     while (!lifetime.signal.aborted) {
       if (executionId) {
         const result = await admin.execute(
-          sql`SELECT count(*)::int AS materialized,count(*) FILTER (WHERE controller_id IS NOT NULL AND released_at IS NULL)::int AS admitted,count(*) FILTER (WHERE status='running')::int AS running,count(*) FILTER (WHERE status='queued')::int AS queued,count(*) FILTER (WHERE checkpoint IS NOT NULL)::int AS captured,count(*) FILTER (WHERE released_at IS NOT NULL)::int AS released,count(*) FILTER (WHERE model_budget->'in_flight'->>'state' IN ('reserved','dispatched'))::int AS model_in_flight,count(*) FILTER (WHERE model_budget->'in_flight'->>'state'='uncertain')::int AS model_uncertain FROM malm.attempts WHERE org_id=${input.manifest.org_id} AND execution_id=${executionId}`,
+          sql`SELECT count(*)::int AS materialized,count(*) FILTER (WHERE controller_id IS NOT NULL AND released_at IS NULL)::int AS admitted,count(*) FILTER (WHERE status='running')::int AS running,count(*) FILTER (WHERE status='queued')::int AS queued,count(*) FILTER (WHERE checkpoint IS NOT NULL)::int AS captured,count(*) FILTER (WHERE released_at IS NOT NULL)::int AS released FROM malm.attempts WHERE org_id=${input.manifest.org_id} AND execution_id=${executionId}`,
         );
         expect(result.rows.length).toBe(1);
         samples.push({
@@ -144,7 +144,7 @@ export const verifyControllerThroughput = async (input: {
     expect(inspected).toBe(100);
     const ownership = (
       await admin.execute(
-        sql`SELECT count(*)::int AS attempts,count(DISTINCT trial_id)::int AS distinct_trials,count(DISTINCT pod_identity->>'uid')::int AS distinct_pods,count(*) FILTER (WHERE attempt<>1)::int AS retries,count(*) FILTER (WHERE status='completed' AND checkpoint IS NOT NULL AND released_at IS NOT NULL)::int AS completed_released,count(*) FILTER (WHERE model_budget->'in_flight'->>'state'='uncertain')::int AS uncertain FROM malm.attempts WHERE org_id=${input.manifest.org_id} AND execution_id=${executionId}`,
+        sql`SELECT count(*)::int AS attempts,count(DISTINCT trial_id)::int AS distinct_trials,count(DISTINCT pod_identity->>'uid')::int AS distinct_pods,count(*) FILTER (WHERE attempt<>1)::int AS retries,count(*) FILTER (WHERE status='completed' AND checkpoint IS NOT NULL AND released_at IS NOT NULL)::int AS completed_released FROM malm.attempts WHERE org_id=${input.manifest.org_id} AND execution_id=${executionId}`,
       )
     ).rows;
     expect(ownership).toStrictEqual([
@@ -154,7 +154,6 @@ export const verifyControllerThroughput = async (input: {
         distinct_pods: 100,
         retries: 0,
         completed_released: 100,
-        uncertain: 0,
       },
     ]);
     expect(samples.length).toBeGreaterThan(0);

@@ -54,13 +54,12 @@ export const interruptReviewer = async (
   for (;;) {
     held = (
       await admin.execute(
-        sql`SELECT state,checkpoint,reviewer->'identity' AS identity,reviewer->'release_proof' AS release_proof,model_budget->'in_flight'->>'state' AS model_state FROM malm.trial_actions WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id} AND request_id=${scope.request_id}`,
+        sql`SELECT state,checkpoint,reviewer->'identity' AS identity,reviewer->'release_proof' AS release_proof FROM malm.trial_actions WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id} AND request_id=${scope.request_id}`,
       )
     ).rows;
     if (
-      held[0]?.['model_state'] === 'uncertain' &&
-      (held[0]['state'] === 'unknown' ||
-        (input.resumeReceipt && before['worker_resumed'] && held[0]['state'] === 'verified'))
+      held[0]?.['state'] === 'unknown' ||
+      (input.resumeReceipt && before['worker_resumed'] && held[0]?.['state'] === 'verified')
     ) {
       break;
     }
@@ -79,7 +78,6 @@ export const interruptReviewer = async (
         verified && held[0]['release_proof']
           ? kubernetesReleaseProofSchema.parse(held[0]['release_proof'])
           : null,
-      model_state: 'uncertain',
     },
   ]);
   const cancellation = await input.cli(['execution', 'cancel', ...input.ids]);

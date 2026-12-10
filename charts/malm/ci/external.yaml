@@ -2,8 +2,6 @@
 fullnameOverride: malm-external
 postgresql:
   enabled: false
-redis:
-  enabled: false
 objectStore:
   enabled: false
 external:
@@ -13,8 +11,6 @@ external:
     operatorUrl: postgresql://malm_operator:example-password@postgres.example.test:5432/malm
     gatewayUrl: postgresql://malm_gateway:example-password@postgres.example.test:5432/malm
     authUrl: postgresql://malm_auth:example-password@postgres.example.test:5432/malm
-  redis:
-    url: redis://:example-password@redis.example.test:6379/0
   objectStore:
     endpoint: https://objects.example.test
     accessKeyId: example-access-key

@@ -13,7 +13,7 @@ import {
   refuseUnsupportedReadyAnalysis,
 } from '../../../apps/api/src/evals/analysis/controller.ts';
 import { dbUrl } from '../../support/disposable-postgres.fixture.ts';
-import { admin, controller, redisUrl, useAnalysisService } from './service.fixture.ts';
+import { admin, controller, useAnalysisService } from './service.fixture.ts';
 import {
   seed,
   insertReadyGrade,
@@ -26,8 +26,8 @@ import {
   grantCount,
 } from './service.seed.fixture.ts';
 
-describe.skipIf(!dbUrl || !redisUrl)(
-  'analysis with actual PostgreSQL roles, Redis and finite model HTTP: ready submit',
+describe.skipIf(!dbUrl)(
+  'analysis with actual PostgreSQL roles and finite model HTTP: ready submit',
   () => {
     useAnalysisService();
     test('a ready submit writes one exact frozen row and leaves the execution untouched', async () => {

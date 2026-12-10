@@ -377,8 +377,6 @@ export const executionResourcesSchema = z
     disk_mib: z.number().int().positive(),
     pids: z.number().int().positive(),
     timeout_seconds: z.number().int().nonnegative(),
-    model_calls: z.number().int().nonnegative(),
-    model_tokens: z.number().int().nonnegative(),
   })
   .strict();
 export const preparationStageSchema = z.enum(['starting', 'building-image', 'completed']);
@@ -516,16 +514,6 @@ export const executionPreviewSchema = z
     resources: executionResourcesSchema,
     task_enforcement: taskEnforcementSchema.nullable(),
     preparation_timeout_seconds: z.number().int().nonnegative(),
-    allowance_basis: z
-      .object({
-        resources: z.enum(['execution_aggregate', 'per_trial']),
-        model_calls_per_trial: z.number().int().nonnegative(),
-        model_token_units_per_trial: z.number().int().nonnegative(),
-        token_basis: z.enum(['conservative_reserved_units', 'uncapped']),
-        provider_billed_tokens: z.literal('unknown'),
-        cost: z.literal('unknown'),
-      })
-      .strict(),
     blockers: z.array(z.object({ code: z.string(), message: z.string() }).strict()),
     credentials: z.array(
       z

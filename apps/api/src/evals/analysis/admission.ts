@@ -3,7 +3,6 @@ import type { Transaction } from '../../database/connection.ts';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   analystSettings,
-  analysisAllowance,
   analysisInputLimits,
   analysisPreviewSchema,
   analysisRequestSchema,
@@ -85,7 +84,6 @@ export const previewAnalysis = (
     reviewer_index: reviewerIndex,
     reviewer: reviewer.reviewer,
     trial_count: source.manifest.result_entries,
-    model_allowance: analysisAllowance,
     not_checked: [...analysisNotChecked],
     ...(inventory ? { inventory } : {}),
   });
@@ -111,7 +109,6 @@ export const previewReadyAnalysis = (
     reviewer_index: reviewerIndex,
     reviewer: reviewer.reviewer,
     trial_count: ready.selection.total,
-    model_allowance: analysisAllowance,
     not_checked: [...analysisNotChecked],
     ready_selection: ready.selection,
   });
@@ -405,10 +402,10 @@ export const admitAnalysis = async (
   const previous = reused[0] ? analysisRowSchema.parse(reused[0]) : null;
   const now = new Date();
   const inserted = await client.execute(sql`INSERT INTO malm.analyses(
-    org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,settings_sha256,
+    org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,settings_sha256,
     status,output,input_sha256,reused_analysis_id,finished_at,released_at)
     VALUES(${org},${scope.execution},${request.request_id},${hash},${toJsonValue(stored)}::jsonb,
-      ${request.reviewer_index},${JSON.stringify(reviewer)}::jsonb,${request.replaces_existing},${toJsonValue(analysisAllowance)}::jsonb,${preview.settings_sha256},
+      ${request.reviewer_index},${JSON.stringify(reviewer)}::jsonb,${request.replaces_existing},${preview.settings_sha256},
       ${previous ? 'completed' : 'queued'},${previous?.output ? toJsonValue(previous.output) : null}::jsonb,
       ${previous?.input_sha256 ?? null},${previous ? (previous.reused_analysis_id ?? previous.id) : null},
       ${previous ? now : null},${previous ? now : null}) RETURNING *`);

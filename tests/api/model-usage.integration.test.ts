@@ -330,10 +330,6 @@ describe.skipIf(!dbUrl)('model catalog and usage on disposable PostgreSQL', () =
       audience: 'malm-worker-model',
       org_id: org,
       action_revision: 1,
-      allocation_id: id(8),
-      redis_run_id: 'a'.repeat(40),
-      calls: 10,
-      tokens: 1000,
       iat: 1,
       exp: 9999999999,
     });

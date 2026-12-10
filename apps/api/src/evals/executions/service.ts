@@ -196,16 +196,6 @@ export const previewExecution = async (
     effective_concurrency: resources.concurrency,
     task_enforcement: taskEnforcement,
     preparation_timeout_seconds: preparationTimeoutSeconds,
-    allowance_basis: {
-      resources: 'per_trial' as const,
-      model_calls_per_trial: resources.model_calls / trialCount,
-      model_token_units_per_trial: resources.model_tokens / trialCount,
-      token_basis: resources.model_calls
-        ? ('conservative_reserved_units' as const)
-        : ('uncapped' as const),
-      provider_billed_tokens: 'unknown' as const,
-      cost: 'unknown' as const,
-    },
     blockers,
     credentials,
     gateway_models: context.executionModels ? [...context.executionModels] : null,

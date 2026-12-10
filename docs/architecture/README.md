@@ -23,7 +23,6 @@ flowchart LR
     Controller -->|child pod| Child["Trial runner<br/>apps/evals"]
     Child -->|trial pod| Trial["Agent + interface"]
     Trial -->|model calls| Gateway["Model gateway"]
-    Gateway --> Redis[(Redis)]
     Controller -->|evidence, reports| S3[(Object storage)]
     API --> S3
 ```
@@ -61,8 +60,8 @@ migrations.
 ## Deployment
 
 The Helm chart in `charts/malm` installs the whole stack: the API, model
-gateway, report publisher, controller, Postgres, Redis, S3-compatible object
-storage (SeaweedFS) and the isolated trial and preparation namespaces. Each
+gateway, report publisher, controller, Postgres, S3-compatible object storage
+(SeaweedFS) and the isolated trial and preparation namespaces. Each
 data store can be swapped for an external one through `external.*` values.
 
 `malm server up` runs the same chart on your machine. It needs only Docker:
@@ -74,7 +73,6 @@ first admin. See [Infrastructure](infrastructure.md).
 - **Postgres**: all product state, in the `malm` and `auth` schemas. Every
   tenant row carries `org_id` and is protected by row-level security. See
   [Database](database.md).
-- **Redis**: used only by the model gateway, for budgets and limits.
 - **Object storage**: uploaded inputs, trial evidence, reports and analyses in
   a private bucket; published reports in a separate public bucket. See
   [Storage](storage.md).

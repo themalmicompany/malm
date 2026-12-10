@@ -6,9 +6,6 @@ Services:
 {{- if .Values.postgresql.enabled }}
   - PostgreSQL       {{ include "malm.postgresHost" . }}:5432
 {{- end }}
-{{- if .Values.redis.enabled }}
-  - Redis            {{ include "malm.redisHost" . }}:6379
-{{- end }}
 {{- if .Values.objectStore.enabled }}
   - Object store     {{ include "malm.objectStoreHost" . }}:8333
 {{- end }}

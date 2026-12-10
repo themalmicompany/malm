@@ -162,8 +162,6 @@ export const executionResourcesFor = (config: EvalConfig, trialCount: number) =>
     disk_mib: 1024,
     pids: 256,
     timeout_seconds: 0,
-    model_calls: 0,
-    model_tokens: 0,
   };
 };
 

@@ -66,8 +66,6 @@ const preparationWith = async () => {
       disk_mib: 8192,
       pids: 160,
       timeout_seconds: 1200,
-      model_calls: 0,
-      model_tokens: 0,
     },
   });
   await mkdir(preparation.directory, { mode: 0o700 });

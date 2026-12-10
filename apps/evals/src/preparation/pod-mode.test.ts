@@ -51,8 +51,6 @@ test('a pod-mode preparation finishes with a controller-readable fact as non-roo
         disk_mib: 8192,
         pids: 256,
         timeout_seconds: 1800,
-        model_calls: 0,
-        model_tokens: 0,
       },
       owner: {
         org_id: randomUUID(),
@@ -98,8 +96,6 @@ const preparedImage = (root: string) => {
       disk_mib: 8192,
       pids: 256,
       timeout_seconds: 1800,
-      model_calls: 0,
-      model_tokens: 0,
     },
     owner: {
       org_id: randomUUID(),

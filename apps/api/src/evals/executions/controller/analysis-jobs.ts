@@ -41,8 +41,6 @@ const claimAndStartAnalysis = async (
       disk_mib: 2048,
       pids: 256,
       timeout_seconds: 0,
-      model_calls: 16,
-      model_tokens: 524288,
     },
   });
   // The drain covers an analyst launched before or during this controller; the

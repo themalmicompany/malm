@@ -43,7 +43,6 @@ const start = async () => {
   try {
     model = await startModelRuntime(
       pool,
-      config.REDIS_URL,
       config.MODEL_GATEWAY_CONFIG_FILE,
       telemetry.operations,
       modelPool,
@@ -66,11 +65,7 @@ const start = async () => {
       localPlanSecrets: config.LOCAL_PLAN_SECRETS === '1',
     });
     await server.listen({ host: config.CONTROL_HOST, port: config.CONTROL_PORT });
-    metrics = await startMetricsServer(
-      async () => telemetry.metrics() + (await running.redisUp()),
-      3114,
-      '0.0.0.0',
-    );
+    metrics = await startMetricsServer(() => Promise.resolve(telemetry.metrics()), 3114, '0.0.0.0');
     const shutdown = () => {
       void close().catch(() => {
         console.error(JSON.stringify({ event: 'model_gateway_shutdown_failed' }));

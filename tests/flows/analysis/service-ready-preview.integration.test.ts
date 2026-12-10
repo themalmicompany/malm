@@ -4,11 +4,11 @@ import { toJsonValue, canonicalJson } from '@malm/contracts';
 import { previewReadyAnalysis } from '../../../apps/api/src/evals/analysis/admission.ts';
 import { selectReadyAnalysis } from '../../../apps/api/src/evals/analysis/ready.ts';
 import { dbUrl } from '../../support/disposable-postgres.fixture.ts';
-import { admin, forwarded, redisUrl, useAnalysisService } from './service.fixture.ts';
+import { admin, forwarded, useAnalysisService } from './service.fixture.ts';
 import { seed, insertGrade, insertAttempt, readyOf } from './service.seed.fixture.ts';
 
-describe.skipIf(!dbUrl || !redisUrl)(
-  'analysis with actual PostgreSQL roles, Redis and finite model HTTP: ready preview',
+describe.skipIf(!dbUrl)(
+  'analysis with actual PostgreSQL roles and finite model HTTP: ready preview',
   () => {
     useAnalysisService();
     test('ready preview selects N of M released sanitized attempts with an exact digest and no side effects', async () => {

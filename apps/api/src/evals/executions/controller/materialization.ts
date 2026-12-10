@@ -43,7 +43,7 @@ export const materializeControllerExecution = (
       return null;
     }
     const result = await client.execute(
-      sql`SELECT e.config AS config,e.selection->'manifest' AS selection_manifest,r.resources AS resources,e.materialized_count,e.is_materialized AS materialization_complete,r.request AS work_request FROM malm.executions e JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id WHERE e.org_id=${orgId}::uuid AND e.id=${executionId}::uuid AND jsonb_typeof(e.selection->'manifest')='object' AND e.cancel_requested_at IS NULL AND e.status IN ('queued','preparing') FOR UPDATE OF e`,
+      sql`SELECT e.config AS config,e.selection->'manifest' AS selection_manifest,e.materialized_count,e.is_materialized AS materialization_complete,r.request AS work_request FROM malm.executions e JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id WHERE e.org_id=${orgId}::uuid AND e.id=${executionId}::uuid AND jsonb_typeof(e.selection->'manifest')='object' AND e.cancel_requested_at IS NULL AND e.status IN ('queued','preparing') FOR UPDATE OF e`,
     );
     if (!result.rows.length) {
       return null;
@@ -54,16 +54,6 @@ export const materializeControllerExecution = (
     }
     if (row.work_request.action !== 'execute') {
       throw new Error('Initial materialization requires its original execute request.');
-    }
-    const budget = {
-      calls: row.resources.model_calls / row.selection_manifest.count,
-      tokens: row.resources.model_tokens / row.selection_manifest.count,
-    };
-    if (
-      !Object.values(budget).every(Number.isSafeInteger) ||
-      (budget.calls === 0) !== (budget.tokens === 0)
-    ) {
-      throw new Error('The frozen model allowance must divide evenly across the selected trials.');
     }
     const trials = trialSelectionBatch(
       executionId,
@@ -80,8 +70,8 @@ export const materializeControllerExecution = (
       agent_index: trial.coding_agent_index,
       repetition: trial.repetition,
     }));
-    await client.execute(sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget)
-    SELECT ${orgId}::uuid,${executionId}::uuid,s.trial_id,1,${row.work_request.request_id}::uuid,${row.work_request.request_hash},s.scenario_index,s.agent_index,s.repetition,'queued',${JSON.stringify(budget)}::jsonb
+    await client.execute(sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status)
+    SELECT ${orgId}::uuid,${executionId}::uuid,s.trial_id,1,${row.work_request.request_id}::uuid,${row.work_request.request_hash},s.scenario_index,s.agent_index,s.repetition,'queued'
     FROM jsonb_to_recordset(${JSON.stringify(trials)}::jsonb) AS s(trial_id text,ordinal bigint,scenario_index int,agent_index int,repetition int)`);
     const cursor = row.materialized_count + trials.length;
     const complete = cursor === row.selection_manifest.count;

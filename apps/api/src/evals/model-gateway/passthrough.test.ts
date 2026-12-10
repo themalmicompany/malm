@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
-import { Redis } from 'ioredis';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../database/connection.ts';
 import { createModelGateway } from './gateway.ts';
@@ -21,30 +20,17 @@ import {
 } from './fixtures/codex-0.164.0-web-search.ts';
 
 const orgId = randomUUID();
+type WorkFn = (client: unknown, row: { org_id: string; action_revision: number }) => unknown;
 const host = vi.hoisted(() => ({
-  resolve: vi.fn<() => Promise<{ scope: unknown; redis_run_id: string }>>(),
+  resolve: vi.fn<() => Promise<unknown>>(),
 }));
 vi.mock('./controller.ts', () => ({
   resolveControllerModelNonce: host.resolve,
-  withControllerModelAttempt: vi.fn(),
+  withControllerModelAttempt: (_pool: unknown, _scope: unknown, work: WorkFn) =>
+    work(undefined, { org_id: orgId, action_revision: 1 }),
 }));
-vi.mock('./redis.ts', () => ({ requireModelRedis: () => Promise.resolve('a'.repeat(40)) }));
 vi.mock('./metering.ts', () => ({
   beginModelCall: () => Promise.resolve(() => Promise.resolve()),
-}));
-vi.mock('./budget.ts', () => ({
-  allocateModelBudget: () =>
-    Promise.resolve({
-      org_id: orgId,
-      action_revision: 1,
-      allocation_id: randomUUID(),
-      redis_run_id: 'a'.repeat(40),
-      calls: 5,
-      tokens: 1000,
-    }),
-  reserveModelCall: () => Promise.resolve('request-1'),
-  dispatchControllerModelCall: () => Promise.resolve(),
-  settleControllerModelCall: () => Promise.resolve(),
 }));
 
 const sse = (...events: unknown[]) =>
@@ -97,13 +83,6 @@ const provider = createServer((request, response) => {
   });
 });
 const pool = openDatabase('postgresql://malm:fixture@127.0.0.1:1/malm_passthrough_test');
-const redis = new Redis({
-  maxRetriesPerRequest: 0,
-  enableOfflineQueue: false,
-  commandTimeout: 1000,
-  connectTimeout: 1000,
-  lazyConnect: true,
-});
 const execute = promisify(execFile);
 let directory: string;
 let api: Awaited<ReturnType<typeof buildModelGatewayServer>>;
@@ -121,7 +100,6 @@ beforeAll(async () => {
   const origin = `http://127.0.0.1:${String(address.port)}`;
   const gateway = createModelGateway(
     pool,
-    redis,
     {
       signingKey: 's'.repeat(32),
       providers: [
@@ -156,7 +134,6 @@ afterAll(async () => {
   await api.close();
   await rm(directory, { recursive: true, force: true });
   provider.close();
-  redis.disconnect();
   await pool.$client.end();
 });
 
@@ -166,9 +143,8 @@ const forward = async (
   headers: Record<string, string> = {},
 ) => {
   received = [];
-  host.resolve.mockResolvedValue({
-    redis_run_id: 'a'.repeat(40),
-    scope: controllerModelScopeSchema.parse({
+  host.resolve.mockResolvedValue(
+    controllerModelScopeSchema.parse({
       runtime: 'kubernetes_v1',
       org_id: orgId,
       execution_id: randomUUID(),
@@ -182,7 +158,7 @@ const forward = async (
       operation,
       model: operation === 'messages' ? 'claude-sonnet-5-5' : 'gpt-5.5',
     }),
-  });
+  );
   const response = await api.inject({
     method: 'POST',
     url: `/v1/${operation}`,

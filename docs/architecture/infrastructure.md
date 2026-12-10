@@ -9,7 +9,7 @@ runs this same code; its hosts and deploy pipeline live in a private repo.
 | Templates | Installs |
 | --- | --- |
 | `product/` | API (public and private Services), model gateway, report publisher |
-| `stateful/` | Postgres, Redis and SeaweedFS object storage, each replaceable through `external.*` |
+| `stateful/` | Postgres and SeaweedFS object storage, each replaceable through `external.*` |
 | `controller/` | Execution controller Deployment, state volume, RBAC, NetworkPolicy (off by default) |
 | `trials/` | The trials namespace: restricted pod security, default-deny network, `malm-trial-disk` StorageClass |
 | `preparation/` | Builder namespace, admission policies, BuildKit service account, NetworkPolicies |

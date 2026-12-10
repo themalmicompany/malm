@@ -157,15 +157,6 @@ export const verifyControllerSavedReview = async (
       )
     ).rows;
     expect(rows).toStrictEqual([{ state: 'verified', stopped: true, released: true }]);
-    if (recovery) {
-      expect(
-        (
-          await admin.execute(
-            sql`SELECT model_budget->'in_flight'->>'state' AS model_state FROM malm.trial_actions WHERE org_id=${parent.org_id} AND execution_id=${parent.execution_id} AND request_id=${work.request_id}`,
-          )
-        ).rows,
-      ).toStrictEqual([{ model_state: 'uncertain' }]);
-    }
     expect((await snapshot()).rows).toStrictEqual(before);
     return [
       {

@@ -223,7 +223,7 @@ export const readControllerSavedWork = (pool: Database, scope: Scope, trial?: st
     }
     const automaticTrial = action.automatic_trial_id ?? null;
     const result =
-      await client.execute(sql`SELECT trial_id,attempt AS attempt,grade_id AS grade_id,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,native_checkpoint,baseline_checkpoint,state,request_sha256,checkpoint,outcome,reviewer,model_budget
+      await client.execute(sql`SELECT trial_id,attempt AS attempt,grade_id AS grade_id,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,native_checkpoint,baseline_checkpoint,state,request_sha256,checkpoint,outcome,reviewer
     FROM malm.trial_actions WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND request_id=${scope.request_id}::uuid
       AND (${automaticTrial}::text IS NULL OR trial_id=${automaticTrial}) ORDER BY trial_id`);
     const trials = controllerSavedWorkSchema.array().parse(result.rows);

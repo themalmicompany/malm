@@ -137,8 +137,6 @@ const savedAction = (lease_expires_at: string) =>
       disk_mib: 128,
       pids: 192,
       timeout_seconds: 0,
-      model_calls: 0,
-      model_tokens: 0,
     },
     lease_expires_at,
   });
@@ -156,8 +154,6 @@ const preparationAction = (lease_expires_at: string) =>
       disk_mib: 128,
       pids: 256,
       timeout_seconds: 0,
-      model_calls: 0,
-      model_tokens: 0,
     },
     lease_expires_at,
   });
@@ -171,8 +167,6 @@ const nextResources: NonNullable<Parameters<typeof controllerHasHeadroom>[5]> = 
   disk_mib: 96,
   pids: 192,
   timeout_seconds: 0,
-  model_calls: 0,
-  model_tokens: 0,
 };
 const memoryAvailable = (kib: number) =>
   host.files.set(

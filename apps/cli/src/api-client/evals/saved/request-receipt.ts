@@ -189,8 +189,6 @@ const dryRun = (saved: SavedRequest, baseline: SavedBaseline, trials: SelectedTr
     trials,
     ...(action !== 'rerun'
       ? {
-          model_calls:
-            action === 'judge' ? ('protocol' in manifest ? null : 16 * trials.length) : 0,
           task_reruns: false,
           report_redaction_checked: manifest.redaction_checked === true,
         }

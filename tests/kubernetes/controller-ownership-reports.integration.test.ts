@@ -134,8 +134,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
       saved: { active: false },
       lease_expires_at: new Date(Date.now() + 120000).toISOString(),
     });
-    await admin.execute(sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,automatic_action,model_budget)
-    VALUES (${org},${scope.execution_id},${scope.request_id},${trialId},1,'review',${randomUUID()},'{}'::jsonb,'failed',${toJsonValue(heldReview)}::jsonb,'{"calls":0,"tokens":0}'::jsonb)`);
+    await admin.execute(sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,automatic_action)
+    VALUES (${org},${scope.execution_id},${scope.request_id},${trialId},1,'review',${randomUUID()},'{}'::jsonb,'failed',${toJsonValue(heldReview)}::jsonb)`);
     expect(
       (await pendingControllerReports(controller, scope.controller_id)).some(
         ({ execution_id }) => execution_id === scope.execution_id,
@@ -147,8 +147,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     await admin.execute(
       sql`DELETE FROM malm.trial_actions WHERE execution_id=${scope.execution_id}`,
     );
-    await admin.execute(sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,reviewer,model_budget)
-    VALUES (${org},${scope.execution_id},${scope.request_id},${trialId},1,'review',${randomUUID()},'{}'::jsonb,'failed',${JSON.stringify({ protocol: 'controller_saved_reviewer_v1', placement_requested: true, launch_requested: true, stop_proof: null, release_proof: null })}::jsonb,'{"calls":0,"tokens":0}'::jsonb)`);
+    await admin.execute(sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,reviewer)
+    VALUES (${org},${scope.execution_id},${scope.request_id},${trialId},1,'review',${randomUUID()},'{}'::jsonb,'failed',${JSON.stringify({ protocol: 'controller_saved_reviewer_v1', placement_requested: true, launch_requested: true, stop_proof: null, release_proof: null })}::jsonb)`);
     await expect(claimControllerReport(controller, scope)).rejects.toMatchObject({
       code: 'EXECUTION_REPORT_CONFLICT',
     });
@@ -246,7 +246,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     expect.assert(scenario);
     const later = randomUUID();
     await admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget,released_at) VALUES (${org},${scope.execution_id},${trialId},2,${later},${'a'.repeat(64)},0,0,1,'completed','{"calls":0,"tokens":0}'::jsonb,clock_timestamp())`,
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,released_at) VALUES (${org},${scope.execution_id},${trialId},2,${later},${'a'.repeat(64)},0,0,1,'completed',clock_timestamp())`,
     );
     await closedWork({
       action: 'rerun',

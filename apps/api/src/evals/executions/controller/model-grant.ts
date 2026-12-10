@@ -1,11 +1,9 @@
 import { sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../../database/connection.ts';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
-import { v4 as randomUUID } from 'uuid';
 import type { z } from 'zod';
 import {
   controllerModelScopeSchema,
-  modelBudgetSchema,
   controllerModelGrantRowSchema,
 } from '../../model-gateway/gateway.schema.ts';
 import { withControllerAttempt } from './ownership.ts';
@@ -14,32 +12,18 @@ import { withSavedControllerAction } from './actions/automatic-judge.ts';
 import { withAnalysisController } from '../../analysis/controller.ts';
 
 type ModelScope = z.infer<typeof controllerModelScopeSchema>;
-type Budget = z.infer<typeof modelBudgetSchema>;
 type Binding = { scope: ModelScope; nonceSha256: string; create: boolean };
 
-/** The row that holds this purpose's model budget, locked for the first allocation. */
-const budgetQueries = (scope: ModelScope) => {
+/** The row this purpose's grant belongs to, locked while its first grant is bound. */
+const grantOwner = (scope: ModelScope) => {
   if (scope.purpose === 'analysis') {
-    return {
-      select: sql`SELECT model_budget FROM malm.analyses WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid
-          AND id=${scope.request_id}::uuid AND status='preparing' AND cancel_requested_at IS NULL AND input_sha256 IS NOT NULL FOR UPDATE`,
-      update: (next: Budget) =>
-        sql`UPDATE malm.analyses SET model_budget=${toJsonValue(next)}::jsonb
-        WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND id=${scope.request_id}::uuid`,
-    };
+    return sql`SELECT 1 FROM malm.analyses WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid
+          AND id=${scope.request_id}::uuid AND status='preparing' AND cancel_requested_at IS NULL AND input_sha256 IS NOT NULL FOR UPDATE`;
   }
   if (scope.purpose === 'judge') {
-    return {
-      select: sql`SELECT model_budget FROM malm.trial_actions WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND request_id=${scope.request_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND state='queued' FOR UPDATE`,
-      update: (next: Budget) =>
-        sql`UPDATE malm.trial_actions SET model_budget=${toJsonValue(next)}::jsonb WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND request_id=${scope.request_id}::uuid AND trial_id=${scope.trial_id}`,
-    };
+    return sql`SELECT 1 FROM malm.trial_actions WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND request_id=${scope.request_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND state='queued' FOR UPDATE`;
   }
-  return {
-    select: sql`SELECT model_budget FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND request_id=${scope.request_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND NOT may_have_started AND released_at IS NULL FOR UPDATE`,
-    update: (next: Budget) =>
-      sql`UPDATE malm.attempts SET model_budget=${toJsonValue(next)}::jsonb WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt}`,
-  };
+  return sql`SELECT 1 FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND request_id=${scope.request_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND NOT may_have_started AND released_at IS NULL FOR UPDATE`;
 };
 
 const bind = async (client: Transaction, { scope, nonceSha256, create }: Binding) => {
@@ -60,15 +44,18 @@ const bind = async (client: Transaction, { scope, nonceSha256, create }: Binding
       'Retain the original model allocation; its binding is missing.',
     );
   }
-  const queries = budgetQueries(scope);
-  const budget = modelBudgetSchema.parse(
-    (await client.execute(queries.select)).rows[0]?.['model_budget'],
-  );
-  if (budget.allocation || budget.in_flight) {
-    throw new Error('Existing model allowance cannot be allocated again.');
+  if (!(await client.execute(grantOwner(scope))).rows.length) {
+    throw new Error('Model grant owner is unavailable.');
   }
-  const next = { ...budget, allocation: { id: randomUUID(), state: 'pending' as const } };
-  await client.execute(queries.update(next));
+  // One grant per owner; a restored controller rebinds its original nonce instead.
+  const existing = await client.execute(
+    sql`SELECT 1 FROM malm.model_grants WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid
+      AND scope->>'purpose'=${scope.purpose} AND scope->>'request_id'=${scope.request_id}
+      AND scope->>'trial_id'=${scope.trial_id} AND scope->>'attempt'=${String(scope.attempt)}`,
+  );
+  if (existing.rows.length) {
+    throw new Error('Existing model grant cannot be bound again.');
+  }
   await client.execute(
     sql`INSERT INTO malm.model_grants(nonce_sha256,org_id,execution_id,scope,expires_at) VALUES(${nonceSha256},${scope.org_id}::uuid,${scope.execution_id}::uuid,${toJsonValue(scope)}::jsonb,clock_timestamp()+interval '24 hours')`,
   );
@@ -177,7 +164,7 @@ const bindTask = (pool: Database, binding: Binding) => {
   );
 };
 
-/** Persist an allowance and nonce binding once; missing restored bindings cannot mint replacements. */
+/** Persist a nonce binding once; missing restored bindings cannot mint replacements. */
 export const bindControllerModelGrant = async (
   pool: Database,
   input: { scope: ModelScope; nonceSha256: string; create: boolean },

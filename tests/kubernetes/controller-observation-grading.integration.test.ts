@@ -35,8 +35,6 @@ const resources = {
   disk_mib: 16384,
   pids: 256,
   timeout_seconds: 120,
-  model_calls: 16,
-  model_tokens: 524288,
 };
 const issueFor = (index: number) =>
   '08b9022e-c2a9-4777-9673-02fd3179' + (0xca57 + index).toString(16);
@@ -156,7 +154,7 @@ describe.skipIf(!dbUrl)('observation grading admission on actual isolated Postgr
     await admin.execute(sql`INSERT INTO malm.execution_states(execution_id,org_id,preparation)
       VALUES (${execution}::uuid,${org}::uuid,${toJsonValue(preparedCandidate)}::jsonb)`);
     await admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget,controller_id,controller_epoch,lease_expires_at,checkpoint,capture,released_at,retention_state) VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${request}::uuid,${source},0,0,1,'completed','{"calls":0,"tokens":0}'::jsonb,${controller},1,${new Date(Date.now() + 60000).toISOString()},${JSON.stringify(checkpoint)}::jsonb,${JSON.stringify(captureFor(input.pending ?? false))}::jsonb,${new Date().toISOString()},'released')`,
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,controller_id,controller_epoch,lease_expires_at,checkpoint,capture,released_at,retention_state) VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${request}::uuid,${source},0,0,1,'completed',${controller},1,${new Date(Date.now() + 60000).toISOString()},${JSON.stringify(checkpoint)}::jsonb,${JSON.stringify(captureFor(input.pending ?? false))}::jsonb,${new Date().toISOString()},'released')`,
     );
     const scope = {
       org_id: org,
@@ -211,14 +209,13 @@ describe.skipIf(!dbUrl)('observation grading admission on actual isolated Postgr
     const { execution } = await seed({});
 
     const row = await admin.execute(
-      sql`SELECT trial_id,state,automatic_action,model_budget FROM malm.trial_actions WHERE execution_id=${execution}`,
+      sql`SELECT trial_id,state,automatic_action FROM malm.trial_actions WHERE execution_id=${execution}`,
     );
     expect(row.rows).toStrictEqual([
       {
         trial_id: trialId,
         state: 'queued',
         automatic_action: null,
-        model_budget: { calls: 0, tokens: 0 },
       },
     ]);
   });

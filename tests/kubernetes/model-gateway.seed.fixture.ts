@@ -13,11 +13,7 @@ import {
 import { sha256 } from '@malm/contracts';
 import { admin, controller, org, evaluation } from './model-gateway.fixture.ts';
 
-export const seed = async (
-  tenant = org,
-  definition = evaluation,
-  allowance = { calls: 16, tokens: 524_288 },
-) => {
+export const seed = async (tenant = org, definition = evaluation) => {
   const execution = randomUUID(),
     id = randomUUID();
   const frozen = { ...config, evaluation_id: definition };
@@ -28,8 +24,6 @@ export const seed = async (
     disk_mib: 16384,
     pids: 256,
     timeout_seconds: 120,
-    model_calls: allowance.calls,
-    model_tokens: allowance.tokens,
   };
   const work = {
     action: 'execute',
@@ -57,7 +51,7 @@ export const seed = async (
     sql`INSERT INTO malm.execution_states(execution_id,org_id) VALUES (${execution},${tenant})`,
   );
   await admin.execute(
-    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${tenant},${execution},${trial.trial_id},1,${id},${'a'.repeat(64)},0,0,1,'queued',${JSON.stringify(allowance)}::jsonb)`,
+    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status) VALUES (${tenant},${execution},${trial.trial_id},1,${id},${'a'.repeat(64)},0,0,1,'queued')`,
   );
   const scope = await claimTrialAttempt(controller, {
     org_id: tenant,
@@ -128,8 +122,6 @@ export const seedPlan = async () => {
     disk_mib: 16384,
     pids: 256,
     timeout_seconds: 120,
-    model_calls: 16,
-    model_tokens: 524_288,
   };
   const work = {
     action: 'execute',
@@ -157,7 +149,7 @@ export const seedPlan = async () => {
     sql`INSERT INTO malm.execution_states(execution_id,org_id) VALUES (${execution},${org})`,
   );
   await admin.execute(
-    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${org},${execution},${trial.trial_id},1,${id},${'a'.repeat(64)},0,0,1,'queued',${JSON.stringify({ calls: 16, tokens: 524_288 })}::jsonb)`,
+    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status) VALUES (${org},${execution},${trial.trial_id},1,${id},${'a'.repeat(64)},0,0,1,'queued')`,
   );
   const scope = await claimTrialAttempt(controller, {
     org_id: org,

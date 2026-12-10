@@ -8,7 +8,7 @@ This folder holds tests that cross more than one module: `api`, `connections`, `
 | `pnpm test:coverage` | The same run with a V8 coverage report in `coverage/`.     |
 | `pnpm test:browser`  | The report and reader browser tests. CI does not run them. |
 
-Suites that need Postgres, Redis, Docker or Kubernetes skip unless their variable is set.
+Suites that need Postgres, Docker or Kubernetes skip unless their variable is set.
 [CONTRIBUTING.md](../CONTRIBUTING.md#testing) lists the variables, and the
 [testing guide](https://docs.malmhq.com/contribute/testing) explains how to run them.
 

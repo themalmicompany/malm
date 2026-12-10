@@ -25,7 +25,7 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    # Bundled PostgreSQL, Redis, object store and the model gateway.
+    # Bundled PostgreSQL, object store and the model gateway.
     - to:
         - namespaceSelector:
             matchLabels:

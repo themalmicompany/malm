@@ -11,8 +11,6 @@ test.each([1, 2] as const)(
       disk_mib: 8192,
       pids: taskPidLimit(concurrency),
       timeout_seconds: 240,
-      model_calls: 32,
-      model_tokens: 1048576,
     });
     expect(profile).toStrictEqual({
       protocol: 'split_v1',
@@ -31,8 +29,6 @@ test('recovery headroom is reserved in admission', () => {
     disk_mib: 8192,
     pids: taskPidLimit(1),
     timeout_seconds: 240,
-    model_calls: 32,
-    model_tokens: 1048576,
   };
   const profile = createTaskEnforcement(resources);
   expect(resources.pids).toBe(256);

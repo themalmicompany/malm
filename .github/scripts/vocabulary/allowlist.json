@@ -116,7 +116,7 @@
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/model-grant.ts": {
-    "judge": 5
+    "judge": 4
   },
   "apps/api/src/evals/executions/controller/observation-grading.test.ts": {
     "coding-agent": 1,
@@ -322,41 +322,21 @@
   "apps/api/src/evals/executions/submission.ts": {
     "coding-agent": 2
   },
-  "apps/api/src/evals/model-gateway/budget.ts": {
-    "judge": 1,
-    "run-id": 21
-  },
   "apps/api/src/evals/model-gateway/controller.ts": {
     "coding-agent": 3,
-    "judge": 2,
-    "run-id": 1
+    "judge": 2
   },
   "apps/api/src/evals/model-gateway/gateway.schema.ts": {
-    "judge": 3,
-    "run-id": 4
-  },
-  "apps/api/src/evals/model-gateway/gateway.ts": {
-    "run-id": 5
+    "judge": 2
   },
   "apps/api/src/evals/model-gateway/metering.ts": {
     "judge": 1
   },
-  "apps/api/src/evals/model-gateway/model-gateway-settle.test.ts": {
-    "run-id": 3
-  },
-  "apps/api/src/evals/model-gateway/passthrough.test.ts": {
-    "run-id": 3
-  },
   "apps/api/src/evals/model-gateway/plan-grant-routes.test.ts": {
-    "coding-agent": 1,
-    "run-id": 10
+    "coding-agent": 1
   },
   "apps/api/src/evals/model-gateway/plan-route-handler.test.ts": {
-    "coding-agent": 1,
-    "run-id": 2
-  },
-  "apps/api/src/evals/model-gateway/redis.ts": {
-    "run-id": 2
+    "coding-agent": 1
   },
   "apps/api/src/evals/results/controller-saved.ts": {
     "judge": 2
@@ -390,14 +370,13 @@
     "judge": 3
   },
   "apps/cli/src/api-client/evals/saved/request-receipt.ts": {
-    "judge": 6,
+    "judge": 5,
     "judge-constant": 2,
     "judge-type": 1
   },
   "apps/cli/src/api-client/evals/saved/request-response.ts": {
     "coding-agent": 2,
-    "judge": 3,
-    "judge-type": 3
+    "judge": 1
   },
   "apps/cli/src/api-client/evals/saved/request.ts": {
     "judge": 4
@@ -407,9 +386,6 @@
   },
   "apps/cli/src/api-client/evals/saved/saved.schema.ts": {
     "judge": 1
-  },
-  "apps/cli/src/api-client/evals/submission/execute-dry-run-plan.test.ts": {
-    "runs-identifier": 1
   },
   "apps/cli/src/api-client/evals/submission/execute-plan-secret.ts": {
     "runs-identifier": 2
@@ -1092,9 +1068,6 @@
   "tests/acceptance/malm-on-malm/eval.json": {
     "runs-identifier": 1
   },
-  "tests/api/model-usage.integration.test.ts": {
-    "run-id": 1
-  },
   "tests/connections/connection-readiness.integration.test.ts": {
     "coding-agent": 2
   },
@@ -1252,7 +1225,7 @@
   "tests/kubernetes/downloads.schema.ts": {
     "judge": 1
   },
-  "tests/kubernetes/model-gateway-budgets.integration.test.ts": {
+  "tests/kubernetes/model-gateway-reviews.integration.test.ts": {
     "coding-agent": 2,
     "judge": 6
   },

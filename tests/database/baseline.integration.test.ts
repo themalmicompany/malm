@@ -35,13 +35,23 @@ const controllerDiscoveryPath = fileURLToPath(
 const droppedFleetsPath = fileURLToPath(
   new URL('../../apps/api/migrations-next/0003_drop_controller_fleets.sql', import.meta.url),
 );
-/** Migration 0003 drops these baseline tables, so the current schema no longer generates them. */
-const droppedTable = /"malm"\."(?:controller_fleets|node_holds)"/u;
+const budgetCleanupPath = fileURLToPath(
+  new URL('../../apps/api/migrations-next/0004_model_budget_cleanup.sql', import.meta.url),
+);
+const droppedBudgetsPath = fileURLToPath(
+  new URL('../../apps/api/migrations-next/0009_drop_model_budgets.sql', import.meta.url),
+);
+/**
+ * Migration 0003 drops these baseline tables and migration 0009 drops the model budget columns
+ * and their indexes, so the current schema no longer generates them.
+ */
+const droppedTable = /"malm"\."(?:controller_fleets|node_holds)"|"[a-z_]+_model_allocation"/u;
 const withoutDroppedTables = (sqlText: string) =>
   sqlText
     .split('--> statement-breakpoint\n')
     .filter((statement) => !droppedTable.test(statement))
-    .join('--> statement-breakpoint\n');
+    .join('--> statement-breakpoint\n')
+    .replaceAll('\t"model_budget" jsonb NOT NULL,\n', '');
 const drizzleKit = fileURLToPath(
   new URL('../../apps/api/node_modules/.bin/drizzle-kit', import.meta.url),
 );
@@ -120,7 +130,6 @@ const organizations = [organizationA, organizationB];
 
 const configJson = JSON.stringify({ name: 'Baseline evaluation' });
 const executionSelectionJson = JSON.stringify({ manifest: null, trials: [] });
-const modelBudgetJson = JSON.stringify({ calls: 0, tokens: 0 });
 const checkpointJson = JSON.stringify({
   key: 'baseline/checkpoint',
   bytes: 1,
@@ -154,17 +163,17 @@ const seedStatements = ({ org, base }: { org: string; base: number }) => [
   sql`INSERT INTO malm.execution_states (execution_id, org_id)
       VALUES (${id(base + 5)}::uuid, ${org}::uuid)`,
   sql`INSERT INTO malm.attempts (execution_id, trial_id, attempt, org_id, request_id,
-        request_sha256, scenario_index, agent_index, repetition, status, model_budget)
+        request_sha256, scenario_index, agent_index, repetition, status)
       VALUES (${id(base + 5)}::uuid, 's0-a0-r1', 1, ${org}::uuid, ${id(base + 6)}::uuid,
-        ${'a'.repeat(64)}, 0, 0, 1, 'queued', ${modelBudgetJson}::jsonb)`,
+        ${'a'.repeat(64)}, 0, 0, 1, 'queued')`,
   sql`INSERT INTO malm.trial_actions (execution_id, request_id, trial_id, org_id, attempt, kind,
-        grade_id, native_checkpoint, model_budget)
+        grade_id, native_checkpoint)
       VALUES (${id(base + 5)}::uuid, ${id(base + 7)}::uuid, 's0-a0-r1', ${org}::uuid, 1, 'grade',
-        ${id(base + 8)}::uuid, ${checkpointJson}::jsonb, ${modelBudgetJson}::jsonb)`,
+        ${id(base + 8)}::uuid, ${checkpointJson}::jsonb)`,
   sql`INSERT INTO malm.analyses (id, org_id, execution_id, request_id, request_sha256, source,
-        reviewer_index, model_budget, status)
+        reviewer_index, status)
       VALUES (${id(base + 9)}::uuid, ${org}::uuid, ${id(base + 5)}::uuid, ${id(base + 10)}::uuid,
-        ${'a'.repeat(64)}, ${'{"kind":"baseline"}'}::jsonb, 0, ${modelBudgetJson}::jsonb, 'queued')`,
+        ${'a'.repeat(64)}, ${'{"kind":"baseline"}'}::jsonb, 0, 'queued')`,
   sql`INSERT INTO malm.report_timings (execution_id, request_id, org_id)
       VALUES (${id(base + 5)}::uuid, ${id(base + 11)}::uuid, ${org}::uuid)`,
   sql`INSERT INTO malm.model_grants (nonce_sha256, org_id, execution_id, scope, expires_at)
@@ -215,6 +224,9 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
     await admin.$client.query(await readFile(baselinePath, 'utf8'));
     await admin.$client.query(await readFile(controllerDiscoveryPath, 'utf8'));
     await admin.$client.query(await readFile(droppedFleetsPath, 'utf8'));
+    // Migration 0009 drops the model budget columns and the function migration 0004 created.
+    await admin.$client.query(await readFile(budgetCleanupPath, 'utf8'));
+    await admin.$client.query(await readFile(droppedBudgetsPath, 'utf8'));
     for (const statement of organizations.flatMap(seedStatements)) {
       await admin.execute(statement);
     }
@@ -619,19 +631,13 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
         has_column_privilege('malm_api', 'malm.executions', 'materialized_count', 'UPDATE') AS api_execution_materialized_count_update,
         has_column_privilege('malm_api', 'malm.execution_requests', 'superseded_at', 'UPDATE') AS api_request_superseded_update,
         has_column_privilege('malm_api', 'malm.attempts', 'status', 'UPDATE') AS api_attempt_status_update,
-        has_column_privilege('malm_api', 'malm.attempts', 'model_budget', 'UPDATE') AS api_attempt_model_budget_update,
         has_column_privilege('malm_api', 'malm.trial_actions', 'state', 'UPDATE') AS api_trial_action_state_update,
-        has_column_privilege('malm_api', 'malm.trial_actions', 'model_budget', 'UPDATE') AS api_trial_action_model_budget_update,
         has_column_privilege('malm_api', 'malm.analyses', 'cancel_requested_at', 'UPDATE') AS api_analysis_cancel_update,
-        has_column_privilege('malm_api', 'malm.analyses', 'model_budget', 'UPDATE') AS api_analysis_model_budget_update,
         has_column_privilege('malm_controller', 'malm.executions', 'status', 'UPDATE') AS controller_execution_status_update,
         has_column_privilege('malm_controller', 'malm.executions', 'materialized_count', 'UPDATE') AS controller_execution_materialized_count_update,
         has_column_privilege('malm_controller', 'malm.attempts', 'status', 'UPDATE') AS controller_attempt_status_update,
-        has_column_privilege('malm_controller', 'malm.attempts', 'model_budget', 'UPDATE') AS controller_attempt_model_budget_update,
         has_column_privilege('malm_controller', 'malm.trial_actions', 'state', 'UPDATE') AS controller_trial_action_state_update,
-        has_column_privilege('malm_controller', 'malm.trial_actions', 'model_budget', 'UPDATE') AS controller_trial_action_model_budget_update,
         has_column_privilege('malm_controller', 'malm.analyses', 'status', 'UPDATE') AS controller_analysis_status_update,
-        has_column_privilege('malm_controller', 'malm.analyses', 'model_budget', 'UPDATE') AS controller_analysis_model_budget_update,
         has_table_privilege('malm_gateway', 'malm.model_grants', 'SELECT') AS gateway_model_grants_select,
         has_table_privilege('malm_gateway', 'malm.model_calls', 'SELECT') AS gateway_model_calls_select,
         has_table_privilege('malm_gateway', 'malm.model_price_syncs', 'SELECT') AS gateway_model_price_syncs_select,
@@ -672,19 +678,13 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
         api_execution_materialized_count_update: false,
         api_request_superseded_update: true,
         api_attempt_status_update: true,
-        api_attempt_model_budget_update: false,
         api_trial_action_state_update: true,
-        api_trial_action_model_budget_update: false,
         api_analysis_cancel_update: true,
-        api_analysis_model_budget_update: false,
         controller_execution_status_update: true,
         controller_execution_materialized_count_update: true,
         controller_attempt_status_update: true,
-        controller_attempt_model_budget_update: true,
         controller_trial_action_state_update: true,
-        controller_trial_action_model_budget_update: true,
         controller_analysis_status_update: true,
-        controller_analysis_model_budget_update: true,
         gateway_model_grants_select: false,
         gateway_model_calls_select: false,
         gateway_model_price_syncs_select: false,
@@ -755,9 +755,9 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       .execute(
         sql`
         INSERT INTO malm.trial_actions (execution_id, request_id, trial_id, org_id, attempt,
-          kind, grade_id, request_sha256, native_checkpoint, model_budget)
+          kind, grade_id, request_sha256, native_checkpoint)
         VALUES (${id(105)}::uuid, ${id(120)}::uuid, 's0-a0-r1', ${organizationA.org}::uuid, 1,
-          'grade', ${id(121)}::uuid, 'bad-hash', ${checkpointJson}::jsonb, ${modelBudgetJson}::jsonb)
+          'grade', ${id(121)}::uuid, 'bad-hash', ${checkpointJson}::jsonb)
       `,
       )
       .then(
@@ -957,12 +957,11 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
         FROM generate_series(${from}::int, ${from + count - 1}::int) AS series`,
       sql`INSERT INTO malm.attempts
         (execution_id, trial_id, attempt, org_id, request_id, request_sha256, scenario_index,
-          agent_index, repetition, status, controller_id, controller_epoch, lease_expires_at,
-          model_budget)
+          agent_index, repetition, status, controller_id, controller_epoch, lease_expires_at)
         SELECT ('9b000000-0000-4000-8000-' || lpad((series)::text, 12, '0'))::uuid,
           's0-a0-r1', 1, ${org}::uuid, '9c000000-0000-4000-8000-000000000001'::uuid,
           ${'a'.repeat(64)}, 0, 0, 1, 'running', ${controllerId}::uuid, 1,
-          clock_timestamp() + interval '1 hour', ${modelBudgetJson}::jsonb
+          clock_timestamp() + interval '1 hour'
         FROM generate_series(${from}::int, ${from + count - 1}::int) AS series`,
     ];
     for (const statement of [

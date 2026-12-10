@@ -16,13 +16,11 @@ import { scopeControllerConnections } from '../credential-gates.ts';
  */
 export const enqueueAutomaticTrialAction = (client: Transaction, scope: ControllerScope) =>
   client.execute(sql`
-    INSERT INTO malm.trial_actions(execution_id,request_id,trial_id,org_id,attempt,kind,state,grade_id,native_checkpoint,model_budget)
+    INSERT INTO malm.trial_actions(execution_id,request_id,trial_id,org_id,attempt,kind,state,grade_id,native_checkpoint)
     SELECT a.execution_id,a.request_id,a.trial_id,a.org_id,a.attempt,
       CASE WHEN COALESCE(jsonb_array_length(e.config->'scenarios'->a.scenario_index->'expectations'),0)>0 THEN 'review' ELSE 'grade' END,
       CASE WHEN a.status='completed' THEN 'queued' ELSE 'failed' END,
-      uuidv7(),a.checkpoint,
-      CASE WHEN a.status='completed' AND COALESCE(jsonb_array_length(e.config->'scenarios'->a.scenario_index->'expectations'),0)>0
-        THEN '{"calls":16,"tokens":524288}'::jsonb ELSE '{"calls":0,"tokens":0}'::jsonb END
+      uuidv7(),a.checkpoint
     FROM malm.attempts a
     JOIN malm.executions e ON e.org_id=a.org_id AND e.id=a.execution_id
     LEFT JOIN malm.execution_states s ON s.org_id=e.org_id AND s.execution_id=e.id

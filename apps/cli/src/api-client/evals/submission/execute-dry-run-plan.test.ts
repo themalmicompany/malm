@@ -65,7 +65,6 @@ beforeEach(async () => {
     credentials: [],
     trials: [],
     resources: { cpu_millis: 1, memory_mib: 1, disk_mib: 1, pids: 1, timeout_seconds: 0 },
-    allowance_basis: { token_basis: 'uncapped' },
     preparation_timeout_seconds: 0,
   });
 });

@@ -72,7 +72,7 @@ export const withAnalysisController = <T>(
   pool: Database,
   scope: z.infer<typeof controllerActionClaimSchema>,
   work: (client: Transaction, row: z.infer<typeof analysisRowSchema>) => Promise<T>,
-  options: { exclusiveOrganization?: boolean; settlement?: boolean } = {},
+  options: { exclusiveOrganization?: boolean } = {},
 ) =>
   pool.transaction(async (client) => {
     await scopeControllerConnections(client, scope.org_id);
@@ -95,8 +95,8 @@ export const withAnalysisController = <T>(
       row.execution_id !== scope.execution_id ||
       analysisSourceIdentity(row.source).evaluation_id !== scope.evaluation_id ||
       scope.action_revision !== 1 ||
-      (!options.settlement &&
-        (!row.lease_expires_at || row.lease_expires_at.getTime() <= Date.now()))
+      !row.lease_expires_at ||
+      row.lease_expires_at.getTime() <= Date.now()
     ) {
       throw new ApiError(
         409,

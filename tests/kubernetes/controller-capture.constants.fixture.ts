@@ -28,8 +28,6 @@ export const resources = {
   disk_mib: 16384,
   pids: 256,
   timeout_seconds: 120,
-  model_calls: 16,
-  model_tokens: 524288,
 };
 export const frozen = { ...frozenConfig, evaluation_id: evaluation };
 export const sha256 = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');

@@ -17,7 +17,6 @@ import {
   controllerSavedReviewerSchema,
   controllerSavedTrialHeadSchema,
 } from '@malm/eval-contracts';
-import { modelBudgetSchema } from '../../model-gateway/gateway.schema.ts';
 
 import { api, malm, executionController, gateway } from './roles.ts';
 import { organizations } from './organizations.ts';
@@ -56,7 +55,6 @@ export const trialActions = malm
       checkpoint: typedJson(checkpointReferenceSchema, 'trial_actions.checkpoint'),
       outcome: typedJson(controllerSavedTrialHeadSchema, 'trial_actions.outcome'),
       reviewer: typedJson(controllerSavedReviewerSchema, 'trial_actions.reviewer'),
-      model_budget: typedJson(modelBudgetSchema, 'trial_actions.model_budget').notNull(),
       automatic_action: typedJson(
         controllerExecutionActionSchema,
         'trial_actions.automatic_action',
@@ -77,7 +75,6 @@ export const trialActions = malm
       index('trial_actions_latest')
         .on(table.org_id, table.execution_id, table.trial_id, table.created_at)
         .where(sql`${table.state} = 'verified'`),
-      index('trial_actions_model_allocation').on(sql`(${table.model_budget}->'allocation'->>'id')`),
       check('trial_actions_attempt_check', sql`${table.attempt} > 0`),
       check(
         'trial_actions_sha256_check',

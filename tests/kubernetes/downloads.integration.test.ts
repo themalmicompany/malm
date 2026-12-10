@@ -957,8 +957,6 @@ test.skipIf(!inputPath)(
             disk_mib: 1024,
             pids: 256,
             timeout_seconds: 120,
-            model_calls: 1600,
-            model_tokens: 52428800,
           },
           worker_id: null,
           owner_epoch: 0,

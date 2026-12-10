@@ -11,8 +11,8 @@
 - Malm has no stable release yet, so backward compatibility isn't required.
   Remove old commands, flags, schemas, readers and paths outright, with no
   deprecation windows or compatibility shims. Still keep production data safe:
-  migrations must not lose data. Keep Redis model budgets. Trial pods must
-  never receive database, storage, Kubernetes or cloud-management credentials.
+  migrations must not lose data. Trial pods must never receive database,
+  storage, Kubernetes or cloud-management credentials.
 
 ## Engineering rules
 

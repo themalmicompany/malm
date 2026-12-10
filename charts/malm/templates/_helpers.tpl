@@ -73,10 +73,6 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-postgresql" (include "malm.fullname" .) }}
 {{- end }}
 
-{{- define "malm.redisHost" -}}
-{{- printf "%s-redis" (include "malm.fullname" .) }}
-{{- end }}
-
 {{- define "malm.objectStoreHost" -}}
 {{- printf "%s-object-store" (include "malm.fullname" .) }}
 {{- end }}

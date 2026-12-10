@@ -19,11 +19,11 @@ import {
   pendingAnalyses,
 } from '../../../apps/api/src/evals/analysis/controller.ts';
 import { dbUrl } from '../../support/disposable-postgres.fixture.ts';
-import { admin, api, controller, model, redisUrl, useAnalysisService } from './service.fixture.ts';
+import { admin, api, controller, model, useAnalysisService } from './service.fixture.ts';
 import { seed, executionRows } from './service.seed.fixture.ts';
 
-describe.skipIf(!dbUrl || !redisUrl)(
-  'analysis with actual PostgreSQL roles, Redis and finite model HTTP: admission and cancellation',
+describe.skipIf(!dbUrl)(
+  'analysis with actual PostgreSQL roles and finite model HTTP: admission and cancellation',
   () => {
     useAnalysisService();
     test('pending analyses give waiting recoveries and queued work a turn', async ({
@@ -40,11 +40,11 @@ describe.skipIf(!dbUrl || !redisUrl)(
       }) => {
         const id = randomUUID();
         await admin.execute(sql`INSERT INTO malm.analyses(
-          id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
+          id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,
           settings_sha256,status,artifact_sha256,controller_id,message,created_at,updated_at)
           VALUES(${id},${fixture.org},${fixture.execution},${randomUUID()},${'b'.repeat(64)},
             ${toJsonValue(fixture.readySource)}::jsonb,0,${toJsonValue(fixture.readySource.config.agents[0])}::jsonb,false,
-            ${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,${fixture.input.settings_sha256},
+            ${fixture.input.settings_sha256},
             ${value.message ? 'recovery_required' : 'queued'},${'f'.repeat(64)},
             ${value.message ? fixture.controller : null},${value.message ?? null},
             ${value.createdAt},${value.updatedAt})`);
@@ -95,10 +95,10 @@ describe.skipIf(!dbUrl || !redisUrl)(
       const id = randomUUID();
       // An older release wrote a key this release does not know into a controller-only column.
       await admin.execute(sql`INSERT INTO malm.analyses(
-        id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
+        id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,reviewer,
         settings_sha256,status,artifact_sha256)
         VALUES(${id},${fixture.org},${fixture.execution},${randomUUID()},${'b'.repeat(64)},
-          ${toJsonValue(fixture.readySource)}::jsonb,0,${toJsonValue(fixture.readySource.config.agents[0])}::jsonb,false,${toJsonValue({ calls: 16, tokens: 524288, legacy: true })}::jsonb,
+          ${toJsonValue(fixture.readySource)}::jsonb,0,${toJsonValue(fixture.readySource.config.agents[0])}::jsonb,false,${toJsonValue({ legacy: true })}::jsonb,
           ${fixture.input.settings_sha256},'queued',${'f'.repeat(64)})`);
       await expect(
         fixture.tenant((client) => readAnalysis(client, fixture.org, id)),
@@ -241,8 +241,8 @@ describe.skipIf(!dbUrl || !redisUrl)(
       const trial = fixture.input.trials[0];
       expect.assert(trial);
       await admin.execute(
-        sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget)
-        VALUES(${fixture.org},${fixture.execution},${trial.entry.trial_id},${trial.entry.attempt},${randomUUID()},${'a'.repeat(64)},0,${trial.entry.coding_agent_index},${trial.entry.repetition},'completed',${toJsonValue({ calls: 0, tokens: 0 })}::jsonb)`,
+        sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status)
+        VALUES(${fixture.org},${fixture.execution},${trial.entry.trial_id},${trial.entry.attempt},${randomUUID()},${'a'.repeat(64)},0,${trial.entry.coding_agent_index},${trial.entry.repetition},'completed')`,
       );
       const original = await executionRows(fixture);
       const accepted = await fixture.tenant((client) =>

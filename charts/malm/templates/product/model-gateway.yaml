@@ -95,11 +95,6 @@ spec:
                 secretKeyRef:
                   name: {{ $credentials }}
                   key: gateway-url
-            - name: REDIS_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $credentials }}
-                  key: redis-url
             - name: S3_ENDPOINT
               value: {{ include "malm.objectStoreEndpoint" . | quote }}
             - name: S3_REGION

@@ -110,8 +110,6 @@ const resources = {
   disk_mib: 16384,
   pids: 256,
   timeout_seconds: 120,
-  model_calls: 16,
-  model_tokens: 524288,
 };
 const issueFor = (index: number) =>
   '08b9022e-c2a9-4777-9673-02fd3179' + (0xca57 + index).toString(16);
@@ -207,7 +205,7 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
     await admin.execute(sql`INSERT INTO malm.execution_states(execution_id,org_id,preparation)
       VALUES (${execution}::uuid,${org}::uuid,${toJsonValue(preparedCandidate)}::jsonb)`);
     await admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${request}::uuid,${'a'.repeat(64)},0,0,1,'queued','{"calls":0,"tokens":0}'::jsonb)`,
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status) VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${request}::uuid,${'a'.repeat(64)},0,0,1,'queued')`,
     );
     return {
       org_id: org,

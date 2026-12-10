@@ -235,14 +235,11 @@ export const apiRecoveryHint = (status: number, code?: string): string => {
     case 'MODEL_GRANT_INVALID':
     case 'MODEL_SCOPE_INVALID':
       return 'Read the current assignment and obtain a grant for that authorized attempt. Do not reuse a stale grant.';
-    case 'MODEL_BUDGET_EXHAUSTED':
-      return 'Inspect the attempt allowance and request an explicit approved action or limit change. Do not switch credentials to bypass the allowance.';
     case 'MODEL_BUSY':
       return 'Wait for a model slot and reconcile the same attempt. Do not create replacement execution work.';
     case 'MODEL_CANCELLED':
     case 'MODEL_TIMEOUT':
     case 'MODEL_UNAVAILABLE':
-    case 'MODEL_BUDGET_UNAVAILABLE':
     case 'MODEL_RESPONSE_LIMIT':
       return 'Preserve the attempt evidence and read its current state. A failed or interrupted model response does not prove the provider did no work.';
     case 'MODEL_PROVIDER_AUTH_REJECTED':

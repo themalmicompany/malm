@@ -20,7 +20,6 @@ import {
   trialRetentionStateSchema,
   type TrialRetentionState,
 } from '@malm/eval-contracts';
-import { modelBudgetSchema } from '../../model-gateway/gateway.schema.ts';
 import { trialCaptureStateSchema } from '../../executions/controller/capture/trial-capture.schema.ts';
 
 import { api, malm, executionController, gateway } from './roles.ts';
@@ -68,7 +67,6 @@ export const attempts = malm
         withTimezone: true,
         precision: 3,
       }),
-      model_budget: typedJson(modelBudgetSchema, 'attempts.model_budget').notNull(),
       created_at: timestamp('created_at', { withTimezone: true, precision: 3 })
         .defaultNow()
         .notNull(),
@@ -105,7 +103,6 @@ export const attempts = malm
         table.attempt,
       ),
       index('attempts_lease').on(table.lease_expires_at),
-      index('attempts_model_allocation').on(sql`(${table.model_budget}->'allocation'->>'id')`),
       check('attempts_attempt_check', sql`${table.attempt} > 0`),
       check(
         'attempts_indices_check',
