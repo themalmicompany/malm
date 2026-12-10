@@ -1160,6 +1160,9 @@
     "judge": 4,
     "judge-type": 4
   },
+  "tests/kubernetes/controller-ownership-capture.fixture.ts": {
+    "judge": 2
+  },
   "tests/kubernetes/controller-ownership-exhausted-review.integration.test.ts": {
     "judge": 3,
     "judge-type": 4
@@ -1175,7 +1178,7 @@
   },
   "tests/kubernetes/controller-ownership-review-claims.integration.test.ts": {
     "coding-agent": 2,
-    "judge": 5,
+    "judge": 1,
     "judge-type": 17
   },
   "tests/kubernetes/controller-ownership-review-grades.integration.test.ts": {

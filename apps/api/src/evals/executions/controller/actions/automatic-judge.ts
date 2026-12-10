@@ -8,6 +8,7 @@ import {
 } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { scopeControllerConnections } from '../credential-gates.ts';
+import { executionBudgetFull } from '../execution-budget.ts';
 import { lockControllerActionWork } from './ownership.ts';
 import { automaticJudgeCandidateSchema } from './saved.schema.ts';
 import type { controllerActionWorkRowSchema } from './actions.schema.ts';
@@ -145,7 +146,9 @@ const firstClaimAllowed = async (
         AND t.trial_id=${trial} AND t.state='queued'
         AND a.controller_id=${scope.controller_id}::uuid AND a.request_id=t.request_id AND a.released_at IS NOT NULL
         AND t.native_checkpoint=a.checkpoint`);
-  return selected.rows.length > 0;
+  // A review waits unclaimed for a free slot, so waiting spends none of its attempts.
+  // A cancelled execution drains its reviews regardless.
+  return selected.rows.length > 0 && (row.cancelled || !(await executionBudgetFull(client, scope)));
 };
 
 const claimedReviewAction = (

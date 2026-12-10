@@ -185,8 +185,13 @@ export const observeChildPlacement = async (
       return placement;
     }
     if (Date.now() >= deadline) {
+      // The cluster is full, not broken: callers wait and retry instead of counting a failure.
+      const unschedulable = pod.status.conditions?.some(
+        ({ type, status, reason }) =>
+          type === 'PodScheduled' && status === 'False' && reason === 'Unschedulable',
+      );
       throw new ChildPodError(
-        'CHILD_POD_PLACEMENT_UNCONFIRMED',
+        unschedulable ? 'CHILD_POD_UNSCHEDULABLE' : 'CHILD_POD_PLACEMENT_UNCONFIRMED',
         'Child pod placement is unconfirmed; the pod never received its invocation.',
         expected.journal,
         'inspect the child node pool, its taint and the pod events, then retry; the unverified pod is deleted by UID.',

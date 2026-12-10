@@ -1,4 +1,5 @@
 import { ApiError } from '@malm/contracts';
+import { ChildPodError } from './runtime/child-access.ts';
 import type { pendingControllerActionRecoveries } from './actions/ownership.ts';
 import type { ControllerLoop } from './loop-state.ts';
 import { availableSavedReviewers } from './parent-claims.ts';
@@ -119,9 +120,12 @@ export const launchParentAction = async (
       retryDelay = 10000;
       await report(error, action.scope, reviewTrial ?? undefined);
       if (reviewTrial) {
-        // An uncertain reviewer counts too: the next attempts capture and rerun it offline,
-        // and an exhausted review closes failed so its execution can settle.
-        await recordAutomaticReviewFailure(loop, { action, key, reviewTrial });
+        // No room in the cluster is a wait, not a failure: retry without spending an attempt.
+        // Any other failure counts, uncertain reviewers included: the next attempts capture and
+        // rerun them offline, and an exhausted review closes failed so its execution can settle.
+        if (!(error instanceof ChildPodError && error.code === 'CHILD_POD_UNSCHEDULABLE')) {
+          await recordAutomaticReviewFailure(loop, { action, key, reviewTrial });
+        }
       } else if (error instanceof ApiError && error.code === 'REVIEW_RECOVERY_REQUIRED') {
         retryDelay = 3600000;
       }

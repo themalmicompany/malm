@@ -187,6 +187,9 @@ export const childPodObservationSchema = z.object({
   }),
   status: z.object({
     phase: z.string(),
+    conditions: z
+      .array(z.object({ type: z.string(), status: z.string(), reason: z.string().optional() }))
+      .optional(),
     containerStatuses: z
       .array(
         z.object({

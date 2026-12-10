@@ -6,10 +6,8 @@ import {
   controllerExecutionActionSchema,
   controllerSavedReviewerSchema,
   sealTrialSelection,
-  evaluationRuntimeNode,
   kubernetesReviewerResources,
 } from '@malm/eval-contracts';
-import { createObjectStore } from '@malm/object-storage';
 import { config as evalConfig } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import {
@@ -25,14 +23,14 @@ import {
   recordControllerReviewerPod,
   requestControllerReviewerPlacement,
 } from '../../apps/api/src/evals/executions/controller/actions/reviewer.ts';
-import { executionControllerConfigSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
+import { ChildPodError } from '../../apps/api/src/evals/executions/controller/runtime/child-pod.ts';
 import type { kubernetesControl } from '../../apps/api/src/evals/executions/controller/control.ts';
 import type { ControllerLoop } from '../../apps/api/src/evals/executions/controller/loop-state.ts';
+import { reviewLoop } from './controller-ownership-loop.fixture.ts';
 import { launchParentAction } from '../../apps/api/src/evals/executions/controller/parent-jobs.ts';
 import { automaticReviewKey } from '../../apps/api/src/evals/executions/controller/reviews.ts';
 import {
   useControllerDatabase,
-  url,
   evaluation,
   admin,
   controller,
@@ -220,31 +218,7 @@ describe.skipIf(!dbUrl)(
       async ({ failure, code = null, retained = false }) => {
         vi.clearAllMocks();
         const { scope, trial, action, identity } = await launchedReview();
-        const config = executionControllerConfigSchema.parse({
-          CONTROLLER_STATE_DIRECTORY: '/fixture/state',
-          CONTROLLER_ID: scope.controller_id,
-          CONTROLLER_DATABASE_URL: url,
-          CONTROLLER_RUNTIME_DIRECTORY: '/opt/malm/evals',
-          CONTROLLER_RUNTIME_SHA256: 'a'.repeat(64),
-          CONTROLLER_COMPUTE_IMAGE: 'registry.example/malm/eval/compute@sha256:' + 'c'.repeat(64),
-          CONTROLLER_KUBE_API_EGRESS: '["172.18.0.0/16:6443"]',
-          CONTROLLER_PYTHON: '/usr/bin/python3',
-          CONTROLLER_KUBECONFIG: '/fixture/kubeconfig',
-          CONTROLLER_CHILD_KUBECONFIG: '/fixture/child-kubeconfig',
-          CONTROLLER_CHILD_HOME: '/fixture/home',
-          CONTROLLER_REHEARSAL: '1',
-          CONTROLLER_REHEARSAL_INPUTS: '/fixture/inputs',
-          CONTROLLER_REHEARSAL_MODEL_URL: 'http://10.68.0.2:8080/',
-          CONTROLLER_REHEARSAL_MODEL_KEY: 'fixture-model-password',
-          CONTROLLER_ADMISSION_ENABLED: '0',
-          S3_ENDPOINT: 'http://127.0.0.1:8333',
-          S3_REGION: 'test',
-          S3_BUCKET: 'test',
-          S3_ACCESS_KEY_ID: 'fixture-access-key',
-          S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
-        });
         host.retained = retained;
-        host.pinnedRuntime.mockResolvedValue({ runtime: config });
         host.attempt.mockRejectedValue(failure);
         host.kube.mockImplementation((_config, request) =>
           Promise.resolve(
@@ -258,40 +232,8 @@ describe.skipIf(!dbUrl)(
         onTestFinished(() => {
           logged.mockRestore();
         });
-        const loop: ControllerLoop = {
-          config,
-          pool: controller,
-          store: createObjectStore({
-            endpoint: config.S3_ENDPOINT,
-            region: config.S3_REGION,
-            accessKeyId: config.S3_ACCESS_KEY_ID,
-            secretAccessKey: config.S3_SECRET_ACCESS_KEY,
-          }),
-          shutdown: new AbortController(),
-          runtimeManifest: { node: evaluationRuntimeNode, files: {} },
-          retryAfter: new Map(),
-          automaticReviewFailures: new Map(),
-          captureFailures: new Map(),
-          active: new Map(),
-          control: new Map(),
-          scopes: new Map(),
-          activeTrials: 0,
-          parentActions: new Map(),
-          parentJobs: new Map(),
-          parentRecoveryAfter: undefined,
-          recoveryAfter: undefined,
-          replacedReleasesSettled: false,
-          waitingForHeadroom: false,
-          capacityWaitOn: undefined,
-          counts: [],
-          analysisOldestWaitingSeconds: 0,
-          observedAt: 0,
-          countRetryAt: 0,
-          countsHealthy: false,
-          countJob: undefined,
-          running: () => true,
-          report,
-        };
+        const loop = reviewLoop(scope, report);
+        host.pinnedRuntime.mockResolvedValue({ runtime: loop.config });
         const key = automaticReviewKey(scope.execution_id, trial.trial_id);
         for (let attempt = 0; attempt < 3; attempt += 1) {
           await launchParentAction(loop, action, []);
@@ -343,5 +285,34 @@ describe.skipIf(!dbUrl)(
         });
       },
     );
+
+    test('a review the cluster has no room for keeps waiting and spends no attempt', async () => {
+      vi.clearAllMocks();
+      const { scope, trial, action } = await launchedReview();
+      host.attempt.mockRejectedValue(
+        new ChildPodError('CHILD_POD_UNSCHEDULABLE', 'Child pod has no node with room.'),
+      );
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      onTestFinished(() => {
+        logged.mockRestore();
+      });
+      const loop = reviewLoop(scope, vi.fn<ControllerLoop['report']>());
+      host.pinnedRuntime.mockResolvedValue({ runtime: loop.config });
+      const key = automaticReviewKey(scope.execution_id, trial.trial_id);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await launchParentAction(loop, action, []);
+        await loop.parentJobs.get(key);
+      }
+
+      expect(loop.automaticReviewFailures.get(key)).toBeUndefined();
+      expect(loop.retryAfter.has(key)).toBe(true);
+      expect(host.kube).not.toHaveBeenCalled();
+      expect(logged).not.toHaveBeenCalled();
+      const [stored] = (
+        await admin.execute(sql`SELECT state,automatic_action IS NOT NULL AS open
+          FROM malm.trial_actions WHERE execution_id=${scope.execution_id} AND trial_id=${trial.trial_id}`)
+      ).rows;
+      expect(stored).toStrictEqual({ state: 'unknown', open: true });
+    });
   },
 );
