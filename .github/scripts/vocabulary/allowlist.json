@@ -594,6 +594,11 @@
     "judge-type": 4,
     "runs-identifier": 2
   },
+  "apps/evals/src/grading/independent/grade-skipped-entries.integration.test.ts": {
+    "judge": 1,
+    "judge-constant": 1,
+    "judge-type": 6
+  },
   "apps/evals/src/grading/independent/independent-policy.integration.test.ts": {
     "judge": 10,
     "judge-type": 2,
