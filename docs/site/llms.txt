@@ -1,6 +1,6 @@
-# Malm
+# Malm evals for AI agents
 
-> See how AI agents use your product: whether they find your docs and get real tasks done through your CLI, MCP server or plugin.
+> Malm evals show how AI agents use your product: whether they find your docs and get real tasks done through your CLI, MCP server or plugin.
 
 ## Agent instructions
 
@@ -16,16 +16,16 @@
 
 ## Get started
 
-- [Malm](https://docs.malmhq.com/index.md): See how AI agents use your product, with the evidence to prove it.
-- [Quickstart](https://docs.malmhq.com/getting-started.md): Let your agent set up Malm and your first eval, or do it yourself.
+- [Malm evals for AI agents](https://docs.malmhq.com/index.md): See how AI agents use your product, with the evidence to prove it.
+- [Malm evals quickstart](https://docs.malmhq.com/getting-started.md): Let your agent set up Malm evals and your first eval, or do it yourself.
 - [Concepts](https://docs.malmhq.com/concepts.md): The few words Malm uses, in one table.
 - [FAQ](https://docs.malmhq.com/faq.md): Short answers to common questions about Malm.
 
 ## Guides
 
 - [Run the local server](https://docs.malmhq.com/guides/local-server.md): Start, check and remove the Malm server on your machine.
-- [Set up an eval](https://docs.malmhq.com/guides/set-up-an-eval.md): Write eval.json for a CLI, MCP server or plugin, and upload it.
-- [Run an eval](https://docs.malmhq.com/guides/run-an-eval.md): Preview, run and follow an eval.
+- [Set up a Malm eval](https://docs.malmhq.com/guides/set-up-an-eval.md): Write eval.json for a CLI, MCP server or plugin, and upload it.
+- [Run a Malm eval](https://docs.malmhq.com/guides/run-an-eval.md): Preview, run and follow an eval.
 - [Results and insights](https://docs.malmhq.com/guides/results-and-insights.md): Check the outcome, open the report and ask for insights.
 - [Users and passwords](https://docs.malmhq.com/self-host/users-and-passwords.md): Invite people, reset passwords and unlock accounts on your server.
 

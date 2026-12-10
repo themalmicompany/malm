@@ -19,7 +19,14 @@ const frontmatter = (page: string, key: string) => {
 
 export const renderLlmsTxt = () => {
   const config = llmsConfigSchema.parse(JSON.parse(readFileSync(join(site, 'docs.json'), 'utf8')));
-  const lines = ['# Malm', '', `> ${config.description}`, '', '## Agent instructions', ''];
+  const lines = [
+    '# Malm evals for AI agents',
+    '',
+    `> ${config.description}`,
+    '',
+    '## Agent instructions',
+    '',
+  ];
   lines.push(...config.markdown.instructions.map((line) => `- ${line}`));
   const visit = (group: Group, depth: number) => {
     lines.push('', `${'#'.repeat(Math.min(2 + depth, 4))} ${group.group}`, '');

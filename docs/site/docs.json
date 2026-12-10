@@ -1,7 +1,7 @@
 {
   "theme": "almond",
   "name": "Malm",
-  "description": "See how AI agents use your product: whether they find your docs and get real tasks done through your CLI, MCP server or plugin.",
+  "description": "Malm evals show how AI agents use your product: whether they find your docs and get real tasks done through your CLI, MCP server or plugin.",
   "logo": {
     "light": "/logo/malm-light.svg",
     "dark": "/logo/malm-dark.svg",

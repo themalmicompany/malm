@@ -1,6 +1,6 @@
 ---
-title: 'Quickstart'
-description: 'Let your agent set up Malm and your first eval, or do it yourself.'
+title: 'Malm evals quickstart'
+description: 'Let your agent set up Malm evals and your first eval, or do it yourself.'
 sidebarTitle: 'Quickstart'
 ---
 
@@ -35,7 +35,11 @@ The agent installs the CLI, interviews you about your product, writes `eval.json
     ```bash
     npm install -g @malmhq/malm
     malm --version
+    malm skills install --global
     ```
+
+    The second command installs the Malm Skills for every project, so your agent knows how to use Malm. Restart your agent to load them.
+
   </Step>
   <Step title="Start the server">
     Run it from any folder:
