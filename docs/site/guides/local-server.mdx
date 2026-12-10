@@ -33,7 +33,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 Run `up` again at any time: it upgrades in place and keeps your data.
 
-To upgrade, run `malm update` (it updates the npm-installed CLI), then `malm server up`. Finish or cancel running executions first: if an upgrade changes the controller and executions are still active, `up` stops with `EXECUTIONS_ACTIVE` and lists them. Wait for them, or stop each with `malm execution cancel`, then run `up` again.
+To upgrade, run `malm update` (it updates the npm-installed CLI), then `malm server up`. An upgrade does not wait for running executions. If it replaces the controller release, the new controller ends each execution still pinned to the old release as failed with `CONTROLLER_RELEASE_REPLACED` and deletes its pods and disks. Run those evaluations again.
 
 A cluster created before 0.1.1 may not come back after a host reboot. If so, run `malm server down`, then `malm server up` once. `down` deletes the server's data (see [Remove the server](#remove-the-server)), so copy anything you need first.
 
