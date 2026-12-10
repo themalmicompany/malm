@@ -12,6 +12,7 @@ import {
   kubernetesReleaseProofSchema,
   controllerTrialVerdictSchema,
   controllerTrialExecutionFailureSchema,
+  controllerTraceMissingCause,
 } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import type { z } from 'zod';
@@ -298,12 +299,18 @@ export const applyTrialCapture = (pool: Database, scope: ControllerScope, hash: 
           : native.status;
     // A started attempt that ended failed keeps the cause the capture derived
     // from its task handoff. An earlier interruption cause is never replaced.
+    // A finished task without its trace is named, so its review can fail visibly.
+    const cause =
+      native.failure ??
+      (native.status === 'completed' && native.recovery.missing.includes('trace')
+        ? controllerTraceMissingCause
+        : undefined);
     const failure =
-      ['failed', 'unknown'].includes(status) && native.failure
+      ['failed', 'unknown'].includes(status) && cause
         ? controllerTrialExecutionFailureSchema.parse({
             protocol: 'trial_execution_failed_v1',
             scope,
-            cause: native.failure,
+            cause,
           })
         : undefined;
     const applying = state.state !== 'applied';
