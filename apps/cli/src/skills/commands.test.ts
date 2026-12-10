@@ -84,3 +84,13 @@ test('skills install --global refuses a same-named Skill it does not manage', as
   expect(result).toMatchObject({ ok: false, error: { code: 'SKILL_CONFLICT' } });
   expect(await readdir(join(home, '.agents/skills'))).toStrictEqual(['malm-eval-setup']);
 });
+
+test('skills install --global in a terminal prints the absolute install paths', async () => {
+  for (const stream of [process.stdout, process.stdin]) {
+    Object.defineProperty(stream, 'isTTY', { value: true, configurable: true });
+  }
+  const output = await malm('skills', 'install', '--global');
+  expect(output).toContain(join(home, '.agents/skills'));
+  expect(output).toContain(join(home, '.claude/skills'));
+  expect(output).not.toContain('~/');
+});

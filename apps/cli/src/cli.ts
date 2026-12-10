@@ -17,7 +17,7 @@ const createProgram = () =>
   new Command()
     .name('malm')
     .description(
-      'Malm runs agents on real tasks against your product’s CLI, MCP server or API, and grades what they did.\n\nDocs for agents: https://docs.malmhq.com/llms.txt\nInstall the Malm Skills for your account: malm skills install --global\nStart in an evaluation project: malm eval setup --init\nInspect local progress: malm status',
+      'Malm runs agents on real tasks against your product’s CLI, MCP server or plugin, and grades what they did.\n\nDocs for agents: https://docs.malmhq.com/llms.txt\nInstall the Malm Skills for your account: malm skills install --global\nStart in an evaluation project: malm eval setup --init\nInspect local progress: malm status',
     )
     .version(MALM_CLI_VERSION)
     .option('--json', 'Emit one stable JSON result')
