@@ -513,6 +513,9 @@
   "apps/evals/src/execution/kubernetes/analysis.ts": {
     "judge": 1
   },
+  "apps/evals/src/execution/kubernetes/capture-export.test.ts": {
+    "coding-agent": 1
+  },
   "apps/evals/src/execution/kubernetes/grading.ts": {
     "judge": 19,
     "judge-type": 2
