@@ -69,8 +69,6 @@ test('CLI download rejects changed result bytes and leaves the bundle incomplete
         disk_mib: 256,
         pids: 64,
         timeout_seconds: 60,
-        model_calls: 0,
-        model_tokens: 0,
       },
       worker_id: null,
       owner_epoch: 0,

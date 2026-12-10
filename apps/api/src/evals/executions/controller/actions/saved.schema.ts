@@ -26,7 +26,6 @@ export const controllerSavedWorkSchema = gradeWorkRequestSchema.shape.grading_re
     checkpoint: checkpointReferenceSchema.nullable(),
     outcome: controllerSavedTrialHeadSchema.nullable(),
     reviewer: controllerSavedReviewerSchema.nullable(),
-    model_budget: z.record(z.string(), z.unknown()),
   })
   .strict();
 

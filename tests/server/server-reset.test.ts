@@ -40,7 +40,6 @@ describe('server reset', () => {
 
   const pvcList = [
     'persistentvolumeclaim/malm-postgresql',
-    'persistentvolumeclaim/malm-redis',
     'persistentvolumeclaim/malm-object-store',
     '',
   ].join('\n');
@@ -101,7 +100,6 @@ describe('server reset', () => {
       'accounts',
       'organizations',
       'evaluations',
-      'Redis',
       'object storage',
       'controller state',
       'credentials',
@@ -228,7 +226,6 @@ describe('server reset', () => {
         'pvc',
         '--ignore-not-found',
         'malm-postgresql',
-        'malm-redis',
         'malm-object-store',
       ],
       [

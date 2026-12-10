@@ -66,7 +66,7 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
       sql`UPDATE malm.execution_states SET prepared_image=${toJsonValue(preparedImageFixture)}::jsonb WHERE execution_id=${scope.execution_id}`,
     );
     await suite.admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${org},${scope.execution_id},${second.trial_id},1,${scope.request_id},${'a'.repeat(64)},0,0,${second.repetition},'queued','{"calls":0,"tokens":0}'::jsonb)`,
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status) VALUES (${org},${scope.execution_id},${second.trial_id},1,${scope.request_id},${'a'.repeat(64)},0,0,${second.repetition},'queued')`,
     );
     // The run holds one trial at a time, so the first finishes before the second starts.
     const applied = await capture(scope);
@@ -282,8 +282,8 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
       // The finished trial's automatic grade, recorded under the run's own request, is listed.
       const gradeId = randomUUID();
       await suite.admin
-        .execute(sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,model_budget)
-        VALUES (${org},${stuck.execution_id},${stuck.request_id},${finished.scope.trial_id},1,'review',${gradeId},${toJsonValue(applied.verified)}::jsonb,'failed','{"calls":0,"tokens":0}'::jsonb)`);
+        .execute(sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state)
+        VALUES (${org},${stuck.execution_id},${stuck.request_id},${finished.scope.trial_id},1,'review',${gradeId},${toJsonValue(applied.verified)}::jsonb,'failed')`);
       const grades = await suite.admin.transaction((client) =>
         readTrialGrades(
           client,

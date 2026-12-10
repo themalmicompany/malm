@@ -146,14 +146,13 @@ export const insertAttempt = async (fixture: Seeded, input: AttemptFixture) => {
   await admin.execute(sql`INSERT INTO malm.attempts(
     org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,
     status,may_have_started,controller_id,controller_epoch,lease_expires_at,
-    retention_state,model_budget,checkpoint,capture,released_at)
+    retention_state,checkpoint,capture,released_at)
     VALUES(${fixture.org},${fixture.execution},${value.trial_id},${value.attempt},
       ${value.request_id},${'a'.repeat(64)},
       ${value.scenario_index},${value.agent_index},${value.repetition},
       ${value.status},${value.task_may_have_started},
       ${fixture.controller},1,clock_timestamp()+interval '5 minutes',
       ${value.retention_state ?? (released ? 'released' : 'captured')},
-      ${toJsonValue({ calls: 0, tokens: 0 })}::jsonb,
       ${capture ? toJsonValue(capture.verified) : null}::jsonb,
       ${capture ? toJsonValue(capture) : null}::jsonb,
       CASE WHEN ${released}::boolean THEN clock_timestamp() ELSE NULL END)`);
@@ -225,10 +224,10 @@ export const insertGrade = async (
   await insertGradeRequest(fixture, requestId, actionRevision);
   await admin.execute(sql`INSERT INTO malm.trial_actions(
     org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,
-    native_checkpoint,state,checkpoint,outcome,model_budget)
+    native_checkpoint,state,checkpoint,outcome)
     VALUES(${fixture.org},${fixture.execution},${requestId},${value.trial_id},${value.attempt},'grade',
       ${randomUUID()},${toJsonValue({ sha256: value.source_sha256 })}::jsonb,'verified',
-      ${toJsonValue(checkpoint)}::jsonb,${toJsonValue(outcome)}::jsonb,'{"calls":0,"tokens":0}'::jsonb)`);
+      ${toJsonValue(checkpoint)}::jsonb,${toJsonValue(outcome)}::jsonb)`);
   return requestId;
 };
 /**
@@ -271,19 +270,19 @@ export const insertReadyGrade = async (
   await insertGradeRequest(fixture, requestId, actionRevision);
   await admin.execute(sql`INSERT INTO malm.trial_actions(
     org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,
-    native_checkpoint,state,checkpoint,outcome,model_budget)
+    native_checkpoint,state,checkpoint,outcome)
     VALUES(${fixture.org},${fixture.execution},${requestId},${value.trial_id},${value.attempt},'grade',
       ${randomUUID()},${toJsonValue({ sha256: value.source_sha256 })}::jsonb,'verified',
-      ${toJsonValue(checkpoint)}::jsonb,${toJsonValue(outcome)}::jsonb,'{"calls":0,"tokens":0}'::jsonb)`);
+      ${toJsonValue(checkpoint)}::jsonb,${toJsonValue(outcome)}::jsonb)`);
   return requestId;
 };
 export const insertReady = async (fixture: Seeded, source = fixture.readySource) => {
   const id = randomUUID();
   await admin.execute(sql`INSERT INTO malm.analyses(
-    id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,model_budget,
+    id,org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,
     settings_sha256,status,artifact_sha256)
     VALUES(${id},${fixture.org},${fixture.execution},${randomUUID()},${'b'.repeat(64)},
-      ${toJsonValue(source)}::jsonb,0,${toJsonValue(source.config.agents[0])}::jsonb,false,${toJsonValue({ calls: 16, tokens: 524288 })}::jsonb,
+      ${toJsonValue(source)}::jsonb,0,${toJsonValue(source.config.agents[0])}::jsonb,false,
       ${fixture.input.settings_sha256},'queued',${'f'.repeat(64)})`);
   return fixture.tenant((client) => readAnalysis(client, fixture.org, id));
 };

@@ -1,5 +1,4 @@
 import { sql } from 'drizzle-orm';
-import type { Redis } from 'ioredis';
 import type { Database, Transaction } from '../../database/connection.ts';
 import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
 import { modelRouteForAgent, trialForId } from '@malm/eval-contracts';
@@ -7,10 +6,9 @@ import type { z } from 'zod';
 import type { controllerModelScopeSchema } from './gateway.schema.ts';
 import {
   controllerModelRowSchema,
-  controllerModelNonceRowSchema,
+  controllerModelGrantRowSchema,
   modelRowSchema,
 } from './gateway.schema.ts';
-import { requireFreshControllerModelGrant } from './redis.ts';
 import { ModelError } from './limits.ts';
 import { withAnalysisModelAttempt } from '../analysis/model.ts';
 
@@ -21,10 +19,9 @@ export const withControllerModelAttempt = <T>(
   pool: Database,
   scope: Scope,
   work: (client: Transaction, row: z.infer<typeof modelRowSchema>) => Promise<T>,
-  settlement = false,
 ) =>
   scope.purpose === 'analysis'
-    ? withAnalysisModelAttempt(pool, scope, work, settlement)
+    ? withAnalysisModelAttempt(pool, scope, work)
     : pool
         .transaction(async (client) => {
           // The gateway reads the tenant's execution state through the tenant policies.
@@ -36,10 +33,10 @@ export const withControllerModelAttempt = <T>(
             sql`SELECT id FROM malm.executions WHERE org_id=${scope.org_id} AND id=${scope.execution_id} FOR SHARE`,
           );
           const reviewing = scope.purpose === 'judge';
-          const budget = reviewing
-            ? sql`SELECT t.model_budget,(r.request->>'action_revision')::int AS action_revision FROM malm.trial_actions t JOIN malm.execution_requests r ON r.org_id=t.org_id AND r.id=t.request_id WHERE t.org_id=${scope.org_id} AND t.execution_id=${scope.execution_id} AND t.request_id=${scope.request_id} AND t.trial_id=${scope.trial_id} AND t.attempt=${scope.attempt} FOR UPDATE OF t`
-            : sql`SELECT a.model_budget FROM malm.attempts a WHERE a.org_id=${scope.org_id} AND a.execution_id=${scope.execution_id} AND a.request_id=${scope.request_id} AND a.trial_id=${scope.trial_id} AND a.attempt=${scope.attempt} AND a.controller_id=${scope.controller_id} AND a.controller_epoch=${scope.controller_epoch} FOR UPDATE`;
-          const selected = await client.execute(budget);
+          const owner = reviewing
+            ? sql`SELECT (r.request->>'action_revision')::int AS action_revision FROM malm.trial_actions t JOIN malm.execution_requests r ON r.org_id=t.org_id AND r.id=t.request_id WHERE t.org_id=${scope.org_id} AND t.execution_id=${scope.execution_id} AND t.request_id=${scope.request_id} AND t.trial_id=${scope.trial_id} AND t.attempt=${scope.attempt}`
+            : sql`SELECT 1 FROM malm.attempts a WHERE a.org_id=${scope.org_id} AND a.execution_id=${scope.execution_id} AND a.request_id=${scope.request_id} AND a.trial_id=${scope.trial_id} AND a.attempt=${scope.attempt} AND a.controller_id=${scope.controller_id} AND a.controller_epoch=${scope.controller_epoch}`;
+          const selected = await client.execute(owner);
           const result =
             await client.execute(sql`SELECT e.config AS config_snapshot,e.review_agents,
     o.status='active'
@@ -74,11 +71,7 @@ export const withControllerModelAttempt = <T>(
     LEFT JOIN malm.execution_states st ON st.org_id=e.org_id AND st.execution_id=e.id
     WHERE current_user='malm_gateway' AND e.org_id=${scope.org_id} AND e.id=${scope.execution_id}`);
           const row = controllerModelRowSchema.safeParse(result.rows[0]);
-          if (
-            !row.success ||
-            !selected.rows.length ||
-            (!settlement && (!row.data.live || !row.data.owned))
-          ) {
+          if (!row.success || !selected.rows.length || !row.data.live || !row.data.owned) {
             throw new ModelError('MODEL_SCOPE_INVALID');
           }
           const trial = trialForId(scope.execution_id, row.data.config_snapshot, scope.trial_id);
@@ -112,7 +105,6 @@ export const withControllerModelAttempt = <T>(
               },
             ],
             action_revision: selected.rows[0]?.['action_revision'] ?? row.data.action_revision,
-            model_budget: selected.rows[0]?.['model_budget'],
           });
           return work(client, parsed);
         })
@@ -124,19 +116,18 @@ export const withControllerModelAttempt = <T>(
         });
 
 /** Opaque pod credentials resolve to one immutable scope; no worker token is accepted here. */
-export const resolveControllerModelNonce = async (pool: Database, redis: Redis, nonce: string) => {
+export const resolveControllerModelNonce = async (pool: Database, nonce: string) => {
   if (!/^[A-Za-z0-9_-]{43}$/u.test(nonce)) {
     throw new ModelError('MODEL_GRANT_INVALID');
   }
   // The nonce is opaque and has no tenant yet, so a definer function resolves the
   // one grant before forced tenant policies apply.
   const result = await pool.execute(
-    sql`SELECT scope,issued_at FROM malm.resolve_model_grant(${sha256(Buffer.from(nonce))})`,
+    sql`SELECT scope FROM malm.resolve_model_grant(${sha256(Buffer.from(nonce))})`,
   );
-  const row = controllerModelNonceRowSchema.safeParse(result.rows[0]);
+  const row = controllerModelGrantRowSchema.safeParse(result.rows[0]);
   if (!row.success) {
     throw new ModelError('MODEL_GRANT_INVALID');
   }
-  const epoch = await requireFreshControllerModelGrant(redis, row.data.issued_at);
-  return { scope: row.data.scope, redis_run_id: epoch };
+  return row.data.scope;
 };

@@ -43,10 +43,8 @@ import {
   admin,
   controller,
   model,
-  redis,
   forwarded,
   provider,
-  redisUrl,
   useAnalysisService,
 } from './service.fixture.ts';
 import { seed } from './service.seed.fixture.ts';
@@ -60,11 +58,11 @@ vi.mock('../../../apps/api/src/evals/executions/controller/capture/transfers.ts'
   }),
 }));
 
-describe.skipIf(!dbUrl || !redisUrl)(
-  'analysis with actual PostgreSQL roles, Redis and finite model HTTP: reviewer launch and release',
+describe.skipIf(!dbUrl)(
+  'analysis with actual PostgreSQL roles and finite model HTTP: reviewer launch and release',
   () => {
     useAnalysisService();
-    test('analyst nonce has its own model budget, one launch and acknowledged stop-before-release', async () => {
+    test('analyst nonce has its own model scope, one launch and acknowledged stop-before-release', async () => {
       const fixture = await seed();
       const accepted = await fixture.tenant((client) =>
         admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
@@ -226,7 +224,6 @@ describe.skipIf(!dbUrl || !redisUrl)(
       expect.assert(endpoint && typeof endpoint !== 'string');
       const gateway = createModelGateway(
         model,
-        redis,
         {
           signingKey: 's'.repeat(32),
           providers: [
@@ -257,14 +254,10 @@ describe.skipIf(!dbUrl || !redisUrl)(
       for await (const chunk of response.body) {
         body += String(chunk);
       }
-      await response.settle?.(true);
       expect({ body, requests: forwarded }).toStrictEqual({
         body: '{"id":"finite-fixture","output":[]}',
         requests: 1,
       });
-      await expect(
-        gateway.forward(nonce, Readable.from([Buffer.from(payload)]), undefined, 'responses'),
-      ).rejects.toMatchObject({ code: 'MODEL_SCOPE_INVALID' });
       const pendingResponse = await gateway.forward(
         nonce,
         Readable.from([Buffer.from(payload.replace('evidence', 'other evidence'))]),
@@ -276,7 +269,6 @@ describe.skipIf(!dbUrl || !redisUrl)(
         cancelAnalysis(client, await readAnalysis(client, fixture.org, row.id)),
       );
       expect(cancellation.cancel_requested_at).not.toBeNull();
-      await pendingResponse.settle?.(false);
       await expect(
         gateway.forward(
           nonce,
@@ -322,7 +314,6 @@ describe.skipIf(!dbUrl || !redisUrl)(
       );
       expect({
         released: Boolean(reused.released_at),
-        calls: reused.model_budget.calls,
         source: analysisSourceIdentity(reused.source).sha256,
         usage: (
           await admin.execute(
@@ -331,7 +322,6 @@ describe.skipIf(!dbUrl || !redisUrl)(
         ).rows,
       }).toStrictEqual({
         released: true,
-        calls: 16,
         source: fixture.source.checkpoint.sha256,
         usage: [{ purpose: 'analysis', count: 2 }],
       });

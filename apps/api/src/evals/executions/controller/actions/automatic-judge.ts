@@ -38,8 +38,6 @@ export const automaticJudgeResources = executionResourcesSchema.parse({
   disk_mib: 256,
   pids: 256,
   timeout_seconds: 0,
-  model_calls: 0,
-  model_tokens: 0,
 });
 
 /** The one persisted location of an automatic review's action: its own saved row. */

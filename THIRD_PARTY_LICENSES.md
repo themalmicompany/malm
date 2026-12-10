@@ -42,7 +42,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | apps/api/deployment | @fastify/forwarded | 3.1.2 | MIT |
 | apps/api/deployment | @fastify/merge-json-schemas | 0.2.2 | MIT |
 | apps/api/deployment | @fastify/proxy-addr | 5.1.2 | MIT |
-| apps/api/deployment | @ioredis/commands | 2.4.0 | MIT |
 | apps/api/deployment | @noble/ciphers | 2.4.0 | MIT |
 | apps/api/deployment | @noble/hashes | 2.4.0 | MIT |
 | apps/api/deployment | @opentelemetry/api | 1.10.0 | Apache-2.0 |
@@ -83,7 +82,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | apps/api/deployment | debug | 4.4.3 | MIT |
 | apps/api/deployment | defu | 6.1.7 | MIT |
 | apps/api/deployment | delayed-stream | 1.0.0 | MIT |
-| apps/api/deployment | denque | 2.1.0 | Apache-2.0 |
 | apps/api/deployment | dequal | 2.0.3 | MIT |
 | apps/api/deployment | drizzle-orm | 0.45.4 | Apache-2.0 |
 | apps/api/deployment | drizzle-zod | 0.8.3 | Apache-2.0 |
@@ -114,7 +112,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | apps/api/deployment | https-proxy-agent | 5.0.1 | MIT |
 | apps/api/deployment | ieee754 | 1.2.1 | BSD-3-Clause |
 | apps/api/deployment | inherits | 2.0.4 | ISC |
-| apps/api/deployment | ioredis | 6.1.0 | MIT |
 | apps/api/deployment | ipaddr.js | 2.5.0 | MIT |
 | apps/api/deployment | jose | 6.2.19 | MIT |
 | apps/api/deployment | json-schema-ref-resolver | 3.0.1 | MIT |
@@ -148,7 +145,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | apps/api/deployment | quick-format-unescaped | 4.0.4 | MIT |
 | apps/api/deployment | readable-stream | 3.6.2 | MIT |
 | apps/api/deployment | real-require | 1.0.0 | MIT |
-| apps/api/deployment | redis-errors | 1.2.0 | MIT |
 | apps/api/deployment | require-from-string | 2.0.2 | MIT |
 | apps/api/deployment | ret | 0.5.1 | MIT |
 | apps/api/deployment | reusify | 1.1.0 | MIT |
@@ -162,7 +158,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | apps/api/deployment | set-cookie-parser | 3.2.1 | MIT |
 | apps/api/deployment | sonic-boom | 4.2.1 | MIT |
 | apps/api/deployment | split2 | 4.2.0 | ISC |
-| apps/api/deployment | standard-as-callback | 2.1.0 | MIT |
 | apps/api/deployment | stream-browserify | 3.0.0 | MIT |
 | apps/api/deployment | string_decoder | 1.3.0 | MIT |
 | apps/api/deployment | thread-stream | 4.2.0 | MIT |
@@ -245,7 +240,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | image | postgres | 18.7-bookworm | PostgreSQL |
 | image | python | 3.12.16-slim-bookworm | PSF-2.0 |
 | image | rancher/k3s | v1.33.4-k3s1 | Apache-2.0 |
-| image | redis | 8.12.0-alpine | AGPL-3.0-only OR SSPL-1.0 OR LicenseRef-RSALv2 |
 | pnpm workspace | @aws-sdk/checksums | 3.1002.7 | Apache-2.0 |
 | pnpm workspace | @aws-sdk/client-s3 | 3.1181.0 | Apache-2.0 |
 | pnpm workspace | @aws-sdk/core | 3.981.2 | Apache-2.0 |
@@ -290,7 +284,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | pnpm workspace | @fastify/forwarded | 3.1.2 | MIT |
 | pnpm workspace | @fastify/merge-json-schemas | 0.2.2 | MIT |
 | pnpm workspace | @fastify/proxy-addr | 5.1.2 | MIT |
-| pnpm workspace | @ioredis/commands | 2.4.0 | MIT |
 | pnpm workspace | @jridgewell/resolve-uri | 3.1.2 | MIT |
 | pnpm workspace | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
 | pnpm workspace | @jridgewell/trace-mapping | 0.3.31 | MIT |
@@ -358,7 +351,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | pnpm workspace | debug | 4.4.3 | MIT |
 | pnpm workspace | defu | 6.1.7 | MIT |
 | pnpm workspace | delayed-stream | 1.0.0 | MIT |
-| pnpm workspace | denque | 2.1.0 | Apache-2.0 |
 | pnpm workspace | dequal | 2.0.3 | MIT |
 | pnpm workspace | detect-libc | 2.1.2 | Apache-2.0 |
 | pnpm workspace | devtools-protocol | 0.0.1724436 | BSD-3-Clause |
@@ -406,7 +398,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | pnpm workspace | https-proxy-agent | 5.0.1 | MIT |
 | pnpm workspace | ieee754 | 1.2.1 | BSD-3-Clause |
 | pnpm workspace | inherits | 2.0.4 | ISC |
-| pnpm workspace | ioredis | 6.1.0 | MIT |
 | pnpm workspace | ipaddr.js | 2.5.0 | MIT |
 | pnpm workspace | jiti | 2.7.0 | MIT |
 | pnpm workspace | jose | 6.2.18 | MIT |
@@ -459,7 +450,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | pnpm workspace | quick-format-unescaped | 4.0.4 | MIT |
 | pnpm workspace | readable-stream | 3.6.2 | MIT |
 | pnpm workspace | real-require | 1.0.0 | MIT |
-| pnpm workspace | redis-errors | 1.2.0 | MIT |
 | pnpm workspace | require-from-string | 2.0.2 | MIT |
 | pnpm workspace | resolve-pkg-maps | 1.0.0 | MIT |
 | pnpm workspace | ret | 0.5.1 | MIT |
@@ -478,7 +468,6 @@ Not covered yet: advisories for Python packages, unpinned transitive Python depe
 | pnpm workspace | source-map-js | 1.2.2 | BSD-3-Clause |
 | pnpm workspace | source-map-support | 0.5.21 | MIT |
 | pnpm workspace | split2 | 4.2.0 | ISC |
-| pnpm workspace | standard-as-callback | 2.1.0 | MIT |
 | pnpm workspace | std-env | 4.3.0 | MIT |
 | pnpm workspace | stream-browserify | 3.0.0 | MIT |
 | pnpm workspace | string_decoder | 1.3.0 | MIT |

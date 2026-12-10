@@ -38,7 +38,7 @@ type ResetOptions = z.infer<typeof serverResetOptionsSchema>;
 
 /** The prompt names everything the reset destroys, not just "the data". */
 export const resetConfirmationMessage =
-  'Reset deletes the local database (accounts, organizations, evaluations), Redis, object storage, controller state and generated credentials, then reinstalls. Continue?';
+  'Reset deletes the local database (accounts, organizations, evaluations), object storage, controller state and generated credentials, then reinstalls. Continue?';
 
 const confirmReset = async (
   dependencies: { confirm?: () => Promise<boolean>; stdinIsTty?: boolean },

@@ -19,8 +19,6 @@ const savedResources = (action: SavedAction, selected: number) =>
     disk_mib: action === 'render' ? 128 : 256 * selected,
     pids: action === 'judge' ? 256 : 192,
     timeout_seconds: 0,
-    model_calls: 0,
-    model_tokens: 0,
   });
 
 /** The next attempt of every selected trial, from the locked attempt it follows. */

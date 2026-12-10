@@ -362,8 +362,6 @@ export const helmCommand = (port = 3100) => [
   '--set',
   'postgresql.image.repository=mirror.gcr.io/library/postgres',
   '--set',
-  'redis.image.repository=mirror.gcr.io/library/redis',
-  '--set',
   'api.service.type=NodePort',
   '--set',
   'api.service.nodePort=31300',

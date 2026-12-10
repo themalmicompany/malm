@@ -33,12 +33,6 @@ const previewLimitFields = (result: Preview) =>
 
 const previewModelFields = (result: Preview) =>
   [
-    [
-      'Model allowance',
-      result.allowance_basis.token_basis === 'uncapped'
-        ? 'No per-trial model call or token cap; cost unknown'
-        : `${String(result.allowance_basis.model_calls_per_trial)} calls / ${String(result.allowance_basis.model_token_units_per_trial)} conservative token units per trial; cost unknown`,
-    ],
     ['Models served', result.gateway_models?.join(', ') ?? 'Not declared by this server'],
     [
       'Timeouts',

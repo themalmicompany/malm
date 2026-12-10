@@ -33,4 +33,4 @@ evaluation end to end, start a local server with `malm server up`; see the
 [Claude plan authentication](../../docs/site/guides/local-server.mdx#claude-plan).
 
 Trials never hold provider keys. A trial-local forwarder sends model calls to the private model
-gateway, which checks ownership, organization policy and budgets before calling the provider.
+gateway, which checks ownership and organization policy before calling the provider.

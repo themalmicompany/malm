@@ -68,7 +68,7 @@ export const seedCapture = async (
     sql`INSERT INTO malm.execution_states(execution_id,org_id) VALUES (${execution},${org})`,
   );
   await admin.execute(
-    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${org},${execution},${trialId},1,${request},${'a'.repeat(64)},0,0,1,'queued','{"calls":0,"tokens":0}'::jsonb)`,
+    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status) VALUES (${org},${execution},${trialId},1,${request},${'a'.repeat(64)},0,0,1,'queued')`,
   );
   const scope = await claimTrialAttempt(controller, {
     org_id: org,

@@ -22,7 +22,6 @@ import {
   analysisAnchorSchema,
   analysisStoredSourceSchema,
 } from '../../analysis/analysis.schema.ts';
-import { modelBudgetSchema } from '../../model-gateway/gateway.schema.ts';
 
 import { api, malm, executionController, gateway } from './roles.ts';
 import { organizations } from './organizations.ts';
@@ -48,7 +47,6 @@ export const analyses = malm
       reviewer_index: integer('reviewer_index').notNull(),
       /** The agent that runs this analysis, resolved once at admission from the served review models. */
       reviewer_agent: typedJson(evalAgentSchema, 'analyses.reviewer_agent').notNull(),
-      model_budget: typedJson(modelBudgetSchema, 'analyses.model_budget').notNull(),
       anchor: typedJson(analysisAnchorSchema, 'analyses.anchor'),
       output: typedJson(checkpointReferenceSchema, 'analyses.output'),
       reused_analysis_id: uuid('reused_analysis_id'),
@@ -90,7 +88,6 @@ export const analyses = malm
         .on(table.status, table.created_at, table.id)
         .where(sql`${table.status} IN ('queued', 'preparing', 'running')`),
       index('analyses_source').on(table.org_id, table.execution_id, table.created_at),
-      index('analyses_model_allocation').on(sql`(${table.model_budget}->'allocation'->>'id')`),
       check(
         'analyses_status_check',
         sql.raw(`status IN (${enumValues(analysisStatusValueSchema)})`),

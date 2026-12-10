@@ -7,8 +7,6 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { Redis } from 'ioredis';
 import { sql } from 'drizzle-orm';
 import {
   assertRestrictedRole,
@@ -29,13 +27,11 @@ import {
 
 let databaseUrl = '';
 let suiteDatabase: SuiteDatabase | undefined;
-export const redisUrl = process.env['MALM_TEST_REDIS_URL'];
 export const execute = promisify(execFile);
 export const org = randomUUID(),
   evaluation = randomUUID();
 const connections: Database[] = [];
 export let admin: Database, controller: Database, model: Database;
-export let redis: Redis;
 let directory: string, ca: Buffer;
 let api: Awaited<ReturnType<typeof buildModelGatewayServer>>;
 let planApi: Awaited<ReturnType<typeof buildModelGatewayServer>>;
@@ -43,13 +39,6 @@ export let port: number;
 export let planPort: number;
 export let received = 0;
 let heldResponse: Promise<undefined> | undefined;
-// The gateway refuses Redis without production persistence; a container restart drops CONFIG SET.
-export const persistRedis = async () => {
-  await redis.config('SET', 'appendonly', 'yes');
-  await redis.config('SET', 'appendfsync', 'always');
-  await redis.config('SET', 'maxmemory', '256mb');
-  await redis.config('SET', 'maxmemory-policy', 'noeviction');
-};
 const provider = createServer((req, res) => {
   void (async () => {
     expect(req.url).toBe('/v1/responses');
@@ -176,9 +165,6 @@ export const planForward = (
     req.on('error', reject);
     req.end(payload);
   });
-export const budget = async (execution: string) =>
-  (await admin.execute(sql`SELECT model_budget FROM malm.attempts WHERE execution_id=${execution}`))
-    .rows[0]?.['model_budget'];
 /** The gateway's own usage rows; a refused call must never create one. */
 export const modelCalls = async (execution: string) =>
   (
@@ -203,23 +189,8 @@ export const expectPlanRefusal = (
     },
   });
 };
-export const waitSettled = async (execution: string, uncertain = false) => {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const value = await budget(execution);
-    if (
-      uncertain
-        ? JSON.stringify(value).includes('uncertain')
-        : !JSON.stringify(value).includes('in_flight')
-    ) {
-      return value;
-    }
-    await delay(20);
-  }
-  throw new Error('Gateway did not durably settle its live HTTP response.');
-};
 export const useModelGateway = () => {
   beforeAll(async () => {
-    expect.assert(redisUrl);
     expect(process.env['MALM_KUBERNETES_REHEARSAL']).toBe('1');
     suiteDatabase = await createSuiteDatabase('kubernetes-gateway');
     databaseUrl = suiteDatabase.url;
@@ -262,16 +233,6 @@ export const useModelGateway = () => {
     controller = connect('malm_controller');
     model = connect('malm_gateway');
     await assertRestrictedRole(model, 'malm_gateway');
-    redis = new Redis(redisUrl, {
-      lazyConnect: true,
-      maxRetriesPerRequest: 0,
-      enableOfflineQueue: false,
-      commandTimeout: 1000,
-      connectTimeout: 1000,
-    });
-    redis.on('error', () => {});
-    await redis.connect();
-    await persistRedis();
     await new Promise<void>((resolve) => {
       provider.listen(0, '127.0.0.1', resolve);
     });
@@ -279,7 +240,6 @@ export const useModelGateway = () => {
     expect.assert(address && typeof address !== 'string');
     const gateway = createModelGateway(
       model,
-      redis,
       {
         signingKey: 's'.repeat(32),
         providers: [
@@ -337,7 +297,6 @@ export const useModelGateway = () => {
         resolve();
       }),
     );
-    redis.disconnect();
     await Promise.all(connections.map((pool) => pool.$client.end()));
     await suiteDatabase?.drop();
     if (directory) {

@@ -148,8 +148,6 @@ const reportAction = (scope: Scope, artifact: string, before: number) =>
       disk_mib: 128,
       pids: 192,
       timeout_seconds: 0,
-      model_calls: 0,
-      model_tokens: 0,
     },
     report: {
       before_ordinal: before,

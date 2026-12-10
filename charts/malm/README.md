@@ -1,8 +1,7 @@
 # Malm Helm chart
 
-Installs Malm's product plane: the API, the report publisher, PostgreSQL 18.7,
-Redis 8.12.0 and SeaweedFS object storage. Each of the three services is bundled
-by default and can be replaced with your own. A migration Job runs on install
+Installs Malm's product plane: the API, the report publisher, PostgreSQL 18.7
+and SeaweedFS object storage. Both services are bundled by default and can be replaced with your own. A migration Job runs on install
 and as a `pre-upgrade` hook. The API and report publisher wait until it records
 their image.
 
@@ -34,7 +33,7 @@ Values most installs set:
 | `api.publicOrigin`                           | `http://localhost:3100` | The only trusted sign-in origin; set it to your ingress    |
 | `secrets.existingSecret`                     | empty                   | Your own credentials Secret; empty generates one           |
 | `connections.existingSecret`                 | empty                   | Connection key Secret; without it connections are disabled |
-| `postgresql`/`redis`/`objectStore`.`enabled` | `true`                  | Set `false` and fill `external.*` to use your own          |
+| `postgresql`/`objectStore`.`enabled` | `true`                  | Set `false` and fill `external.*` to use your own          |
 
 Every value and its default is in [values.yaml](values.yaml), and
 [values.schema.json](values.schema.json) validates them.
@@ -43,9 +42,7 @@ Every value and its default is in [values.yaml](values.yaml), and
 
 `helm rollback` does not run the `pre-upgrade` hook, so it neither applies nor
 reverses migrations. Migrations only move forward; restore from a backup when an
-older image cannot run on the newer schema. Redis 8.12.0 data cannot be read by
-an older Redis image, so keep 8.12.0 or restore a pre-upgrade Redis snapshot. A
-successful hook Job is deleted. The install Job stays; delete
+older image cannot run on the newer schema. A successful hook Job is deleted. The install Job stays; delete
 `<fullname>-migrate` when you no longer need it.
 
 ## Security

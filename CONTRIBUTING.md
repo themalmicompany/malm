@@ -100,8 +100,7 @@ clone without provider keys or running services; it needs `python3` and the
 need a provisioned service or a prebuilt image skip themselves when their
 variable is unset:
 
-- Services: `MALM_TEST_DATABASE_URL` (a loopback PostgreSQL cluster; see below),
-  `MALM_TEST_REDIS_URL` and `MALM_ANALYSIS_TEST_REDIS_URL`.
+- Services: `MALM_TEST_DATABASE_URL` (a loopback PostgreSQL cluster; see below).
 - Images: `MALM_JUDGE_TEST_IMAGE`, `MALM_OPENCODE_JUDGE_TEST_IMAGE`,
   `MALM_ANALYSIS_TEST_BASE_IMAGE`, `MALM_ANALYSIS_TEST_NODE_IMAGE`,
   `MALM_CONNECTION_TEST_IMAGE` (with `MALM_CONNECTION_DOCKER_CHECK=1`) and

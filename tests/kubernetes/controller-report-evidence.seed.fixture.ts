@@ -69,8 +69,6 @@ export const resources = {
   disk_mib: 16384,
   pids: 256,
   timeout_seconds: 120,
-  model_calls: 16,
-  model_tokens: 524288,
 };
 export const frozen = { ...frozenConfig, evaluation_id: evaluation };
 
@@ -295,10 +293,10 @@ export const seedReport = async (services: Services) => {
   );
   for (const trial of selected) {
     await admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget)
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status)
       VALUES (${org}::uuid,${execution}::uuid,${trial.trial_id},1,${request}::uuid,${'a'.repeat(64)},
         ${frozen.scenarios.findIndex((scenario) => scenario.id === trial.scenario_id)},
-        ${trial.coding_agent_index},${trial.repetition},'queued','{"calls":0,"tokens":0}'::jsonb)`,
+        ${trial.coding_agent_index},${trial.repetition},'queued')`,
     );
   }
   const scopes: ControllerScope[] = [];
@@ -320,7 +318,7 @@ export const seedReport = async (services: Services) => {
     contents.push(captured.contents);
   }
   await admin.execute(
-    sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,model_budget) VALUES (${org}::uuid,${execution}::uuid,${request}::uuid,${trialIds[0]},1,'grade',${randomUUID()},${toJsonValue(checkpointReferenceSchema.parse({ key: 'fixture/native', sha256: 'a'.repeat(64), bytes: 1 }))}::jsonb,'failed','{"calls":0,"tokens":0}'::jsonb)`,
+    sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state) VALUES (${org}::uuid,${execution}::uuid,${request}::uuid,${trialIds[0]},1,'grade',${randomUUID()},${toJsonValue(checkpointReferenceSchema.parse({ key: 'fixture/native', sha256: 'a'.repeat(64), bytes: 1 }))}::jsonb,'failed')`,
   );
   const scope = {
     org_id: org,

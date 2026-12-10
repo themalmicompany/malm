@@ -265,10 +265,10 @@ describe.skipIf(!dbUrl)(
       });
       expect(
         (
-          await admin.execute(sql`SELECT kind,state,model_budget FROM malm.trial_actions
+          await admin.execute(sql`SELECT kind,state FROM malm.trial_actions
           WHERE execution_id=${scope.execution_id}`)
         ).rows,
-      ).toStrictEqual([{ kind: 'review', state: 'failed', model_budget: { calls: 0, tokens: 0 } }]);
+      ).toStrictEqual([{ kind: 'review', state: 'failed' }]);
     });
   },
 );

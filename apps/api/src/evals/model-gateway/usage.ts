@@ -80,7 +80,6 @@ export const observeUsage = (
     }
   };
   return {
-    responseCompleted: () => responseCompleted,
     chunk: (bytes: Uint8Array) => {
       if (invalid) {
         return;

@@ -106,7 +106,6 @@ const previewFields = (result: Extract<Submitted, { dry_run: true }>): Field[] =
         ['Inventory SHA-256', result.inventory.sha256] as const,
       ]
     : []),
-  ['Model allowance', '16 calls / 524288 conservative tokens'],
 ];
 
 const registerStart = (analysis: Command, { account, mode }: Context) => {
@@ -115,7 +114,7 @@ const registerStart = (analysis: Command, { account, mode }: Context) => {
     .description('Explicitly analyze saved server evidence; never change grades or rerun tasks')
     .requiredOption('--evaluation <id>', 'Evaluation ID')
     .requiredOption('--execution <id>', 'Execution ID')
-    .option('--dry-run', 'Preview source, analyst and separate model allowance')
+    .option('--dry-run', 'Preview source and analyst')
     .option('--yes', 'Authorize the advisory model job')
     .option('--replace', 'Request a fresh analysis instead of reusing matching success')
     .option('--reviewer <index>', 'Saved coding-agent index, starting at zero', '0')

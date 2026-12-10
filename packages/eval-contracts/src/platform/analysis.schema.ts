@@ -246,7 +246,6 @@ export const analysisExecutionSchema = analysisPreparationSchema
     );
   }, 'Analysis reviewer placement must belong to this exact tenant, request and source attempt.');
 
-export const analysisAllowance = { calls: 16, tokens: 524288 } as const;
 export const analysisRequestSchema = z
   .object({
     request_id: z.uuid(),
@@ -318,7 +317,6 @@ export const analysisPreviewSchema = z
     reviewer_index: analysisRequestSchema.shape.reviewer_index,
     reviewer: analysisReviewerSchema,
     trial_count: z.number().int().positive(),
-    model_allowance: z.object({ calls: z.literal(16), tokens: z.literal(524288) }).strict(),
     not_checked: z.array(z.string()),
     inventory: analysisInventorySchema.optional(),
     ready_selection: analysisReadySelectionSchema.optional(),

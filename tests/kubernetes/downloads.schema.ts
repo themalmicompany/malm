@@ -91,7 +91,5 @@ export const throughputCountsSchema = z
     queued: z.number().int().nonnegative().max(100),
     captured: z.number().int().nonnegative().max(100),
     released: z.number().int().nonnegative().max(100),
-    model_in_flight: z.number().int().nonnegative().max(100),
-    model_uncertain: z.number().int().nonnegative().max(100),
   })
   .strict();

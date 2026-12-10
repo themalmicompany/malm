@@ -219,9 +219,9 @@ describe.skipIf(!dbUrl)(
       const siblingTrialId = 'scenario-0-coding-agent-0-repeat-2';
       await admin.execute(sql`INSERT INTO malm.attempts(
     org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,
-    repetition,status,model_budget,controller_id,controller_epoch,lease_expires_at,
+    repetition,status,controller_id,controller_epoch,lease_expires_at,
     released_at,retention_state,checkpoint,capture)
-    SELECT org_id,execution_id,${siblingTrialId},attempt,request_id,request_sha256,0,0,2,status,model_budget,
+    SELECT org_id,execution_id,${siblingTrialId},attempt,request_id,request_sha256,0,0,2,status,
     controller_id,controller_epoch,lease_expires_at,
     released_at,retention_state,checkpoint,capture
     FROM malm.attempts WHERE execution_id=${scope.execution_id} AND trial_id=${trial.trial_id}`);

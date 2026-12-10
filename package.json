@@ -47,7 +47,6 @@
     "eslint-plugin-unicorn": "80.0.0",
     "eslint-plugin-zod": "5.4.0",
     "globals": "17.15.0",
-    "ioredis": "6.1.0",
     "knip": "6.50.0",
     "prettier": "3.10.1",
     "tsx": "4.23.15",

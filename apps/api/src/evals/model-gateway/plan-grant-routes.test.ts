@@ -1,6 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { Redis } from 'ioredis';
 import { afterAll, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../database/connection.ts';
 import { createModelGateway } from './gateway.ts';
@@ -8,14 +7,7 @@ import { ModelError } from './limits.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 
 const host = vi.hoisted(() => ({
-  resolve:
-    vi.fn<
-      (
-        pool: unknown,
-        redis: unknown,
-        nonce: string,
-      ) => Promise<{ scope: unknown; redis_run_id: string }>
-    >(),
+  resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
   plan: vi.fn<() => Promise<unknown>>(),
 }));
@@ -23,9 +15,6 @@ const host = vi.hoisted(() => ({
 vi.mock('./controller.ts', () => ({
   resolveControllerModelNonce: host.resolve,
   withControllerModelAttempt: host.attempt,
-}));
-vi.mock('./redis.ts', () => ({
-  requireModelRedis: () => Promise.resolve('a'.repeat(40)),
 }));
 vi.mock('./metering.ts', () => ({
   beginModelCall: () => Promise.resolve(() => Promise.resolve()),
@@ -38,7 +27,6 @@ vi.mock('./provider.ts', () => ({
 /** Mocked check, body read and upstream call order. */
 const order: string[] = [];
 
-const runId = 'a'.repeat(40);
 const nonce = randomBytes(32).toString('base64url');
 
 const scope = (plan: boolean) =>
@@ -59,16 +47,8 @@ const scope = (plan: boolean) =>
   });
 
 const pool = openDatabase('postgresql://malm:fixture@127.0.0.1:1/malm_plan_test');
-const redis = new Redis({
-  maxRetriesPerRequest: 0,
-  enableOfflineQueue: false,
-  commandTimeout: 1000,
-  connectTimeout: 1000,
-  lazyConnect: true,
-});
 const gateway = createModelGateway(
   pool,
-  redis,
   {
     signingKey: 's'.repeat(32),
     providers: [
@@ -98,12 +78,11 @@ const refusal = async (promise: Promise<unknown>): Promise<ModelError> => {
 };
 
 afterAll(async () => {
-  redis.disconnect();
   await pool.$client.end();
 });
 
 test('a normal API-key grant is refused on the plan route', async () => {
-  host.resolve.mockResolvedValue({ scope: scope(false), redis_run_id: runId });
+  host.resolve.mockResolvedValue(scope(false));
   const error = await refusal(
     gateway.forwardPlan(
       nonce,
@@ -119,7 +98,7 @@ test('a normal API-key grant is refused on the plan route', async () => {
 
 test('the attempt check runs before the body is read and before any upstream call', async () => {
   order.length = 0;
-  host.resolve.mockResolvedValue({ scope: scope(true), redis_run_id: runId });
+  host.resolve.mockResolvedValue(scope(true));
   host.attempt.mockImplementation(async (_pool, _scope, work) => {
     order.push('check');
     return work();
@@ -161,7 +140,7 @@ test('the attempt check runs before the body is read and before any upstream cal
 });
 
 test('a plan grant is refused on the ordinary grant route', async () => {
-  host.resolve.mockResolvedValue({ scope: scope(true), redis_run_id: runId });
+  host.resolve.mockResolvedValue(scope(true));
   const error = await refusal(
     gateway.forward(
       nonce,
@@ -176,7 +155,7 @@ test('a plan grant is refused on the ordinary grant route', async () => {
 
 test('a cancelled or finished execution refuses its plan grant before forwarding', async () => {
   const plan = scope(true);
-  host.resolve.mockResolvedValue({ scope: plan, redis_run_id: runId });
+  host.resolve.mockResolvedValue(plan);
   host.attempt.mockRejectedValueOnce(new ModelError('MODEL_SCOPE_INVALID'));
   const error = await refusal(
     gateway.forwardPlan(

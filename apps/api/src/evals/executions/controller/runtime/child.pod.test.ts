@@ -419,8 +419,6 @@ const preparationInvocation = {
       disk_mib: 8192,
       pids: 128,
       timeout_seconds: 900,
-      model_calls: 0,
-      model_tokens: 0,
     },
   },
 };

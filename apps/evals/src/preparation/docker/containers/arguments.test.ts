@@ -23,8 +23,6 @@ test('offline readiness has private bounded recorder storage and a read-only roo
       disk_mib: 8192,
       pids: 160,
       timeout_seconds: 1200,
-      model_calls: 0,
-      model_tokens: 0,
     },
   });
   const image = imageInspectionSchema.parse({

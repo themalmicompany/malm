@@ -27,7 +27,7 @@ import { readySourceAround } from './analysis.fixture.ts';
 import { stageAnalysisInputs } from '../../../apps/api/src/evals/analysis/controller/inputs.ts';
 import { stageCapturedFiles } from '../../../apps/api/src/evals/executions/controller/capture/transfers.ts';
 import { dbUrl } from '../../support/disposable-postgres.fixture.ts';
-import { admin, controller, redisUrl, useAnalysisService } from './service.fixture.ts';
+import { admin, controller, useAnalysisService } from './service.fixture.ts';
 import {
   seed,
   insertReady,
@@ -45,8 +45,8 @@ vi.mock('../../../apps/api/src/evals/executions/controller/capture/transfers.ts'
   }),
 }));
 
-describe.skipIf(!dbUrl || !redisUrl)(
-  'analysis with actual PostgreSQL roles, Redis and finite model HTTP: sources and staging',
+describe.skipIf(!dbUrl)(
+  'analysis with actual PostgreSQL roles and finite model HTTP: sources and staging',
   () => {
     useAnalysisService();
     test('matching success is reused and remains visible after a failed replacement; changed heads become stale', async () => {

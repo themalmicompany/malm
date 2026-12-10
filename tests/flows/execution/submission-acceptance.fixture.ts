@@ -203,7 +203,6 @@ export const acceptedSubmissionTests = (server: SubmissionServer) => {
           agent_index: attempts.agent_index,
           repetition: attempts.repetition,
           status: attempts.status,
-          model_budget: attempts.model_budget,
         })
         .from(attempts),
     ).toStrictEqual([
@@ -218,7 +217,6 @@ export const acceptedSubmissionTests = (server: SubmissionServer) => {
         agent_index: 0,
         repetition: 1,
         status: 'queued',
-        model_budget: { calls: 0, tokens: 0 },
       },
     ]);
     expect(

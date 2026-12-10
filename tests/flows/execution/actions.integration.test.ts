@@ -268,19 +268,19 @@ describe.skipIf(!dbUrl)('execution actions through HTTP and PostgreSQL', () => {
     if (seed.queuedAttempt) {
       await admin.execute(sql`INSERT INTO malm.attempts
         (org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,
-         repetition,status,model_budget)
+         repetition,status)
         VALUES (${orgId}::uuid,${seed.execution}::uuid,${trial.trial_id},1,${seed.request}::uuid,
-          ${requestHash},0,0,1,'queued','{"calls":0,"tokens":0}'::jsonb)`);
+          ${requestHash},0,0,1,'queued')`);
     }
     if (report) {
       await admin.execute(sql`INSERT INTO malm.attempts
         (org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,
          repetition,status,controller_id,controller_epoch,lease_expires_at,retention_state,
-         model_budget,checkpoint,capture,released_at)
+         checkpoint,capture,released_at)
         VALUES (${org}::uuid,${seed.execution}::uuid,${trial.trial_id},1,${seed.request}::uuid,
           ${requestHash},0,0,1,'completed',${controller},1,
           ${new Date(Date.now() + 120000).toISOString()},'released',
-          '{"calls":0,"tokens":0}'::jsonb,${JSON.stringify(attemptCheckpoint)}::jsonb,
+          ${JSON.stringify(attemptCheckpoint)}::jsonb,
           ${JSON.stringify({
             protocol: 'trial_capture_state_v1',
             state: 'applied',
@@ -642,8 +642,6 @@ describe.skipIf(!dbUrl)('execution actions through HTTP and PostgreSQL', () => {
         disk_mib: 256,
         pids: 192,
         timeout_seconds: 0,
-        model_calls: 0,
-        model_tokens: 0,
       });
       expect(revision.grade_id).toMatch(/^[0-9a-f-]{36}$/u);
 

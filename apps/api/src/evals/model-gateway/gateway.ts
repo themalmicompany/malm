@@ -1,43 +1,32 @@
 import type { Database } from '../../database/connection.ts';
-import type { Redis } from 'ioredis';
 import type { Readable } from 'node:stream';
 import { ZodError, type z } from 'zod';
-import type { modelGrantSchema } from './gateway.schema.ts';
 import { modelConfigSchema } from '@malm/eval-contracts';
 import type { modelOperationSchema, modelProviderConfigSchema } from '@malm/eval-contracts';
 import {
   anthropicRequestSchema,
   authorizedModelScopeSchema as modelScopeSchema,
-  modelRedisOptionsSchema,
 } from './gateway.schema.ts';
 import { ModelError, readModelBody, modelFailure } from './limits.ts';
 import { signModelGrant, verifyModelGrant, modelGrantLifetimeSeconds } from './grant.ts';
-import {
-  allocateModelBudget,
-  reserveModelCall,
-  dispatchControllerModelCall,
-  settleControllerModelCall,
-} from './budget.ts';
 import { resolveControllerModelNonce, withControllerModelAttempt } from './controller.ts';
 import { forwardPlanProvider, forwardProvider } from './provider.ts';
 import { prepareModelBody } from './protocols/prepare.ts';
 import { chatRequestSchema, responsesRequestSchema } from './protocols/requests.schema.ts';
 import { validateModelDestinations } from './protocols/destinations.ts';
-import { requireModelRedis } from './redis.ts';
 import type { OperationTelemetry } from '@malm/contracts';
-import { canonicalJson, parseJson } from '@malm/contracts';
+import { parseJson } from '@malm/contracts';
 import { observeUsage } from './usage.ts';
 import { beginModelCall } from './metering.ts';
+import { withModelAttempt } from './ownership.ts';
 export { ModelError } from './limits.ts';
 export const createModelGateway = (
   pool: Database,
-  redis: Redis,
   input: z.input<typeof modelConfigSchema>,
   observations?: OperationTelemetry,
   controllerPool?: Database,
 ) => {
   const config = modelConfigSchema.parse(input);
-  modelRedisOptionsSchema.parse(redis.options);
   validateModelDestinations(config);
   const connection = (
     scope: z.infer<typeof modelScopeSchema>,
@@ -53,27 +42,26 @@ export const createModelGateway = (
     }
     return route;
   };
-  const issue = async (value: z.infer<typeof modelScopeSchema>, expectedRedisEpoch?: string) => {
+  const issue = async (value: z.infer<typeof modelScopeSchema>) => {
     const checked = modelScopeSchema.safeParse(value);
     if (!checked.success) {
       throw new ModelError('MODEL_SCOPE_INVALID');
     }
     const input = checked.data;
     connection(input);
-    if ('runtime' in input && !expectedRedisEpoch) {
-      throw new ModelError('MODEL_BUDGET_UNAVAILABLE');
-    }
     const database = 'runtime' in input ? controllerPool : pool;
     if (!database) {
       throw new ModelError('MODEL_UNAVAILABLE');
     }
-    const allocation = await allocateModelBudget(database, redis, input, expectedRedisEpoch);
+    const owner = await withModelAttempt(database, input, (_client, row) =>
+      Promise.resolve({ org_id: row.org_id, action_revision: row.action_revision }),
+    );
     const now = Math.floor(Date.now() / 1000);
     return {
       grant: signModelGrant(
         {
           ...input,
-          ...allocation,
+          ...owner,
           issuer: 'malm-model',
           audience: 'malm-worker-model',
           iat: now,
@@ -82,8 +70,6 @@ export const createModelGateway = (
         config.signingKey,
       ),
       expires_at: new Date((now + modelGrantLifetimeSeconds) * 1000).toISOString(),
-      allocation_id: allocation.allocation_id,
-      usage_basis: 'conservative_reserved_tokens',
     };
   };
   const forward = async (
@@ -95,38 +81,17 @@ export const createModelGateway = (
   ) => {
     const observation = observations?.start('model.forward');
     const signal = caller ?? AbortSignal.any([]);
-    let reservation:
-      { claims: z.infer<typeof modelGrantSchema>; id: string; pool: Database } | undefined;
-    let settlement: Promise<void> | undefined;
-    const settle = (complete: boolean) => {
-      const current = reservation;
-      if (!current) {
-        return Promise.resolve();
-      }
-      settlement ??= settleControllerModelCall(
-        current.pool,
-        redis,
-        current.claims,
-        current.id,
-        complete,
-      );
-      return settlement;
-    };
     let finishCall: Awaited<ReturnType<typeof beginModelCall>> | undefined;
     try {
       if (operation) {
         if (!controllerPool) {
           throw new ModelError('MODEL_UNAVAILABLE');
         }
-        const { scope, redis_run_id } = await resolveControllerModelNonce(
-          controllerPool,
-          redis,
-          grant,
-        );
+        const scope = await resolveControllerModelNonce(controllerPool, grant);
         if (scope.operation !== operation || scope.plan_auth === true) {
           throw new ModelError('MODEL_SCOPE_INVALID');
         }
-        grant = (await issue(scope, redis_run_id)).grant;
+        grant = (await issue(scope)).grant;
       }
       const claims = verifyModelGrant(grant, config.signingKey);
       if ('runtime' in claims !== Boolean(operation)) {
@@ -174,52 +139,29 @@ export const createModelGateway = (
       if (!selectedPool) {
         throw new ModelError('MODEL_UNAVAILABLE');
       }
-      const requestId = await reserveModelCall(
-        selectedPool,
-        redis,
-        claims,
-        'runtime' in claims ? canonicalJson(parseJson(body)).hash : undefined,
-      );
-      if (requestId) {
-        reservation = { claims, id: requestId, pool: selectedPool };
-      }
+      // Each call rechecks that the attempt is still live and owned by this grant.
+      await withModelAttempt(selectedPool, claims, (_client, row) => {
+        if (row.org_id !== claims.org_id || row.action_revision !== claims.action_revision) {
+          throw new ModelError('MODEL_SCOPE_INVALID');
+        }
+        return Promise.resolve();
+      });
       if (signal.aborted) {
         throw modelFailure(signal);
       }
-      await requireModelRedis(redis, claims.redis_run_id);
       verifyModelGrant(grant, config.signingKey);
       const usage = observeUsage(claims.operation, prepared.stream);
       finishCall = await beginModelCall(pool, claims);
       signal.throwIfAborted();
       verifyModelGrant(grant, config.signingKey);
       const finish = finishCall;
-      if (reservation) {
-        await dispatchControllerModelCall(selectedPool, redis, claims, reservation.id);
-      }
       const response = await forwardProvider(route, body, { ...prepared, ...anthropic }, signal, {
         chunk: usage.chunk,
         finish: (complete) => finish(usage.finish(complete)),
       });
       observation?.watch(response.body);
-      return {
-        ...response,
-        reserved: { calls: 0, tokens: 0 },
-        usage_basis: 'conservative_reserved_tokens',
-        ...(reservation
-          ? { settle: (complete: boolean) => settle(complete || usage.responseCompleted()) }
-          : {}),
-      };
+      return response;
     } catch (error) {
-      // A definitive provider refusal did no work: close the dispatched request
-      // instead of marking it uncertain, which would block every retry.
-      const definitive = error instanceof ModelError && error.provider !== undefined;
-      await settle(definitive)
-        .catch(() => {
-          // Redis failed: never leave the request dispatched, mark it uncertain instead.
-          settlement = undefined;
-          return settle(false);
-        })
-        .catch(() => {});
       if (finishCall) {
         await finishCall({ usage: null, model: null, tier: null }).catch(() => {
           console.error(JSON.stringify({ event: 'model_usage_capture_failed' }));
@@ -239,8 +181,8 @@ export const createModelGateway = (
   /**
    * Claude plan passthrough: the caller's own bearer token goes to the fixed
    * Anthropic messages host, and the trial's opaque grant only proves the
-   * execution/trial binding. The operator key is never used and budget never
-   * blocks the call; usage is recorded where the response allows it.
+   * execution/trial binding. The operator key is never used; usage is
+   * recorded where the response allows it.
    */
   const forwardPlan = async (
     nonce: string,
@@ -256,11 +198,7 @@ export const createModelGateway = (
       if (!controllerPool) {
         throw new ModelError('MODEL_UNAVAILABLE');
       }
-      const { scope, redis_run_id } = await resolveControllerModelNonce(
-        controllerPool,
-        redis,
-        nonce,
-      );
+      const scope = await resolveControllerModelNonce(controllerPool, nonce);
       if (
         scope.plan_auth !== true ||
         scope.provider !== 'anthropic' ||
@@ -268,11 +206,9 @@ export const createModelGateway = (
       ) {
         throw new ModelError('MODEL_SCOPE_INVALID');
       }
-      // The same Redis boot check as a signed grant; no budget allocation.
-      await requireModelRedis(redis, redis_run_id);
-      // The normal route's attempt/liveness checks, without a budget
-      // reservation: an org, execution or attempt that stopped authorizes no
-      // plan forwarding, and the trial's model route must match the grant.
+      // The normal route's attempt/liveness checks: an org, execution or attempt
+      // that stopped authorizes no plan forwarding, and the trial's model route
+      // must match the grant.
       await withControllerModelAttempt(controllerPool, scope, async () => {});
       const raw = await readModelBody(source, signal);
       const text = raw.toString('utf8');
@@ -301,13 +237,7 @@ export const createModelGateway = (
         },
       );
       observation?.watch(response.body);
-      return {
-        ...response,
-        reserved: { calls: 0, tokens: 0 },
-        usage_basis: 'observed_usage',
-        // No budget reservation exists to settle; usage settles through the stream.
-        settle: undefined,
-      };
+      return response;
     } catch (error) {
       if (finishCall) {
         await finishCall({ usage: null, model: null, tier: null }).catch(() => {

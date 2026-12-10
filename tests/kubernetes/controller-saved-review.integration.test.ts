@@ -138,8 +138,6 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
       disk_mib: 16384,
       pids: 256,
       timeout_seconds: 120,
-      model_calls: 16,
-      model_tokens: 524288,
     });
     const inputManifest = {
       key: 'inputs/manifest',
@@ -334,8 +332,8 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
       release_receipt_pending: false,
     });
     await admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget,controller_id,controller_epoch,lease_expires_at,retention_state,checkpoint,capture,launch_intent,pod_identity,may_have_started,checkpoint_applied_at,released_at)
-      VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${executeRequest}::uuid,${workRequest.request_hash},0,0,1,'completed','{"calls":0,"tokens":0}'::jsonb,${controllerId},1,${finishedAt},'released',${toJsonValue(nativeRef)}::jsonb,${toJsonValue(capture)}::jsonb,${toJsonValue(launch)}::jsonb,${toJsonValue(identity)}::jsonb,true,${finishedAt},${finishedAt})`,
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,controller_id,controller_epoch,lease_expires_at,retention_state,checkpoint,capture,launch_intent,pod_identity,may_have_started,checkpoint_applied_at,released_at)
+      VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${executeRequest}::uuid,${workRequest.request_hash},0,0,1,'completed',${controllerId},1,${finishedAt},'released',${toJsonValue(nativeRef)}::jsonb,${toJsonValue(capture)}::jsonb,${toJsonValue(launch)}::jsonb,${toJsonValue(identity)}::jsonb,true,${finishedAt},${finishedAt})`,
     );
     expect(
       await readTrialReleaseReceipt(controller, controllerScopeSchema.strip().parse(native)),

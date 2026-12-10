@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
-import { Redis } from 'ioredis';
 import { sql } from 'drizzle-orm';
 import { openDatabase, type Database } from '../../../apps/api/src/database/connection.ts';
 import { migrate } from '../../../apps/api/src/database/migrate.ts';
@@ -19,13 +18,7 @@ import {
 
 let url = '';
 let suiteDatabase: SuiteDatabase | undefined;
-export const redisUrl = process.env['MALM_ANALYSIS_TEST_REDIS_URL'];
-export let admin: Database,
-  api: Database,
-  controller: Database,
-  model: Database,
-  redis: Redis,
-  directory: string;
+export let admin: Database, api: Database, controller: Database, model: Database, directory: string;
 const connections: Database[] = [];
 export let forwarded = 0;
 export const provider = createServer((request, response) => {
@@ -42,7 +35,6 @@ export const provider = createServer((request, response) => {
 
 export const useAnalysisService = () => {
   beforeAll(async () => {
-    expect.assert(redisUrl);
     suiteDatabase = await createSuiteDatabase('analysis');
     url = suiteDatabase.url;
     directory = await mkdtemp(join(tmpdir(), 'malm-analysis-sql-'));
@@ -71,18 +63,6 @@ export const useAnalysisService = () => {
     controller = await connect('malm_controller');
     model = await connect('malm_gateway');
     await checkRuntimeRole(api);
-    redis = new Redis(redisUrl, {
-      lazyConnect: true,
-      maxRetriesPerRequest: 0,
-      enableOfflineQueue: false,
-      commandTimeout: 1000,
-      connectTimeout: 1000,
-    });
-    await redis.connect();
-    await redis.config('SET', 'appendonly', 'yes');
-    await redis.config('SET', 'appendfsync', 'always');
-    await redis.config('SET', 'maxmemory', '256mb');
-    await redis.config('SET', 'maxmemory-policy', 'noeviction');
     await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
   }, 60000);
   afterAll(async () => {
@@ -92,7 +72,6 @@ export const useAnalysisService = () => {
         resolve();
       }),
     );
-    redis.disconnect();
     await Promise.all(connections.map((pool) => pool.$client.end()));
     await suiteDatabase?.drop();
     if (directory) {
@@ -123,6 +102,4 @@ export const executionResources = {
   disk_mib: 4096,
   pids: 256,
   timeout_seconds: 120,
-  model_calls: 16,
-  model_tokens: 524288,
 };

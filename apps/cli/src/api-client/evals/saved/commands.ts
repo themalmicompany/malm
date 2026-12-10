@@ -23,7 +23,7 @@ export const registerSavedExecutionActions = (
       .command(name)
       .description(
         action === 'judge'
-          ? 'Review unresolved saved expectations with a separate model allowance; never rerun tasks'
+          ? 'Review unresolved saved expectations; never rerun tasks'
           : action === 'grade'
             ? 'Grade saved evidence without rerunning tasks or calling models'
             : action === 'render'
@@ -57,12 +57,7 @@ export const registerSavedExecutionActions = (
             fields: [
               ['Execution', query.execution],
               ['Task reruns', action !== 'rerun' ? 'None' : 'Selected trials'],
-              [
-                'Model calls',
-                action !== 'rerun' && action !== 'judge'
-                  ? '0'
-                  : 'May occur within the accepted allowance',
-              ],
+              ['Model calls', action !== 'rerun' && action !== 'judge' ? '0' : 'May occur'],
             ],
             next:
               'next_action' in result && result.receipt_path

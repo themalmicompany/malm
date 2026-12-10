@@ -79,8 +79,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
       await admin.execute(
         sql`UPDATE malm.attempts SET status='completed',released_at=clock_timestamp() WHERE execution_id=${claim.execution_id}`,
       );
-      await admin.execute(sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget,released_at)
-    SELECT ${org},${claim.execution_id},'scenario-0-coding-agent-0-repeat-'||i,1,${claim.request_id},${'a'.repeat(64)},0,0,i,'completed','{"calls":0,"tokens":0}',clock_timestamp()
+      await admin.execute(sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,released_at)
+    SELECT ${org},${claim.execution_id},'scenario-0-coding-agent-0-repeat-'||i,1,${claim.request_id},${'a'.repeat(64)},0,0,i,'completed',clock_timestamp()
     FROM generate_series(2,${count}) i`);
       await admin.execute(sql`UPDATE malm.executions SET status=${status},
     selection=${JSON.stringify({ manifest, trials: [] })}::jsonb,materialized_count=${count},is_materialized=true,
@@ -149,7 +149,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
       expect(
         (
           await admin.execute(
-            sql`SELECT attempt AS attempt,status,model_budget,count(*)::int AS count FROM malm.attempts WHERE execution_id=${claim.execution_id} GROUP BY 1,2,3 ORDER BY attempt,status`,
+            sql`SELECT attempt AS attempt,status,count(*)::int AS count FROM malm.attempts WHERE execution_id=${claim.execution_id} GROUP BY 1,2 ORDER BY attempt,status`,
           )
         ).rows,
       ).toStrictEqual([
@@ -157,16 +157,14 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
           ? {
               attempt: 1,
               status: 'unknown',
-              model_budget: { calls: 0, tokens: 0 },
               count,
             }
           : {
               attempt: 1,
               status: 'completed',
-              model_budget: { calls: 0, tokens: 0 },
               count,
             },
-        { attempt: 2, status: 'queued', model_budget: { calls: 0, tokens: 0 }, count },
+        { attempt: 2, status: 'queued', count },
       ]);
     },
   );
@@ -228,8 +226,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
     retention_state='released',controller_id=${claim.controller_id},controller_epoch=1,
     lease_expires_at=clock_timestamp(),checkpoint=${JSON.stringify(checkpoint)}::jsonb,capture=${JSON.stringify(capture)}::jsonb
     WHERE execution_id=${claim.execution_id}`);
-    await admin.execute(sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget,released_at,retention_state,controller_id,controller_epoch,lease_expires_at,checkpoint,capture)
-    SELECT ${org},${claim.execution_id},'scenario-0-coding-agent-0-repeat-'||i,1,${claim.request_id},${'a'.repeat(64)},0,0,i,'completed','{"calls":0,"tokens":0}',clock_timestamp(),'released',${claim.controller_id},1,clock_timestamp(),${JSON.stringify(checkpoint)}::jsonb,${JSON.stringify(capture)}::jsonb
+    await admin.execute(sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,released_at,retention_state,controller_id,controller_epoch,lease_expires_at,checkpoint,capture)
+    SELECT ${org},${claim.execution_id},'scenario-0-coding-agent-0-repeat-'||i,1,${claim.request_id},${'a'.repeat(64)},0,0,i,'completed',clock_timestamp(),'released',${claim.controller_id},1,clock_timestamp(),${JSON.stringify(checkpoint)}::jsonb,${JSON.stringify(capture)}::jsonb
     FROM generate_series(2,${count}) i`);
     await admin.execute(sql`UPDATE malm.executions SET status='unknown',
     config=${JSON.stringify(frozen)}::jsonb,

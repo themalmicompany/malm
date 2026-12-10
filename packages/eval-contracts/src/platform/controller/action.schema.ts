@@ -26,8 +26,6 @@ export const controllerPreparationResources = Object.freeze({
   disk_mib: 65536,
   pids: 256,
   timeout_seconds: preparationTimeoutSeconds,
-  model_calls: 0,
-  model_tokens: 0,
 });
 
 export const controllerActionClaimSchema = z

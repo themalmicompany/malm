@@ -202,9 +202,9 @@ test.skipIf(!dbUrl)('Kubernetes Connection reads are scoped to active static pin
     'submit','{"kind":"submit"}'::jsonb,'{}'::jsonb,${'a'.repeat(64)})`);
   await db.execute(sql`INSERT INTO malm.attempts
     (org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,
-     repetition,status,model_budget,controller_id,controller_epoch,lease_expires_at)
+     repetition,status,controller_id,controller_epoch,lease_expires_at)
     VALUES(${orgA}::uuid,${scope.execution_id}::uuid,${scope.trial_id},1,${scope.request_id}::uuid,
-    ${'a'.repeat(64)},0,0,1,'preparing','{"calls":0,"tokens":0}'::jsonb,${scope.controller_id},1,
+    ${'a'.repeat(64)},0,0,1,'preparing',${scope.controller_id},1,
     clock_timestamp()+interval '1 minute')`);
   const directory = await mkdtemp(join(await realpath(tmpdir()), 'malm-static-connection-'));
   try {

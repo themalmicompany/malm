@@ -47,8 +47,6 @@ const savedProfile = executionResourcesSchema.parse({
   disk_mib: 256,
   pids: 192,
   timeout_seconds: 0,
-  model_calls: 0,
-  model_tokens: 0,
 });
 
 const rerunConfig = evalConfigSchema.parse({
@@ -156,8 +154,6 @@ describe('rerun resources', () => {
         disk_mib: 1024,
         pids: 256,
         timeout_seconds: 0,
-        model_calls: 0,
-        model_tokens: 0,
       }),
     );
     expect(() => createTaskEnforcement(plan.resources)).not.toThrow();

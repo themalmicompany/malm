@@ -48,8 +48,6 @@ export const resources = {
   disk_mib: 16384,
   pids: 256,
   timeout_seconds: 120,
-  model_calls: 16,
-  model_tokens: 524288,
 };
 
 /** A schema-valid prepared image; admission only checks that the column is present. */
@@ -147,7 +145,7 @@ export const seed = async (execution: string, runtime?: 'kubernetes_v1') => {
     sql`INSERT INTO malm.execution_states(execution_id,org_id,checkpoint) VALUES (${execution},${org},${runtime ? null : JSON.stringify({ retained: 'old-checkpoint' })}::jsonb)`,
   );
   await admin.execute(
-    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${org},${execution},${trialId},1,${request},${'a'.repeat(64)},0,0,1,${runtime ? 'queued' : 'running'},'{"calls":0,"tokens":0}'::jsonb)`,
+    sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status) VALUES (${org},${execution},${trialId},1,${request},${'a'.repeat(64)},0,0,1,${runtime ? 'queued' : 'running'})`,
   );
   return {
     org_id: org,

@@ -90,8 +90,6 @@ const action = controllerExecutionActionSchema.parse({
     disk_mib: 128,
     pids: 192,
     timeout_seconds: 0,
-    model_calls: 0,
-    model_tokens: 0,
   },
   lease_expires_at: new Date(Date.now() + 120000).toISOString(),
   report: {

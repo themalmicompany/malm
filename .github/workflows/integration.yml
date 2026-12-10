@@ -52,12 +52,6 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 2s --health-retries 30
-      analysis-redis:
-        image: mirror.gcr.io/library/redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
-        ports: ['16379:6379']
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 2s --health-timeout 2s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,9 +135,7 @@ jobs:
             node_modules/vitest/vitest.mjs run --configLoader runner --no-cache \
             tests/kubernetes/controller-saved-review.integration.test.ts
 
-      - name: Verify hosted analysis sources with PostgreSQL and Redis
-        env:
-          MALM_ANALYSIS_TEST_REDIS_URL: redis://127.0.0.1:16379
+      - name: Verify hosted analysis sources with PostgreSQL
         run: pnpm exec vitest run --no-file-parallelism tests/flows/analysis/service-*.integration.test.ts
 
       - name: Verify Kubernetes controller ownership with PostgreSQL
@@ -186,12 +178,6 @@ jobs:
         ports: ['127.0.0.1:5432:5432']
         options: >-
           --health-cmd "pg_isready -U postgres"
-          --health-interval 2s --health-timeout 2s --health-retries 30
-      drain-redis:
-        image: mirror.gcr.io/library/redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
-        ports: ['16381:6379']
-        options: >-
-          --health-cmd "redis-cli ping"
           --health-interval 2s --health-timeout 2s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -271,23 +257,12 @@ jobs:
           # The judge runtime's Python base (review.Dockerfile), from the mirror; the build copies files only.
           MALM_ANALYSIS_TEST_BASE_IMAGE: mirror.gcr.io/library/python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
         run: pnpm exec vitest run apps/evals/src/results/analysis/tests/container.integration.test.ts
-      - name: Verify the model gateway with PostgreSQL, TLS and a Redis restart
+      - name: Verify the model gateway with PostgreSQL and TLS
         env:
-          MALM_TEST_REDIS_URL: redis://127.0.0.1:16380
           MALM_KUBERNETES_REHEARSAL: '1'
-        # The test restarts Redis and checks the container's name and owner label, so this step owns the container.
         run: |
-          name="malm-test-model-redis-$(cat /proc/sys/kernel/random/uuid)"
-          owner="integration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-model-gateway"
-          trap 'docker rm --force "$name" >/dev/null' EXIT
-          id=$(docker run --detach --name "$name" --label "malm.owner=$owner" --publish 127.0.0.1:16380:6379 mirror.gcr.io/library/redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483)
-          for _ in $(seq 30); do docker exec "$name" redis-cli ping && break; sleep 1; done
-          docker exec "$name" redis-cli ping # fail here, not in the suite, if Redis never became ready
-          export MALM_TEST_REDIS_CONTROL="{\"name\":\"$name\",\"id\":\"$id\",\"owner\":\"$owner\"}"
           MALM_MODEL_EVIDENCE="$RUNNER_TEMP/model-evidence.json" pnpm exec vitest run --no-file-parallelism tests/kubernetes/model-gateway-*.integration.test.ts
       - name: Verify a controller restart drains one running analysis
-        env:
-          MALM_ANALYSIS_TEST_REDIS_URL: redis://127.0.0.1:16381
         run: pnpm exec vitest run --no-file-parallelism tests/flows/analysis/drain-*.integration.test.ts
 
   # The judge suites get their own runner: the judge images and their containers need the memory.

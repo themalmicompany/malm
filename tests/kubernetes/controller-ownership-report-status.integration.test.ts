@@ -293,7 +293,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
       await admin.execute(sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256)
       VALUES (${input.request},${target.execution_id},${org},'grade',${toJsonValue({ action_revision: input.revision, request_id: input.request, request_hash: 'a'.repeat(64), baseline: { manifest_sha256: input.source.sha256 } })}::jsonb,${toJsonValue(resources)}::jsonb,${'a'.repeat(64)})`);
       await admin.execute(
-        sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,checkpoint,outcome,model_budget) VALUES (${org},${target.execution_id},${input.request},${target.trial_id},${input.attempt},'grade',${randomUUID()},${toJsonValue(input.source)}::jsonb,'verified',${toJsonValue(input.artifact)}::jsonb,${toJsonValue(head)}::jsonb,'{"calls":0,"tokens":0}'::jsonb)`,
+        sql`INSERT INTO malm.trial_actions(org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,native_checkpoint,state,checkpoint,outcome) VALUES (${org},${target.execution_id},${input.request},${target.trial_id},${input.attempt},'grade',${randomUUID()},${toJsonValue(input.source)}::jsonb,'verified',${toJsonValue(input.artifact)}::jsonb,${toJsonValue(head)}::jsonb)`,
       );
     };
     const readStatus = async (executionId: string) => {
@@ -312,7 +312,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     const exact = await seed(randomUUID(), 'kubernetes_v1');
     await complete(exact, { attempt: 1, checkpoint: source, outcome: captureOutcome(1, 'passed') });
     await admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,model_budget) VALUES (${org},${exact.execution_id},${exact.trial_id},2,${randomUUID()},${'a'.repeat(64)},0,0,1,'queued','{"calls":0,"tokens":0}'::jsonb)`,
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status) VALUES (${org},${exact.execution_id},${exact.trial_id},2,${randomUUID()},${'a'.repeat(64)},0,0,1,'queued')`,
     );
     await prepare(exact, 2, 2);
     await complete(exact, { attempt: 2, checkpoint: source, outcome: captureOutcome(2, 'passed') });

@@ -12,7 +12,6 @@ import {
   sha256Schema,
   trialSelectionSchema,
 } from '@malm/eval-contracts';
-import { modelBudgetSchema } from '../model-gateway/gateway.schema.ts';
 
 /** A finalized parent report. Legacy rows keep parsing byte-for-byte; this shape is frozen. */
 export const analysisSourceCheckpointSchema = z
@@ -62,7 +61,6 @@ const analysisRowColumnsSchema = z.object({
   reviewer: controllerSavedReviewerSchema.nullable(),
   reviewer_index: z.number().int().min(0).max(7),
   reviewer_agent: evalAgentSchema,
-  model_budget: modelBudgetSchema,
   anchor: analysisAnchorSchema.nullable(),
   output: checkpointReferenceSchema.nullable(),
   reused_analysis_id: z.uuid().nullable(),
@@ -108,8 +106,8 @@ export const analysisRowSchema = analysisRowColumnsSchema
   .transform(withDerivedEvaluation)
   .refine(sameAnalysisScope, analysisScopeMessage);
 /**
- * The columns a status read and a cancel need. Controller-only columns (anchor, reviewer,
- * model budget) stay unparsed, so a row an older release wrote can still be read and cancelled.
+ * The columns a status read and a cancel need. Controller-only columns (anchor, reviewer)
+ * stay unparsed, so a row an older release wrote can still be read and cancelled.
  */
 export const analysisStatusRowSchema = analysisRowColumnsSchema
   .pick({

@@ -153,8 +153,6 @@ describe.skipIf(!dbUrl)('large selections and admission on actual PostgreSQL', (
       disk_mib: 1024,
       pids: 256,
       timeout_seconds: 120,
-      model_calls: 16 * count,
-      model_tokens: 524288 * count,
     };
     await admin.execute(
       sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,is_materialized,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify({ key: 'fixture/inputs', bytes: 1, sha256: 'a'.repeat(64), revision: 1 })}::jsonb,${JSON.stringify({ manifest: selection, trials: inline })}::jsonb,'queued',${request},false,'api-key','fixture-key')`,
@@ -204,46 +202,6 @@ describe.skipIf(!dbUrl)('large selections and admission on actual PostgreSQL', (
     );
     expect(await allowanceBlockers()).toStrictEqual([]);
     expect(await allowanceBlockers()).toStrictEqual([]);
-  });
-
-  test('materialization preserves the allowance frozen for each execution', async () => {
-    const retained = await seed(2, 1);
-    const fresh = await seed(2, 1);
-    const preview = previewSchema.parse(
-      await tenant(fresh, (tx, org) =>
-        previewExecution(tx, org, { body: {}, evaluationId: fresh.evaluation }),
-      ),
-    );
-    expect(preview.resources.timeout_seconds).toBe(0);
-    expect(preview.allowance_basis).toStrictEqual({
-      resources: 'per_trial',
-      model_calls_per_trial: 0,
-      model_token_units_per_trial: 0,
-      token_basis: 'uncapped',
-      provider_billed_tokens: 'unknown',
-      cost: 'unknown',
-    });
-    await admin.execute(
-      sql`UPDATE malm.execution_requests r SET resources=${JSON.stringify(preview.resources)}::jsonb FROM malm.executions e WHERE r.org_id=e.org_id AND r.id=e.current_request_id AND e.id=${fresh.execution}`,
-    );
-    for (const [fixture, allowance] of [
-      [retained, { calls: 16, tokens: 524_288 }],
-      [fresh, { calls: 0, tokens: 0 }],
-    ] as const) {
-      expect(
-        await materializeControllerExecution(controller, fixture.org, fixture.execution),
-      ).toStrictEqual({ cursor: 2, complete: true });
-      expect(
-        (
-          await admin.execute(
-            sql`SELECT model_budget FROM malm.attempts WHERE execution_id=${fixture.execution} ORDER BY scenario_index,agent_index,repetition,trial_id`,
-          )
-        ).rows,
-      ).toStrictEqual([{ model_budget: allowance }, { model_budget: allowance }]);
-      await admin.execute(
-        sql`UPDATE malm.executions SET status='cancelled' WHERE id=${fixture.execution}`,
-      );
-    }
   });
 
   test('1,000-trial materialization survives process death; partial selections cannot start', async () => {

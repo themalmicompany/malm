@@ -165,10 +165,10 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
       };
       await admin.execute(sql`INSERT INTO malm.attempts(
       org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,
-      status,model_budget,controller_id,controller_epoch,lease_expires_at,launch_intent,
+      status,controller_id,controller_epoch,lease_expires_at,launch_intent,
       may_have_started,pod_identity,retention_state,checkpoint,capture,released_at)
       VALUES (${org},${scope.execution_id},${trial},1,${scope.request_id},${'a'.repeat(64)},0,0,${ordinal + 1},
-      'completed','{"calls":0,"tokens":0}'::jsonb,${scope.controller_id},1,clock_timestamp(),${toJsonValue(launch)}::jsonb,
+      'completed',${scope.controller_id},1,clock_timestamp(),${toJsonValue(launch)}::jsonb,
       true,${toJsonValue(identity)}::jsonb,'released',${toJsonValue(checkpoint)}::jsonb,${toJsonValue(capture)}::jsonb,clock_timestamp())`);
       return checkpoint;
     };
@@ -201,9 +201,9 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
       VALUES (${request},${scope.execution_id},${org},'grade',${toJsonValue({ action_revision: revision, request_id: request, request_hash: 'a'.repeat(64) })}::jsonb,${toJsonValue(resources)}::jsonb,${'a'.repeat(64)})`);
       await admin.execute(sql`INSERT INTO malm.trial_actions(
       org_id,execution_id,request_id,trial_id,attempt,kind,grade_id,
-      native_checkpoint,state,checkpoint,outcome,model_budget)
+      native_checkpoint,state,checkpoint,outcome)
       VALUES (${org},${scope.execution_id},${request},${trial},1,'grade',${randomUUID()},
-      ${toJsonValue(checkpoint)}::jsonb,'verified',${toJsonValue(checkpoint)}::jsonb,${toJsonValue(head)}::jsonb,'{"calls":0,"tokens":0}'::jsonb)`);
+      ${toJsonValue(checkpoint)}::jsonb,'verified',${toJsonValue(checkpoint)}::jsonb,${toJsonValue(head)}::jsonb)`);
       return head;
     };
 

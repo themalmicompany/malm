@@ -169,8 +169,6 @@ export const verifyControllerSavedActions = async (input: {
         disk_mib: action === 'grade' ? 256 * selected.length : 128,
         pids: 192,
         timeout_seconds: 300,
-        model_calls: 0,
-        model_tokens: 0,
       });
       const receipt = savedActionReceiptSchema.parse(
         JSON.parse(await readFile(accepted.receipt_path, 'utf8')),
