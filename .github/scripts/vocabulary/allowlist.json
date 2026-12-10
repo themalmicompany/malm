@@ -582,6 +582,11 @@
   "apps/evals/src/grading/grade-trial.ts": {
     "run-id": 2
   },
+  "apps/evals/src/grading/independent/freeze-checks.integration.test.ts": {
+    "judge": 1,
+    "judge-constant": 1,
+    "judge-type": 6
+  },
   "apps/evals/src/grading/independent/freeze-checks.ts": {
     "runs-identifier": 2
   },
@@ -602,11 +607,6 @@
   "apps/evals/src/grading/independent/observation.fixture.ts": {
     "coding-agent": 2,
     "judge": 5
-  },
-  "apps/evals/src/grading/independent/redaction.integration.test.ts": {
-    "judge": 1,
-    "judge-constant": 1,
-    "judge-type": 7
   },
   "apps/evals/src/grading/independent/validate-grade.observation.test.ts": {
     "coding-agent": 1,
