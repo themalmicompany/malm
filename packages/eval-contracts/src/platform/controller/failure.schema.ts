@@ -23,6 +23,13 @@ export const controllerLaunchAbandonedCause = controllerFailureCauseSchema.parse
   next: 'Inspect the controller diagnostic receipt for this trial, then retry the execution.',
 });
 
+/** A finished task whose capture holds no agent trace; its review fails with this cause. */
+export const controllerTraceMissingCause = controllerFailureCauseSchema.parse({
+  code: 'TRIAL_TRACE_MISSING',
+  message: 'The task finished, but its capture holds no agent trace, so it cannot be reviewed.',
+  next: "Inspect this trial's trial.log for why the agent trace was not written, then rerun the trial.",
+});
+
 /**
  * A trial that started and then ended failed. The task handoff retains why the
  * task step raised, so a captured failure never loses its cause.

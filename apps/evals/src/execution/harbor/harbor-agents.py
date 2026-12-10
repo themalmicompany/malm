@@ -119,7 +119,24 @@ class DirectClaudeCode(DirectModelCredential, ClaudeCode):
         self._mounted_oauth_token_path = mounted_oauth_token_path
         # Only the gateway grant's env var name is saved, never the grant itself.
         self._plan_grant_env = plan_grant_env
+        self._workdir = None
         super().__init__(*args, **kwargs)
+
+    async def run(self, instruction, environment, context):
+        # The agent's `claude` runs in the task workdir; a nested `claude`
+        # elsewhere adds a second session project directory.
+        self._workdir = environment.task_env_config.workdir
+        return await super().run(instruction, environment, context)
+
+    def _get_session_dir(self):
+        session_dirs = self._session_dirs(self.logs_dir)
+        if len(session_dirs) > 1 and self._workdir:
+            # Claude Code names a project directory after its cwd, as Harbor's handoff does.
+            project = re.sub(r'[^A-Za-z0-9-]', '-', self._workdir)
+            task_dir = self.logs_dir / 'sessions' / 'projects' / project
+            if task_dir in session_dirs:
+                return task_dir
+        return super()._get_session_dir()
 
     def _should_force_oauth(self):
         # Harbor's native headless path moves the CLI from the API key to the

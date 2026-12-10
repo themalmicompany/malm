@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
+import type { z } from 'zod';
 import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerTrialCheckpointSchema,
+  controllerTraceMissingCause,
   type ControllerFailureCause,
   type ControllerScope,
 } from '@malm/eval-contracts';
@@ -26,9 +28,11 @@ import {
   finishTrialCaptureFile,
   finishTrialCaptureVerification,
   planTrialCapture,
+  releaseCapturedTrial,
   reserveTrialCaptureFile,
   reserveTrialCaptureVerification,
 } from '../../apps/api/src/evals/executions/controller/capture/plans.ts';
+import { acknowledgeTrialReleaseReceipt } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
 import { trialCaptureKey } from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import {
@@ -81,12 +85,19 @@ const capturedCause = async (scope: ControllerScope, message: string) => {
   return cause;
 };
 
-const failedCheckpoint = (
+type CapturedAttempt = Pick<
+  z.input<typeof controllerTrialCheckpointSchema>['attempts'][number],
+  'status' | 'failure' | 'recovery'
+>;
+
+const capturedCheckpoint = (
   scope: ControllerScope,
   launch: ReturnType<typeof intent>,
-  failure: ControllerFailureCause,
+  captured: (record: string) => CapturedAttempt,
 ) => {
   const record = `trials/${scope.trial_id}/attempts/${String(scope.attempt)}/trial.json`;
+  const attempt = captured(record);
+  const envelope = attempt.recovery?.envelope;
   return controllerTrialCheckpointSchema.parse({
     ...scope,
     evaluation_id: evaluation,
@@ -94,26 +105,20 @@ const failedCheckpoint = (
     protocol: 'trial_capture_v1',
     schema_version: 1,
     sequence: 1,
-    status: 'failed',
+    status: attempt.status,
     action_revision: 1,
     config_sha256: canonicalJson(toJsonValue({ ...config, evaluation_id: evaluation })).hash,
     input_sha256: 'a'.repeat(64),
     preparation_sha256: canonicalJson(toJsonValue(preparedCandidate)).hash,
     release_hash: launch.artifact_sha256,
+    redaction_checked: true,
     attempts: [
-      {
-        trial_id: scope.trial_id,
-        attempt: scope.attempt,
-        status: 'failed',
-        record,
-        grade: null,
-        failure,
-        recovery: { status: 'not_started', envelope: null, missing: [] },
-      },
+      { trial_id: scope.trial_id, attempt: scope.attempt, record, grade: null, ...attempt },
     ],
     files: [
       { path: 'execution.json', bytes: 10, sha256: 'e'.repeat(64) },
       { path: record, bytes: 10, sha256: 'f'.repeat(64) },
+      ...(envelope ? [{ path: envelope, bytes: 10, sha256: 'd'.repeat(64) }] : []),
     ],
   });
 };
@@ -146,11 +151,11 @@ const startedTrial = async () => {
 };
 
 /** Uploads and applies the checkpoint the trial pod publishes after the agent exits. */
-const applyFailedCapture = async (
-  failure: (scope: ControllerScope) => Promise<ControllerFailureCause>,
+const applyCapture = async (
+  captured: (scope: ControllerScope) => Promise<(record: string) => CapturedAttempt>,
 ) => {
   const { scope, launch, stop } = await startedTrial();
-  const manifest = failedCheckpoint(scope, launch, await failure(scope));
+  const manifest = capturedCheckpoint(scope, launch, await captured(scope));
   const encoded = canonicalJson(toJsonValue(manifest));
   await planTrialCapture(controller, scope, manifest, stop);
   for (const index of manifest.files.keys()) {
@@ -173,8 +178,22 @@ const applyFailedCapture = async (
     sha256: encoded.hash,
   });
   expect((await applyTrialCapture(controller, scope, encoded.hash)).state).toBe('applied');
-  return scope;
+  return { scope, stop, hash: encoded.hash };
 };
+
+const applyFailedCapture = async (
+  failure: (scope: ControllerScope) => Promise<ControllerFailureCause>,
+) =>
+  (
+    await applyCapture(async (scope) => {
+      const cause = await failure(scope);
+      return () => ({
+        status: 'failed' as const,
+        failure: cause,
+        recovery: { status: 'not_started' as const, envelope: null, missing: [] },
+      });
+    })
+  ).scope;
 
 const readStatus = async (scope: ControllerScope) => {
   const execution = await inOrganization(
@@ -207,6 +226,49 @@ describe.skipIf(!dbUrl)(
           next: 'Add credit to the provider account and run the execution again, or export another key and run malm server up.',
         },
       ]);
+    });
+
+    test('a finished task without its trace counts as a failed review with TRIAL_TRACE_MISSING', async () => {
+      const { scope, stop, hash } = await applyCapture(() =>
+        Promise.resolve((record: string) => ({
+          status: 'completed' as const,
+          recovery: {
+            status: 'incomplete' as const,
+            envelope: record.replace(/trial\.json$/u, 'recovery.json'),
+            missing: ['trace' as const],
+          },
+        })),
+      );
+      await admin.execute(sql`UPDATE malm.executions SET
+        config=jsonb_set(config,'{scenarios,0,expectations}','[{"id":"outcome","text":"Check the task result."}]'::jsonb)
+        WHERE id=${scope.execution_id}`);
+      await releaseCapturedTrial(controller, scope, {
+        identity: stop.identity,
+        acknowledgement_sha256: hash,
+        workspace_absent: true,
+        observed_at: new Date().toISOString(),
+      });
+      await acknowledgeTrialReleaseReceipt(controller, scope);
+      await acknowledgeTrialReleaseReceipt(controller, scope);
+      const status = await readStatus(scope);
+      expect(status.trial_failures).toStrictEqual([
+        { trial_id: scope.trial_id, attempt: scope.attempt, ...controllerTraceMissingCause },
+      ]);
+      expect(status.automatic_reviews).toStrictEqual({
+        total: 1,
+        queued: 0,
+        requested: 0,
+        verified: 0,
+        failed: 1,
+        cancelled: 0,
+        unknown: 0,
+      });
+      expect(
+        (
+          await admin.execute(sql`SELECT kind,state,model_budget FROM malm.trial_actions
+          WHERE execution_id=${scope.execution_id}`)
+        ).rows,
+      ).toStrictEqual([{ kind: 'review', state: 'failed', model_budget: { calls: 0, tokens: 0 } }]);
     });
   },
 );
