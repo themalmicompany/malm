@@ -1216,7 +1216,14 @@ class KubernetesEnvironment(BaseEnvironment):
                 raise RuntimeError("Trial directory download failed.")
             body.seek(0)
             with tarfile.open(fileobj=body, mode="r:") as archive:
-                members = archive.getmembers()
+                # Symlinks and special files carry no file content; skip them
+                # so they are never followed. Hard links still fail the
+                # download because skipping one would drop a real file.
+                members = [
+                    m
+                    for m in archive.getmembers()
+                    if not (m.issym() or m.ischr() or m.isblk() or m.isfifo())
+                ]
                 if any(m.issparse() or not (m.isfile() or m.isdir()) for m in members):
                     raise ValueError("Download requires a tree of regular files.")
                 target.mkdir(parents=True, exist_ok=True)
