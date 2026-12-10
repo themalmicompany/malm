@@ -24,23 +24,41 @@ import type { ChildRuntimeIdentity } from './child.schema.ts';
 
 type ChildObject = { kind: ChildResourceKind; name: string; uid: string };
 
+// child-access.ts holds the same table privately; it cannot be edited until its lint debt is paid.
+const childResourcePaths: Record<ChildResourceKind, (namespace: string, name: string) => string> = {
+  pod: (namespace, name) => `/api/v1/namespaces/${namespace}/pods/${name}`,
+  networkpolicy: (namespace, name) =>
+    `/apis/networking.k8s.io/v1/namespaces/${namespace}/networkpolicies/${name}`,
+  serviceaccount: (namespace, name) => `/api/v1/namespaces/${namespace}/serviceaccounts/${name}`,
+  role: (namespace, name) =>
+    `/apis/rbac.authorization.k8s.io/v1/namespaces/${namespace}/roles/${name}`,
+  rolebinding: (namespace, name) =>
+    `/apis/rbac.authorization.k8s.io/v1/namespaces/${namespace}/rolebindings/${name}`,
+  clusterrole: (_namespace, name) => `/apis/rbac.authorization.k8s.io/v1/clusterroles/${name}`,
+  clusterrolebinding: (_namespace, name) =>
+    `/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/${name}`,
+};
+
+/**
+ * kubectl has no `--uid` flag, so the operator deletes through the raw API with a UID
+ * precondition: a same-named replacement answers 409 and survives.
+ */
 const kubeDelete = (
   config: ExecutionControllerConfig,
   target: ChildObject & { namespace: string },
-) =>
-  [
+) => {
+  const body = JSON.stringify({
+    apiVersion: 'v1',
+    kind: 'DeleteOptions',
+    preconditions: { uid: target.uid },
+  });
+  return [
+    `printf '%s' '${body}' |`,
     config.CONTROLLER_KUBECTL,
     ...controllerKubectlArgs(config),
-    `-n ${target.namespace} delete ${target.kind} ${target.name} --uid=${target.uid}`,
+    `delete --raw '${childResourcePaths[target.kind](target.namespace, target.name)}' -f -`,
   ].join(' ');
-
-/** Cluster-scoped grants are deleted without a namespace, by the same UID precondition. */
-const kubeClusterDelete = (config: ExecutionControllerConfig, target: ChildObject) =>
-  [
-    config.CONTROLLER_KUBECTL,
-    ...controllerKubectlArgs(config),
-    `delete ${target.kind} ${target.name} --uid=${target.uid}`,
-  ].join(' ');
+};
 
 /** A retained child is evidence: every stop and delete site must refuse it. */
 const assertChildNotRetained = async (journal: string, uid: string, command: string) => {
@@ -89,8 +107,14 @@ const childRetireCommands = async (
           }),
           kubeDelete(config, { namespace, kind: 'role', name, uid: access.role_uid }),
           kubeDelete(config, { namespace, kind: 'rolebinding', name, uid: access.rolebinding_uid }),
-          kubeClusterDelete(config, { kind: 'clusterrole', name, uid: access.clusterrole_uid }),
-          kubeClusterDelete(config, {
+          kubeDelete(config, {
+            namespace,
+            kind: 'clusterrole',
+            name,
+            uid: access.clusterrole_uid,
+          }),
+          kubeDelete(config, {
+            namespace,
             kind: 'clusterrolebinding',
             name,
             uid: access.clusterrolebinding_uid,
