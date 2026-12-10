@@ -60,7 +60,7 @@ const withoutWhoamiStep = (
     : { ...local, api_access };
 
 const upStep = (cwd: string) => ({
-  next: 'No Malm server is set up. malm server up starts the local server and signs this CLI in, so no separate login step is needed. It needs Docker and host access: the person runs it, or the agent if it has that access.',
+  next: 'No Malm server is set up. Ask the person to run malm server up in their own terminal; it starts the local server and signs this CLI in. The agent must never run it.',
   next_action: { argv: ['malm', 'server', 'up'], cwd },
 });
 
@@ -86,7 +86,8 @@ const serverStep = async (
     return state === undefined ? upStep(process.cwd()) : null;
   }
   const local = api_access.origin === (await readyLocalServerOrigin());
-  return local && state?.trial_apparmor === undefined ? providerStep(process.cwd()) : null;
+  // model_gateway_address is set when a provider is added and cleared when the last is removed.
+  return local && state?.model_gateway_address === undefined ? providerStep(process.cwd()) : null;
 };
 
 type StatusResult = Omit<Awaited<ReturnType<typeof inspectSkills>>, 'api_access'> & {

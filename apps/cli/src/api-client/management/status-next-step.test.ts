@@ -69,14 +69,15 @@ const signedIn = async () => {
   identity.mockResolvedValue({ actor: { kind: 'api-key', id: 'key_fixture' }, organization });
 };
 
-test('with no local server, status sends the person or agent with Docker to malm server up', async () => {
+test('with no local server, status asks the person to run malm server up', async () => {
   const output = await json();
   expect(output).toMatchObject({
-    data: { next_action: { argv: ['malm', 'server', 'up'], cwd: process.cwd(), actor: 'agent' } },
+    data: { next_action: { argv: ['malm', 'server', 'up'], cwd: process.cwd(), actor: 'user' } },
   });
-  const text = 'malm server up starts the local server and signs this CLI in';
+  const text =
+    'Ask the person to run malm server up in their own terminal; it starts the local server and signs this CLI in';
   expect(JSON.stringify(output)).toContain(`"next":"No Malm server is set up. ${text}`);
-  expect(JSON.stringify(output)).toContain('It needs Docker and host access');
+  expect(JSON.stringify(output)).toContain('The agent must never run it.');
   expect(await run()).toContain(text);
 });
 
@@ -101,7 +102,7 @@ test('signed in with no AI provider, status asks the person to run ai-providers 
 
 test('signed in with a provider, status moves on to eval setup --init', async () => {
   await localServer({
-    trial_apparmor: 'required',
+    model_gateway_address: 'http://127.0.0.1:3200',
     controller_id: '20000000-0000-4000-8000-000000000003',
   });
   await signedIn();
