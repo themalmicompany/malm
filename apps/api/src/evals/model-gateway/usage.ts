@@ -3,14 +3,6 @@ import { usageObjectSchema, usageReportSchema } from './usage.schema.ts';
 import type { modelOperationSchema } from '@malm/eval-contracts';
 import { tokenUsageSchema } from '@malm/eval-contracts';
 
-const hostedOutputItems = new Set([
-  'web_search_call',
-  'file_search_call',
-  'code_interpreter_call',
-  'image_generation_call',
-  'mcp_call',
-]);
-
 /** Observe usage and Responses completion without changing or retaining response bytes. */
 export const observeUsage = (
   operation: z.infer<typeof modelOperationSchema>,
@@ -22,7 +14,6 @@ export const observeUsage = (
   let ended = !streaming;
   let responseCompleted = false;
   let measured: z.infer<typeof usageReportSchema> = {};
-  let hostedCalls = 0;
   let model: string | null = null;
   let tier: string | null = null;
   const consume = (value: unknown) => {
@@ -56,12 +47,6 @@ export const observeUsage = (
     }
     if (typeof data['model'] === 'string' && data['model'].length <= 200) {
       model = data['model'];
-    }
-    // OpenAI reports a hosted tool call as an output item of the final response.
-    if (Array.isArray(data['output'])) {
-      hostedCalls = data['output'].filter((item: unknown) =>
-        hostedOutputItems.has(String(usageObjectSchema.safeParse(item).data?.['type'])),
-      ).length;
     }
     if (typeof data['service_tier'] === 'string') {
       tier = data['service_tier'];
@@ -154,22 +139,12 @@ export const observeUsage = (
       if (writeTotal > 0 && !measured.cache_creation) {
         tier = 'unknown_cache_write_ttl';
       }
-      const hosted =
-        hostedCalls +
-        Object.values(measured.server_tool_use ?? {}).reduce<number>(
-          (sum, count) => sum + (typeof count === 'number' ? count : 0),
-          0,
-        );
-      if (hosted > 0) {
-        tier = 'hosted_tool_use';
-      }
       const normalized = tokenUsageSchema.safeParse({
         input: operation === 'messages' ? totalInput : totalInput - cacheRead,
         output,
         cache_read: cacheRead,
         cache_write: writeTotal - write1h,
         cache_write_1h: write1h,
-        ...(hosted > 0 ? { hosted_tool_requests: hosted } : {}),
       });
       return { usage: normalized.success ? normalized.data : null, model, tier };
     },

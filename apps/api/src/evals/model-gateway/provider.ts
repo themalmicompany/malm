@@ -114,11 +114,21 @@ const streamResponse = async (
   /** The operator route, so an echoed key never reaches an error message. */
   route?: { provider: string; providerKey: string },
 ) => {
-  const contentType = request.stream ? 'text/event-stream' : 'application/json';
+  // The provider's own 413 reaches the caller unchanged: the gateway sets no size limit.
+  const tooLarge = response.status === 413;
+  const upstreamType = response.headers['content-type'];
+  const contentType = tooLarge
+    ? typeof upstreamType === 'string'
+      ? upstreamType
+      : 'application/json'
+    : request.stream
+      ? 'text/event-stream'
+      : 'application/json';
   if (
-    response.status !== 200 ||
-    !String(response.headers['content-type']).startsWith(contentType) ||
-    (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity')
+    !tooLarge &&
+    (response.status !== 200 ||
+      !String(response.headers['content-type']).startsWith(contentType) ||
+      (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity'))
   ) {
     if (!planAuth && route?.providerKey && response.status !== 200) {
       const status = response.status;
@@ -204,7 +214,7 @@ const streamResponse = async (
   if (signal.aborted) {
     abort();
   }
-  return { status: 200, contentType, body: output };
+  return { status: response.status, contentType, body: output };
 };
 
 export const forwardProvider = async (

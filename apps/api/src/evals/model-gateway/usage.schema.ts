@@ -26,6 +26,4 @@ export const usageReportSchema = z.object({
       ephemeral_1h_input_tokens: tokens.optional(),
     })
     .optional(),
-  // Anthropic counts hosted tool calls here, e.g. `web_search_requests`.
-  server_tool_use: z.record(z.string(), z.unknown()).optional(),
 });

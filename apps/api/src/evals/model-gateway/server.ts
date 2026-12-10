@@ -247,7 +247,7 @@ export const buildModelGatewayServer = async (options: {
           };
           reply.raw.once('finish', settle);
           reply.raw.once('close', settle);
-          return await reply.type(response.contentType).send(response.body);
+          return await reply.code(response.status).type(response.contentType).send(response.body);
         } catch (error) {
           // Closing a caller-owned request stream before replying loses the HTTP error.
           reply.header('Connection', 'close');
