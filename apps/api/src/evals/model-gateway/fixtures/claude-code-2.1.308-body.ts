@@ -96,3 +96,26 @@ export const claudeCode210308Body = {
   output_config: { effort: 'high' },
   stream: true,
 };
+
+// Captured from Claude Code 2.1.308 (fake Messages server): the request its
+// WebSearch tool sends, which the gateway rejected at `tools[0]` in run
+// 5bdcd863. The metadata user_id is replaced with a literal value.
+export const claudeCode210308WebSearchBody = {
+  model: 'claude-sonnet-5-5',
+  messages: [
+    {
+      role: 'user',
+      content: [{ type: 'text', text: 'Perform a web search for the query: vitest toStrictEqual' }],
+    },
+  ],
+  system: [
+    { type: 'text', text: "You are a Claude agent, built on Anthropic's Claude Agent SDK." },
+    { type: 'text', text: 'You run a web search for another Claude model.' },
+  ],
+  tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 8 }],
+  tool_choice: { type: 'auto' },
+  metadata: { user_id: '{"device_id":"device","account_uuid":"","session_id":"session"}' },
+  max_tokens: 128000,
+  output_config: { effort: 'medium' },
+  stream: true,
+};

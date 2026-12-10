@@ -103,6 +103,22 @@ const creditMessage = (
   return clean || 'The provider account has no remaining credit.';
 };
 
+/** The content type to forward, or undefined for a response the gateway must classify. */
+const forwardedType = (response: ProviderResponse, stream: boolean) => {
+  const upstream = response.headers['content-type'];
+  // The provider's own 413 reaches the caller unchanged: the gateway sets no size limit.
+  if (response.status === 413) {
+    return typeof upstream === 'string' ? upstream : 'application/json';
+  }
+  const expected = stream ? 'text/event-stream' : 'application/json';
+  const encoding = response.headers['content-encoding'];
+  return response.status === 200 &&
+    String(upstream).startsWith(expected) &&
+    (!encoding || encoding === 'identity')
+    ? expected
+    : undefined;
+};
+
 /** Validate and wrap one upstream response as the gateway's own response stream. */
 const streamResponse = async (
   response: ProviderResponse,
@@ -114,12 +130,8 @@ const streamResponse = async (
   /** The operator route, so an echoed key never reaches an error message. */
   route?: { provider: string; providerKey: string },
 ) => {
-  const contentType = request.stream ? 'text/event-stream' : 'application/json';
-  if (
-    response.status !== 200 ||
-    !String(response.headers['content-type']).startsWith(contentType) ||
-    (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity')
-  ) {
+  const contentType = forwardedType(response, request.stream);
+  if (!contentType) {
     if (!planAuth && route?.providerKey && response.status !== 200) {
       const status = response.status;
       if (status === 401 || status === 403) {
@@ -204,13 +216,13 @@ const streamResponse = async (
   if (signal.aborted) {
     abort();
   }
-  return { status: 200, contentType, body: output };
+  return { status: response.status, contentType, body: output };
 };
 
 export const forwardProvider = async (
   config: z.infer<typeof modelProviderConfigSchema>,
   body: string,
-  request: { stream: boolean; betas: string[] },
+  request: { stream: boolean; version?: string; beta?: string },
   signal: AbortSignal,
   accounting?: Accounting,
 ) => {
@@ -228,8 +240,9 @@ export const forwardProvider = async (
           ...(config.operation === 'messages'
             ? {
                 'x-api-key': config.providerKey,
-                'anthropic-version': '2023-06-01',
-                ...(request.betas.length ? { 'anthropic-beta': request.betas.join(',') } : {}),
+                // The caller's own version and betas, so hosted and beta features behave as direct.
+                'anthropic-version': request.version ?? '2023-06-01',
+                ...(request.beta ? { 'anthropic-beta': request.beta } : {}),
               }
             : { authorization: `Bearer ${config.providerKey}` }),
         },

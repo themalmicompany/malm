@@ -120,7 +120,7 @@ test('streaming Chat Completions always requests usage without changing the sele
   });
 });
 
-test('Codex Luna tool declarations pass the gateway without enabling hosted tools', () => {
+test('Codex Luna tool declarations pass the gateway unchanged', () => {
   const request = {
     model: 'gpt-6-luna',
     input: [
@@ -179,9 +179,6 @@ test('Codex Luna tool declarations pass the gateway without enabling hosted tool
     store: false,
     max_output_tokens: 65_537,
   });
-  expect(() =>
-    prepare({ ...request, input: [{ ...request.input[0], tools: [{ type: 'web_search' }] }] }),
-  ).toThrow();
 });
 
 test.each([false, true])(
@@ -214,7 +211,7 @@ test.each([false, true])(
           allowedModels: ['flash'],
         },
         '{}',
-        { stream: true, betas: [] },
+        { stream: true },
         controller.signal,
         {
           chunk: observer.chunk,

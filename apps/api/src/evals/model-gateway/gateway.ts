@@ -91,6 +91,7 @@ export const createModelGateway = (
     source: Readable,
     caller?: AbortSignal,
     operation?: z.infer<typeof modelOperationSchema>,
+    anthropic?: { version: string; beta?: string },
   ) => {
     const observation = observations?.start('model.forward');
     const signal = caller ?? AbortSignal.any([]);
@@ -195,7 +196,7 @@ export const createModelGateway = (
       if (reservation) {
         await dispatchControllerModelCall(selectedPool, redis, claims, reservation.id);
       }
-      const response = await forwardProvider(route, body, prepared, signal, {
+      const response = await forwardProvider(route, body, { ...prepared, ...anthropic }, signal, {
         chunk: usage.chunk,
         finish: (complete) => finish(usage.finish(complete)),
       });

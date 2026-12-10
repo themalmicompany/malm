@@ -344,6 +344,9 @@
   "apps/api/src/evals/model-gateway/model-gateway-settle.test.ts": {
     "run-id": 3
   },
+  "apps/api/src/evals/model-gateway/passthrough.test.ts": {
+    "run-id": 3
+  },
   "apps/api/src/evals/model-gateway/plan-grant-routes.test.ts": {
     "coding-agent": 1,
     "run-id": 10

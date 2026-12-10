@@ -9,22 +9,12 @@ import { chatRequestSchema, responsesRequestSchema } from './requests.schema.ts'
 
 export const prepareModelBody = (raw: Buffer, scope: z.infer<typeof modelScopeSchema>) => {
   const input = parseJson(raw.toString('utf8'));
-  let serialized: string,
-    stream: boolean,
-    output: number,
-    betas: string[] = [];
+  let serialized: string, stream: boolean, output: number;
   if (scope.operation === 'messages') {
     const request = anthropicRequestSchema.parse(input);
     serialized = JSON.stringify({ ...request, service_tier: 'standard_only' });
     stream = request.stream;
     output = request.max_tokens;
-    betas = [
-      ...(request.context_management ? ['context-management-2025-06-27'] : []),
-      ...(request.thinking?.display === 'updates' ? ['thinking-display-updates-2026-08-18'] : []),
-      ...(request.messages.some((message) => message.output_config)
-        ? ['per-turn-control-2026-07-01']
-        : []),
-    ];
     if (request.model !== scope.model) {
       throw new ModelError('MODEL_BODY_INVALID');
     }
@@ -49,5 +39,5 @@ export const prepareModelBody = (raw: Buffer, scope: z.infer<typeof modelScopeSc
     stream = request.stream;
     output = request.max_output_tokens ?? 0;
   }
-  return { body: serialized, stream, tokens: Buffer.byteLength(serialized) + output + 1024, betas };
+  return { body: serialized, stream, tokens: Buffer.byteLength(serialized) + output + 1024 };
 };

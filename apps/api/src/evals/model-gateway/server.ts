@@ -192,6 +192,7 @@ export const buildModelGatewayServer = async (options: {
           throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
         }
         const controller = new AbortController();
+        const { signal } = controller;
         request.raw.once('aborted', () => {
           controller.abort();
         });
@@ -205,19 +206,18 @@ export const buildModelGatewayServer = async (options: {
         });
         try {
           const beta = header(request.headers['anthropic-beta']);
+          const version = header(request.headers['anthropic-version']) ?? '2023-06-01';
+          const anthropic = beta ? { version, beta } : { version };
           const response =
             planGrant !== undefined && callerAuthorization !== undefined
               ? await options.gateway.forwardPlan(
                   planGrant,
                   callerAuthorization,
-                  {
-                    version: header(request.headers['anthropic-version']) ?? '2023-06-01',
-                    ...(beta ? { beta } : {}),
-                  },
+                  anthropic,
                   payload,
                   controller.signal,
                 )
-              : await options.gateway.forward(grant ?? '', payload, controller.signal, operation);
+              : await options.gateway.forward(grant ?? '', payload, signal, operation, anthropic);
           let settled = false;
           const settle = () => {
             if (settled) {
@@ -240,7 +240,7 @@ export const buildModelGatewayServer = async (options: {
           };
           reply.raw.once('finish', settle);
           reply.raw.once('close', settle);
-          return await reply.type(response.contentType).send(response.body);
+          return await reply.code(response.status).type(response.contentType).send(response.body);
         } catch (error) {
           // Closing a caller-owned request stream before replying loses the HTTP error.
           reply.header('Connection', 'close');
