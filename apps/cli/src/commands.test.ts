@@ -86,6 +86,7 @@ afterEach(() => {
 });
 
 test('--version reports the version under a version key', async () => {
+  vi.spyOn(process, 'argv', 'get').mockReturnValue(['node', 'malm', '--version', '--json']);
   const result = await runCli(['--version']);
   expect(parse(result.stdout.split('\n')[0] ?? '')).toStrictEqual({
     schema_version: '2.0.0',

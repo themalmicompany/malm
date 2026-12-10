@@ -15,6 +15,7 @@ import {
   resolveDestinations,
   SkillInstallerError,
   synchronizeSkillSuite,
+  type InstallScope,
   type SkillDestination,
 } from './installer/index.ts';
 
@@ -104,16 +105,20 @@ const projectCompatibility = async (destination: SkillDestination) => {
   return claude.filter((_, index) => !aliased[index]);
 };
 
-const planSkillInstallation = async (projectDir: string, packageRoot: string) => {
+const planSkillInstallation = async (
+  projectDir: string,
+  packageRoot: string,
+  scope: InstallScope,
+) => {
   const suite = await bundledSuite(packageRoot);
   const copies = (
     await inspectDiscoveryCopies({
       suite,
       projectDir,
       homeDir: homedir(),
-      scope: 'project',
+      scope,
     })
-  ).filter((copy) => copy.scope === 'project' && copy.location === '.agents/skills');
+  ).filter((copy) => copy.scope === scope && copy.agent === 'codex');
   if (copies.some((copy) => copy.state === 'unmanaged' || copy.state === 'different_owner')) {
     throw new CliError({
       code: 'SKILL_CONFLICT',
@@ -133,12 +138,10 @@ const planSkillInstallation = async (projectDir: string, packageRoot: string) =>
     });
   }
   const resolved = await Promise.all(
-    resolveDestinations({ scope: 'project', projectDir, homeDir: homedir() }).map(
-      async (destination) => ({
-        ...destination,
-        compatibility: await projectCompatibility(destination),
-      }),
-    ),
+    resolveDestinations({ scope, projectDir, homeDir: homedir() }).map(async (destination) => ({
+      ...destination,
+      compatibility: await projectCompatibility(destination),
+    })),
   );
   try {
     const compatibility = await inspectCompatibilityLinks(suite, resolved);
@@ -159,8 +162,13 @@ const planSkillInstallation = async (projectDir: string, packageRoot: string) =>
 export const setupLifecycle = async (
   projectDir: string,
   packageRoot: string,
+  scope: InstallScope = 'project',
 ): Promise<LifecycleResult> => {
-  const { suite, destinations } = await planSkillInstallation(resolve(projectDir), packageRoot);
+  const { suite, destinations } = await planSkillInstallation(
+    resolve(projectDir),
+    packageRoot,
+    scope,
+  );
   let receipt;
   try {
     receipt = await synchronizeSkillSuite(suite, destinations);

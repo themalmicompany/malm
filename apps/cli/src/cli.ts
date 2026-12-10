@@ -17,7 +17,7 @@ const createProgram = () =>
   new Command()
     .name('malm')
     .description(
-      'Malm: API-based evaluations\n\nStart in an evaluation project: malm eval setup --init\nInspect local progress: malm status',
+      'Malm runs agents on real tasks against your product’s CLI, MCP server or API, and grades what they did.\n\nDocs for agents: https://docs.malmhq.com/llms.txt\nInstall the Malm Skills for your account: malm skills install --global\nStart in an evaluation project: malm eval setup --init\nInspect local progress: malm status',
     )
     .version(MALM_CLI_VERSION)
     .option('--json', 'Emit one stable JSON result')
@@ -36,11 +36,10 @@ const createProgram = () =>
     .configureOutput({
       writeErr: () => {},
       writeOut: (text) => {
-        const mode = outputMode(process.argv.includes('--json'));
-        if (mode === 'json') {
+        if (process.argv.includes('--json')) {
           printResult(
             text === `${MALM_CLI_VERSION}\n` ? { version: MALM_CLI_VERSION } : { help: text },
-            mode,
+            'json',
             { title: 'Help', next: 'Run malm <command> --help for a command’s options.' },
           );
         } else {
