@@ -10,7 +10,7 @@ import {
   inputPathSchema,
 } from '@malm/eval-contracts';
 
-export const setupOptionsSchema = z
+const setupOptionFields = z
   .object({
     init: z.boolean().default(false),
     refreshConnections: z.boolean().default(false),
@@ -19,37 +19,53 @@ export const setupOptionsSchema = z
     inputManifest: z.string().min(1).optional(),
     evaluation: resourceIdSchema.optional(),
     resume: z.boolean().default(false),
+    interface: z
+      .enum(['cli', 'mcp-http'], { error: 'Use --interface cli or mcp-http.' })
+      .optional(),
+    source: z.string().optional(),
+    command: z.string().optional(),
+    url: z.string().optional(),
   })
-  .strict()
-  .superRefine((value, context) => {
-    if (
-      value.init &&
-      (value.resume ||
-        value.evaluation ||
-        value.input.length ||
-        value.inputManifest ||
-        value.refreshConnections)
-    ) {
-      context.addIssue({
-        code: 'custom',
-        message:
-          '--init creates a local draft; do not combine it with synchronization or recovery options.',
-      });
-    }
-    if (value.resume && value.refreshConnections) {
-      context.addIssue({
-        code: 'custom',
-        message:
-          'Resume preserves frozen connection pins. Finish or reconcile it before refreshing connections.',
-      });
-    }
-    if (value.inputManifest && value.input.length) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Use either --input or --input-manifest, not both.',
-      });
-    }
-  });
+  .strict();
+type SetupOptionValues = z.infer<typeof setupOptionFields>;
+
+const starterFlagsWithoutInit = (value: SetupOptionValues) =>
+  !value.init && Boolean(value.interface || value.source || value.command || value.url);
+const initWithSynchronization = (value: SetupOptionValues) =>
+  value.init &&
+  Boolean(
+    value.resume ||
+    value.evaluation ||
+    value.input.length ||
+    value.inputManifest ||
+    value.refreshConnections,
+  );
+const setupConflictRules: Array<[(value: SetupOptionValues) => boolean, string]> = [
+  [
+    starterFlagsWithoutInit,
+    '--interface, --source, --command and --url shape the starter and need --init.',
+  ],
+  [
+    initWithSynchronization,
+    '--init creates a local draft; do not combine it with synchronization or recovery options.',
+  ],
+  [
+    (value) => value.resume && value.refreshConnections,
+    'Resume preserves frozen connection pins. Finish or reconcile it before refreshing connections.',
+  ],
+  [
+    (value) => Boolean(value.inputManifest) && value.input.length > 0,
+    'Use either --input or --input-manifest, not both.',
+  ],
+];
+const setupConflicts = (value: SetupOptionValues) =>
+  setupConflictRules.filter(([conflicts]) => conflicts(value)).map(([, message]) => message);
+
+export const setupOptionsSchema = setupOptionFields.superRefine((value, context) => {
+  for (const message of setupConflicts(value)) {
+    context.addIssue({ code: 'custom', message });
+  }
+});
 export const setupBindingSchema = z
   .object({
     origin: z.string(),

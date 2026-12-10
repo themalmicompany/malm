@@ -281,6 +281,10 @@ Options:
 | Option                    | Required | Description                                                                                      | Default |
 | ------------------------- | -------- | ------------------------------------------------------------------------------------------------ | ------- |
 | `--init`                  | No       | Create an offline starter template and project Skills; never overwrite or upload                 |         |
+| `--interface <kind>`      | No       | With --init: starter interface, cli or mcp-http (default mcp-http)                               |         |
+| `--source <source>`       | No       | With --init --interface cli: npm:&lt;package&gt;@&lt;exact-version&gt;                           |         |
+| `--command <name>`        | No       | With --init --interface cli: the executable the package installs (default: package name)         |         |
+| `--url <url>`             | No       | With --init --interface mcp-http: the remote MCP server URL                                      |         |
 | `--config <file>`         | No       | Configuration file (default: ./eval.json); its name is authoritative                             |         |
 | `--input <path>`          | No       | Input-relative file to upload; repeat for each file                                              | `[]`    |
 | `--input-manifest <file>` | No       | JSON file with &#123;files: [...]&#125;; entries are relative to eval.json, manifest path to cwd |         |
