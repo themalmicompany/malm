@@ -9,28 +9,51 @@ import {
   resolveEvidencePath,
   type EvidenceSource,
 } from '../utils/read-evidence-file.ts';
-import { harborArtifactManifestSchema } from './schemas/artifact-manifest.schema.ts';
+import {
+  harborArtifactManifestSchema,
+  harborSkippedEntriesSchema,
+} from './schemas/artifact-manifest.schema.ts';
 import { harborArtifactPath } from './read-harbor-evidence.ts';
 
-/** The file is missing from a host directory copy that exists; pending or unreadable reads are not absence. */
+/**
+ * The file is missing from a host directory copy that exists; pending or unreadable reads are not
+ * absence, and neither is a path at or under an entry the download skipped (a symlink may lead to it).
+ */
 const absentFromCopy = async (
   directory: string,
   artifact: EvidenceSource<Buffer>,
   copy: string,
-): Promise<boolean> =>
-  artifact.status === 'unavailable' &&
-  artifact.reason === 'missing' &&
-  (await resolveEvidencePath(directory, copy)
-    .then(stat)
-    .then(
-      (metadata) => metadata.isDirectory(),
-      () => false,
-    ));
+): Promise<boolean> => {
+  if (artifact.status !== 'unavailable' || artifact.reason !== 'missing') {
+    return false;
+  }
+  const suffix = posix.relative(copy, artifact.path);
+  const skipped = await readEvidenceJson(
+    directory,
+    `${copy}.skipped.json`,
+    harborSkippedEntriesSchema,
+    false,
+  );
+  const hidden =
+    skipped.status === 'available'
+      ? skipped.data.some((entry) => suffix === entry || suffix.startsWith(`${entry}/`))
+      : skipped.status !== 'unavailable' || skipped.reason !== 'missing';
+  return (
+    !hidden &&
+    (await resolveEvidencePath(directory, copy)
+      .then(stat)
+      .then(
+        (metadata) => metadata.isDirectory(),
+        () => false,
+      ))
+  );
+};
 
 /**
  * A missing host artifact proves absence only inside a directory Harbor reports
  * as collected: its download tars the whole directory and fails on any partial
- * copy, so an `ok` entry is complete. Anything else stays unknown.
+ * copy, so an `ok` entry holds every regular file, and the symlinks and special
+ * files it skipped are listed beside the copy. Anything else stays unknown.
  */
 export const readFileObservations = async (
   directory: string,

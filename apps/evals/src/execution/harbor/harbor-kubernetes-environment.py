@@ -6,6 +6,7 @@ import importlib.util
 import ipaddress
 import json
 import os
+import posixpath
 import re
 import shlex
 import ssl
@@ -1216,11 +1217,25 @@ class KubernetesEnvironment(BaseEnvironment):
                 raise RuntimeError("Trial directory download failed.")
             body.seek(0)
             with tarfile.open(fileobj=body, mode="r:") as archive:
-                members = archive.getmembers()
+                # Symlinks and special files carry no file content; skip them
+                # so they are never followed. Hard links still fail the
+                # download because skipping one would drop a real file.
+                members, skipped = [], []
+                for m in archive.getmembers():
+                    special = m.issym() or m.ischr() or m.isblk() or m.isfifo()
+                    (skipped if special else members).append(m)
                 if any(m.issparse() or not (m.isfile() or m.isdir()) for m in members):
                     raise ValueError("Download requires a tree of regular files.")
                 target.mkdir(parents=True, exist_ok=True)
                 archive.extractall(target, members=members, filter="data")
+        # Grading reads this beside the copy: a path at or under a skipped
+        # entry may exist in the pod, so its absence from the copy is unknown.
+        sidecar = target.with_name(f"{target.name}.skipped.json")
+        sidecar.unlink(missing_ok=True)
+        if skipped:
+            sidecar.write_text(
+                json.dumps(sorted(posixpath.normpath(m.name) for m in skipped))
+            )
 
     async def stop(self, delete):
         # The trusted controller stops managed pods after the host runner exits.
