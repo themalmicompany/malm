@@ -4,7 +4,7 @@ import { ControllerLaunchSkippedError } from './diagnostics.ts';
 import { startControllerJob } from './jobs.ts';
 import { recordControllerLaunchFailure } from './launch-failure.ts';
 import type { ControllerLoop } from './loop-state.ts';
-import { claimTrialAttempt } from './ownership.ts';
+import { claimTrialWithinBudget } from './execution-budget.ts';
 import { runControllerTrials } from './runtime.ts';
 import {
   controllerBlockingLimit,
@@ -79,7 +79,7 @@ const claimRuntimeCompanions = async (
       break;
     }
     const claimedAt = performance.now();
-    const member = await claimTrialAttempt(pool, next);
+    const member = await claimTrialWithinBudget(pool, next);
     if (member) {
       companions.push({ scope: member, claimedAt });
     }
@@ -149,7 +149,7 @@ const admitTrialRound = async (
       break;
     }
     const claimedAt = performance.now();
-    const scope = await claimTrialAttempt(pool, pending);
+    const scope = await claimTrialWithinBudget(pool, pending);
     if (!scope) {
       continue;
     }

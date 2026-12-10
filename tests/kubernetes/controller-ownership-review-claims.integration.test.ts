@@ -18,6 +18,7 @@ import {
   grantControllerSavedGrade,
   grantControllerSavedTransfer,
 } from '../../apps/api/src/evals/executions/controller/actions/saved-grade.ts';
+import { releasedCapture, releasedCheckpoint } from './controller-ownership-capture.fixture.ts';
 import {
   useControllerDatabase,
   evaluation,
@@ -31,7 +32,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
   useControllerDatabase();
 
   test('claims one automatic review per released attempt and never reissues an interrupted launch', async () => {
-    const trial = await seed(randomUUID(), 'kubernetes_v1');
+    const trial = await seed(randomUUID(), 'kubernetes_v1', 2);
     const scope = {
       org_id: trial.org_id,
       evaluation_id: evaluation,
@@ -40,16 +41,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       controller_id: trial.controller_id,
       action_revision: 1,
     };
-    const checkpoint = { key: 'fixture/capture.json', bytes: 256, sha256: 'e'.repeat(64) };
-    const capture = {
-      protocol: 'trial_capture_state_v1',
-      release_receipt_pending: false,
-      verified: checkpoint,
-      manifest: {
-        redaction_checked: true,
-        attempts: [{ judge_state: { path: 'judge/state.json', sha256: 'f'.repeat(64) } }],
-      },
-    };
+    const checkpoint = releasedCheckpoint;
+    const capture = releasedCapture;
     await admin.execute(sql`UPDATE malm.executions
     SET status='running',
       config=jsonb_set(config,'{scenarios,0,expectations}', '[{"id":"outcome","text":"Check the task result."}]'::jsonb)
@@ -178,7 +171,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
   });
 
   test('a review row owns its claim and refuses sibling, expired-lease and transfer mutations', async () => {
-    const trial = await seed(randomUUID(), 'kubernetes_v1');
+    const trial = await seed(randomUUID(), 'kubernetes_v1', 2);
     const scope = {
       org_id: trial.org_id,
       evaluation_id: evaluation,
@@ -187,16 +180,8 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
       controller_id: trial.controller_id,
       action_revision: 1,
     };
-    const checkpoint = { key: 'fixture/capture.json', bytes: 256, sha256: 'e'.repeat(64) };
-    const capture = {
-      protocol: 'trial_capture_state_v1',
-      release_receipt_pending: false,
-      verified: checkpoint,
-      manifest: {
-        redaction_checked: true,
-        attempts: [{ judge_state: { path: 'judge/state.json', sha256: 'f'.repeat(64) } }],
-      },
-    };
+    const checkpoint = releasedCheckpoint;
+    const capture = releasedCapture;
     await admin.execute(sql`UPDATE malm.executions
     SET status='running',
       config=jsonb_set(config,'{scenarios,0,expectations}', '[{"id":"outcome","text":"Check the task result."}]'::jsonb)

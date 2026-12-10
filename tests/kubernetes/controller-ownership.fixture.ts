@@ -122,7 +122,11 @@ export const inlineSelection = (
         }),
       );
 
-export const seed = async (execution: string, runtime?: 'kubernetes_v1') => {
+export const seed = async (
+  execution: string,
+  runtime?: 'kubernetes_v1',
+  concurrency = resources.concurrency,
+) => {
   const request = randomUUID();
   const frozen = { ...config, evaluation_id: evaluation };
   const selection = sealTrialSelection(frozen, [trialId]);
@@ -139,7 +143,7 @@ export const seed = async (execution: string, runtime?: 'kubernetes_v1') => {
     sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,review_agents,inputs,selection,status,current_request_id,is_materialized,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify(frozen.agents)}::jsonb,${JSON.stringify({ key: 'inputs/fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: inlineSelection(execution, frozen, selection) })}::jsonb,${runtime ? 'queued' : 'running'},${request},true,'api-key','fixture-key')`,
   );
   await admin.execute(
-    sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${request},${execution},${org},'submit',${JSON.stringify(work)}::jsonb,${JSON.stringify(resources)}::jsonb,${'a'.repeat(64)})`,
+    sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${request},${execution},${org},'submit',${JSON.stringify(work)}::jsonb,${JSON.stringify({ ...resources, concurrency })}::jsonb,${'a'.repeat(64)})`,
   );
   await admin.execute(
     sql`INSERT INTO malm.execution_states(execution_id,org_id,checkpoint) VALUES (${execution},${org},${runtime ? null : JSON.stringify({ retained: 'old-checkpoint' })}::jsonb)`,

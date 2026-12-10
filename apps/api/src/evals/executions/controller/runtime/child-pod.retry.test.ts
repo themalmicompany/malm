@@ -310,3 +310,42 @@ test('a changed bound still raises the intent conflict', async () => {
   );
   expect(host.control).not.toHaveBeenCalled();
 });
+
+test('a pod the cluster cannot schedule is reported unschedulable and discarded', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout'], now: new Date(now) });
+  host.kubectl.mockImplementation((_config, args) => {
+    const line = args.join(' ');
+    if (line.includes('--ignore-not-found') || line.includes('delete')) {
+      return Promise.resolve({ stdout: '' });
+    }
+    if (line.includes('get node')) {
+      return kubectl(node);
+    }
+    if (line.includes('get pod')) {
+      return kubectl(
+        observedPod({
+          spec: { ...observedPod().spec, nodeName: undefined },
+          status: {
+            phase: 'Pending',
+            conditions: [{ type: 'PodScheduled', status: 'False', reason: 'Unschedulable' }],
+          },
+        }),
+      );
+    }
+    if (line.includes('get networkpolicy')) {
+      return kubectl(currentPolicy());
+    }
+    return Promise.resolve({ stdout: '' });
+  });
+
+  const promise = prepare();
+  await Promise.all([
+    expect(promise).rejects.toMatchObject({ code: 'CHILD_POD_UNSCHEDULABLE' }),
+    vi.advanceTimersByTimeAsync(121000),
+  ]);
+  expect(host.facts.get(join(journal, 'pod-deleted.json'))).toMatchObject({
+    name,
+    uid: podUid,
+    absent: true,
+  });
+});

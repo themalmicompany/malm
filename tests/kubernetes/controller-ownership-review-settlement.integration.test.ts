@@ -226,7 +226,7 @@ describe.skipIf(!dbUrl)(
     });
 
     test('sibling reviews own independent actions through claim, resume and finish', async () => {
-      const trial = await seed(randomUUID(), 'kubernetes_v1');
+      const trial = await seed(randomUUID(), 'kubernetes_v1', 2);
       const scope = {
         org_id: trial.org_id,
         evaluation_id: evaluation,
