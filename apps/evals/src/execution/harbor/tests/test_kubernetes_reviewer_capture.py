@@ -2,6 +2,9 @@
 
 import base64
 import json
+import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 import uuid
@@ -121,16 +124,18 @@ class Cluster:
         return self.reader
 
 
-def reader_commands(cluster, environment, listing):
-    """Each exec re-checks the reader's identity first, like the real environment."""
+def reader_commands(cluster, environment, disk):
+    """Each exec re-checks the reader's identity, then runs for real against a local /disk."""
 
     def execute(command, binary=False, **_kwargs):
         environment._owned(cluster)
         if 'write_text' in command:
             return SimpleNamespace(return_code=0, stdout='')
-        if 'iterdir' in command:
-            return SimpleNamespace(return_code=0, stdout=json.dumps(listing))
-        return SimpleNamespace(return_code=0, stdout=base64.b64encode(RESULT).decode())
+        argv = [sys.executable if part == 'python' else part for part in shlex.split(command)]
+        argv = [part.replace('/disk/', str(disk) + '/') for part in argv]
+        done = subprocess.run(argv, capture_output=True, check=False)
+        out = base64.b64encode(done.stdout).decode() if binary else done.stdout.decode()
+        return SimpleNamespace(return_code=done.returncode, stdout=out)
 
     return execute
 
@@ -154,9 +159,11 @@ class ReviewerCaptureFlowTest(unittest.TestCase):
     def test_a_claude_plan_reviewer_is_captured_through_a_credential_free_reader(self):
         cluster = Cluster()
         environment = plan_reviewer()
-        environment._execute = reader_commands(cluster, environment, ['result.json'])
         stopped = []
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as disk:
+            (Path(disk) / 'review').mkdir()
+            (Path(disk) / 'review' / 'result.json').write_bytes(RESULT)
+            environment._execute = reader_commands(cluster, environment, disk)
             captured = run_capture(
                 cluster, environment, directory, lambda _api, identity: stopped.append(identity)
             )
@@ -178,11 +185,13 @@ class ReviewerCaptureFlowTest(unittest.TestCase):
     def test_a_failed_capture_stops_its_reader_so_the_disk_can_be_discarded(self):
         cluster = Cluster()
         environment = plan_reviewer()
-        environment._execute = reader_commands(cluster, environment, ['../escape'])
         stopped = []
-        with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(
-            ValueError, 'Unsafe reviewer evidence path.'
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as disk, self.assertRaisesRegex(
+            RuntimeError, 'Retained reviewer evidence inventory is unsafe.'
         ):
+            (Path(disk) / 'review').mkdir()
+            (Path(disk) / 'review' / 'result.json').symlink_to('/etc/passwd')
+            environment._execute = reader_commands(cluster, environment, disk)
             run_capture(
                 cluster, environment, directory, lambda _api, identity: stopped.append(identity)
             )

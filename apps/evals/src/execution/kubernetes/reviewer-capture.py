@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shlex
+import textwrap
 import time
 import uuid
 from pathlib import Path
@@ -114,20 +115,23 @@ def capture(
         root.mkdir(mode=0o700, exist_ok=True)
         listing = environment._execute(
             "python -c "
-            + shlex.quote("""import json,os,pathlib,stat
-    r=pathlib.Path('/disk/review');files=[]
-    if r.exists():
-     for p in sorted(r.iterdir()):
-      if p.name=='result.json' or (p.name.startswith('submission-') and p.suffix=='.json'):
-       s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=1024**2;files.append(p.relative_to(r).as_posix())
-     logs=r/'logs'
-     if logs.exists():
-      assert stat.S_ISDIR(logs.lstat().st_mode)
-      for p in sorted(logs.iterdir()):
-       s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=16*1024**2;files.append(p.relative_to(r).as_posix())
-    assert len(files)<=194
-    print(json.dumps(files))
-    """),
+            + shlex.quote(
+                textwrap.dedent("""\
+                    import json,os,pathlib,stat
+                    r=pathlib.Path('/disk/review');files=[]
+                    if r.exists():
+                     for p in sorted(r.iterdir()):
+                      if p.name=='result.json' or (p.name.startswith('submission-') and p.suffix=='.json'):
+                       s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=1024**2;files.append(p.relative_to(r).as_posix())
+                     logs=r/'logs'
+                     if logs.exists():
+                      assert stat.S_ISDIR(logs.lstat().st_mode)
+                      for p in sorted(logs.iterdir()):
+                       s=p.lstat();assert stat.S_ISREG(s.st_mode) and s.st_size<=16*1024**2;files.append(p.relative_to(r).as_posix())
+                    assert len(files)<=194
+                    print(json.dumps(files))
+                    """)
+            ),
             limit=65536,
         )
         if listing.return_code:
