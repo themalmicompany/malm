@@ -8,7 +8,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 <AgentPrompt
   page="/guides/run-an-eval"
-  prompt="Run my Malm eval. Preview it first and tell me the trial count, the model allowance and any blockers. Help me fix blockers. Ask me before starting the real run. Then watch it until every trial is graded, and tell me where to read the results."
+  prompt="Run my Malm eval. Preview it first and tell me the trial count and any blockers. Help me fix blockers. Ask me before starting the real run. Then watch it until every trial is graded, and tell me where to read the results."
 />
 
 First [set up the eval](/guides/set-up-an-eval) and note its eval ID.
@@ -19,7 +19,7 @@ First [set up the eval](/guides/set-up-an-eval) and note its eval ID.
     malm eval execute --evaluation EVAL_ID --dry-run
     ```
 
-    Shows the trial count, the model allowance and anything blocking. Starts nothing.
+    Shows the trial count and anything blocking. Starts nothing.
 
     The preview fails with `AI_PROVIDER_MISSING` if the server has no API key or Claude plan for your agents' models: run `malm ai-providers` to add one. It blocks with `MODEL_NOT_ALLOWED` if an agent's model isn't one the server serves: pick a model the preview lists, run `malm eval setup` and preview again.
 
