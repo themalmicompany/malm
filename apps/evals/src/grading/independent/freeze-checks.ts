@@ -6,7 +6,6 @@ import type { EvalRunRecord, TrialRecord, CheckFinding } from '@malm/eval-contra
 import { parseJson } from '@malm/contracts';
 import { taskEvidenceHandoffSchema } from '@malm/eval-contracts';
 import { verifyReviewEvidence } from '../review/validate-review.ts';
-import { harborEvidenceLayout } from '../../evidence/harbor/evidence-layout.ts';
 import { resolveEvidencePath } from '../../evidence/utils/read-evidence-file.ts';
 import { readGradingEvidence } from '../../evidence/read-grade-evidence.ts';
 import { gradeTrial } from '../grade-trial.ts';
@@ -36,13 +35,22 @@ export const freezeIndependentChecks = async (input: {
       manifest.sources.map((source, index) => [source.original.path, { source, index }]),
     );
     for (const source of manifest.sources) {
-      if (source.status !== 'available' || source.role === 'task') {
+      // An empty directory is retained as an unavailable source, not as a file.
+      // Recreate it: an empty recorder set and an empty collected workspace are
+      // facts that grading must distinguish from missing evidence.
+      const empty =
+        source.status === 'unavailable' && source.reason === 'The retained directory is empty.';
+      if ((source.status !== 'available' && !empty) || source.role === 'task') {
         continue;
       }
       const target = resolve(view, source.original.path);
       const path = relative(view, target);
       if (!path || isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`)) {
         throw new Error('A frozen source has an unsafe original path.');
+      }
+      if (source.status !== 'available') {
+        await mkdir(target, { recursive: true, mode: 0o700 });
+        continue;
       }
       await mkdir(dirname(target), { recursive: true, mode: 0o700 });
       const original = await readFile(
@@ -56,21 +64,6 @@ export const freezeIndependentChecks = async (input: {
       await writeFile(target, original, { flag: 'wx', mode: 0o600 });
     }
     const harbor = relative(input.directory, input.trial.harbor_directory);
-    // An empty recorder directory is retained as an unavailable source, not as a
-    // file. Recreate it so a completed trial with zero invocations needs a
-    // readable recorder set but still distinguishes it from a missing setup.
-    const recorderDirectory = join(
-      harbor,
-      harborEvidenceLayout.taskAgentDirectory,
-      'cli-invocations',
-    );
-    const recorderSource = sources.get(input.redact(recorderDirectory));
-    if (
-      recorderSource?.source.status === 'unavailable' &&
-      recorderSource.source.reason === 'The retained directory is empty.'
-    ) {
-      await mkdir(join(view, recorderDirectory), { recursive: true, mode: 0o700 });
-    }
     const handoff = taskEvidenceHandoffSchema.parse(
       parseJson(
         await readFile(
