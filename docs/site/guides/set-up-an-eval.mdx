@@ -342,10 +342,10 @@ For an MCP server, `{ "kind": "connection", "name": "...", "field": "..." }` pas
 
 ## settings
 
-| Field         | Default | Meaning                                                                                                                 |
-| ------------- | ------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `repetitions` | 1       | Times each scenario runs per agent. Each run is a separate trial.                                                       |
-| `concurrency` | 1       | Trials at the same time. The server may lower it. On one machine, start at 3 or lower: a run can hang at higher values. |
+| Field         | Default | Meaning                                                                                                                                                         |
+| ------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repetitions` | 1       | Times each scenario runs per agent. Each run is a separate trial.                                                                                               |
+| `concurrency` | 1       | Trials and automatic reviews at the same time, counted together. The server may lower it. On one machine, start at 3 or lower: a run can hang at higher values. |
 
 Trials = scenarios × agents × repetitions.
 

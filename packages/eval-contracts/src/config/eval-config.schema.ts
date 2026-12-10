@@ -118,7 +118,7 @@ export const evalSettingsSchema = z
       .positive()
       .default(1)
       .describe(
-        'Maximum trials that may run at the same time. The server may apply a lower limit.',
+        'Maximum trials and automatic reviews that may run at the same time, counted together. The server may apply a lower limit.',
       ),
     network: z
       .enum(['public', 'sealed'])
