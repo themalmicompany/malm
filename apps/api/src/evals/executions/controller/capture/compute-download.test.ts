@@ -14,7 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ZodError } from 'zod';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
@@ -166,6 +166,7 @@ const stream = (checkpoint = manifest) => [
 
 const setStream = (chunks: (Buffer | string)[], code = 0) => {
   const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
     stdout: Readable.from(chunks),
     kill: vi.fn(),
   });
@@ -173,6 +174,40 @@ const setStream = (chunks: (Buffer | string)[], code = 0) => {
     queueMicrotask(() => child.emit('close', code));
     return child;
   });
+  return child;
+};
+
+/**
+ * Models a kubectl exec stream: output the reader has not taken when the remote process
+ * exits is lost. Without a held stdin the exporter exits as soon as its output is written,
+ * while the reader is still on the first file.
+ */
+const setExecStream = (chunks: Buffer[]) => {
+  const queue = [...chunks];
+  let held = false;
+  const stdin = new PassThrough();
+  const child = Object.assign(new EventEmitter(), { stdin, stdout: new Readable(), kill: vi.fn() });
+  const exit = () => {
+    queue.length = 0;
+    child.stdout.push(null);
+    queueMicrotask(() => child.emit('close', 0));
+  };
+  child.stdout._read = () => {
+    const chunk = queue.shift();
+    if (chunk) {
+      child.stdout.push(chunk);
+    }
+    if (!held && queue.length === chunks.length - 3) {
+      exit();
+    }
+  };
+  stdin.on('finish', exit);
+  spawn.mockImplementationOnce(
+    (_command: string, _args: string[], options: { stdio: string[] }) => {
+      held = options.stdio[0] === 'pipe';
+      return child;
+    },
+  );
   return child;
 };
 
@@ -325,6 +360,7 @@ test.skipIf(process.platform !== 'linux')(
           '-n',
           allocation.namespace,
           'exec',
+          '-i',
           'pod/' + name,
           '-c',
           'runtime',
@@ -335,7 +371,7 @@ test.skipIf(process.platform !== 'linux')(
           scope.trial_id,
           String(scope.attempt),
         ],
-        { env: {}, stdio: ['ignore', 'pipe', 'ignore'], signal: capture.signal },
+        { env: {}, stdio: ['pipe', 'pipe', 'ignore'], signal: capture.signal },
       ],
     ]);
     expect(child.kill.mock.calls).toStrictEqual([['SIGTERM']]);
@@ -653,7 +689,10 @@ test('cleans up a partial file when the export iterator fails midstream', async 
   const capture = await fixture();
   const failure = new Error('test export iterator failure');
   const events = new EventEmitter();
-  const child = Object.assign(events, { kill: vi.fn(() => events.emit('close', null)) });
+  const child = Object.assign(events, {
+    stdin: new PassThrough(),
+    kill: vi.fn(() => events.emit('close', null)),
+  });
   spawn.mockImplementationOnce(() =>
     Object.assign(child, {
       stdout: (async function* () {
@@ -691,6 +730,18 @@ test('retries an interrupted download with the same journal and a fresh spool', 
   expect(spawn).toHaveBeenCalledTimes(2);
   expect(kubernetesControl).not.toHaveBeenCalled();
 });
+
+// Publishing renames a read-only directory, which fails for an unprivileged user on macOS.
+test.skipIf(process.platform !== 'linux')(
+  'keeps the exporter running until the whole export is read',
+  async () => {
+    const capture = await fixture();
+    const child = setExecStream(stream());
+    expect(await capture.download()).toStrictEqual(capture.result);
+    await expectSealed(capture);
+    expect(child.stdin.writableFinished).toBe(true);
+  },
+);
 
 // Custody and retained reads rely on Linux directory semantics and /proc/self/fd.
 test.skipIf(process.platform !== 'linux')(

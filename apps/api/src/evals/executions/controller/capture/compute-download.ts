@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
@@ -26,25 +25,7 @@ import { stopComputeRuntime } from '../runtime/compute-lifecycle.ts';
 import { computeCaptureExecSchema, computeStopProofSchema } from '../runtime/compute.schema.ts';
 import type { ComputeAllocation } from '../runtime/compute.schema.ts';
 import { optionalControllerFact, readControllerFact, saveControllerFact } from '../state.ts';
-import { captureVault, openCaptureFile, takeCaptureCustody } from './files.ts';
-
-const seal = async (path: string): Promise<void> => {
-  for (const entry of await readdir(path, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      await seal(join(path, entry.name));
-    }
-  }
-  const handle = await open(
-    path,
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  try {
-    await handle.chmod(0o500);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-};
+import { captureVault, openCaptureFile, sealCaptureTree, takeCaptureCustody } from './files.ts';
 
 export const downloadComputeCapture = async (
   config: ExecutionControllerConfig,
@@ -178,6 +159,7 @@ export const downloadComputeCapture = async (
       '-n',
       namespace,
       'exec',
+      '-i',
       'pod/' + name,
       '-c',
       'runtime',
@@ -190,10 +172,13 @@ export const downloadComputeCapture = async (
     ],
     {
       env: controllerChildEnvironment(config),
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['pipe', 'pipe', 'ignore'],
       signal,
     },
   );
+  // The exporter exits only when stdin closes. Exec streams drop output still in flight
+  // when the remote process exits first, so close stdin only after reading the whole export.
+  child.stdin.once('error', () => child.kill('SIGTERM'));
   const ended = new Promise<number | null>((resolve) => {
     child.once('error', () => {
       resolve(null);
@@ -249,6 +234,7 @@ export const downloadComputeCapture = async (
     }
     const manifestBytes = await line(nativeCheckpointLimits.metadata);
     if (manifestBytes.equals(Buffer.from('checkpoint missing'))) {
+      child.stdin.end();
       if (pending.length || (await next()) || (await ended) !== 0) {
         throw new Error('Compute checkpoint absence was not confirmed.');
       }
@@ -280,11 +266,12 @@ export const downloadComputeCapture = async (
         await file.close();
       }
     }
+    child.stdin.end();
     if (pending.length || (await next()) || (await ended) !== 0) {
       throw new Error('Compute export did not end at its sealed inventory.');
     }
     await writeFile(join(staged, 'manifest.json'), manifestBytes);
-    await seal(staged);
+    await sealCaptureTree(staged);
     await takeCaptureCustody(root, staged, 0);
     await finish();
     return result;
