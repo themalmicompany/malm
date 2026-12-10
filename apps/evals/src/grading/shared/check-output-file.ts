@@ -2,6 +2,22 @@ import type { EvalRequirement } from '@malm/eval-contracts';
 import type { GradingObservations } from '../../evidence/observations.schema.ts';
 import { createCheckFinding, type Comparison } from './create-check-finding.ts';
 
+/** An absent file has no content, so it fails nonempty and sha256 too; uncollected stays unknown. */
+const unknownValue = (
+  name: string,
+  expected: boolean | string,
+  absent: boolean,
+): Omit<Comparison, 'evidence'> =>
+  absent
+    ? {
+        verdict: 'fail',
+        explanation: `File ${name}: expected ${String(expected)}, but the file is absent.`,
+      }
+    : {
+        verdict: 'ungradable',
+        explanation: `File ${name} is unknown; missing collection does not prove absence.`,
+      };
+
 export const checkOutputFile = (
   requirement: Extract<EvalRequirement, { kind: 'file' }>,
   observations: GradingObservations,
@@ -17,11 +33,12 @@ export const checkOutputFile = (
       return;
     }
     comparisons.push({
-      verdict: actual === null ? 'ungradable' : actual === expected ? 'pass' : 'fail',
-      explanation:
-        actual === null
-          ? `File ${name} is unknown; missing collection does not prove absence.`
-          : `File ${name}: expected ${String(expected)}, recorded ${String(actual)}.`,
+      ...(actual === null
+        ? unknownValue(name, expected, file?.exists === false)
+        : {
+            verdict: actual === expected ? 'pass' : 'fail',
+            explanation: `File ${name}: expected ${String(expected)}, recorded ${String(actual)}.`,
+          }),
       evidence: file?.evidence ?? [],
     });
   };
