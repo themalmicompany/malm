@@ -147,7 +147,7 @@ test('a retained pod is refused by every confirm and stop site', async () => {
   host.control.mockClear();
 
   await expect(childHostProof(config, unit)).rejects.toThrow(
-    /Child pod .+ was retained at .+\. Journal: .+\. Operator action: .+delete pod .+--uid=/u,
+    /Child pod .+ was retained at .+\. Journal: .+\. Operator action: .+delete --raw '\/api\/v1\/namespaces\/[^']+\/pods\/[^']+' -f -/u,
   );
   await expect(stopChildPod(config, prepared)).rejects.toMatchObject({
     code: 'CHILD_POD_RETAINED',
