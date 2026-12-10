@@ -40,4 +40,30 @@ export const evaluationStarter = {
   ],
 } as const;
 
+/** Starter for an npm-installed CLI: `source` pins the package, the command is its unscoped name. */
+export const cliStarter = (source: { package: string; version: string }) => {
+  const command = source.package.replace(/^@[^/]+\//u, '');
+  return {
+    ...evaluationStarter,
+    name: `${command} evaluation`,
+    interface: { kind: 'cli', command, readiness_args: ['--version'] },
+    source: { kind: 'npm', ...source },
+    scenarios: [
+      {
+        id: 'first-task',
+        prompt: `Replace this prompt with one task ${command} supports. Use only its documented commands, do not modify anything, and summarize the observable result.`,
+        requirements: [
+          {
+            id: 'cli-call',
+            kind: 'cli',
+            match: { any_of: [{ prefix: [command] }] },
+            expect: { exit_code: 0 },
+          },
+          { id: 'call-budget', kind: 'call-limit', max_calls: 3 },
+        ],
+      },
+    ],
+  };
+};
+
 export const evaluationStarterJson = `${JSON.stringify(evaluationStarter, null, 2)}\n`;

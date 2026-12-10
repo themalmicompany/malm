@@ -10,6 +10,8 @@ import { setupEvaluation } from './setup/setup.ts';
 import { setupOptionsSchema } from './setup/setup.schema.ts';
 import type { EvaluationCommandContext } from './command-context.ts';
 
+const evalJsonReference = 'https://docs.malmhq.com/reference/eval-json.md';
+
 const printInitializedDraft = (
   draft: Awaited<ReturnType<typeof initializeEvaluation>>,
   mode: OutputMode,
@@ -28,6 +30,7 @@ const printInitializedDraft = (
       ...(draft.next_action
         ? [`Verify access: ${draft.next_action.argv.map(shellArgument).join(' ')}.`]
         : []),
+      `Next: ask your agent to use the malm-eval-setup Skill to finish eval.json (reference: ${evalJsonReference}), then restart the agent so the new Skills load.`,
       `After access is verified and the draft is reviewed: ${draft.setup_action.argv.map(shellArgument).join(' ')}.`,
     ].join('\n'),
   });
@@ -77,6 +80,12 @@ export const registerEvaluationSetup = (
       'Create an offline starter template and project Skills; never overwrite or upload',
     )
     .option(
+      '--interface <kind>',
+      'With --init: starter interface, cli or mcp-http (default mcp-http)',
+    )
+    .option('--source <source>', 'With --init --interface cli: npm:<package>@<exact-version>')
+    .option('--url <url>', 'With --init --interface mcp-http: the remote MCP server URL')
+    .option(
       '--config <file>',
       'Configuration file (default: ./eval.json); its name is authoritative',
     )
@@ -102,17 +111,18 @@ export const registerEvaluationSetup = (
         throw new CliError({
           code: 'SETUP_OPTIONS_INVALID',
           message:
-            'Use --init with only an optional --config path, or normal setup with either --input or --input-manifest and the appropriate recovery flags.',
+            'Use --init with only --config, --interface, --source and --url, or normal setup with either --input or --input-manifest and the appropriate recovery flags.',
           hint: 'Run malm eval setup --help and choose initialization or synchronization.',
         });
       }
       const options = parsed.data;
       if (options.init) {
-        const draft = await initializeEvaluation(
-          context.packageRoot,
-          options.config,
-          context.account(),
-        );
+        const draft = await initializeEvaluation(context.packageRoot, options.config, {
+          ...context.account(),
+          interface: options.interface,
+          source: options.source,
+          url: options.url,
+        });
         printInitializedDraft(draft, context.mode());
         return;
       }
