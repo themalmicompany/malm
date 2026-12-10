@@ -1,62 +1,90 @@
 ---
 title: 'Write good scenarios'
-description: 'Pick tasks and checks that make a Malm report worth reading.'
+description: 'Pick tasks and checks that show how agents use your MCP server.'
 sidebarTitle: 'Write good scenarios'
 ---
 
-A scenario is one task plus the checks that decide if it passed. The fields are in [Set up an eval](/guides/set-up-an-eval#scenarios). This page is about choosing them well.
+A scenario is one task plus the checks that decide if it passed. The fields are in [Set up an eval](/guides/set-up-an-eval#scenarios). This page is about choosing them well, with an MCP server as the example.
 
 ## Pick the task
 
-Use a task a real user would give their agent. Support tickets, your quickstart and your most used commands are good sources.
+Use a task a real user would give their agent. Support tickets and your most used tools are good sources.
 
 Start with 1 to 3 scenarios. Add more once the first report makes sense.
 
 ## Write the prompt
 
-Write it the way a user would say it. Give the goal, not the steps.
+Write it the way a user would say it. Give the goal, not the tool.
 
-| Prompt                                                          | Why                                     |
-| --------------------------------------------------------------- | --------------------------------------- |
-| ✅ "Export last month's sales report as JSON into report.json." | A real goal with a clear result.        |
-| ❌ "Run `example report export --format json`."                 | Names the command, so it tests nothing. |
-| ❌ "Check out our reporting features."                          | No result to check.                     |
+| Prompt                                                          | Why                                  |
+| --------------------------------------------------------------- | ------------------------------------ |
+| ✅ "Find the customer named Ada Lovelace and tell me her plan." | A real goal with a clear answer.     |
+| ❌ "Call `search_customers` with the name Ada Lovelace."        | Names the tool, so it tests nothing. |
+| ❌ "Look at our customers."                                     | No result to check.                  |
 
-If the task needs data, such as a customer to find, create it first with `preparation` or in your test account.
+The task needs real data on your server, such as that customer. Create it in a test account first.
 
-## Write the checks
+## Choose what to check
 
-A good check is:
+Each check answers one question about how the agent used your server.
 
-- **Observable.** It reads recorded evidence: a command, a tool call or a file.
-- **About one thing.** Split "exports the report and emails it" into two checks.
-- **About the result.** Check the file, the exit code or the output. Check for a specific command only when using that command is the point.
+| Question                           | Check                                                   |
+| ---------------------------------- | ------------------------------------------------------- |
+| Did the agent find the right tool? | `mcp` with `match.tool`                                 |
+| Did it send the right input?       | `mcp` with `match.arguments`                            |
+| Did the call work?                 | `mcp` with `expect.success` or `expect.output_contains` |
+| Did it call the tools in order?    | `sequence`                                              |
+| How many calls did it need?        | `call-limit`                                            |
+| Was the final answer right?        | An expectation, graded by an AI reviewer                |
 
-| Check                                                        | Why                                              |
-| ------------------------------------------------------------ | ------------------------------------------------ |
-| ✅ `file`: `report.json` exists and isn't empty              | The result the user asked for.                   |
-| ✅ `cli`: `example report export` ran with exit code 0       | One observable call.                             |
-| ✅ `call-limit`: at most 6 calls                             | Shows if the agent struggled.                    |
-| ❌ Expectation: "The agent used the CLI well."               | Two reviewers would disagree.                    |
-| ❌ `cli` matching only `example report export --format json` | Fails an agent that used a valid alias or order. |
+The first five are requirements: Malm decides them from the recorded tool calls. Prefer them. Use an expectation only for what the calls can't show, such as the answer the user reads.
 
-List every valid form of a command in `any_of`. A check that is too strict fails good runs.
+## Example
 
-## Requirement or expectation
+```json
+{
+  "id": "find-customer-plan",
+  "prompt": "Find the customer named Ada Lovelace and tell me her plan.",
+  "requirements": [
+    {
+      "id": "search",
+      "kind": "mcp",
+      "match": {
+        "tool": "search_customers",
+        "arguments": [{ "kind": "equals", "path": ["name"], "value": "Ada Lovelace" }]
+      },
+      "expect": { "success": true }
+    },
+    {
+      "id": "read-plan",
+      "kind": "mcp",
+      "match": { "tool": "get_customer" },
+      "expect": { "success": true, "output_contains": ["Pro"] }
+    },
+    { "id": "order", "kind": "sequence", "steps": ["search", "read-plan"] },
+    { "id": "budget", "kind": "call-limit", "max_calls": 4 }
+  ],
+  "expectations": [
+    { "id": "names-plan", "text": "The answer says Ada Lovelace is on the Pro plan." }
+  ]
+}
+```
 
-| Use             | When                                                                                      |
-| --------------- | ----------------------------------------------------------------------------------------- |
-| **Requirement** | Evidence can prove it: a call, an exit code, a file.                                      |
-| **Expectation** | Only the answer shows it, such as "the answer names the month". An AI reviewer grades it. |
+## Keep each check fair
 
-Prefer requirements. Write each expectation as one statement that is plainly true or false.
+- **One thing per check.** Then the report shows which step broke.
+- **Allow every valid route.** If two tools can do the job, list both: `"tool": ["search_customers", "list_customers"]`. A check that is too strict fails good runs.
+- **Set the call limit with room.** Retries count. A low pass rate on `call-limit` often means a tool name or description is unclear.
+- **Write each expectation as one statement that is plainly true or false.** "The answer names the plan" works. "The agent used the server well" doesn't.
+
+The same rules apply to a CLI or plugin. Use the `cli` and `file` checks instead.
 
 ## Repeat the run
 
-Agents don't do the same thing every time. Set `repetitions` to 3 or more before you compare agents or versions.
+Agents don't do the same thing every time. Set `repetitions` to 3 or more before you compare agents or versions of your server.
 
 ## When a trial fails
 
-Open the trial's **Trace** in the report before you change your product. The agent may have done the task in a valid way your check didn't allow. Then fix the check, not the product.
+Open the trial's **Trace** in the report before you change your server. It shows every tool call the agent made. The agent may have done the task in a valid way your check didn't allow. Then fix the check, not the server.
 
 Next: [Run an eval](/guides/run-an-eval).
