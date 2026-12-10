@@ -58,6 +58,15 @@ const assertChildNotRetained = async (journal: string, uid: string, command: str
   }
 };
 
+/** Whether an export failure retained this unit's child for operator inspection. */
+export const childRetained = async (config: ExecutionControllerConfig, unit: string) =>
+  Boolean(
+    await optionalControllerFact(
+      join(childJournal(config, unit), 'retained.json'),
+      childRetainedSchema,
+    ),
+  );
+
 /**
  * The exact operator commands for a retained child, including the per-child grants
  * when the journal recorded them.

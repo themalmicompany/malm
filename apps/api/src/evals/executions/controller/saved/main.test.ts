@@ -61,7 +61,10 @@ vi.mock('../reviewers/runtime.ts', () => ({
   stopSavedReviewer: vi.fn(),
   recoverSavedReviewer: vi.fn(),
 }));
-vi.mock('../runtime/child-pod.ts', () => ({ childHostProof: host.childHostProof }));
+vi.mock('../runtime/child-pod.ts', () => ({
+  childHostProof: host.childHostProof,
+  childRetained: () => Promise.resolve(false),
+}));
 vi.mock('../runtime/child.ts', () => ({
   runBoundedChild: host.runBoundedChild,
 }));
