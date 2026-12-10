@@ -323,6 +323,14 @@ class KubernetesEnvironment(BaseEnvironment):
     def _reset_dirs_user(self):
         return "1000"
 
+    def _empty_dirs_command(self, dirs, *, chmod=True):
+        command = super()._empty_dirs_command(dirs, chmod=chmod)
+        # Harbor empties the agent log directory before each step. Grading needs
+        # the CLI recorder directory even when the task never ran the CLI.
+        if any(str(path) == "/logs/agent" for path in dirs):
+            command += " && mkdir -p /logs/agent/cli-invocations"
+        return command
+
     def _connection(self):
         # Build a client per operation: it reads a kubeconfig tokenFile once, so a
         # cached client would hit 401s after the projected token rotates.
