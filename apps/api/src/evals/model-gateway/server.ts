@@ -192,6 +192,7 @@ export const buildModelGatewayServer = async (options: {
           throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
         }
         const controller = new AbortController();
+        const { signal } = controller;
         request.raw.once('aborted', () => {
           controller.abort();
         });
@@ -205,10 +206,8 @@ export const buildModelGatewayServer = async (options: {
         });
         try {
           const beta = header(request.headers['anthropic-beta']);
-          const anthropic = {
-            version: header(request.headers['anthropic-version']) ?? '2023-06-01',
-            ...(beta ? { beta } : {}),
-          };
+          const version = header(request.headers['anthropic-version']) ?? '2023-06-01';
+          const anthropic = beta ? { version, beta } : { version };
           const response =
             planGrant !== undefined && callerAuthorization !== undefined
               ? await options.gateway.forwardPlan(
@@ -218,13 +217,7 @@ export const buildModelGatewayServer = async (options: {
                   payload,
                   controller.signal,
                 )
-              : await options.gateway.forward(
-                  grant ?? '',
-                  payload,
-                  controller.signal,
-                  operation,
-                  anthropic,
-                );
+              : await options.gateway.forward(grant ?? '', payload, signal, operation, anthropic);
           let settled = false;
           const settle = () => {
             if (settled) {

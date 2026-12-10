@@ -95,7 +95,6 @@ describe('typed JSON columns', () => {
       '/apps/api/src/evals/executions/controller/ownership.schema.ts uses z.json()',
       '/apps/api/src/evals/model-gateway/prices.schema.ts uses z.json()',
       '/apps/api/src/evals/model-gateway/prices.schema.ts uses z.unknown()',
-      '/apps/api/src/evals/model-gateway/gateway.schema.ts uses z.json()',
       '/packages/eval-contracts/src/config/eval-requirements.schema.ts uses z.json()',
       '/packages/eval-contracts/src/platform/checkpoint.schema.ts uses z.json()',
       '/packages/eval-contracts/src/platform/controller/runtime.schema.ts uses z.json()',

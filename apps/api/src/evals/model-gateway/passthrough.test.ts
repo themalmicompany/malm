@@ -14,11 +14,11 @@ import { createModelGateway } from './gateway.ts';
 import { buildModelGatewayServer } from './server.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 import { claudeCode210308WebSearchBody } from './fixtures/claude-code-2.1.308-body.ts';
+import { codex0164FirstBody } from './fixtures/codex-0.164.0-body.ts';
 import {
-  codex0164FirstBody,
   codex0164WebSearchCall,
   codex0164WebSearchTool,
-} from './fixtures/codex-0.164.0-body.ts';
+} from './fixtures/codex-0.164.0-web-search.ts';
 
 const orgId = randomUUID();
 const host = vi.hoisted(() => ({
