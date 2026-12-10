@@ -65,7 +65,7 @@ const upStep = (cwd: string) => ({
 });
 
 const providerStep = (cwd: string) => ({
-  next: 'Signed in, but no AI provider is set up. Ask the person to run malm ai-providers add <provider>: they supply the key, and the agent must never handle the key. After that, run malm eval setup --init.',
+  next: 'Signed in, but no AI provider is set up. Ask the person to run malm ai-providers add <provider>: they supply the key, and the agent must never handle the key. After that, run malm status again; a project without eval.json then starts with malm eval setup --init.',
   next_action: { argv: ['malm', 'ai-providers', 'add', '<provider>'], cwd },
 });
 
