@@ -19,6 +19,16 @@ import { CopyAgentPrompt } from '/snippets/copy-agent-prompt.jsx';
 | **use your plugin?**       | An eval loads your plugin in the agent it was built for.                                   | A Claude Code, Codex or OpenCode plugin from npm         |
 | **answer from your docs?** | An eval asks agents real user questions with your docs available, and reviews each answer. | A docs MCP server or Skill, with and without it          |
 
+## When to use Malm
+
+Use it when your users work through agents like Claude Code and Codex, and you want to know:
+
+- which tasks agents get done with your product, and where they get stuck
+- whether a new release, tool description or doc made that better or worse
+- how agents and models compare on your own tasks
+
+Malm tests your product with existing agents. It doesn't build or host an agent, and its results cover your tasks, not a general ranking of agents.
+
 ## How an eval works
 
 <Steps>

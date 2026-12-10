@@ -353,6 +353,7 @@ Trials = scenarios × agents × repetitions.
 
 One scenario is one task, plus checks that decide if it passed.
 Each needs an `id`, a `prompt`, and at least one requirement or expectation.
+See [Write good scenarios](/guides/write-scenarios) for how to choose them.
 
 - **`prompt`**: write it like a real user. Describe the goal, not the commands.
 - **`requirements`**: automatic checks against what the agent actually did.
@@ -395,4 +396,4 @@ malm eval setup --config ./eval.json --input fixtures/example.json
 - If setup stops with no clear answer, run it again with `--resume`.
 - Setup writes `.malm/eval.lock.json`. **Commit it**: the next `setup` uses it to update the same eval.
 
-Next: [Run an eval](/guides/run-an-eval).
+Next: [Write good scenarios](/guides/write-scenarios), then [Run an eval](/guides/run-an-eval).
