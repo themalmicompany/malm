@@ -1,5 +1,4 @@
 import { buildApparmorNodeImage } from '../../apparmor.ts';
-import { refuseActiveExecutionsOnReleaseChange } from '../../active-executions.ts';
 import { trackBuild } from '../../build-progress.ts';
 import { buildAndPushControllerImages } from '../../controller-images.ts';
 import { pullControllerImages } from '../../release-images.ts';
@@ -18,11 +17,9 @@ import { activateCluster } from '../cluster.ts';
 import { buildApiImage, imageContentTag, pullApiImage } from '../docker-images.ts';
 import { dockerHasApparmor } from '../docker.ts';
 import { requirePreparationPool, verifyLocalTrialApparmor } from '../node-health.ts';
-import { network, serverNamespace } from '../names.ts';
-import { kubectlContainer } from '../tools.ts';
+import { network } from '../names.ts';
 import type { InstallContext, InstallDependencies, TrialApparmor } from './context.ts';
 
-type ControllerImages = Awaited<ReturnType<typeof pullControllerImages>>;
 type BuildRequest = {
   tag: string | undefined;
   sealRuntime: boolean;
@@ -156,21 +153,6 @@ const buildLocalImages = async (
   return { tag: resolved, images };
 };
 
-const refuseActiveExecutions = async (context: InstallContext, images: ControllerImages) => {
-  const { run, existing } = context;
-  await refuseActiveExecutionsOnReleaseChange(run, {
-    kubectl: kubectlContainer(serverNamespace, { target: context.target }),
-    existing,
-    next: images,
-  }).catch(async (error: unknown) => {
-    // Activation rewrote the record; restore it so a rerun still sees the old release.
-    if (existing) {
-      await writeServerState(existing);
-    }
-    throw error;
-  });
-};
-
 /** Build or pull what is missing, then record the tag and digests once everything is published. */
 export const publishImages = async (
   context: InstallContext,
@@ -193,9 +175,6 @@ export const publishImages = async (
   const built = context.released
     ? await pullReleaseImages(context, context.released, request)
     : await buildLocalImages(context, request);
-  if (context.clusterExists) {
-    await refuseActiveExecutions(context, built.images);
-  }
   // Persist only after the catalog and all images are published.
   const published = { ...record, image_tag: built.tag, controller_images: built.images };
   await writeServerState(published);

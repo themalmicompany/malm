@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import type { z } from 'zod';
 import { printResult, shellArgument } from '../../presentation.ts';
-import { preparationFailureText } from './execution/status.ts';
+import { failureCauseText } from './execution/status.ts';
 import { readResults } from './results/results.ts';
 import type { resultOptionsSchema } from './results/results.schema.ts';
 import type { EvaluationCommandContext } from './command-context.ts';
@@ -13,7 +13,7 @@ const failureFields = (data: ResultData) => {
   const preparationFailure = 'preparation_failure' in data ? data.preparation_failure : undefined;
   return [
     ...(preparationFailure
-      ? [['Preparation failed', preparationFailureText(preparationFailure)] as const]
+      ? [['Preparation failed', failureCauseText(preparationFailure)] as const]
       : []),
     ...(trialFailures ?? []).map(
       (failure) =>

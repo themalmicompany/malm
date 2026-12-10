@@ -136,6 +136,8 @@ export const kubernetesExecutionStatusSchema = z
     trial_failures: z.array(controllerTrialFailureSchema).max(256).default([]),
     /** Why preparation failed before any trial could start; null when it did not. */
     preparation_failure: controllerFailureCauseSchema.nullable().default(null),
+    /** Why the controller ended the whole execution as failed; null when it did not. */
+    execution_failure: controllerFailureCauseSchema.nullable().default(null),
     trials: z
       .object({
         queued: executionCount,

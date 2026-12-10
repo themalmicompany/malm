@@ -78,6 +78,7 @@ test('pin: an attempt a controller restart interrupted stays unknown with its re
     reviews: [],
     unmaterialized: null,
     preparation_failure: null,
+    execution_failure: null,
     capacity_wait: null,
     report: { head: null, checkpoint: null },
   });

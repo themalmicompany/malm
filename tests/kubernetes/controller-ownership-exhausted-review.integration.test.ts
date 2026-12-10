@@ -261,6 +261,7 @@ describe.skipIf(!dbUrl)(
           parentJobs: new Map(),
           parentRecoveryAfter: undefined,
           recoveryAfter: undefined,
+          replacedReleasesSettled: false,
           waitingForHeadroom: false,
           capacityWaitOn: undefined,
           counts: [],

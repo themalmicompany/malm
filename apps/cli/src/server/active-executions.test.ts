@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { helmImage } from './images.ts';
+import { modelConfigSecretName } from './model-gateway.ts';
 import { serverUp } from './lifecycle.ts';
 import { serverStatePath } from './state.ts';
-import { CliError } from '../errors.ts';
-import { refuseActiveExecutionsOnReleaseChange } from './active-executions.ts';
+import { listActiveExecutions } from './active-executions.ts';
 import {
   anthropicKey,
   clusterIp,
@@ -13,6 +13,7 @@ import {
   gatewayRespond,
   runner,
   runningServer,
+  seedKubeconfig,
   seedState,
   source,
   useGatewayEnvironment,
@@ -20,76 +21,41 @@ import {
 
 useGatewayEnvironment();
 
-const newRelease = { ...controllerImages, runtime_sha256: 'e'.repeat(64) };
-const keyed = { trial_apparmor: 'local-unavailable' as const, controller_images: controllerImages };
+const check = (stdout: string, options: { code?: number; stderr?: string } = {}) =>
+  listActiveExecutions(
+    () => Promise.resolve({ code: options.code ?? 0, stdout, stderr: options.stderr ?? '' }),
+    ['kubectl'],
+  );
 
-const check = (
-  stdout: string,
-  options: {
-    existing?: Parameters<typeof refuseActiveExecutionsOnReleaseChange>[1]['existing'];
-    next?: typeof newRelease;
-    code?: number;
-    stderr?: string;
-  } = {},
-) => {
-  const calls: string[][] = [];
-  const run = (argv: string[]) => {
-    calls.push(argv);
-    return Promise.resolve({ code: options.code ?? 0, stdout, stderr: options.stderr ?? '' });
-  };
-  const result = refuseActiveExecutionsOnReleaseChange(run, {
-    kubectl: ['kubectl'],
-    existing: 'existing' in options ? options.existing : keyed,
-    next: options.next ?? newRelease,
-  });
-  return { calls, result };
-};
-
-describe('refuseActiveExecutionsOnReleaseChange', () => {
-  test('refuses and lists active executions when the release differs', async () => {
-    const failure = await check('ev-1 ex-1\nev-2 ex-2\n').result.catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CliError);
-    expect(String(failure)).toContain('ex-1, ex-2');
-    expect(failure).toMatchObject({
-      code: 'EXECUTIONS_ACTIVE',
-      details: { executions: 'ev-1/ex-1,ev-2/ex-2' },
-      hint: 'Wait for them to finish, or stop each one with malm execution cancel --evaluation <id> --execution <id>, then run malm server up again.',
-    });
+describe('listActiveExecutions', () => {
+  test('lists one evaluation and execution pair per active execution', async () => {
+    await expect(check('ev-1 ex-1\nev-2 ex-2\n')).resolves.toStrictEqual([
+      'ev-1 ex-1',
+      'ev-2 ex-2',
+    ]);
   });
 
-  test('proceeds when none are active', async () => {
-    await expect(check('').result).resolves.toBeUndefined();
-  });
-
-  test('proceeds without querying when the release is the same', async () => {
-    const { calls, result } = check('ev-1 ex-1\n', { next: controllerImages });
-    await expect(result).resolves.toBeUndefined();
-    expect(calls).toStrictEqual([]);
-  });
-
-  test('proceeds without querying when no controller was ever enabled', async () => {
-    const { calls, result } = check('ev-1 ex-1\n', { existing: undefined });
-    await expect(result).resolves.toBeUndefined();
-    expect(calls).toStrictEqual([]);
-  });
-
-  test('proceeds when the executions table does not exist yet', async () => {
+  test('lists none when the executions table does not exist yet', async () => {
     await expect(
-      check('', { code: 1, stderr: 'ERROR:  relation "malm.executions" does not exist' }).result,
-    ).resolves.toBeUndefined();
+      check('', { code: 1, stderr: 'ERROR:  relation "malm.executions" does not exist' }),
+    ).resolves.toStrictEqual([]);
   });
 
-  test('refuses when the active executions cannot be listed', async () => {
-    await expect(check('', { code: 1 }).result).rejects.toMatchObject({
+  test('fails when the active executions cannot be listed', async () => {
+    await expect(check('', { code: 1 })).rejects.toMatchObject({
       code: 'ACTIVE_EXECUTIONS_QUERY_FAILED',
     });
   });
 });
 
 describe('server up with a different controller release', () => {
-  test('refuses while executions are active, before the record or Helm change', async () => {
+  // The new controller ends runs pinned to the replaced release, so the upgrade needs no reset.
+  test('upgrades while executions are active', async () => {
     const old = { ...controllerImages, runtime_sha256: 'e'.repeat(64) };
+    await seedKubeconfig();
     await seedState({
+      model_config_secret: modelConfigSecretName,
+      model_config_secret_created: true,
       controller_images: old,
       controller_id: 'a0000000-0000-4000-8000-000000000040',
       trial_apparmor: 'local-unavailable',
@@ -104,16 +70,14 @@ describe('server up with a different controller release', () => {
           : respond(argv, calls),
     );
 
-    await expect(
-      serverUp(
-        { source },
-        { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
-      ),
-    ).rejects.toMatchObject({ code: 'EXECUTIONS_ACTIVE' });
+    await serverUp(
+      { source },
+      { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
+    );
 
-    expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
+    expect(calls.some((argv) => argv.includes(helmImage))).toBe(true);
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toMatchObject({
-      controller_images: old,
+      controller_images: controllerImages,
       status: 'ready',
     });
   });

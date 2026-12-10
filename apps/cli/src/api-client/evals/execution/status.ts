@@ -66,7 +66,7 @@ export const kubernetesProgressLine = (status: KubernetesStatus): string => {
     .join(' · ');
 };
 
-export const preparationFailureText = (cause: { code: string; message: string; next: string }) =>
+export const failureCauseText = (cause: { code: string; message: string; next: string }) =>
   `${cause.code}: ${cause.message} Next: ${cause.next}`;
 
 export const kubernetesStatusFields = (
@@ -83,7 +83,10 @@ export const kubernetesStatusFields = (
     ['Report', reportState(status.report)],
     ...(status.wait ? [['Waiting', waitText(status.wait)] as const] : []),
     ...(status.preparation_failure
-      ? [['Preparation failed', preparationFailureText(status.preparation_failure)] as const]
+      ? [['Preparation failed', failureCauseText(status.preparation_failure)] as const]
+      : []),
+    ...(status.execution_failure
+      ? [['Execution failed', failureCauseText(status.execution_failure)] as const]
       : []),
   ];
 };

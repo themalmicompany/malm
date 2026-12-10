@@ -16,6 +16,7 @@ import { expireControllerAttempts } from './ownership.ts';
 import { controllerGateRowSchema } from './ownership.schema.ts';
 import { claimNewParentAction } from './parent-claims.ts';
 import { launchParentAction } from './parent-jobs.ts';
+import { endReplacedReleaseExecutions } from './release-replaced.ts';
 import { resumePendingRecoveries } from './trial-finalize.ts';
 
 const clearExpiredRetries = (retryAfter: Map<string, number>) => {
@@ -65,6 +66,8 @@ const runControllerIteration = async (
   clearExpiredRetries(retryAfter);
   refreshControllerCounts(loop);
   await expireControllerAttempts(pool);
+  // Before any work starts: an upgrade strands executions pinned to the replaced release.
+  await endReplacedReleaseExecutions(loop);
   const admitting = config.CONTROLLER_ADMISSION_ENABLED === '1';
   const held = await pendingControllerActionRecoveries(
     pool,
