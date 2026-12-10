@@ -31,6 +31,12 @@ export const exportComputeCapture = async (
         }
       });
     });
+  // Exec streams drop output still in flight when this process exits first, so stay
+  // until the controller has read the whole export and closes stdin.
+  const released = () =>
+    new Promise<void>((resolve) => {
+      process.stdin.once('end', resolve).resume();
+    });
   const exists = await lstat(checkpoint).then(
     () => true,
     (error: NodeJS.ErrnoException) => {
@@ -42,6 +48,7 @@ export const exportComputeCapture = async (
   );
   if (!exists) {
     await write(Buffer.from('checkpoint missing\n'));
+    await released();
     return;
   }
   const source = await reader(checkpoint, []);
@@ -70,4 +77,5 @@ export const exportComputeCapture = async (
   } finally {
     await source.close();
   }
+  await released();
 };

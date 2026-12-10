@@ -27,6 +27,7 @@ export const registerFormatCommand = (program: Command, mode: () => OutputMode):
       printResult({ path, formatted: true }, mode(), {
         title: 'Workflow JSON formatted',
         fields: [['File', path]],
+        next: 'Run malm eval setup --config <file> to save the evaluation.',
       });
     });
 };

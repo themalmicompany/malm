@@ -39,7 +39,12 @@ All agents apply these rules when scoping, implementing or reviewing work.
    structured contracts.
    Record what was verified and what remains unverified. CI, merge, deployment
    and feature acceptance each require their own evidence.
-6. Follow the [PR documentation requirements](CONTRIBUTING.md#documentation).
+6. Keep every CLI command usable by agents: it honors the global `--json`
+   envelope, its result names a follow-up step (`HumanResult.next` is
+   required and appears in JSON as `next`), and its failures throw a
+   `CliError` with a declared code and a recovery hint. Lint rejects a bare
+   `throw new Error` in `apps/cli/src`.
+7. Follow the [PR documentation requirements](CONTRIBUTING.md#documentation).
    Update affected authoritative docs or explain in the PR why they still apply.
 
 ## Where to look

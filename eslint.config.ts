@@ -60,6 +60,11 @@ const systemErrorGuardRule = {
     "Use errorCode(error) from '@malm/os-compat' instead of hand-written `'code' in error` guards.",
 };
 
+const reflectRule = {
+  selector: "MemberExpression[object.type='Identifier'][object.name='Reflect']",
+  message: 'Do not use Reflect. Validate untrusted values with Zod schemas.',
+};
+
 const reportCopyRule = {
   selector:
     'Literal[value=/·|&middot;|&#0*183;|&#x0*[bB]7;/], TemplateElement[value.cooked=/·|&middot;|&#0*183;|&#x0*[bB]7;/], JSXText[value=/·|&middot;|&#0*183;|&#x0*[bB]7;/]',
@@ -167,13 +172,23 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/use-unknown-in-catch-callback-variable': 'off',
       '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
+      'no-restricted-syntax': ['error', restrictedTypePredicate, systemErrorGuardRule, reflectRule],
+    },
+  },
+  {
+    // Every CLI failure reaches people and agents with a stable code and a recovery hint.
+    files: ['apps/cli/src/**/*.ts'],
+    ignores: [...testFiles, '**/*.fixture.ts'],
+    rules: {
       'no-restricted-syntax': [
         'error',
         restrictedTypePredicate,
         systemErrorGuardRule,
+        reflectRule,
         {
-          selector: "MemberExpression[object.type='Identifier'][object.name='Reflect']",
-          message: 'Do not use Reflect. Validate untrusted values with Zod schemas.',
+          selector: "ThrowStatement > NewExpression[callee.name='Error']",
+          message:
+            'Throw a CliError (or a cliErrors helper) with a declared code and a hint, not a bare Error.',
         },
       ],
     },

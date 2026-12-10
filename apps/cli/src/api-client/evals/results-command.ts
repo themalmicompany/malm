@@ -64,9 +64,9 @@ export const registerExecutionResults = (
       const result = await readResults(account(), query);
       printResult(result.data, mode(), {
         title: result.data.message ?? 'Verified execution results',
-        ...(result.data.next_action
-          ? { next: result.data.next_action.argv.map(shellArgument).join(' ') }
-          : {}),
+        next: result.data.next_action
+          ? result.data.next_action.argv.map(shellArgument).join(' ')
+          : `Run malm analysis start --evaluation ${query.evaluation} --execution ${query.execution} to analyze these results.`,
         fields: [
           ['Status', result.data.status],
           ['Verdict', result.data.verdict],

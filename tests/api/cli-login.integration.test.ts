@@ -203,20 +203,24 @@ test.skipIf(!dbUrl)(
       sql`SELECT id FROM malm.organizations WHERE id = ${owner.organization.id}::uuid`,
     );
     expect.assert(rows[0]);
-    const success = (data: object) => ({
+    const success = (data: object, next: string) => ({
       code: 0,
-      output: { schema_version: '2.0.0', ok: true, data },
+      output: { schema_version: '2.0.0', ok: true, data, next },
     });
-    const identity = success({
+    const identity = {
       profile,
       origin,
       actor: { kind: 'user', id: owner.user.id },
       email,
       role: 'org:admin',
       organization: { id: rows[0].id, name, status: 'active' },
-    });
-    expect(await login).toStrictEqual(identity);
-    expect(await run('whoami')).toStrictEqual(identity);
+    };
+    expect(await login).toStrictEqual(
+      success(identity, 'Run malm eval setup --init in an evaluation project.'),
+    );
+    expect(await run('whoami')).toStrictEqual(
+      success(identity, 'Run malm eval list to see this organization’s evaluations.'),
+    );
     const familyRevocation = async () =>
       (
         await admin.execute<{ revoked: boolean }>(sql`
@@ -227,7 +231,10 @@ test.skipIf(!dbUrl)(
       ).rows;
     expect(await familyRevocation()).toStrictEqual([{ revoked: false }]);
     expect(await run('logout')).toStrictEqual(
-      success({ profile, signed_out: true, server_revocation: 'revoked' }),
+      success(
+        { profile, signed_out: true, server_revocation: 'revoked' },
+        'Run malm login to sign in again.',
+      ),
     );
     expect(await familyRevocation()).toStrictEqual([{ revoked: true }]);
     expect(await run('whoami')).toMatchObject({

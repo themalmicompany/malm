@@ -26,7 +26,9 @@ table other than the price tables lacks forced row-level security.
 
 `inOrganization` sets `malm.org_id` and locks the organization row (`FOR SHARE`
 to read, `FOR NO KEY UPDATE` to write), so membership changes and writes do not
-race.
+race. Controller transactions hold the organization row `FOR SHARE`: suspension
+still waits for them, but executions of one organization never wait for each
+other on that row. They serialize on their own execution and attempt rows.
 
 ## Roles and writers
 

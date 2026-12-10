@@ -68,10 +68,12 @@ export const planTrialCapture = (
     }
     const proof = kubernetesStopProofSchema.parse(stop);
     const work = await controllerCaptureWork(client, scope);
+    // Only the runtime renews the trial lease, so expiry marks a held attempt `unknown` while
+    // its capture is still running. The fresh stop proof checked below is the hold evidence.
     if (
       state.manifest ||
       state.state !== 'reserved' ||
-      row.status !== 'finalizing' ||
+      !['finalizing', 'unknown'].includes(row.status) ||
       !row.launch_intent ||
       !row.pod_identity ||
       canonicalJson(toJsonValue(row.pod_identity)).hash !==

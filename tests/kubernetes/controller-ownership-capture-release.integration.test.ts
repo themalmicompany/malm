@@ -12,6 +12,7 @@ import {
   recordTrialPod,
   grantTrialStart,
   holdTrialFinalization,
+  expireControllerAttempts,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import {
   applyTrialCapture,
@@ -405,6 +406,31 @@ describe.skipIf(!dbUrl)(
       expect(applied.state).toBe('applied');
       return { ...trial, stop, ...captured };
     };
+
+    test('a capture that outlives the trial lease still plans, uploads and applies its checkpoint', async () => {
+      const trial = await startedTrial();
+      const { scope } = trial;
+      const stop = stopProof(trial.identity);
+      await holdTrialFinalization(controller, scope, stop);
+      // Only the runtime renews the lease, so expiry can run between the hold and the plan.
+      await admin.execute(
+        sql`UPDATE malm.attempts SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=${scope.execution_id}`,
+      );
+      expect(await expireControllerAttempts(controller)).toStrictEqual([
+        { execution_id: scope.execution_id, trial_id: scope.trial_id, attempt: scope.attempt },
+      ]);
+      const captured = await uploadCapture(trial, stop);
+      expect((await applyTrialCapture(controller, scope, captured.hash)).state).toBe('applied');
+      expect(
+        (
+          await admin.execute(
+            sql`SELECT status,retention_state,checkpoint FROM malm.attempts WHERE execution_id=${scope.execution_id}`,
+          )
+        ).rows,
+      ).toStrictEqual([
+        { status: 'completed', retention_state: 'captured', checkpoint: captured.reference },
+      ]);
+    });
 
     test('an interrupted capture upload takes over an expired transfer and skips completed files', async () => {
       const { scope, launch, identity } = await startedTrial();

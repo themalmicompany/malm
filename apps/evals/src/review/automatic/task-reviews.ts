@@ -17,6 +17,12 @@ import { saveAutomaticReviewState } from './save-state.ts';
 import { freezeIndependentChecks } from '../../grading/independent/freeze-checks.ts';
 import { gradeIndependentTrial } from '../../grading/independent/grade-independent-trial.ts';
 
+// Keep the cause only once secrets are known, so it can be redacted.
+const snapshotError = (error: unknown, redact: ((value: string) => string) | undefined) =>
+  `The task snapshot could not be finalized. No reviewer was launched.${
+    redact && error instanceof Error ? ` Cause: ${redact(error.message)}` : ''
+  }`;
+
 /** Seal each task once and retain all asynchronous review work until the caller drains it. */
 export const createTaskReviewQueue = (input: {
   run: { directory: string; record: EvalRunRecord };
@@ -101,6 +107,7 @@ export const createTaskReviewQueue = (input: {
       return writing;
     };
     await persist();
+    let redact: ((value: string) => string) | undefined;
     try {
       const gaps: string[] = [];
       if (event.outcome === 'cancelled') {
@@ -130,7 +137,7 @@ export const createTaskReviewQueue = (input: {
         ...(input.secrets ?? []),
         ...(await reviewerSecrets(selection, input.environment)),
       ];
-      const redact = createDiagnosticRedactor(secrets, 'structured');
+      redact = createDiagnosticRedactor(secrets, 'structured');
       const { snapshot } = await captureTaskSnapshot(
         selection,
         secrets,
@@ -167,10 +174,10 @@ export const createTaskReviewQueue = (input: {
         state.finished_at = new Date().toISOString();
         await persist();
       }
-    } catch {
+    } catch (error) {
       state.status = signal.aborted ? 'cancelled' : 'error';
       state.finished_at = new Date().toISOString();
-      state.error = 'The task snapshot could not be finalized. No reviewer was launched.';
+      state.error = snapshotError(error, redact);
       errors.push(`${trial.trial_id}: ${state.error}`);
       await persist();
     }

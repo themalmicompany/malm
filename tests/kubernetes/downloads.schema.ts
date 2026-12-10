@@ -43,6 +43,7 @@ export const cliSuccessSchema = z
   .strict();
 export const cliSavedSuccessSchema = cliSuccessSchema.extend({
   schema_version: z.literal('2.0.0'),
+  next: z.string(),
 });
 export const controllerDownloadReceiptSchema = z.object({
   complete: z.literal(true),

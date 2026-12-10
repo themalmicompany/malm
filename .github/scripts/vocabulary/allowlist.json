@@ -513,6 +513,9 @@
   "apps/evals/src/execution/kubernetes/analysis.ts": {
     "judge": 1
   },
+  "apps/evals/src/execution/kubernetes/capture-export.test.ts": {
+    "coding-agent": 1
+  },
   "apps/evals/src/execution/kubernetes/grading.ts": {
     "judge": 19,
     "judge-type": 2
@@ -830,6 +833,9 @@
   },
   "apps/evals/src/review/automatic/save-state.ts": {
     "judge-type": 4
+  },
+  "apps/evals/src/review/automatic/snapshot-error.integration.test.ts": {
+    "judge-type": 2
   },
   "apps/evals/src/review/automatic/task-reviews.ts": {
     "coding-agent": 1,

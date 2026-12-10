@@ -91,6 +91,7 @@ test('--version reports the version under a version key', async () => {
     schema_version: '2.0.0',
     ok: true,
     data: { version: 'fixture' },
+    next: 'Run malm <command> --help for a command’s options.',
   });
 });
 

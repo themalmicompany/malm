@@ -91,7 +91,9 @@ const notRunningNext = (result: ServerStatus): string =>
       : 'Run malm server up to create a local Malm server.';
 
 const runningNext = (result: ServerStatus): Pick<HumanResult, 'next' | 'tone'> =>
-  result.warnings ? { tone: 'warning', next: result.warnings.join('\n') } : {};
+  result.warnings
+    ? { tone: 'warning', next: result.warnings.join('\n') }
+    : { next: 'Run malm eval setup --init in an evaluation project.' };
 
 const statusNext = (result: ServerStatus, running: boolean): Pick<HumanResult, 'next' | 'tone'> => {
   if (result.api.error) {

@@ -24,7 +24,11 @@ import { controllerCredentialsLive, scopeControllerConnections } from './credent
 import { controllerTrialLeaseMs } from './lease.ts';
 import { ensureControllerExecutionState } from './execution-state.ts';
 
-/** Lock organization, execution and attempt in that order; no external I/O runs here. */
+/**
+ * Lock organization, execution and attempt in that order; no external I/O runs here. The
+ * organization lock is shared: it only orders controller work against suspension, so another
+ * execution of the same organization never waits for it.
+ */
 const lockAttempt = async (client: Transaction, scope: z.infer<typeof controllerClaimSchema>) => {
   await scopeControllerConnections(client, scope.org_id);
   const organization = await client
@@ -33,7 +37,7 @@ const lockAttempt = async (client: Transaction, scope: z.infer<typeof controller
     })
     .from(organizations)
     .where(eq(organizations.id, scope.org_id))
-    .for('no key update');
+    .for('share');
   const execution = await client.execute(
     sql`SELECT e.is_materialized AND e.cancel_requested_at IS NULL AND e.status IN ('queued','preparing','running') AND r.kind IN ('submit','rerun') AS live FROM malm.executions e JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id WHERE e.org_id=${scope.org_id}::uuid AND e.id=${scope.execution_id}::uuid AND e.current_request_id=${scope.request_id}::uuid FOR UPDATE OF e`,
   );

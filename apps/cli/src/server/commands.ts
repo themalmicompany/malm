@@ -102,6 +102,7 @@ const registerDown = (server: Command, mode: () => OutputMode): void => {
       const result = await serverDown({ removeImages: options.removeImages === true });
       printResult(result, mode(), {
         title: result.removed ? 'Local Malm server stopped' : 'No local Malm server to stop',
+        next: 'Run malm server up to create a local Malm server again.',
         fields: [
           ['Cluster', result.cluster],
           ['Profile', result.profile_removed ? 'removed' : 'not present'],
