@@ -80,9 +80,9 @@ const postinstall = async (managed: boolean) => {
   return output;
 };
 
-test('postinstall tells a project without Skills to run malm eval setup --init', async () => {
+test('postinstall tells a project without Skills how to add them', async () => {
   expect(await postinstall(false)).toBe(
-    'Malm: run malm eval setup --init in your project to add the Malm Skills.\n',
+    'Malm: run malm skills install --global to add the Malm Skills for all projects, or malm eval setup --init to add them to one project.\n',
   );
 });
 

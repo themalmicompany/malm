@@ -13,6 +13,6 @@ if (workspace && hasManagedSkills(workspace)) {
   }
 } else {
   process.stderr.write(
-    'Malm: run malm eval setup --init in your project to add the Malm Skills.\n',
+    'Malm: run malm skills install --global to add the Malm Skills for all projects, or malm eval setup --init to add them to one project.\n',
   );
 }

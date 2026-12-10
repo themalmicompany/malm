@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { parseJson } from '@malm/contracts';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { errorCode } from '@malm/os-compat';
 import type { z } from 'zod';
 import {
@@ -15,6 +15,7 @@ import {
   resolveDestinations,
   SkillInstallerError,
   synchronizeSkillSuite,
+  type InstallScope,
   type SkillDestination,
 } from './installer/index.ts';
 
@@ -86,14 +87,27 @@ const realPath = async (path: string): Promise<string | undefined> => {
 const isLink = async (path: string): Promise<boolean> =>
   (await lstat(path).catch(() => undefined))?.isSymbolicLink() ?? false;
 
+// A missing path resolves through its parent, so a linked ~/.claude still counts as its target.
+const resolvedPath = async (path: string): Promise<string | undefined> => {
+  const actual = await realPath(path);
+  if (actual !== undefined) {
+    return actual;
+  }
+  const parent = await realPath(dirname(path));
+  return parent === undefined ? undefined : join(parent, basename(path));
+};
+
 // True when `path` (or its parent) already links to `target`. A link that does not resolve yet
 // counts too: planning it as a separate directory would later delete the Skills it points to.
 const linksTo = async (path: string, target: string): Promise<boolean> => {
-  const actual = await realPath(path);
-  if (actual === undefined) {
-    return (await isLink(path)) || (await isLink(dirname(path)));
+  if ((await realPath(path)) === undefined && (await isLink(path))) {
+    return true;
   }
-  return actual === (await realPath(target));
+  const actual = await resolvedPath(path);
+  if (actual === undefined) {
+    return isLink(dirname(path));
+  }
+  return actual === (await resolvedPath(target));
 };
 
 // Claude Code reads only .claude/skills at project scope; Codex, Cursor and OpenCode read
@@ -104,16 +118,18 @@ const projectCompatibility = async (destination: SkillDestination) => {
   return claude.filter((_, index) => !aliased[index]);
 };
 
-const planSkillInstallation = async (projectDir: string, packageRoot: string) => {
+const planSkillInstallation = async (
+  projectDir: string,
+  packageRoot: string,
+  scope: InstallScope,
+) => {
   const suite = await bundledSuite(packageRoot);
-  const copies = (
-    await inspectDiscoveryCopies({
-      suite,
-      projectDir,
-      homeDir: homedir(),
-      scope: 'project',
-    })
-  ).filter((copy) => copy.scope === 'project' && copy.location === '.agents/skills');
+  const copies = await inspectDiscoveryCopies({
+    suite,
+    projectDir,
+    homeDir: homedir(),
+    scope,
+  });
   if (copies.some((copy) => copy.state === 'unmanaged' || copy.state === 'different_owner')) {
     throw new CliError({
       code: 'SKILL_CONFLICT',
@@ -133,12 +149,10 @@ const planSkillInstallation = async (projectDir: string, packageRoot: string) =>
     });
   }
   const resolved = await Promise.all(
-    resolveDestinations({ scope: 'project', projectDir, homeDir: homedir() }).map(
-      async (destination) => ({
-        ...destination,
-        compatibility: await projectCompatibility(destination),
-      }),
-    ),
+    resolveDestinations({ scope, projectDir, homeDir: homedir() }).map(async (destination) => ({
+      ...destination,
+      compatibility: await projectCompatibility(destination),
+    })),
   );
   try {
     const compatibility = await inspectCompatibilityLinks(suite, resolved);
@@ -159,8 +173,13 @@ const planSkillInstallation = async (projectDir: string, packageRoot: string) =>
 export const setupLifecycle = async (
   projectDir: string,
   packageRoot: string,
+  scope: InstallScope = 'project',
 ): Promise<LifecycleResult> => {
-  const { suite, destinations } = await planSkillInstallation(resolve(projectDir), packageRoot);
+  const { suite, destinations } = await planSkillInstallation(
+    resolve(projectDir),
+    packageRoot,
+    scope,
+  );
   let receipt;
   try {
     receipt = await synchronizeSkillSuite(suite, destinations);
