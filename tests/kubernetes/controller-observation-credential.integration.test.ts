@@ -11,19 +11,19 @@ import {
   cipher,
   observedConfig,
   org,
-  otherReaderConnection,
-  readerConnection,
+  otherReaderSecret,
+  readerSecret,
   readerToken,
-  rotationConnection,
-  rotationConnectionId,
+  rotationSecret,
+  rotationSecretId,
   useObservationSuite,
 } from './controller-observation.suite.fixture.ts';
 
 describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated PostgreSQL', () => {
   const { suite, own, workFor } = useObservationSuite();
 
-  test('another org’s connection id is unavailable through the real scoped read', async () => {
-    const frozen = observedConfig(true, otherReaderConnection);
+  test('another org’s secret id is unavailable through the real scoped read', async () => {
+    const frozen = observedConfig(true, otherReaderSecret);
     const scope = await own(true, frozen);
     const directory = join(suite.stateDirectory, 'runs', scope.execution_id, scope.trial_id, '1');
     const written = facts.store.size;
@@ -63,18 +63,18 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
     }
   });
 
-  test('an observer connection shared with an env reference is unavailable', async () => {
+  test('an observer secret shared with an env reference is unavailable', async () => {
     const declared = observedConfig();
     const shared = mtestEvalConfigSchema.parse({
       ...declared,
       env: {
         ...declared.env,
         OBSERVER_TOKEN: {
-          kind: 'connection',
-          name: readerConnection.name,
+          kind: 'secret',
+          name: readerSecret.name,
           field: 'read_token',
-          id: readerConnection.id,
-          revision: readerConnection.revision,
+          id: readerSecret.id,
+          revision: readerSecret.revision,
         },
       },
     });
@@ -94,19 +94,17 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
   });
 
   test('a pinned observer version rotated out of active is unavailable', async () => {
-    const scope = await own(true, observedConfig(true, rotationConnection));
+    const scope = await own(true, observedConfig(true, rotationSecret));
     const directory = join(suite.stateDirectory, 'runs', scope.execution_id, scope.trial_id, '1');
     const written = facts.store.size;
     const sealed = cipher.encrypt(
       JSON.stringify({ values: { read_token: readerToken }, history: [] }),
-      org,
-      rotationConnectionId,
-      2,
+      { org_id: org, id: rotationSecretId, revision: 2 },
     );
-    // A connection keeps one row; a rotation bumps its revision, so the pinned
+    // A secret keeps one row; a rotation bumps its revision, so the pinned
     // revision is no longer found.
     await suite.admin.execute(
-      sql`UPDATE malm.connections SET revision=2,encrypted_token=${sealed.encrypted_token},key_id=${sealed.key_id} WHERE org_id=${org} AND id=${rotationConnectionId}`,
+      sql`UPDATE malm.secrets SET revision=2,encrypted_token=${sealed.encrypted_token},key_id=${sealed.key_id} WHERE org_id=${org} AND id=${rotationSecretId}`,
     );
 
     await expect(

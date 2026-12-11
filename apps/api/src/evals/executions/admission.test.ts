@@ -3,7 +3,7 @@ import { NodePgSession, NodePgTransaction } from 'drizzle-orm/node-postgres';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { openDatabase, type Transaction } from '../../database/connection.ts';
 import { mtestEvalConfigSchema } from '@malm/eval-contracts';
-import { connectionMatches } from '../connections.ts';
+import { secretMatches } from '../secrets.ts';
 import { executionCredentialReadiness, requireSupportedProfile } from './admission.ts';
 
 const config = (interfaceConfig: object, source: object, env: object = {}) =>
@@ -93,8 +93,8 @@ const linearInterface = {
   url: 'https://mcp.linear.app/mcp',
   auth: { header: 'Authorization', key_env: 'LINEAR_KEY', prefix: 'Bearer ' },
 };
-const linearConnection = {
-  kind: 'connection' as const,
+const linearSecret = {
+  kind: 'secret' as const,
   name: 'linear',
   field: 'token',
   id: '00000000-0000-4000-8000-000000000001',
@@ -102,14 +102,14 @@ const linearConnection = {
 };
 const npm = { kind: 'npm', package: 'docs', version: '1.0.0' };
 
-test('an HTTP MCP eval with header auth from a Connection passes admission', () => {
-  const accepted = config(linearInterface, npm, { LINEAR_KEY: linearConnection });
+test('an HTTP MCP eval with header auth from a Secret passes admission', () => {
+  const accepted = config(linearInterface, npm, { LINEAR_KEY: linearSecret });
   expect(() => {
     requireSupportedProfile(accepted);
   }).not.toThrow();
 });
 
-test('an HTTP MCP eval with header auth from a non-Connection reference is refused', () => {
+test('an HTTP MCP eval with header auth from a non-Secret reference is refused', () => {
   const refused = config(linearInterface, npm, {
     LINEAR_KEY: { kind: 'env', from_env: 'LINEAR_KEY' },
   });
@@ -118,42 +118,37 @@ test('an HTTP MCP eval with header auth from a non-Connection reference is refus
   }).toThrow(expect.objectContaining({ status: 400, code: 'EXECUTION_PROFILE_UNAVAILABLE' }));
   expect(() => {
     requireSupportedProfile(refused);
-  }).toThrow(/LINEAR_KEY to reference a Connection/u);
+  }).toThrow(/LINEAR_KEY to reference a Secret/u);
 });
 
-test('a Connection for another origin than the MCP URL is refused', () => {
-  const accepted = config(linearInterface, npm, { LINEAR_KEY: linearConnection });
+test('a Secret for another origin than the MCP URL is refused', () => {
+  const accepted = config(linearInterface, npm, { LINEAR_KEY: linearSecret });
   const row = (destinations: string[]) => ({
     name: 'linear',
     use: 'trial' as const,
     destinations,
     auth: { type: 'static' as const, fields: ['token'] },
   });
-  expect(connectionMatches(row(['https://mcp.linear.app']), linearConnection, accepted)).toBe(true);
-  expect(connectionMatches(row(['https://api.linear.app']), linearConnection, accepted)).toBe(
-    false,
-  );
+  expect(secretMatches(row(['https://mcp.linear.app']), linearSecret, accepted)).toBe(true);
+  expect(secretMatches(row(['https://api.linear.app']), linearSecret, accepted)).toBe(false);
 });
 
-test.each(['model', 'sandbox'] as const)(
-  'a %s Connection never matches a trial reference',
-  (use) => {
-    const accepted = config(linearInterface, npm, { LINEAR_KEY: linearConnection });
-    const row = {
-      name: 'linear',
-      use,
-      destinations: ['https://mcp.linear.app'],
-      auth: { type: 'static' as const, fields: ['token'] },
-    };
-    expect(connectionMatches(row, linearConnection, accepted)).toBe(false);
-  },
-);
+test.each(['model', 'sandbox'] as const)('a %s Secret never matches a trial reference', (use) => {
+  const accepted = config(linearInterface, npm, { LINEAR_KEY: linearSecret });
+  const row = {
+    name: 'linear',
+    use,
+    destinations: ['https://mcp.linear.app'],
+    auth: { type: 'static' as const, fields: ['token'] },
+  };
+  expect(secretMatches(row, linearSecret, accepted)).toBe(false);
+});
 
 test('Codex with a header prefix it cannot apply is refused', () => {
   const refused = config(
     { ...linearInterface, auth: { header: 'X-Api-Key', key_env: 'LINEAR_KEY', prefix: 'Token ' } },
     npm,
-    { LINEAR_KEY: linearConnection },
+    { LINEAR_KEY: linearSecret },
   );
   expect(() => {
     requireSupportedProfile(refused);
@@ -179,7 +174,7 @@ const oauthRow = (destinations: string[], resource = linearInterface.url) => ({
     resource,
   },
 });
-const oauthReference = { ...linearConnection, field: 'access_token' };
+const oauthReference = { ...linearSecret, field: 'access_token' };
 const readiness = (row: ReturnType<typeof oauthRow>, interfaceConfig: object = linearInterface) => {
   const database = openDatabase('postgresql://fixture@127.0.0.1:1/malm');
   const dialect = new PgDialect();
@@ -201,22 +196,22 @@ const readiness = (row: ReturnType<typeof oauthRow>, interfaceConfig: object = l
   ).finally(() => database.$client.end());
 };
 
-test('an OAuth Connection for the MCP server origin supplies HTTP MCP auth', async () => {
+test('an OAuth Secret for the MCP server origin supplies HTTP MCP auth', async () => {
   expect(await readiness(oauthRow(['https://mcp.linear.app']))).toMatchObject({ blockers: [] });
 });
 
-test('an OAuth Connection for another origin or resource than the MCP URL is refused', async () => {
+test('an OAuth Secret for another origin or resource than the MCP URL is refused', async () => {
   for (const row of [
     oauthRow(['https://api.linear.app']),
     oauthRow(['https://mcp.linear.app'], 'https://mcp.linear.app/other'),
   ]) {
     expect((await readiness(row)).blockers).toStrictEqual([
-      expect.objectContaining({ code: 'CONNECTION_NOT_READY' }),
+      expect.objectContaining({ code: 'SECRET_NOT_READY' }),
     ]);
   }
 });
 
-test('an OAuth Connection is still refused for a stdio MCP eval', async () => {
+test('an OAuth Secret is still refused for a stdio MCP eval', async () => {
   const stdio = { kind: 'mcp-stdio', server_name: 'linear', command: 'linear-mcp' };
   expect((await readiness(oauthRow(['https://mcp.linear.app']), stdio)).blockers).toStrictEqual([
     expect.objectContaining({ code: 'EXECUTION_PROFILE_UNAVAILABLE' }),

@@ -10,7 +10,7 @@
     "imagePullSecrets",
     "serviceAccount",
     "secrets",
-    "connections",
+    "secretKeys",
     "postgresql",
     "objectStore",
     "external",
@@ -435,7 +435,7 @@
       "required": ["existingSecret"],
       "properties": { "existingSecret": { "type": "string" } }
     },
-    "connections": {
+    "secretKeys": {
       "type": "object",
       "additionalProperties": false,
       "required": ["existingSecret", "key"],
@@ -585,7 +585,7 @@
         "replicas",
         "service",
         "privatePort",
-        "connectionOauthRedirectUri",
+        "secretOauthRedirectUri",
         "publicOrigin",
         "localPlanSecrets",
         "resources",
@@ -618,7 +618,7 @@
           }
         },
         "privatePort": { "type": "integer", "const": 3101 },
-        "connectionOauthRedirectUri": {
+        "secretOauthRedirectUri": {
           "type": "string",
           "pattern": "^$|^https://|^http://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]+)?/"
         },

@@ -41,7 +41,7 @@ test('error code registries are sorted and well formed', () => {
 
 test('API error codes use the registry nouns and no retired noun', () => {
   const retired =
-    /^(?:APPROVAL|CHECKPOINT|CONNECTIONS|CONTROLLER|EVALUATIONS|EVAL|GRADING|JUDG(?:E|ING)|NO_|RERUN|SAVED|SECRET|SOURCE|UPLOAD|WORKER)_/u;
+    /^(?:APPROVAL|CHECKPOINT|CONNECTIONS?|CONTROLLER|EVALUATIONS|EVAL|GRADING|JUDG(?:E|ING)|NO_|RERUN|SAVED|SOURCE|UPLOAD|WORKER)_/u;
   expect(Object.keys(apiErrorCodes).filter((code) => retired.test(code))).toStrictEqual([]);
 });
 

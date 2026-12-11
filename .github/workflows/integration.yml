@@ -83,7 +83,7 @@ jobs:
         run: pnpm exec vitest run apps/api/src/auth/lifecycle/lifecycle.test.ts
       - name: Verify model pricing, tenant isolation and the CLI
         run: |
-          pnpm exec vitest run tests/api/model-usage.integration.test.ts
+          pnpm exec vitest run tests/api/model-usage.integration.test.ts tests/api/oauth-profiles.integration.test.ts
 
       - name: Verify CLI submission over HTTP with PostgreSQL
         run: pnpm exec vitest run tests/flows/execution/submission.integration.test.ts
@@ -154,11 +154,11 @@ jobs:
             tests/kubernetes/controller-observation.integration.test.ts \
             tests/kubernetes/controller-observation-credential.integration.test.ts
 
-      - name: Verify customer connections with PostgreSQL and the packaged CLI
+      - name: Verify customer secrets with PostgreSQL and the packaged CLI
         run: |
           pnpm --filter @malm/eval-execution... build
-          pnpm exec vitest run apps/api/src/connections tests/connections apps/evals/src/preparation/docker/containers/arguments.test.ts --maxWorkers=1
-          MALM_CONNECTION_DOCKER_CHECK=1 MALM_CONNECTION_TEST_IMAGE=malm-api-ci pnpm exec vitest run apps/evals/src/execution/connections/files.integration.test.ts
+          pnpm exec vitest run apps/api/src/secrets tests/secrets apps/evals/src/preparation/docker/containers/arguments.test.ts --maxWorkers=1
+          MALM_SECRET_DOCKER_CHECK=1 MALM_SECRET_TEST_IMAGE=malm-api-ci pnpm exec vitest run apps/evals/src/execution/connections/files.integration.test.ts
 
   evals-integration:
     needs: select

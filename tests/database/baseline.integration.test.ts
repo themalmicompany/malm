@@ -47,7 +47,6 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
     const expected = [
       'analyses',
       'attempts',
-      'connections',
       'evaluations',
       'execution_requests',
       'execution_states',
@@ -59,6 +58,7 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       'organizations',
       'publications',
       'report_timings',
+      'secrets',
       'trial_actions',
       'uploads',
     ].map((table) => ({
@@ -128,8 +128,8 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       has_function_privilege('malm_controller', 'malm.pending_controller_cleanup_executions(uuid,integer)', 'EXECUTE') AS controller_cleanup_execute,
       has_function_privilege('malm_controller', 'malm.controller_held_attempts(uuid)', 'EXECUTE') AS controller_held_execute,
       has_function_privilege('malm_controller', 'malm.controller_attempt_counts(uuid,jsonb)', 'EXECUTE') AS controller_counts_execute,
-      has_function_privilege('malm_operator', 'malm.publication_connections_present()', 'EXECUTE') AS operator_connections_present_execute,
-      has_function_privilege('malm_api', 'malm.publication_connections_present()', 'EXECUTE') AS api_connections_present_execute`);
+      has_function_privilege('malm_operator', 'malm.publication_secrets_present()', 'EXECUTE') AS operator_secrets_present_execute,
+      has_function_privilege('malm_api', 'malm.publication_secrets_present()', 'EXECUTE') AS api_secrets_present_execute`);
     const owners = await admin.execute(sql`SELECT r.rolcanlogin,r.rolbypassrls,
       count(*)::int AS function_count,bool_and(p.proowner=r.oid) AS owned,
       bool_and(p.prosecdef) AS security_definer,
@@ -144,7 +144,7 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
           'pending_controller_reports','pending_controller_expired_executions',
           'pending_controller_cleanup_executions',
           'controller_held_attempts','controller_attempt_counts',
-          'publication_connections_present')
+          'publication_secrets_present')
       GROUP BY r.rolcanlogin,r.rolbypassrls`);
     expect(owners.rows).toStrictEqual([
       {
@@ -176,8 +176,8 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
         controller_cleanup_execute: true,
         controller_held_execute: true,
         controller_counts_execute: true,
-        operator_connections_present_execute: true,
-        api_connections_present_execute: false,
+        operator_secrets_present_execute: true,
+        api_secrets_present_execute: false,
       },
     ]);
   });
@@ -236,12 +236,12 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
             table,
             rows: [
               {
-                visible: table === 'connections' && org === organizationA.org ? 3 : 1,
+                visible: table === 'secrets' && org === organizationA.org ? 3 : 1,
                 foreign_rows: 0,
               },
             ],
           });
-          rows[table] = table === 'connections' && org === organizationA.org ? 3 : 1;
+          rows[table] = table === 'secrets' && org === organizationA.org ? 3 : 1;
         }
         return rows;
       });
@@ -250,7 +250,7 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       Object.fromEntries(
         apiTenantTables.map((table) => [
           table,
-          table === 'connections' && org === organizationA.org ? 3 : 1,
+          table === 'secrets' && org === organizationA.org ? 3 : 1,
         ]),
       );
     expect(await visibleTo(organizationA.org)).toStrictEqual(expectedFor(organizationA.org));
@@ -262,9 +262,9 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       .transaction(async (tx) => {
         await tx.execute(sql`SELECT set_config('malm.org_id', ${organizationA.org}, true)`);
         await tx.execute(
-          sql`INSERT INTO malm.connections (org_id, name, kind, auth, destinations, encrypted_token,
-                key_id)
-              VALUES (${organizationB.org}::uuid, 'cross-org', 'static',
+          sql`INSERT INTO malm.secrets (org_id, name, kind, use, auth, destinations,
+                encrypted_token, key_id)
+              VALUES (${organizationB.org}::uuid, 'cross-org', 'static', 'trial',
                 ${'{"type":"static","fields":["value"]}'}::jsonb,
                 ${'["https://api.example.test"]'}::jsonb, 'ciphertext', 'key-v1')`,
         );

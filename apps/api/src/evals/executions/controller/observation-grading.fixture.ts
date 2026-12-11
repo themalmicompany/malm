@@ -87,8 +87,8 @@ export const frozenConfig = (declaring = true) =>
         prompt: 'Update MTEST-1.',
         observation: {
           kind: 'linear_mtest_update',
-          read_connection: {
-            kind: 'connection',
+          read_secret: {
+            kind: 'secret',
             name: 'mtest-linear-read',
             field: 'read_token',
             id: '70000000-0000-4000-8000-000000000001',

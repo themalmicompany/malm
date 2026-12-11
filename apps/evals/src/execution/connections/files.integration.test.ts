@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { connectionFilePathSchema, connectionRedactionValues } from '@malm/contracts';
+import { secretFilePathSchema, connectionRedactionValues } from '@malm/contracts';
 
 const execute = promisify(execFile);
 test('private credential paths reject escape and noncanonical paths', () => {
@@ -16,31 +16,31 @@ test('private credential paths reject escape and noncanonical paths', () => {
     '/home/malm//key',
     '/workspace/.credentials/./key',
   ]) {
-    expect(connectionFilePathSchema.safeParse(file).success).toBe(false);
+    expect(secretFilePathSchema.safeParse(file).success).toBe(false);
   }
 });
-test.skipIf(process.env['MALM_CONNECTION_DOCKER_CHECK'] !== '1')(
+test.skipIf(process.env['MALM_SECRET_DOCKER_CHECK'] !== '1')(
   'packaged private files and MCP forwarding work inside one disposable container',
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'malm-connection-runtime-'));
+    const directory = await mkdtemp(join(tmpdir(), 'malm-secret-runtime-'));
     try {
       const script = `
 import assert from 'node:assert/strict';
 import { readFile, stat, symlink, mkdir, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { materializeConnectionFiles } from '/runtime/execution/connections/files.mjs';
+import { materializeSecretFiles } from '/runtime/execution/connections/files.mjs';
 import { forwardHttpMcp } from '/runtime/execution/proxies/http-mcp-forwarder.mjs';
 const path='/home/malm/.config/example/auth.json';
-await writeFile('/tmp/malm-connection-input.json',JSON.stringify({[path]:'synthetic-file-secret\\n'}),{mode:0o600});
-execFileSync('node',['/runtime/execution/connections/files.mjs','/tmp/malm-connection-input.json']);
-await assert.rejects(stat('/tmp/malm-connection-input.json'));
+await writeFile('/tmp/malm-secret-input.json',JSON.stringify({[path]:'synthetic-file-secret\\n'}),{mode:0o600});
+execFileSync('node',['/runtime/execution/connections/files.mjs','/tmp/malm-secret-input.json']);
+await assert.rejects(stat('/tmp/malm-secret-input.json'));
 assert.equal(await readFile(path,'utf8'),'synthetic-file-secret\\n');
 assert.equal((await stat(path)).mode & 0o777,0o600);
-await assert.rejects(materializeConnectionFiles({[path]:'overwritten'}));
+await assert.rejects(materializeSecretFiles({[path]:'overwritten'}));
 await mkdir('/home/malm/linked');
 await symlink('/tmp','/home/malm/linked/escape');
-await assert.rejects(materializeConnectionFiles({'/home/malm/linked/escape/leak':'must-not-write'}));
+await assert.rejects(materializeSecretFiles({'/home/malm/linked/escape/leak':'must-not-write'}));
 await assert.rejects(stat('/tmp/leak'));
 process.env.EXAMPLE_KEY='synthetic-header-secret';
 const upstream=createServer((req,res)=>{
@@ -90,7 +90,7 @@ try {
           `type=bind,source=${resolve('.local/eval-artifact/dist/eval-runtime')},target=/runtime,readonly`,
           '--mount',
           `type=bind,source=${directory},target=/check,readonly`,
-          process.env['MALM_CONNECTION_TEST_IMAGE'] ??
+          process.env['MALM_SECRET_TEST_IMAGE'] ??
             'mirror.gcr.io/library/node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb',
           'node',
           '/check/check.mjs',

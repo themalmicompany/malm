@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { connectionOriginSchema } from '@malm/contracts';
+import { secretOriginSchema } from '@malm/contracts';
 import type { executionStatusSchema } from '@malm/eval-contracts';
 import {
   kubernetesStopProofSchema,
@@ -16,21 +16,21 @@ export const organizationStatusSchema = z.enum(['active', 'suspended']);
 export type OrganizationStatus = z.infer<typeof organizationStatusSchema>;
 
 /**
- * The element type of `connections.destinations`: one exact HTTPS origin the
+ * The element type of `secrets.destinations`: one exact HTTPS origin the
  * credential may be sent to, reusing the API's own origin schema.
  */
-export const connectionDestinationsSchema = z.array(connectionOriginSchema).min(1).max(16);
-export const connectionKindSchema = z.enum(['static', 'oauth2']);
-export type ConnectionKind = z.infer<typeof connectionKindSchema>;
-export const connectionStatusSchema = z.enum(['active', 'disabled', 'retired']);
-export type ConnectionStatus = z.infer<typeof connectionStatusSchema>;
-export const connectionCheckStatusSchema = z.enum([
+export const secretDestinationsSchema = z.array(secretOriginSchema).min(1).max(16);
+export const secretKindSchema = z.enum(['static', 'oauth2']);
+export type SecretKind = z.infer<typeof secretKindSchema>;
+export const secretStatusSchema = z.enum(['active', 'disabled', 'retired']);
+export type SecretStatus = z.infer<typeof secretStatusSchema>;
+export const secretCheckStatusSchema = z.enum([
   'not-checked',
   'authorized',
   'reconnect-required',
   'unavailable',
 ]);
-export type ConnectionCheckStatus = z.infer<typeof connectionCheckStatusSchema>;
+export type SecretCheckStatus = z.infer<typeof secretCheckStatusSchema>;
 
 export const actorKindSchema = z.enum(['api-key', 'user']);
 export type ActorKind = z.infer<typeof actorKindSchema>;

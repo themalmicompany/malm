@@ -156,7 +156,7 @@ const bindTask = (pool: Database, binding: Binding) => {
         throw new ApiError(
           409,
           'ATTEMPT_NOT_STARTABLE',
-          'An original target credential is unavailable or overlaps an observer Connection. Restore approved access using a separate Connection.',
+          'An original target credential is unavailable or overlaps an observer secret. Restore approved access using a separate secret.',
         );
       }
       await bind(client, binding);

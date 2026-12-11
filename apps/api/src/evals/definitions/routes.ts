@@ -25,7 +25,7 @@ export const evaluationRoutes = (
     async (request, reply) => {
       const body = evaluationWriteSchema.parse(request.body);
       const result = await withTenant(request, (client, org, actor) =>
-        createEval(client, org, actor, body),
+        createEval(client, { org, actor }, body),
       );
       reply.code(201);
       return result;
@@ -34,7 +34,7 @@ export const evaluationRoutes = (
   api.get('/v1/orgs/:orgId/evaluations', { config: { access: 'organization' } }, (request) => {
     const { limit, cursor } = evaluationListQuerySchema.parse(request.query);
     const after = cursor ? encodedCursorSchema.parse(cursor) : null;
-    return withTenant(request, (client, org) => listEvals(client, org.id, limit, after));
+    return withTenant(request, (client, org) => listEvals(client, org.id, { limit, after }));
   });
   api.get(
     '/v1/orgs/:orgId/evaluations/:evaluationId',
@@ -50,7 +50,9 @@ export const evaluationRoutes = (
     (request) => {
       const { evaluationId } = evaluationParamsSchema.parse(request.params);
       const body = evaluationUpdateSchema.parse(request.body);
-      return withTenant(request, (client, org) => updateEval(client, org.id, evaluationId, body));
+      return withTenant(request, (client, org) =>
+        updateEval(client, { orgId: org.id, id: evaluationId }, body),
+      );
     },
   );
 };

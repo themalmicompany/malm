@@ -107,7 +107,7 @@ test('the malm-on-malm eval runs all three agents on the published CLI', async (
       'story-5-order-and-cap',
       'story-6-build-and-run-app',
       'docs-prompt-set-up-an-eval',
-      'docs-prompt-connections',
+      'docs-prompt-secrets',
       'docs-prompt-troubleshooting',
     ],
   });

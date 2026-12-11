@@ -174,7 +174,7 @@ const pushReply = (argv: string[]): Reply => {
 
 const kubectlReply = (argv: string[]): Reply => {
   // The registry PKI checks for the namespace before its apply; answer that
-  // lookup honestly and keep the admin line for the exec step. No connection
+  // lookup honestly and keep the admin line for the exec step. No secret
   // keys Secret exists unless a test seeds one.
   if (argv.includes('get') && (argv.includes('namespace') || argv.includes('secret'))) {
     return { stdout: '' };
@@ -223,10 +223,10 @@ export const defaultRespond = (argv: string[], calls: string[][] = []): Reply =>
 };
 
 /** A key file the API accepts, stored in the Secret a recorded cluster already has. */
-const storedConnectionKeyFile = JSON.stringify({ active: 'test', keys: { test: 'ab'.repeat(32) } });
-const storedConnectionSecret = {
+const storedSecretKeyFile = JSON.stringify({ active: 'test', keys: { test: 'ab'.repeat(32) } });
+const storedSecretSecret = {
   stdout: `${JSON.stringify({
-    data: { 'connection-keys.json': Buffer.from(storedConnectionKeyFile).toString('base64') },
+    data: { 'secret-keys.json': Buffer.from(storedSecretKeyFile).toString('base64') },
   })}\n`,
 };
 
@@ -249,12 +249,12 @@ export const runningServer = (argv: string[]): Reply => {
     return dockerInspectReply(argv);
   }
   // A recorded cluster already has the namespace the PKI is applied into, and
-  // the connection keys Secret a previous run created.
+  // the secret keys Secret a previous run created.
   if (kubectlGets(argv, 'namespace')) {
     return { stdout: 'namespace/malm\n' };
   }
   if (kubectlGets(argv, 'secret')) {
-    return storedConnectionSecret;
+    return storedSecretSecret;
   }
   return defaultRespond(argv);
 };
@@ -368,9 +368,9 @@ export const helmCommand = (port = 3100) => [
   '--set',
   `api.publicOrigin=http://127.0.0.1:${String(port)}`,
   '--set',
-  `api.connectionOauthRedirectUri=http://127.0.0.1:${String(port)}/v1/connections/oauth/callback`,
+  `api.secretOauthRedirectUri=http://127.0.0.1:${String(port)}/v1/secrets/oauth/callback`,
   '--set',
-  'connections.existingSecret=malm-connections',
+  'secretKeys.existingSecret=malm-secret-keys',
   '--set',
   'api.localPlanSecrets=true',
   '--set-json',

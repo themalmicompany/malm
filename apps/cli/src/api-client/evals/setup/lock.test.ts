@@ -63,7 +63,7 @@ const lockEntry = (config: string, evaluationId: string) => ({
     revision: 1,
   },
   files: [],
-  connections: {},
+  secrets: {},
   observations: {},
 });
 

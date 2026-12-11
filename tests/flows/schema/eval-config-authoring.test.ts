@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { isJsonObject, parseJson, zodIssueDetails } from '@malm/contracts';
 import {
-  authoringConnectionPinError,
+  authoringSecretPinError,
   evaluationAuthoringJsonSchema,
   evalConfigSchema,
   mtestEvalConfigSchema,
@@ -82,7 +82,7 @@ test('an authored eval.json carrying server-owned fields is rejected with a poin
     env: {
       ...evaluationStarter.env,
       EXAMPLE_KEY: {
-        kind: 'connection',
+        kind: 'secret',
         name: 'example-conn',
         field: 'api_key',
         id: '20000000-0000-4000-8000-000000000003',
@@ -96,12 +96,12 @@ test('an authored eval.json carrying server-owned fields is rejected with a poin
       {
         path: ['env', 'EXAMPLE_KEY', 'id'],
         code: 'invalid_type',
-        message: authoringConnectionPinError,
+        message: authoringSecretPinError,
       },
       {
         path: ['env', 'EXAMPLE_KEY', 'version'],
         code: 'invalid_type',
-        message: authoringConnectionPinError,
+        message: authoringSecretPinError,
       },
     ],
   });
@@ -154,7 +154,7 @@ test('internal MTEST observation configurations parse at storage and reject at t
         requirements: [...requirements, { id: 'protected-fields', kind: 'linear-observation' }],
         observation: {
           kind: 'linear_mtest_update',
-          read_connection: { kind: 'connection', name: 'linear-read', field: 'api_token' },
+          read_secret: { kind: 'secret', name: 'linear-read', field: 'api_token' },
           allocations: [
             {
               agent_index: 0,

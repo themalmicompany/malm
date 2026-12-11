@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { executionStatusSchema, trialSelectionSchema } from '../execution.schema.ts';
+import { trialSelectionSchema } from '../execution.schema.ts';
+import { executionStatusSchema } from '../execution-status.schema.ts';
 import { checkpointReferenceSchema, sha256Schema } from '../inputs.schema.ts';
 
 export const executionTrialQuerySchema = z

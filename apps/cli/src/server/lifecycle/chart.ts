@@ -2,7 +2,7 @@ import { cp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { required } from '../failures.ts';
 import { apiImageRepository, helmImage } from '../images.ts';
-import { connectionKeysSecretName } from '../connection-keys.ts';
+import { secretKeysSecretName } from '../secret-keys.ts';
 import { modelConfigSecretName, modelGatewayOrigin } from '../model-gateway.ts';
 import type { runProcess } from '../process.ts';
 import { serverDirectory, serverKubeconfigPath } from '../state.ts';
@@ -42,14 +42,14 @@ const chartValues = (options: {
   `api.service.nodePort=${String(apiNodePort)}`,
   '--set',
   `api.publicOrigin=${serverOrigin(options.port)}`,
-  // RFC 8252 loopback redirect: the browser that finishes an OAuth Connection
+  // RFC 8252 loopback redirect: the browser that finishes an OAuth Secret
   // is on this machine, and the API accepts http here only on the local server.
   '--set',
-  `api.connectionOauthRedirectUri=${serverOrigin(options.port)}/v1/connections/oauth/callback`,
-  // The key Secret `prepareConnectionKeys` keeps, so writes are enabled. The
+  `api.secretOauthRedirectUri=${serverOrigin(options.port)}/v1/secrets/oauth/callback`,
+  // The key Secret `prepareSecretKeys` keeps, so writes are enabled. The
   // chart mounts its file; key material never enters Helm values.
   '--set',
-  `connections.existingSecret=${connectionKeysSecretName}`,
+  `secretKeys.existingSecret=${secretKeysSecretName}`,
   ...(options.modelGateway
     ? [
         '--set',

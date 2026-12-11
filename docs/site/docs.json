@@ -137,7 +137,7 @@
     },
     {
       "source": "/guides/secrets-and-connections",
-      "destination": "/reference/connections"
+      "destination": "/reference/secrets"
     },
     {
       "source": "/guides/plan-auth",
@@ -206,6 +206,10 @@
     {
       "source": "/assess-web",
       "destination": "/"
+    },
+    {
+      "source": "/reference/connections",
+      "destination": "/reference/secrets"
     }
   ],
   "navigation": {
@@ -236,7 +240,7 @@
           {
             "group": "Help",
             "expanded": true,
-            "pages": ["reference/connections", "reference/troubleshooting"]
+            "pages": ["reference/secrets", "reference/troubleshooting"]
           }
         ]
       },

@@ -1,4 +1,4 @@
-import { validateConnectionPins } from '../connections.ts';
+import { validateSecretPins } from '../secrets.ts';
 import type { Actor, Organization } from '@malm/contracts';
 import { ApiError } from '@malm/contracts';
 import type { evaluationUpdateSchema, evaluationWriteSchema } from '@malm/eval-contracts';
@@ -24,11 +24,10 @@ const columns = { ...summaryColumns, config: evaluations.config };
 
 export const createEval = async (
   client: Transaction,
-  org: Organization,
-  actor: Actor,
+  { org, actor }: { org: Organization; actor: Actor },
   body: z.infer<typeof evaluationWriteSchema>,
 ) => {
-  await validateConnectionPins(client, org.id, body.config);
+  await validateSecretPins(client, org.id, body.config);
   const id = randomUUID();
   const [row] = await client
     .insert(evaluations)
@@ -46,8 +45,7 @@ export const createEval = async (
 export const listEvals = async (
   client: Transaction,
   orgId: string,
-  limit: number,
-  after: z.infer<typeof cursorSchema> | null,
+  { limit, after }: { limit: number; after: z.infer<typeof cursorSchema> | null },
 ) => {
   const rows = await client
     .select(summaryColumns)
@@ -94,8 +92,7 @@ export const readEval = async (client: Transaction, orgId: string, id: string) =
 
 export const updateEval = async (
   client: Transaction,
-  orgId: string,
-  id: string,
+  { orgId, id }: { orgId: string; id: string },
   body: z.infer<typeof evaluationUpdateSchema>,
 ) => {
   if (body.config.evaluation_id !== undefined && body.config.evaluation_id !== id) {
@@ -105,7 +102,7 @@ export const updateEval = async (
       'Configuration evaluation_id must match the resource.',
     );
   }
-  await validateConnectionPins(client, orgId, body.config);
+  await validateSecretPins(client, orgId, body.config);
   const db = client;
   const [current] = await db
     .select({ revision: evaluations.revision })

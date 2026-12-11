@@ -35,3 +35,6 @@ export const linearObservationAbortedSchema = z
     identity: z.uuid(),
   })
   .strict();
+
+/** A Linear read token is one 20 to 200 character run without whitespace. */
+export const observerTokenSchema = z.string().min(20).max(200).regex(/^\S+$/u);

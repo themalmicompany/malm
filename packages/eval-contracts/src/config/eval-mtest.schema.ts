@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { connectionFieldSchema, connectionNameSchema, resourceIdSchema } from '@malm/contracts';
+import { secretFieldSchema, secretNameSchema, resourceIdSchema } from '@malm/contracts';
 import { text } from './eval-source.schema.ts';
 import {
   evalRequirementSchema,
@@ -13,28 +13,28 @@ import {
  * runtime configuration but omitted from the published authoring schema.
  */
 
-/** The pinned static organization connection the controller decrypts for its Linear reads. */
-export const evalScenarioObservationReadConnectionSchema = z
+/** The pinned static organization secret the controller decrypts for its Linear reads. */
+export const evalScenarioObservationReadSecretSchema = z
   .strictObject({
-    kind: z.literal('connection'),
-    name: connectionNameSchema,
-    field: connectionFieldSchema,
+    kind: z.literal('secret'),
+    name: secretNameSchema,
+    field: secretFieldSchema,
     id: resourceIdSchema
       .optional()
-      .describe('Connection ID pinned by setup. Set together with revision.'),
+      .describe('Secret ID pinned by setup. Set together with revision.'),
     revision: z
       .number()
       .int()
       .positive()
       .optional()
-      .describe('Connection revision pinned by setup. Set together with id.'),
+      .describe('Secret revision pinned by setup. Set together with id.'),
   })
   .refine(
     (value) => Boolean(value.id) === Boolean(value.revision),
-    'Connection ID and revision must be pinned together.',
+    'Secret ID and revision must be pinned together.',
   )
   .describe(
-    'Pinned static Connection holding the read-only Linear API token. `malm eval setup` synchronizes it like an environment reference; credential files are not supported.',
+    'Pinned static Secret holding the read-only Linear API token. `malm eval setup` synchronizes it like an environment reference; credential files are not supported.',
   );
 
 export const linearObservationRequirementSchema = z
@@ -73,7 +73,7 @@ export const mtestRequirementsSchema = z
 export const evalScenarioObservationSchema = z
   .object({
     kind: z.literal('linear_mtest_update'),
-    read_connection: evalScenarioObservationReadConnectionSchema,
+    read_secret: evalScenarioObservationReadSecretSchema,
     allocations: z
       .array(
         z

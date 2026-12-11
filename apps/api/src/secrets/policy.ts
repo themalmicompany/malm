@@ -4,6 +4,6 @@ import { ApiError } from '@malm/contracts';
 export const secretUnavailable = () =>
   new ApiError(
     409,
-    'CONNECTION_VERSION_UNAVAILABLE',
+    'SECRET_VERSION_UNAVAILABLE',
     'The approved credential version is unavailable.',
   );

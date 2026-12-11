@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { resourceIdSchema } from '@malm/contracts';
 import {
-  evalConnectionReferenceSchema,
+  evalSecretReferenceSchema,
   evaluationRequestConfigSchema,
   evaluationSetupConfigSchema,
   inputFileSchema,
@@ -13,7 +13,7 @@ import {
 const setupOptionFields = z
   .object({
     init: z.boolean().default(false),
-    refreshConnections: z.boolean().default(false),
+    refreshSecrets: z.boolean().default(false),
     config: z.string().min(1).optional(),
     input: z.array(z.string()).default([]),
     inputManifest: z.string().min(1).optional(),
@@ -38,7 +38,7 @@ const initWithSynchronization = (value: SetupOptionValues) =>
     value.evaluation ||
     value.input.length ||
     value.inputManifest ||
-    value.refreshConnections,
+    value.refreshSecrets,
   );
 const setupConflictRules: Array<[(value: SetupOptionValues) => boolean, string]> = [
   [
@@ -50,8 +50,8 @@ const setupConflictRules: Array<[(value: SetupOptionValues) => boolean, string]>
     '--init creates a local draft; do not combine it with synchronization or recovery options.',
   ],
   [
-    (value) => value.resume && value.refreshConnections,
-    'Resume preserves frozen connection pins. Finish or reconcile it before refreshing connections.',
+    (value) => value.resume && value.refreshSecrets,
+    'Resume preserves frozen secret pins. Finish or reconcile it before refreshing secrets.',
   ],
   [
     (value) => Boolean(value.inputManifest) && value.input.length > 0,
@@ -82,11 +82,11 @@ export const evalLockScopeSchema = z
   })
   .strict();
 
-/** One pinned connection: the authored reference plus the server-assigned id and revision. */
-export const connectionPinSchema = z
+/** One pinned secret: the authored reference plus the server-assigned id and revision. */
+export const secretPinSchema = z
   .object({
-    name: evalConnectionReferenceSchema.shape.name,
-    field: evalConnectionReferenceSchema.shape.field,
+    name: evalSecretReferenceSchema.shape.name,
+    field: evalSecretReferenceSchema.shape.field,
     id: resourceIdSchema,
     revision: z.number().int().positive(),
   })
@@ -102,10 +102,10 @@ export const evalLockEntrySchema = evalLockScopeSchema
     config_sha256: sha256Schema,
     input_reference: inputReferenceSchema,
     files: z.array(inputFileSchema),
-    /** Environment connection pins, keyed by environment variable name. */
-    connections: z.record(z.string(), connectionPinSchema),
-    /** Observation connection pins, keyed by scenario id. */
-    observations: z.record(z.string(), connectionPinSchema),
+    /** Environment secret pins, keyed by environment variable name. */
+    secrets: z.record(z.string(), secretPinSchema),
+    /** Observation secret pins, keyed by scenario id. */
+    observations: z.record(z.string(), secretPinSchema),
   })
   .strict();
 
@@ -123,7 +123,7 @@ export const setupOperationSchema = evalLockScopeSchema
     /** Local account label for recovery guidance; never written to the committed lock. */
     profile: z.string(),
     config_path: z.string(),
-    /** The config sent to the server: authoring fields plus merged connection pins. */
+    /** The config sent to the server: authoring fields plus merged secret pins. */
     config: evaluationRequestConfigSchema,
     /** The authored config as written, without pins, for resume verification. */
     authored_config: evaluationSetupConfigSchema,

@@ -17,7 +17,7 @@ import {
 import { claimTrialAttempt } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { executionControllerConfigSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
 import type { ExecutionControllerConfig } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
-import { connectionCipher } from '../../apps/api/src/connections/encryption.ts';
+import { secretCipher } from '../../apps/api/src/secrets/encryption.ts';
 import { enrollOrganization } from '../support/organizations.fixture.ts';
 import {
   createSuiteDatabase,
@@ -41,35 +41,35 @@ const resources = {
 };
 const issueFor = (index: number) =>
   '08b9022e-c2a9-4777-9673-02fd3179' + (0xca57 + index).toString(16);
-const readerConnectionId = '83000000-0000-4000-8000-000000000001';
-export const readerConnection = {
-  kind: 'connection',
+const readerSecretId = '83000000-0000-4000-8000-000000000001';
+export const readerSecret = {
+  kind: 'secret',
   name: 'mtest-linear-reader',
   field: 'read_token',
-  id: readerConnectionId,
+  id: readerSecretId,
   revision: 1,
 };
 const otherOrg = '82000000-0000-4000-8000-000000000009';
-const otherReaderConnectionId = '83000000-0000-4000-8000-000000000002';
-export const otherReaderConnection = {
-  kind: 'connection',
+const otherReaderSecretId = '83000000-0000-4000-8000-000000000002';
+export const otherReaderSecret = {
+  kind: 'secret',
   name: 'other-linear-reader',
   field: 'read_token',
-  id: otherReaderConnectionId,
+  id: otherReaderSecretId,
   revision: 1,
 };
-export const rotationConnectionId = '83000000-0000-4000-8000-000000000003';
-export const rotationConnection = {
-  kind: 'connection',
+export const rotationSecretId = '83000000-0000-4000-8000-000000000003';
+export const rotationSecret = {
+  kind: 'secret',
   name: 'rotating-linear-reader',
   field: 'read_token',
-  id: rotationConnectionId,
+  id: rotationSecretId,
   revision: 1,
 };
 export const readerToken = 'fixture-linear-read-token-0123456789';
-export const cipher = connectionCipher({ active: 'test', keys: { test: 'ab'.repeat(32) } });
+export const cipher = secretCipher({ active: 'test', keys: { test: 'ab'.repeat(32) } });
 
-export const observedConfig = (declaring = true, readConnection = readerConnection): EvalConfig => {
+export const observedConfig = (declaring = true, readSecret = readerSecret): EvalConfig => {
   const allocations = config.agents.flatMap((_agent, coding_agent_index) =>
     Array.from({ length: config.settings.repetitions }, (_repeat, index) => ({
       agent_index: coding_agent_index,
@@ -83,7 +83,7 @@ export const observedConfig = (declaring = true, readConnection = readerConnecti
           ...scenario,
           observation: {
             kind: 'linear_mtest_update' as const,
-            read_connection: readConnection,
+            read_secret: readSecret,
             allocations,
           },
         }
@@ -177,26 +177,22 @@ export const useObservationSuite = () => {
     await enrollOrganization(suite.admin, org);
     const encrypted = cipher.encrypt(
       JSON.stringify({ values: { read_token: readerToken }, history: [] }),
-      org,
-      readerConnectionId,
-      1,
+      { org_id: org, id: readerSecretId, revision: 1 },
     );
     await suite.admin.execute(
-      sql`INSERT INTO malm.connections(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerConnectionId},1,${readerConnection.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
+      sql`INSERT INTO malm.secrets(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerSecretId},1,${readerSecret.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
     );
     await enrollOrganization(suite.admin, otherOrg);
     for (const [other, owner] of [
-      [otherReaderConnection, otherOrg],
-      [rotationConnection, org],
+      [otherReaderSecret, otherOrg],
+      [rotationSecret, org],
     ] as const) {
       const sealed = cipher.encrypt(
         JSON.stringify({ values: { read_token: readerToken }, history: [] }),
-        owner,
-        other.id,
-        other.revision,
+        { org_id: owner, id: other.id, revision: other.revision },
       );
       await suite.admin.execute(
-        sql`INSERT INTO malm.connections(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
+        sql`INSERT INTO malm.secrets(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
       );
     }
     await suite.admin.execute(
@@ -204,7 +200,7 @@ export const useObservationSuite = () => {
     );
     suite.stateDirectory = await mkdtemp(join(tmpdir(), 'malm-observation-state-'));
     facts.root = suite.stateDirectory;
-    const keysFile = join(suite.stateDirectory, 'connection-keys.json');
+    const keysFile = join(suite.stateDirectory, 'secret-keys.json');
     await writeFile(keysFile, JSON.stringify({ active: 'test', keys: { test: 'ab'.repeat(32) } }), {
       mode: 0o600,
     });

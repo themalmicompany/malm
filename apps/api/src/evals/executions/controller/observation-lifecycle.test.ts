@@ -97,7 +97,7 @@ test('the baseline reuses frozen work already held by the placement path', async
   });
 });
 
-test('a missing, disabled, other-org or non-trial observer connection fails before any request', async () => {
+test('a missing, disabled, other-org or non-trial observer secret fails before any request', async () => {
   const cases = [
     { label: 'missing', row: undefined },
     { label: 'disabled', row: connectionRow({ status: 'disabled' }) },
@@ -120,14 +120,14 @@ test('a missing, disabled, other-org or non-trial observer connection fails befo
   }
 });
 
-test('an observer connection shared with an env reference is unavailable', async () => {
+test('an observer secret shared with an env reference is unavailable', async () => {
   const declared = configFor();
   const shared = mtestEvalConfigSchema.parse({
     ...declared,
     env: {
       ...declared.env,
       OBSERVER_TOKEN: {
-        kind: 'connection',
+        kind: 'secret',
         name: connectionName,
         field: 'read_token',
         id: connectionId,
@@ -158,7 +158,7 @@ test('a missing connection cipher is unavailable before any request', async () =
   expect(store.facts.has(observationRequestPath(attemptDirectory, 'before', 1))).toBe(false);
 });
 
-test('an observer connection disabled between phases fails the final read closed', async () => {
+test('an observer secret disabled between phases fails the final read closed', async () => {
   credentialHost.readObservationConnection
     .mockResolvedValueOnce({ reference: readConnection, row: connectionRow() })
     .mockResolvedValueOnce({

@@ -43,7 +43,7 @@ always sent as attachments with `nosniff`, a sandboxing CSP, `no-store` and an
 
 An organization admin publishes a report with
 `POST /v1/orgs/:orgId/publications`, sending the exact files and their hash.
-Before promotion, the content is checked against every live connection value
+Before promotion, the content is checked against every live secret value
 and its redaction hashes. The report publisher
 (`apps/api/src/evals/publication/runtime`) copies approved files into the
 publication bucket and handles withdrawals. Readers use

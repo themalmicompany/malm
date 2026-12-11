@@ -72,8 +72,8 @@ const withObservationKind = (
       ],
       observation: {
         kind,
-        read_connection: {
-          kind: 'connection',
+        read_secret: {
+          kind: 'secret',
           name: 'linear-read',
           field: 'api_token',
           ...pins,
@@ -121,7 +121,7 @@ const cases = [
       {
         path: ['env', 'OPENAI_API_KEY', 'kind'],
         code: 'invalid_value',
-        message: 'Invalid input: expected "env" | "connection"',
+        message: 'Invalid input: expected "env" | "secret"',
       },
     ],
   },
@@ -188,10 +188,10 @@ const cases = [
     ],
   },
   {
-    name: 'a connection field that is not a string',
+    name: 'a secret field that is not a string',
     config: withEnv({
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
-      LINEAR: { kind: 'connection', name: 'linear', field: 123 },
+      LINEAR: { kind: 'secret', name: 'linear', field: 123 },
     }),
     fields: [
       {
@@ -202,10 +202,10 @@ const cases = [
     ],
   },
   {
-    name: 'a connection reference with a wrong field and an extra key',
+    name: 'a secret reference with a wrong field and an extra key',
     config: withEnv({
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
-      LINEAR: { kind: 'connection', name: 'linear', field: 123, extra: 1 },
+      LINEAR: { kind: 'secret', name: 'linear', field: 123, extra: 1 },
     }),
     fields: [
       {
@@ -222,10 +222,10 @@ const cases = [
     ],
   },
   {
-    name: 'a misspelled connection reference key',
+    name: 'a misspelled secret reference key',
     config: withEnv({
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
-      LINEAR: { kind: 'connection', name: 'linear', field: 'token', conection: 'x' },
+      LINEAR: { kind: 'secret', name: 'linear', field: 'token', conection: 'x' },
     }),
     fields: [
       {
@@ -397,7 +397,7 @@ test('the CLI reports server-owned eval.json fields with the lock-file guidance'
     env: {
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
       LINEAR_TOKEN: {
-        kind: 'connection',
+        kind: 'secret',
         name: 'linear-read',
         field: 'api_token',
         id: serverOwned,
@@ -410,7 +410,7 @@ test('the CLI reports server-owned eval.json fields with the lock-file guidance'
   const rendered = JSON.stringify(local.details);
   for (const message of [
     'Remove evaluation_id from eval.json; Malm keeps it in .malm/eval.lock.json.',
-    'Remove id and version from connection references in eval.json; Malm keeps them in .malm/eval.lock.json.',
+    'Remove id and version from secret references in eval.json; Malm keeps them in .malm/eval.lock.json.',
   ]) {
     expect(rendered).toContain(message);
   }

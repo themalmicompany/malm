@@ -18,7 +18,7 @@ import { migrate } from '../../../apps/api/src/database/migrate.ts';
 import { checkRuntimeRole } from '../../../apps/api/src/database/client.ts';
 import { buildServers } from '../../../apps/api/src/server.ts';
 import { publicationSecretResolver } from '../../../apps/api/src/evals/publication/runtime/secrets.ts';
-import { connectionCipher } from '../../../apps/api/src/connections/encryption.ts';
+import { secretCipher } from '../../../apps/api/src/secrets/encryption.ts';
 import {
   candidate as fixtureCandidate,
   config as fixtureConfig,
@@ -74,7 +74,7 @@ export const usePublicationFlow = () => {
   let servers: Servers;
   let admitOnly: Servers;
   let connected: Servers;
-  let cipher: ReturnType<typeof connectionCipher>;
+  let cipher: ReturnType<typeof secretCipher>;
   let orgA: string;
   let orgB: string;
   const secretsByEvaluation = new Map<string, string[]>();
@@ -153,7 +153,7 @@ export const usePublicationFlow = () => {
       storage: { store: s3().store, bucket: privateBucket },
       publication: { bucket: publicationBucket },
     });
-    cipher = connectionCipher({ active: 'fixture-key', keys: { 'fixture-key': 'f'.repeat(64) } });
+    cipher = secretCipher({ active: 'fixture-key', keys: { 'fixture-key': 'f'.repeat(64) } });
     connected = await buildServers({
       ...unusedBuiltIn,
       pool: api,
@@ -165,7 +165,7 @@ export const usePublicationFlow = () => {
           tenant: api,
           store: s3().store,
           bucket: privateBucket,
-          connections: cipher,
+          secrets: cipher,
         }),
       },
     });
@@ -213,7 +213,7 @@ export const usePublicationFlow = () => {
     evaluationConfig: ReturnType<typeof tenantConfig>,
     options: {
       unsafeReport?: boolean;
-      connection?: { id: string; name: string; revision: number; value: string };
+      secret?: { id: string; name: string; revision: number; value: string };
     } = {},
   ) => {
     const executionId = randomUUID();
@@ -221,17 +221,17 @@ export const usePublicationFlow = () => {
     const workerId = randomUUID();
     const slug = `report-${evaluationId.slice(0, 8)}`;
     const prefix = `orgs/${orgA}/evaluations/${evaluationId}/executions/${executionId}`;
-    const frozenConfig = options.connection
+    const frozenConfig = options.secret
       ? hostedEvalConfigSchema.parse({
           ...evaluationConfig,
           env: {
             ...evaluationConfig.env,
-            FROZEN_CONNECTION: {
-              kind: 'connection',
-              name: options.connection.name,
+            FROZEN_SECRET: {
+              kind: 'secret',
+              name: options.secret.name,
               field: 'value',
-              id: options.connection.id,
-              revision: options.connection.revision,
+              id: options.secret.id,
+              revision: options.secret.revision,
             },
           },
         })
@@ -245,7 +245,7 @@ export const usePublicationFlow = () => {
       grading_policy: 'independent-v1',
       candidate: fixtureCandidate,
       harbor_directory: '/retained/evidence',
-      redaction_sha256: options.connection ? [sha256(Buffer.from(options.connection.value))] : [],
+      redaction_sha256: options.secret ? [sha256(Buffer.from(options.secret.value))] : [],
     });
     const recordBytes = Buffer.from(canonicalJson(toJsonValue(record)).bytes);
     const recordSha = sha256(recordBytes);

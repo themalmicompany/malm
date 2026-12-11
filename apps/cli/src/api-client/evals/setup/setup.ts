@@ -6,7 +6,7 @@ import { loadAccount, accountOptionArguments } from '../../account.ts';
 import { apiClientError } from '../../client.ts';
 import { writeLocalJson } from '../../files/local.ts';
 import type { setupOptionsSchema } from './setup.schema.ts';
-import { extractConnectionPins } from './lock.ts';
+import { extractSecretPins } from './lock.ts';
 import { openInputs } from './files.ts';
 import { jsonHash, syncDefinition } from './definition.ts';
 import { uploadInputs } from './upload.ts';
@@ -15,7 +15,7 @@ import { inputPaths, parseSetupOptions, readSetupSource } from './source.ts';
 import { prepareOperation } from './operation.ts';
 import type { SetupContext } from './operation.ts';
 import { assertConfigUnchanged, commitLockEntry } from './commit.ts';
-import { connectionRequirements } from './requirements.ts';
+import { secretRequirements } from './requirements.ts';
 
 const synchronize = async (context: SetupContext, accountOptions: AccountOptions) => {
   const { options, source, files, progress } = context;
@@ -61,7 +61,7 @@ const synchronize = async (context: SetupContext, accountOptions: AccountOptions
     config_sha256: jsonHash(saved.config),
     input_reference: reference,
     files: operation.files,
-    ...extractConnectionPins(saved.config),
+    ...extractSecretPins(saved.config),
   });
   return {
     evaluation_id: saved.id,
@@ -72,7 +72,7 @@ const synchronize = async (context: SetupContext, accountOptions: AccountOptions
     input_reference: reference,
     files: operation.files,
     status: 'synchronized',
-    ...connectionRequirements({ ...progress, pinned: prepared.pinned }),
+    ...secretRequirements({ ...progress, pinned: prepared.pinned }),
   };
 };
 
@@ -116,7 +116,7 @@ const configureEvaluation = async (
       stage: 'authenticate',
       retained: false,
       deletedEvaluation: false,
-      connectionChecks: {},
+      secretChecks: {},
       activeInput: undefined,
     },
   };

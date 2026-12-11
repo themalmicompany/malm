@@ -4,7 +4,7 @@ import type { ModelGatewayConfig } from '../../model-gateway.ts';
 import type { ServerState } from '../../server.schema.ts';
 import { writeServerState } from '../../state.ts';
 import { importApiImage } from '../docker-images.ts';
-import { prepareConnectionKeys } from '../secrets/connection-keys.ts';
+import { prepareSecretKeys } from '../secrets/secret-keys.ts';
 import { prepareModelGateway } from '../secrets/model-config.ts';
 import { prepareRegistrySecrets } from '../secrets/registry.ts';
 import {
@@ -171,7 +171,7 @@ export const prepareSecrets = async (
   // The chart mounts this Secret into the API and the report publisher, so it
   // exists before the install. The namespace is there by now: the registry
   // Secrets were applied into it.
-  await prepareConnectionKeys(run, target);
+  await prepareSecretKeys(run, target);
   return {
     record,
     gatewaySecretCreated: gateway.secretCreated,

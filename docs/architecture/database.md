@@ -15,7 +15,7 @@ for product data and `auth` for Better Auth.
 | Trials | `attempts`, keyed by `(execution_id, trial_id, attempt)`; there is no separate trials table |
 | Grades, reviews, reports | `trial_actions`, `analyses`, `report_timings` |
 | Models | `model_grants`, `model_calls`, `model_prices`, `model_price_syncs` |
-| Connections | `connections` |
+| Secrets | `secrets` |
 
 ## Organization ownership
 
@@ -36,7 +36,7 @@ Each process connects with its own role (`next/roles.ts`):
 
 | Role | Writes |
 | --- | --- |
-| `malm_api` | evaluations, uploads, publications, connections, executions and requests |
+| `malm_api` | evaluations, uploads, publications, secrets, executions and requests |
 | `malm_controller` | execution states, attempts, trial actions, analyses, model grants |
 | `malm_gateway` | model calls |
 | `malm_auth` | the `auth` schema |
