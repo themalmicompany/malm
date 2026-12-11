@@ -70,7 +70,11 @@ export const startNextAnalysis = async (loop: ControllerLoop, admitting: boolean
   const { config, pool, runtimeManifest, scopes, parentActions } = loop;
   if (
     runtimeManifest.files['dist/controller-analysis.js'] &&
-    (await controllerHasHeadroom(config, pool, scopes.values(), false, parentActions.values()))
+    (await controllerHasHeadroom(config, pool, {
+      scopes: scopes.values(),
+      admission: false,
+      actions: parentActions.values(),
+    }))
   ) {
     for (const pending of await pendingAnalyses(pool, config.CONTROLLER_ID)) {
       if (

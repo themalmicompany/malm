@@ -31,7 +31,13 @@ const finalizeControllerAttempt = async (loop: ControllerLoop, scope: Controller
   const others = [...scopes.entries()]
     .filter(([key]) => key !== directory)
     .map(([, value]) => value);
-  if (!(await controllerHasHeadroom(config, pool, others, false, parentActions.values()))) {
+  if (
+    !(await controllerHasHeadroom(config, pool, {
+      scopes: others,
+      admission: false,
+      actions: parentActions.values(),
+    }))
+  ) {
     return;
   }
   const retained = await retainedControllerRuntime(

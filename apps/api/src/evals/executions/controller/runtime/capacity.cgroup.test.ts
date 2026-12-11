@@ -62,12 +62,17 @@ test('admits compute trials up to the cgroup limit less its working set', async 
   cgroup(String(GiB), 900n * MiB, `anon 1\ninactive_file ${String(118n * MiB)}\nactive_file 2\n`);
 
   host.held = 1;
-  await expect(controllerBlockingLimit(config, pool, [trial(failed)], true)).resolves.toBeNull();
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [trial(failed)], admission: true }),
+  ).resolves.toBeNull();
   expect(memoryAvailable()).toBe(242n * MiB);
 
   host.held = 2;
   await expect(
-    controllerBlockingLimit(config, pool, [trial(failed), trial(ordinary)], true),
+    controllerBlockingLimit(config, pool, {
+      scopes: [trial(failed), trial(ordinary)],
+      admission: true,
+    }),
   ).resolves.toBe('memory');
 });
 
@@ -75,11 +80,15 @@ test('uses host memory when the cgroup is unlimited or has more room than the ho
   hostAvailable(512n * MiB);
 
   cgroup('max', 900n * MiB, 'inactive_file 0\n');
-  await expect(controllerBlockingLimit(config, pool, [], true)).resolves.toBeNull();
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
+  ).resolves.toBeNull();
   expect(memoryAvailable()).toBe(512n * MiB);
 
   cgroup(String(4n * GiB), 0n, 'inactive_file 0\n');
-  await expect(controllerBlockingLimit(config, pool, [], true)).resolves.toBeNull();
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
+  ).resolves.toBeNull();
   expect(memoryAvailable()).toBe(512n * MiB);
 });
 
@@ -87,8 +96,8 @@ test('refuses to admit when a limited cgroup does not report its inactive file c
   hostAvailable(8n * GiB);
   cgroup(String(GiB), 0n, 'anon 1\n');
 
-  await expect(controllerBlockingLimit(config, pool, [], true)).rejects.toThrow(
-    'Controller memory headroom is unavailable.',
-  );
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
+  ).rejects.toThrow('Controller memory headroom is unavailable.');
   expect(host.observeHeadroom).not.toHaveBeenCalled();
 });
