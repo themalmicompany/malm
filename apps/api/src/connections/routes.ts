@@ -17,7 +17,8 @@ import {
   listConnections,
   connectionMetadata,
 } from './service.ts';
-import { connectionOAuth, type OAuthActor } from './oauth.ts';
+import { connectionOAuth } from './oauth.ts';
+import type { OAuthActor } from './oauth-consent.ts';
 
 type Tenant = Parameters<typeof evaluationRoutes>[1];
 type ConnectionRouteOptions = {

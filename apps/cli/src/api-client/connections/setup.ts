@@ -31,7 +31,7 @@ type SetupContext = SetupConnectionOptions & {
 };
 
 /** Records the check for a reference and whether its existing pin is kept as is. */
-const keepPin = (context: SetupContext, ref: PinnedReference, connection?: Connection) => {
+const recordPinCheck = (context: SetupContext, ref: PinnedReference, connection?: Connection) => {
   context.checks[ref.name] = 'not_checked';
   if (!ref.id || context.refresh) {
     return false;
@@ -185,7 +185,7 @@ const assertEnvironmentConnection = (
 /** The connection an environment reference should pin, or undefined to leave it unchanged. */
 const environmentConnection = async (context: SetupContext, ref: EnvironmentReference) => {
   const found = await selectConnection(context.account, ref.name);
-  if (keepPin(context, ref, found)) {
+  if (recordPinCheck(context, ref, found)) {
     return undefined;
   }
   const connection =
@@ -238,7 +238,7 @@ const observerConnection = async (
   environmentIds: Set<string>,
 ) => {
   const connection = await selectConnection(context.account, ref.name);
-  if (keepPin(context, ref, connection) || !connection) {
+  if (recordPinCheck(context, ref, connection) || !connection) {
     return undefined;
   }
   assertObserverConnection(connection, ref, environmentIds);
