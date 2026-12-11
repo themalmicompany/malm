@@ -209,6 +209,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       id: connection,
       org_id: org,
       name: 'inventory',
+      use: 'trial',
       kind: 'static',
       auth: { type: 'static', fields: ['token'] },
       destinations: ['https://example.invalid'],

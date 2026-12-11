@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { v4 as uuid } from 'uuid';
-import { connectionCreateSchema } from '@malm/contracts';
+import { connectionCreateSchema, connectionMetadataSchema } from '@malm/contracts';
 import { connections } from '../../apps/api/src/evals/database/tables/connections.ts';
 import { config as fixtureConfig } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { hostedEvalConfigSchema } from '@malm/eval-contracts';
@@ -14,6 +14,7 @@ import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import {
   useConnectionSuite,
   orgA,
+  orgB,
   destinations,
   auth,
   cipher,
@@ -40,6 +41,7 @@ test.skipIf(!dbUrl)(
       payload: {
         id: connectionId,
         name: 'example-worker',
+        use: 'trial',
         auth: { type: 'static', fields: ['api_key', 'config_file'] },
         destinations,
         credentials: { api_key: token, config_file: fileSecret },
@@ -55,6 +57,7 @@ test.skipIf(!dbUrl)(
           payload: {
             id: secondId,
             name: 'another-target',
+            use: 'trial',
             auth,
             destinations,
             credentials: { api_key: 'synthetic-other-secret' },
@@ -177,6 +180,7 @@ test.skipIf(!dbUrl)(
           input: connectionCreateSchema.parse({
             id: uuid(),
             name: 'mtest-linear-reader',
+            use: 'trial',
             destinations: ['https://api.linear.app'],
             auth: { type: 'static', fields: ['read_token'] },
             credentials: { read_token: 'synthetic-observation-token' },
@@ -271,6 +275,7 @@ test.skipIf(!dbUrl)('generic named fields, file bindings and destination checks'
       const input = connectionCreateSchema.parse({
         id: uuid(),
         name: 'generic-file',
+        use: 'trial',
         destinations,
         auth: { type: 'static', fields: ['username', 'password', 'config_json'] },
         credentials: {
@@ -334,3 +339,59 @@ test.skipIf(!dbUrl)('generic named fields, file bindings and destination checks'
     true,
   );
 });
+
+test.skipIf(!dbUrl)(
+  'eval create pins only trial connections and never resolves another organization',
+  async () => {
+    const { servers } = fixture();
+    const save = async (org: string, name: string, use: string) => {
+      const created = await servers.publicApi.inject({
+        method: 'POST',
+        url: `/v1/orgs/${org}/connections`,
+        headers: { authorization: `Bearer malm_synthetic-${org === orgA ? 'a' : 'b'}` },
+        payload: { id: uuid(), name, use, auth, destinations, credentials: { api_key: token } },
+      });
+      expect(created.statusCode).toBe(201);
+      return connectionMetadataSchema.parse(created.json());
+    };
+    const createEval = (pinned: { id: string; name: string }) => {
+      const config = hostedEvalConfigSchema.parse({
+        ...fixtureConfig,
+        name: 'Use check',
+        evaluation_id: uuid(),
+        source: { kind: 'npm', package: '@example/cli', version: '4.0.0' },
+        interface: { kind: 'cli', command: 'example' },
+        env: {
+          ...fixtureConfig.env,
+          EXAMPLE_TOKEN: {
+            kind: 'connection',
+            id: pinned.id,
+            name: pinned.name,
+            revision: 1,
+            field: 'api_key',
+          },
+        },
+      });
+      return servers.publicApi.inject({
+        method: 'POST',
+        url: `/v1/orgs/${orgA}/evaluations`,
+        headers,
+        payload: { config },
+      });
+    };
+    for (const use of ['model', 'sandbox']) {
+      const refused = await createEval(await save(orgA, `use-${use}`, use));
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({
+        error: {
+          code: 'CONNECTION_USE_NOT_ALLOWED',
+          message: `Connection use-${use} has use ${use}. eval.json may reference only trial connections. Add a trial connection with malm connections add <name> --use trial and reference that name.`,
+        },
+      });
+    }
+    expect((await createEval(await save(orgA, 'use-trial', 'trial'))).statusCode).toBe(201);
+    const foreign = await createEval(await save(orgB, 'use-trial', 'trial'));
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json()).toMatchObject({ error: { code: 'CONNECTION_NOT_FOUND' } });
+  },
+);

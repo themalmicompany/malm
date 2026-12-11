@@ -48,6 +48,7 @@ const connection = (name: string, revision: number) =>
     id: uuid(),
     org_id: org,
     name,
+    use: 'trial',
     auth: { type: 'static', fields: ['value'] },
     destinations: ['https://api.example.com'],
     fields: ['value'],
@@ -87,11 +88,11 @@ test('the connections group covers the merged lifecycle', () => {
   ]);
   const add = connections.commands.find((command) => command.name() === 'add');
   expect.assert(add);
-  expect(add.options.find((option) => option.long === '--value-env')?.mandatory).toBe(false);
+  expect(add.options.find((option) => option.long === '--from-env')?.mandatory).toBe(false);
   expect(add.options.some((option) => option.long === '--value')).toBe(false);
 });
 
-test('add --value-env creates one value field without putting the value in arguments', async () => {
+test('add --from-env creates one value field without putting the value in arguments', async () => {
   process.env['MALM_TEST_VALUE'] = 'synthetic-value';
   try {
     const created = connection('example-api', 1);
@@ -100,9 +101,11 @@ test('add --value-env creates one value field without putting the value in argum
     await run(
       'add',
       'example-api',
+      '--use',
+      'trial',
       '--destination',
       'https://api.example.com',
-      '--value-env',
+      '--from-env',
       'MALM_TEST_VALUE',
     );
     const request = boundary.request.mock.calls[1];
@@ -114,6 +117,7 @@ test('add --value-env creates one value field without putting the value in argum
       statuses: [201],
       json: {
         name: 'example-api',
+        use: 'trial',
         auth: { type: 'static', fields: ['value'] },
         destinations: ['https://api.example.com'],
         credentials: { value: 'synthetic-value' },
@@ -134,7 +138,15 @@ test('add --secret-stdin without --field stores the single value field', async (
     value: Readable.from([Buffer.from('synthetic-value\n')]),
   });
   try {
-    await run('add', 'example-api', '--destination', 'https://api.example.com', '--secret-stdin');
+    await run(
+      'add',
+      'example-api',
+      '--use',
+      'trial',
+      '--destination',
+      'https://api.example.com',
+      '--secret-stdin',
+    );
   } finally {
     if (original) {
       Object.defineProperty(process, 'stdin', original);
@@ -155,7 +167,7 @@ test('replace and delete address the connection by id with expected_revision', a
     const current = connection('example-api', 2);
     boundary.request.mockResolvedValueOnce({ items: [current], next_cursor: null });
     boundary.request.mockResolvedValueOnce({ ...current, revision: 3 });
-    await run('replace', 'example-api', '--value-env', 'MALM_TEST_VALUE');
+    await run('replace', 'example-api', '--from-env', 'MALM_TEST_VALUE');
     const replace = boundary.request.mock.calls[1];
     expect.assert(replace);
     expect(replace[2]).toBe(`/v1/orgs/${org}/connections/${current.id}`);
@@ -177,15 +189,86 @@ test('replace and delete address the connection by id with expected_revision', a
   }
 });
 
+test.each([
+  { args: [], code: 'CONNECTION_INPUT_REQUIRED' },
+  { args: ['--use', 'gateway'], code: 'CONNECTION_INPUT_INVALID' },
+])('add without a valid --use fails before any request: $code', async ({ args, code }) => {
+  await expect(
+    run('add', 'example-api', ...args, '--destination', 'https://api.example.com'),
+  ).rejects.toMatchObject({ code });
+  expect(boundary.request).not.toHaveBeenCalled();
+});
+
+test('add --use model sends the use in the create request', async () => {
+  process.env['MALM_TEST_VALUE'] = 'synthetic-value';
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    boundary.request.mockResolvedValueOnce({ ...connection('model-key', 1), use: 'model' });
+    await run(
+      'add',
+      'model-key',
+      '--use',
+      'model',
+      '--destination',
+      'https://api.example.com',
+      '--from-env',
+      'MALM_TEST_VALUE',
+    );
+    const request = boundary.request.mock.calls[1]?.[4];
+    expect.assert(request);
+    // The receipt picks a fresh id for each add.
+    const anyId: unknown = expect.any(String);
+    expect(request.json).toStrictEqual({
+      id: anyId,
+      name: 'model-key',
+      use: 'model',
+      auth: { type: 'static', fields: ['value'] },
+      destinations: ['https://api.example.com'],
+      credentials: { value: 'synthetic-value' },
+    });
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
+});
+
+test('list shows each connection use', async () => {
+  const listed = { items: [{ ...connection('model-key', 1), use: 'model' }], next_cursor: null };
+  const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const printed = () => write.mock.calls.map(([text]) => String(text)).join('');
+  boundary.request.mockResolvedValueOnce(listed);
+  // Human output needs both terminals interactive.
+  for (const stream of [process.stdin, process.stdout]) {
+    Object.defineProperty(stream, 'isTTY', { value: true, configurable: true });
+  }
+  try {
+    await createCli(directory).parseAsync(['connections', 'list'], { from: 'user' });
+  } finally {
+    for (const stream of [process.stdin, process.stdout]) {
+      Object.defineProperty(stream, 'isTTY', { value: undefined, configurable: true });
+    }
+  }
+  expect(printed()).toContain('model-key');
+  expect(printed()).toContain('model · active · not_checked · r1 · value');
+
+  write.mockClear();
+  boundary.request.mockResolvedValueOnce(listed);
+  await run('list');
+  expect(JSON.parse(printed())).toMatchObject({
+    data: { items: [{ name: 'model-key', use: 'model' }] },
+  });
+});
+
 test('a missing value environment variable fails before any write', async () => {
   boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
   await expect(
     run(
       'add',
       'example-api',
+      '--use',
+      'trial',
       '--destination',
       'https://api.example.com',
-      '--value-env',
+      '--from-env',
       'MALM_MISSING_VALUE',
     ),
   ).rejects.toMatchObject({

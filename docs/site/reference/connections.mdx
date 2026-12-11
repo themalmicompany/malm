@@ -17,12 +17,17 @@ If your MCP server needs a token, store it as a **connection**.
 ## 1. Create a connection
 
 ```bash
-printenv EXAMPLE_API_TOKEN | malm connections add example-api \
+printenv EXAMPLE_API_TOKEN | malm connections add example-api --use trial \
   --destination https://api.example.com --field value --secret-stdin
 ```
 
+- `--use` says who receives the value. It is required:
+  - `trial`: delivered into the sandbox, for the interface under test.
+  - `model`: added to model calls by the sandbox provider's proxy. Never in the sandbox.
+  - `sandbox`: the sandbox provider's API key. Only the controller reads it.
+- A connection's use is fixed. `replace` keeps it; for another use, add a connection with another name.
 - `--destination` lists the HTTPS origins the token is for. With `mcp-http`, it must include the origin of `url`.
-- Without `--secret-stdin`, `add` asks for the value at a hidden prompt.
+- Without `--secret-stdin`, `add` asks for the value at a hidden prompt. `--from-env <VAR>` reads a single value from an environment variable instead.
 - Never pass a value as a command argument.
 
 Check it:
@@ -31,9 +36,11 @@ Check it:
 malm connections list
 ```
 
-This shows each connection's name, status, revision and fields. Add `--json` to see destinations. It never prints values.
+This shows each connection's name, use, status, revision and fields. Add `--json` to see destinations. It never prints values.
 
 ## 2. Use it in eval.json
+
+`eval.json` may reference only `trial` connections. `malm eval setup` refuses a `model` or `sandbox` connection with `CONNECTION_USE_NOT_ALLOWED`, and a trial never receives one.
 
 With an `mcp-stdio` interface, the server reads it as an environment variable:
 
@@ -77,7 +84,8 @@ If your remote MCP server signs users in with OAuth, store the sign-in as a conn
 2. Create the connection and sign in:
 
    ```bash
-   malm connections add example-mcp --destination https://mcp.example.com --oauth-config oauth.json
+   malm connections add example-mcp --use trial --destination https://mcp.example.com \
+     --oauth-config oauth.json
    malm connections authorize example-mcp
    ```
 

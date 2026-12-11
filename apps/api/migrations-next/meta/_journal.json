@@ -71,6 +71,13 @@
       "when": 1797092955253,
       "tag": "0009_drop_model_budgets",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797092956253,
+      "tag": "0010_connection_use",
+      "breakpoints": true
     }
   ]
 }

@@ -190,6 +190,7 @@ const observationConnectionBlockers = async (client: Transaction, config: EvalCo
     const [row] = await client
       .select({
         name: connections.name,
+        use: connections.use,
         status: connections.status,
         auth: connections.auth,
         destinations: connections.destinations,

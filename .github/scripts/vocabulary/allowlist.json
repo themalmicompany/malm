@@ -127,9 +127,12 @@
     "judge": 5,
     "judge-type": 2
   },
-  "apps/api/src/evals/executions/controller/observation-lifecycle.test.ts": {
-    "coding-agent": 6,
+  "apps/api/src/evals/executions/controller/observation-lifecycle.fixture.ts": {
+    "coding-agent": 2,
     "runs-path": 1
+  },
+  "apps/api/src/evals/executions/controller/observation-lifecycle.test.ts": {
+    "coding-agent": 4
   },
   "apps/api/src/evals/executions/controller/observation-lifecycle.ts": {
     "coding-agent": 2,

@@ -8,6 +8,7 @@ import {
   connectionScopeSchema,
   connectionAuthSchema,
   toJsonValue,
+  type connectionUseSchema,
 } from '@malm/contracts';
 import type { z } from 'zod';
 import type { loadAccount } from '../account.ts';
@@ -27,21 +28,25 @@ import {
 
 export type ConnectionAccount = Awaited<ReturnType<typeof loadAccount>>;
 export type ConnectionAuth = z.infer<typeof connectionAuthSchema>;
+type ConnectionUse = z.infer<typeof connectionUseSchema>;
 type Receipt = z.infer<typeof receiptSchema>;
 /** One add, replace or delete of a named connection and where its credentials come from. */
 type SaveConnectionRequest = {
   name: string;
   action: SaveAction;
   human: boolean;
+  /** Required by `add`; `replace` and `delete` keep the stored use. */
+  use?: ConnectionUse;
   destinations?: string[];
   fields?: string[];
   auth?: ConnectionAuth;
   valuesStdin?: boolean;
   secretStdin?: boolean;
-  valueEnv?: string;
+  fromEnv?: string;
 };
 type Operation = {
   name: string;
+  use: ConnectionUse | undefined;
   action: SaveAction;
   auth: ConnectionAuth;
   scope: z.infer<typeof connectionScopeSchema>;
@@ -83,13 +88,13 @@ const addedAuth = (request: SaveConnectionRequest) =>
   connectionAuthSchema.parse({
     type: 'static',
     // Without --field, a static Connection holds the single `value` field eval.json references.
-    fields: request.valueEnv === undefined && request.fields?.length ? request.fields : ['value'],
+    fields: request.fromEnv === undefined && request.fields?.length ? request.fields : ['value'],
   });
-const assertValueEnvTarget = (valueEnv: string | undefined, auth: ConnectionAuth) => {
-  if (valueEnv !== undefined && (auth.type !== 'static' || auth.fields.length !== 1)) {
+const assertFromEnvTarget = (fromEnv: string | undefined, auth: ConnectionAuth) => {
+  if (fromEnv !== undefined && (auth.type !== 'static' || auth.fields.length !== 1)) {
     throw new CliError({
       code: 'CONNECTION_INPUT_INVALID',
-      message: '--value-env requires a static connection with exactly one field.',
+      message: '--from-env requires a static connection with exactly one field.',
       hint: 'Use --values-stdin with a JSON object for multiple fields, or --oauth-config for OAuth.',
     });
   }
@@ -110,7 +115,7 @@ const resolveAuth = (request: SaveConnectionRequest, current: ConnectionMetadata
       hint: 'Run connections list with the intended profile, API origin and organization.',
     });
   }
-  assertValueEnvTarget(request.valueEnv, auth);
+  assertFromEnvTarget(request.fromEnv, auth);
   return auth;
 };
 const resolveScope = (
@@ -144,7 +149,7 @@ const readCredentials = (request: SaveConnectionRequest, auth: ConnectionAuth) =
         stdin: request.valuesStdin === true || request.secretStdin === true,
         human: request.human,
         raw: request.secretStdin === true,
-        valueEnv: request.valueEnv,
+        fromEnv: request.fromEnv,
       });
 const requestMethods = { add: 'POST', replace: 'PUT', delete: 'DELETE' } as const;
 const operationRequest = (
@@ -159,6 +164,7 @@ const operationRequest = (
       ? {
           id: pending.id,
           name: operation.name,
+          use: operation.use,
           auth: operation.auth,
           ...operation.scope,
           credentials,
@@ -222,7 +228,7 @@ export const saveConnection = async (
       hint: `Reuse it in eval setup, or explicitly replace its credential with malm ${accountArguments(account).join(' ')} connections replace ${name}.`,
     });
   }
-  const operation: Operation = { name, action, auth, scope };
+  const operation: Operation = { name, use: request.use, action, auth, scope };
   const pending = pendingReceipt(receipt.saved, current, receiptDraft(bound, operation, current));
   if (!sameScope(pending, { auth, destinations: scope.destinations })) {
     throw new CliError({

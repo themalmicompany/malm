@@ -14,7 +14,10 @@ import {
   config,
 } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { claimTrialAttempt } from '../../apps/api/src/evals/executions/controller/ownership.ts';
-import { executionControllerConfigSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
+import {
+  linearSnapshotOutput,
+  observationControllerConfig,
+} from './controller-observation.fixture.ts';
 import type { ExecutionControllerConfig } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
 import { observeBeforeLaunch } from '../../apps/api/src/evals/executions/controller/observation-lifecycle.ts';
 import { connectionCipher } from '../../apps/api/src/connections/encryption.ts';
@@ -246,7 +249,7 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
       1,
     );
     await admin.execute(
-      sql`INSERT INTO malm.connections(org_id,id,revision,name,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerConnectionId},1,${readerConnection.name},'static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
+      sql`INSERT INTO malm.connections(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerConnectionId},1,${readerConnection.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
     );
     await enrollOrganization(admin, otherOrg);
     for (const [other, owner] of [
@@ -260,7 +263,7 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
         other.revision,
       );
       await admin.execute(
-        sql`INSERT INTO malm.connections(org_id,id,revision,name,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.name},'static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
+        sql`INSERT INTO malm.connections(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
       );
     }
     await admin.execute(
@@ -273,30 +276,7 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
       mode: 0o600,
     });
     await chmod(keysFile, 0o600);
-    controllerRuntime = executionControllerConfigSchema.parse({
-      CONTROLLER_STATE_DIRECTORY: stateDirectory,
-      CONTROLLER_ID: '62000000-0000-4000-8000-000000000001',
-      CONTROLLER_DATABASE_URL: 'postgresql://malm_controller:fixture-db-password@127.0.0.1/malm',
-      CONTROLLER_RUNTIME_DIRECTORY: '/opt/malm/evals',
-      CONTROLLER_RUNTIME_SHA256: artifact,
-      CONTROLLER_PYTHON: '/usr/bin/python3',
-      CONTROLLER_COMPUTE_IMAGE: 'malm-registry:5000/malm/eval/compute@sha256:' + 'b'.repeat(64),
-      CONTROLLER_KUBE_API_EGRESS: ['172.18.0.0/16:6443'],
-      CONTROLLER_KUBECONFIG: '/private/kubeconfig',
-      CONTROLLER_CHILD_KUBECONFIG: '/private/child-kubeconfig',
-      CONTROLLER_CHILD_HOME: '/private/home',
-      CONTROLLER_REHEARSAL: '1',
-      CONTROLLER_REHEARSAL_INPUTS: '/private/inputs',
-      CONTROLLER_REHEARSAL_MODEL_URL: 'http://10.68.0.2:8080/',
-      CONTROLLER_REHEARSAL_MODEL_KEY: 'fixture-model-password',
-      CONNECTION_KEYS_FILE: keysFile,
-      CONTROLLER_ADMISSION_ENABLED: '0',
-      S3_ENDPOINT: 'http://127.0.0.1:8333',
-      S3_REGION: 'test',
-      S3_BUCKET: 'test',
-      S3_ACCESS_KEY_ID: 'fixture-access-key',
-      S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
-    });
+    controllerRuntime = observationControllerConfig(stateDirectory, keysFile, artifact);
     host.retainedControllerRuntime.mockResolvedValue(controllerRuntime);
     host.pinnedControllerRuntime.mockResolvedValue({
       runtime: controllerRuntime,
@@ -309,30 +289,7 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
     host.runBoundedChild.mockImplementation((_config, input) =>
       Promise.resolve({
         code: 0,
-        stdout: JSON.stringify({
-          protocol: 'linear_mtest_snapshot_v1',
-          query_version: 'found62_mtest_snapshot_v1',
-          document_sha256: '81bcad570808683178c43955a7c19425cf49cb0899ece2a77d125b74e5640705',
-          observed_at: new Date().toISOString(),
-          issue: {
-            id: input.invocation.issue_id,
-            identifier: 'MTEST-1',
-            title: 'Synthetic MTEST-1',
-            description: null,
-            priority: 2,
-            archivedAt: null,
-            createdAt: '2026-11-01T00:00:00.000Z',
-            updatedAt: '2026-11-01T00:00:00.000Z',
-            state: null,
-            assignee: null,
-            team: { id: '8066a00e-557a-4129-a436-f8ad34403d71', key: 'MTEST' },
-            project: {
-              id: '41a87a92-1d03-4d04-ba96-1972e9a877e7',
-              name: '[TEST ONLY] Malm Evaluation Sandbox',
-            },
-            labels: [],
-          },
-        }),
+        stdout: linearSnapshotOutput(input.invocation.issue_id),
         stderr: '',
       }),
     );

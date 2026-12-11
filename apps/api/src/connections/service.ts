@@ -31,6 +31,7 @@ export const connectionMetadata = (row: typeof connections.$inferSelect) =>
     id: row.id,
     org_id: row.org_id,
     name: row.name,
+    use: row.use,
     auth: row.auth,
     destinations: row.destinations,
     fields: row.auth.type === 'static' ? row.auth.fields : ['access_token'],
@@ -114,9 +115,10 @@ const requireResourceInScope = (input: ConnectionCreate['input']) => {
     );
   }
 };
-/** A retried create carries the same id, name, scope and credentials. */
+/** A retried create carries the same id, name, use, scope and credentials. */
 const sameCreate = (existing: typeof connections.$inferSelect, create: ConnectionCreate) =>
   existing.name === create.input.name &&
+  existing.use === create.input.use &&
   canonicalJson(toJsonValue(existing.auth)).hash ===
     canonicalJson(toJsonValue(create.input.auth)).hash &&
   canonicalJson(toJsonValue(existing.destinations)).hash ===
@@ -152,6 +154,7 @@ export const createConnection = async (db: Transaction, create: ConnectionCreate
     .values({
       id,
       name: input.name,
+      use: input.use,
       kind: input.auth.type,
       auth: input.auth,
       destinations: input.destinations,
