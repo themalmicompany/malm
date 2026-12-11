@@ -17,14 +17,11 @@ import { selectJudgeSources } from './sources.ts';
 
 export const readControllerJudgeSource = async (
   client: Transaction,
-  { org_id: org, evaluation_id: evaluation, execution_id: execution }: ExecutionScope,
+  scope: ExecutionScope,
   trial: { trial_id: string; attempt: number },
 ) => {
-  const native = await readControllerResultRow(
-    client,
-    { org_id: org, evaluation_id: evaluation, execution_id: execution },
-    trial,
-  );
+  const { org_id: org, evaluation_id: evaluation, execution_id: execution } = scope;
+  const native = await readControllerResultRow(client, scope, trial);
   const latest = await client.execute(
     sql`SELECT request_id FROM malm.trial_actions WHERE org_id=${org}::uuid AND execution_id=${execution}::uuid AND trial_id=${trial.trial_id} AND attempt=${trial.attempt} AND state='verified' ORDER BY created_at DESC LIMIT 1`,
   );
