@@ -87,7 +87,8 @@ test.each(['model', 'sandbox'])('eval setup refuses a pinned %s connection', asy
     expect.objectContaining({
       status: 409,
       code: 'CONNECTION_USE_NOT_ALLOWED',
-      message: `Connection example has use ${use}. eval.json may reference only trial connections. Add a trial connection with malm connections add <name> --use trial and reference that name.`,
+      message: `Connection example has use ${use}. eval.json may reference only trial connections.`,
+      hint: 'Add a trial connection with malm connections add --use trial, reference it in eval.json, then rerun eval setup.',
     }),
   );
 });

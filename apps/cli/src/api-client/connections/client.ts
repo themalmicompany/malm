@@ -8,7 +8,7 @@ import {
   connectionScopeSchema,
   connectionAuthSchema,
   toJsonValue,
-  type connectionUseSchema,
+  type ConnectionUse,
 } from '@malm/contracts';
 import type { z } from 'zod';
 import type { loadAccount } from '../account.ts';
@@ -28,7 +28,6 @@ import {
 
 export type ConnectionAccount = Awaited<ReturnType<typeof loadAccount>>;
 export type ConnectionAuth = z.infer<typeof connectionAuthSchema>;
-type ConnectionUse = z.infer<typeof connectionUseSchema>;
 type Receipt = z.infer<typeof receiptSchema>;
 /** One add, replace or delete of a named connection and where its credentials come from. */
 type SaveConnectionRequest = {
@@ -129,13 +128,13 @@ const resolveScope = (
   if (
     request.action === 'add' &&
     current &&
-    !sameScope(current, { auth, destinations: scope.destinations })
+    (current.use !== request.use || !sameScope(current, { auth, destinations: scope.destinations }))
   ) {
     throw new CliError({
       code: 'CONNECTION_SCOPE_MISMATCH',
       message:
-        'The name belongs to different credential fields or destinations; no secret was sent.',
-      hint: 'Select the correct connection or create another name with the intended fields and destinations.',
+        'The name belongs to a different use, credential fields or destinations; no secret was sent.',
+      hint: 'Select the correct connection or create another name with the intended use, fields and destinations.',
     });
   }
   return scope;

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { randomUUID as uuid } from 'node:crypto';
 import { connectionMetadataSchema } from '@malm/contracts';
-import { createCli } from '../../cli.ts';
+import { CommanderError } from 'commander';
+import { commandInputError, createCli } from '../../cli.ts';
 import type * as accountModule from '../account.ts';
 import type * as apiClientModule from '../client.ts';
 
@@ -189,13 +190,29 @@ test('replace and delete address the connection by id with expected_revision', a
   }
 });
 
-test.each([
-  { args: [], code: 'CONNECTION_INPUT_REQUIRED' },
-  { args: ['--use', 'gateway'], code: 'CONNECTION_INPUT_INVALID' },
-])('add without a valid --use fails before any request: $code', async ({ args, code }) => {
+test('add without --use is a missing required input before any request', async () => {
+  const program = createCli(directory);
+  const missing = await program
+    .parseAsync(
+      ['--json', 'connections', 'add', 'example-api', '--destination', 'https://api.example.com'],
+      {
+        from: 'user',
+      },
+    )
+    .catch((error: unknown) => error);
+  expect.assert(missing instanceof CommanderError);
+  expect(commandInputError(program, missing)).toMatchObject({
+    code: 'INVALID_ARGUMENTS',
+    message: 'Missing required input: --use <use>.',
+    hint: 'Run malm connections add --help.',
+  });
+  expect(boundary.request).not.toHaveBeenCalled();
+});
+
+test('add with an unknown --use fails before any request', async () => {
   await expect(
-    run('add', 'example-api', ...args, '--destination', 'https://api.example.com'),
-  ).rejects.toMatchObject({ code });
+    run('add', 'example-api', '--use', 'gateway', '--destination', 'https://api.example.com'),
+  ).rejects.toMatchObject({ code: 'CONNECTION_INPUT_INVALID' });
   expect(boundary.request).not.toHaveBeenCalled();
 });
 
@@ -229,6 +246,42 @@ test('add --use model sends the use in the create request', async () => {
   } finally {
     delete process.env['MALM_TEST_VALUE'];
   }
+});
+
+test('add refuses an existing name with another use before reading the value', async () => {
+  boundary.request.mockResolvedValueOnce({
+    items: [{ ...connection('example-api', 1), use: 'model' }],
+    next_cursor: null,
+  });
+  await expect(
+    run('add', 'example-api', '--use', 'trial', '--destination', 'https://api.example.com'),
+  ).rejects.toMatchObject({ code: 'CONNECTION_SCOPE_MISMATCH' });
+  expect(boundary.request).toHaveBeenCalledTimes(1);
+});
+
+test('a saved model connection does not point at eval setup', async () => {
+  process.env['MALM_TEST_VALUE'] = 'synthetic-value';
+  const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    boundary.request.mockResolvedValueOnce({ ...connection('model-key', 1), use: 'model' });
+    await run(
+      'add',
+      'model-key',
+      '--use',
+      'model',
+      '--destination',
+      'https://api.example.com',
+      '--from-env',
+      'MALM_TEST_VALUE',
+    );
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
+  const printed = write.mock.calls.map(([text]) => String(text)).join('');
+  expect(JSON.parse(printed)).toMatchObject({
+    next: 'eval.json cannot reference this connection. Run malm connections list to check it.',
+  });
 });
 
 test('list shows each connection use', async () => {

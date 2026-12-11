@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { openDatabase, type Database } from '../../../database/connection.ts';
-import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
+import { canonicalJson, parseJson, toJsonValue, type ConnectionUse } from '@malm/contracts';
 import {
   MTEST_LINEAR_DOCUMENT_SHA256,
   MTEST_LINEAR_QUERY_VERSION,
@@ -45,7 +45,7 @@ export const readConnection = {
 };
 export const cipher = connectionCipher({ active: 'test', keys: { test: 'ab'.repeat(32) } });
 export const connectionRow = (
-  overrides: { status?: string; org_id?: string; use?: 'trial' | 'model' | 'sandbox' } = {},
+  overrides: { status?: string; org_id?: string; use?: ConnectionUse } = {},
 ) => {
   const orgId = overrides.org_id ?? scope.org_id;
   return {

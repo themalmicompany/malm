@@ -1,3 +1,4 @@
+import { MTEST_LINEAR_DOCUMENT_SHA256, MTEST_LINEAR_QUERY_VERSION } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
 
 /** Settings for the observation suite's rehearsal controller. */
@@ -35,8 +36,8 @@ export const observationControllerConfig = (
 export const linearSnapshotOutput = (issueId: string) =>
   JSON.stringify({
     protocol: 'linear_mtest_snapshot_v1',
-    query_version: 'found62_mtest_snapshot_v1',
-    document_sha256: '81bcad570808683178c43955a7c19425cf49cb0899ece2a77d125b74e5640705',
+    query_version: MTEST_LINEAR_QUERY_VERSION,
+    document_sha256: MTEST_LINEAR_DOCUMENT_SHA256,
     observed_at: new Date().toISOString(),
     issue: {
       id: issueId,

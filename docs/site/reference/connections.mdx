@@ -25,6 +25,9 @@ printenv EXAMPLE_API_TOKEN | malm connections add example-api --use trial \
   - `trial`: delivered into the sandbox, for the interface under test.
   - `model`: added to model calls by the sandbox provider's proxy. Never in the sandbox.
   - `sandbox`: the sandbox provider's API key. Only the controller reads it.
+
+  Only `trial` connections are delivered today. Malm stores `model` and `sandbox` connections but doesn't use them yet.
+
 - A connection's use is fixed. `replace` keeps it; for another use, add a connection with another name.
 - `--destination` lists the HTTPS origins the token is for. With `mcp-http`, it must include the origin of `url`.
 - Without `--secret-stdin`, `add` asks for the value at a hidden prompt. `--from-env <VAR>` reads a single value from an environment variable instead.

@@ -111,12 +111,13 @@ export const connectionFilePathSchema = z
     'Credential files must be normalized paths under /home/malm or /workspace/.credentials.',
   );
 /**
- * Who receives a connection's value: `trial` is delivered into the sandbox for
- * the interface under test, `model` is added to model calls and `sandbox` is
- * the provider key only the controller reads. eval.json may reference only
+ * Who receives a connection's value. Only `trial` is delivered today, into the
+ * trial for the interface under test; `model` and `sandbox` are stored for later
+ * use by model calls and the sandbox provider. eval.json may reference only
  * `trial` connections.
  */
 export const connectionUseSchema = z.enum(['trial', 'model', 'sandbox']);
+export type ConnectionUse = z.infer<typeof connectionUseSchema>;
 /** Result of the last authorization check for a connection. */
 export const connectionCheckSchema = z.enum([
   'not_checked',

@@ -385,7 +385,8 @@ test.skipIf(!dbUrl)(
       expect(refused.json()).toMatchObject({
         error: {
           code: 'CONNECTION_USE_NOT_ALLOWED',
-          message: `Connection use-${use} has use ${use}. eval.json may reference only trial connections. Add a trial connection with malm connections add <name> --use trial and reference that name.`,
+          message: `Connection use-${use} has use ${use}. eval.json may reference only trial connections.`,
+          hint: 'Add a trial connection with malm connections add --use trial, reference it in eval.json, then rerun eval setup.',
         },
       });
     }

@@ -26,7 +26,10 @@ const requireTrialUse = (
     throw new ApiError(
       409,
       'CONNECTION_USE_NOT_ALLOWED',
-      `Connection ${row.name} has use ${row.use}. eval.json may reference only trial connections. Add a trial connection with malm connections add <name> --use trial and reference that name.`,
+      `Connection ${row.name} has use ${row.use}. eval.json may reference only trial connections.`,
+      {
+        hint: 'Add a trial connection with malm connections add --use trial, reference it in eval.json, then rerun eval setup.',
+      },
     );
   }
 };

@@ -156,21 +156,14 @@ const checkSaveInput = (options: SaveOptions) => {
 const useHint =
   'Pass --use trial for a value delivered into trials, model for a model provider key, or sandbox for a sandbox provider key.';
 
-/** `add` requires a valid --use; the stored use never changes afterwards. */
+/** Commander requires --use on `add`; the stored use never changes afterwards. */
 const addUse = (action: SaveAction, use: string | undefined) => {
   if (action !== 'add') {
     return {};
   }
-  if (use === undefined) {
-    throw new CliError({
-      code: 'CONNECTION_INPUT_REQUIRED',
-      message: 'connections add requires --use.',
-      hint: useHint,
-    });
-  }
   const parsed = connectionUseSchema.safeParse(use);
   if (!parsed.success) {
-    throw inputError(`--use must be trial, model or sandbox, not ${use}.`, useHint);
+    throw inputError(`--use must be trial, model or sandbox, not ${use ?? ''}.`, useHint);
   }
   return { use: parsed.data };
 };
@@ -187,11 +180,14 @@ const saveInput = async (options: SaveOptions) => ({
   secretStdin: options.secretStdin === true,
 });
 
-const savedNext = (action: SaveAction, oauth: boolean) => {
+const savedNext = (action: SaveAction, result: { use: string; auth: { type: string } }) => {
   if (action === 'delete') {
     return 'Run malm connections list to check the remaining connections.';
   }
-  return oauth
+  if (result.use !== 'trial') {
+    return 'eval.json cannot reference this connection. Run malm connections list to check it.';
+  }
+  return result.auth.type === 'oauth2'
     ? 'Complete connections authorize, then rerun eval setup. Actual interface access is checked separately.'
     : 'Reuse its named fields in eval setup. Configure an explicit sandbox connection check where the interface needs one.';
 };
@@ -206,7 +202,7 @@ const saveCommand = (command: Command, action: SaveAction) => {
     );
   if (action === 'add') {
     item
-      .option('--use <use>', 'Who receives the value: trial, model or sandbox (required)')
+      .requiredOption('--use <use>', 'Who receives the value: trial, model or sandbox')
       .requiredOption('--destination <origins...>', 'Approved HTTPS origins')
       .option('--field <names...>', 'Named credential fields for a static connection')
       .option('--from-env <VAR>', 'Read a single `value` field from this environment variable')
@@ -246,7 +242,7 @@ const registerSave = (
         ['Use', result.use],
         ['Authorization', result.check_status],
       ],
-      next: savedNext(action, result.auth.type === 'oauth2'),
+      next: savedNext(action, result),
     });
   });
 };
