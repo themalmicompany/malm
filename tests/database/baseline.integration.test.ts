@@ -93,7 +93,7 @@ describe('the baseline is generated from the next/ schemas', () => {
         .replace('\t"capacity_wait" jsonb,\n', '')
         .replace('\t"review_agents" jsonb DEFAULT \'[]\'::jsonb NOT NULL,\n', '')
         .replace('\t"reviewer_agent" jsonb NOT NULL,\n', '')
-        .replaceAll(/\t"uses_(chatgpt_plan|plan_reviews)" boolean DEFAULT false NOT NULL,\n/gu, '');
+        .replaceAll(/\t"uses_(chatgpt|claude)_plan" boolean DEFAULT false NOT NULL,\n/gu, '');
       expect(baselineForm.trimEnd()).toBe(withoutDroppedTables(generatedSection(committed)));
     } finally {
       await rm(directory, { recursive: true, force: true });

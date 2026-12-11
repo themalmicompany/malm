@@ -66,7 +66,7 @@ malm ai-providers add anthropic
 
 ## Claude plan
 
-Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. Claude Code agents run on the plan when it accepts all their models; otherwise they use the Anthropic key. AI reviews and the analysis of a Claude Code agent's run use the Anthropic key if there is one. Without one, they use the plan and count against its limits. Codex and OpenCode in the same eval use their own plan or API keys.
+Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. Claude Code agents then run on the plan, even beside an Anthropic key. AI reviews and the analysis of a Claude Code agent's run use the Anthropic key if there is one. Without one, they use the plan and count against its limits. Codex and OpenCode in the same eval use their own plan or API keys.
 
 ## ChatGPT plan
 

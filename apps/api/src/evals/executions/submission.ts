@@ -249,11 +249,11 @@ const insertAdmission = (request: SubmissionRequest, admission: Admission) => {
     // One row per thing: the execution, its accepted request, and its controller state.
     await client.execute(sql`INSERT INTO malm.executions
       (id, org_id, evaluation_id, config, inputs, selection, status, uses_plan_auth,
-       uses_chatgpt_plan, uses_plan_reviews, review_agents, current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
+       uses_claude_plan, uses_chatgpt_plan, review_agents, current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
       VALUES (${id}::uuid, ${org.id}::uuid, ${evaluationId}::uuid,
         ${JSON.stringify(definition.config)}::jsonb, ${JSON.stringify(ref)}::jsonb,
-        ${JSON.stringify(storedSelection)}::jsonb, 'queued', ${planAuth.claude},
-        ${planAuth.chatgpt}, ${planAuth.reviews}, ${JSON.stringify(reviewAgents)}::jsonb, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
+        ${JSON.stringify(storedSelection)}::jsonb, 'queued', ${planAuth.reviews},
+        ${planAuth.claude}, ${planAuth.chatgpt}, ${JSON.stringify(reviewAgents)}::jsonb, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
     await client.execute(sql`INSERT INTO malm.execution_requests
       (id, execution_id, org_id, kind, request, resources, request_sha256)
       VALUES (${body.request_id}::uuid, ${id}::uuid, ${org.id}::uuid, 'submit',

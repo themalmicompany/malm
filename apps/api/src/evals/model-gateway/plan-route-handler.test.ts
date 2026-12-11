@@ -350,7 +350,7 @@ test('an upstream plan rejection keeps its stable code and hides the bearer', as
     status: 401,
     code: 'PLAN_AUTH_REJECTED',
     message: 'Request could not be processed.',
-    hint: 'Reconnect the plan with malm ai-providers add claude-plan, or run codex login for the ChatGPT plan, then run the evaluation again.',
+    hint: 'Reconnect the Claude plan with malm plan connect claude --container-token, then retry the attempt.',
   });
   expect(response.body).not.toContain(bearer);
 });

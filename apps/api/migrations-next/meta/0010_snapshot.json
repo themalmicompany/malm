@@ -1,5 +1,5 @@
 {
-  "id": "0a5dd0ce-57f6-45ce-8b3a-72c751a3118b",
+  "id": "5552fa74-de62-4bf9-b77e-35af9297ca5d",
   "prevId": "ebe884ff-8d01-4461-82cc-6c811ad280a6",
   "version": "7",
   "dialect": "postgresql",
@@ -2139,15 +2139,15 @@
           "notNull": true,
           "default": false
         },
-        "uses_chatgpt_plan": {
-          "name": "uses_chatgpt_plan",
+        "uses_claude_plan": {
+          "name": "uses_claude_plan",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
         },
-        "uses_plan_reviews": {
-          "name": "uses_plan_reviews",
+        "uses_chatgpt_plan": {
+          "name": "uses_chatgpt_plan",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -101,7 +101,7 @@ test('the stored row carries only plan flags, never a credential', () => {
   for (const column of [
     executions.uses_plan_auth,
     executions.uses_chatgpt_plan,
-    executions.uses_plan_reviews,
+    executions.uses_claude_plan,
   ]) {
     expect(column.columnType).toStrictEqual('PgBoolean');
     expect(column.notNull).toStrictEqual(true);

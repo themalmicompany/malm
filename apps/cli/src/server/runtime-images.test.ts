@@ -20,7 +20,7 @@ const image = (kind: 'agent' | 'reviewer', installations: string[], seed: string
   installations,
 });
 const claude = 'claude@2.1.308';
-const codex = 'codex@0.164.0';
+const codex = 'codex@0.177.1';
 const opencode = 'opencode@1.19.4';
 const images = [
   image('agent', [claude], '1'),

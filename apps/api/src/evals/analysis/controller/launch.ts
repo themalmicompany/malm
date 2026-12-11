@@ -25,7 +25,7 @@ const analysisUsesPlan = async (job: AnalysisJob) =>
   job.row.reviewer_agent.kind === 'claude' &&
   (await withAnalysisController(job.pool, job.scope, async (client) => {
     const [execution] = await client
-      .select({ plan: executions.uses_plan_reviews })
+      .select({ plan: executions.uses_plan_auth })
       .from(executions)
       .where(
         and(eq(executions.org_id, job.scope.org_id), eq(executions.id, job.scope.execution_id)),

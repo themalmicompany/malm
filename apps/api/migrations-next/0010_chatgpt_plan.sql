@@ -1,2 +1,2 @@
-ALTER TABLE "malm"."executions" ADD COLUMN "uses_chatgpt_plan" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "malm"."executions" ADD COLUMN "uses_plan_reviews" boolean DEFAULT false NOT NULL;
+ALTER TABLE "malm"."executions" ADD COLUMN "uses_claude_plan" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "malm"."executions" ADD COLUMN "uses_chatgpt_plan" boolean DEFAULT false NOT NULL;

@@ -43,12 +43,12 @@ export const executions = malm
       inputs: typedJson(inputReferenceSchema, 'executions.inputs'),
       selection: typedJson(storedExecutionSelectionSchema, 'executions.selection').notNull(),
       status: text('status').$type<ExecutionStatus>().notNull(),
-      /** Claude Code agents run on the Claude plan. */
+      /** AI reviews and analyses run on the Claude plan: it was added and no Anthropic key serves reviews. */
       uses_plan_auth: boolean('uses_plan_auth').default(false).notNull(),
+      /** Claude Code agents run on the Claude plan. */
+      uses_claude_plan: boolean('uses_claude_plan').default(false).notNull(),
       /** Codex agents run on the ChatGPT plan. */
       uses_chatgpt_plan: boolean('uses_chatgpt_plan').default(false).notNull(),
-      /** Claude reviews and analyses run on the Claude plan: it carries Claude agents and no Anthropic key serves reviews. */
-      uses_plan_reviews: boolean('uses_plan_reviews').default(false).notNull(),
       /** Per config agent, the agent that reviews its trials, resolved once at submission; null when no review model is served. */
       review_agents: typedJson(reviewAgentsSchema, 'executions.review_agents')
         .default(sql`'[]'::jsonb`)

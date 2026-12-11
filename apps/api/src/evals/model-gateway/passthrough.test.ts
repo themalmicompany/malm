@@ -13,11 +13,11 @@ import { createModelGateway } from './gateway.ts';
 import { buildModelGatewayServer } from './server.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 import { claudeCode210308WebSearchBody } from './fixtures/claude-code-2.1.308-body.ts';
-import { codex0164FirstBody } from './fixtures/codex-0.164.0-body.ts';
+import { codex0177FirstBody } from './fixtures/codex-0.177.1-body.ts';
 import {
-  codex0164WebSearchCall,
-  codex0164WebSearchTool,
-} from './fixtures/codex-0.164.0-web-search.ts';
+  codex0177WebSearchCall,
+  codex0177WebSearchTool,
+} from './fixtures/codex-0.177.1-web-search.ts';
 
 const orgId = randomUUID();
 type WorkFn = (client: unknown, row: { org_id: string; action_revision: number }) => unknown;
@@ -50,7 +50,7 @@ const replies: Record<string, string> = {
       model: 'gpt-5.5',
       status: 'completed',
       service_tier: 'default',
-      output: [codex0164WebSearchCall, { type: 'message', role: 'assistant', content: [] }],
+      output: [codex0177WebSearchCall, { type: 'message', role: 'assistant', content: [] }],
       usage: { input_tokens: 10, output_tokens: 5 },
     },
   }),
@@ -244,11 +244,11 @@ test.each([
 
 test('forwards Codex live web search, its replayed call and images unchanged', async () => {
   const body = {
-    ...codex0164FirstBody,
-    tools: [...codex0164FirstBody.tools, codex0164WebSearchTool],
+    ...codex0177FirstBody,
+    tools: [...codex0177FirstBody.tools, codex0177WebSearchTool],
     input: [
-      ...codex0164FirstBody.input,
-      codex0164WebSearchCall,
+      ...codex0177FirstBody.input,
+      codex0177WebSearchCall,
       {
         type: 'function_call_output',
         call_id: 'call_1',
@@ -311,7 +311,7 @@ test.each([
     'responses',
     'an input image by file id and a code interpreter container',
     {
-      ...codex0164FirstBody,
+      ...codex0177FirstBody,
       tools: [{ type: 'code_interpreter', container: 'cntr_1' }],
       input: [{ role: 'user', content: [{ type: 'input_image', file_id: 'file-1' }] }],
     },

@@ -78,7 +78,7 @@ test('a trial auth.json carries the access token and account only, never the ref
   });
   expect([JSON.parse(Buffer.from(header ?? '', 'base64url').toString()), signature]).toStrictEqual([
     { alg: 'none', typ: 'JWT' },
-    '',
+    'unsigned',
   ]);
 });
 

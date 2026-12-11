@@ -183,7 +183,7 @@ export const cliErrorCodes = {
   ORIGIN_INVALID: 'The API origin is not a valid HTTPS origin.',
   ORIGIN_MISMATCH: 'The saved credential belongs to a different API origin.',
   ORIGIN_REQUIRED: 'No API origin was chosen and no local server is recorded.',
-  PLAN_MODEL_UNSUPPORTED: 'Neither the plan nor a provider key serves an agent model.',
+  PLAN_MODEL_UNSUPPORTED: 'A connected plan does not accept an agent model of its kind.',
   PODS_STATUS_FAILED: 'kubectl could not list the local server pods.',
   PODS_STATUS_INVALID: 'kubectl returned local server pod data the CLI cannot read.',
   PORT_IN_USE: 'A port the local server needs is already in use.',

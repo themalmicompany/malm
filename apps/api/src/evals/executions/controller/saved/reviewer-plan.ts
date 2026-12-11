@@ -10,7 +10,7 @@ type SavedAgent = NonNullable<SavedTrialSite['work']['review_agents'][number]>;
 
 /** Only a Claude reviewer of an execution whose reviews run on the plan uses the plan token. */
 const usesPlan = (site: SavedTrialSite, agent: SavedAgent) =>
-  site.work.plan_reviews === true && agent.kind === 'claude';
+  site.work.plan_auth === true && agent.kind === 'claude';
 
 const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
   const { run, trial, directory } = site;

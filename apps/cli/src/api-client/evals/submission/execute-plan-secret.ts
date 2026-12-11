@@ -63,8 +63,8 @@ export const connectedPlans = async (
 };
 
 /**
- * The plans an evaluation runs on. A plan carries every agent of its kind, so it is used when it
- * accepts all their models; otherwise provider keys carry them. A model neither serves is refused.
+ * The plans an evaluation runs on. A connected plan carries every agent of its kind, and a model
+ * it does not accept is refused; a provider key never stands in for it.
  */
 export const evaluationPlans = (
   connected: ConnectedPlans,
@@ -90,22 +90,23 @@ export const evaluationPlans = (
     if (models === undefined || planned.length === 0) {
       continue;
     }
-    const wanted = planned.map((entry) => modelRouteForAgent(entry).model);
-    const unplanned = [...new Set(wanted.filter((model) => !models.includes(model)))];
-    if (unplanned.length === 0) {
-      plans.push(plan);
-      continue;
-    }
     // The CLI owns this check: the API has no account model list to check a plan against.
-    const keyless = [...new Set(wanted.filter((model) => !connected.keyModels.includes(model)))];
-    if (keyless.length > 0) {
+    const refused = [
+      ...new Set(
+        planned
+          .map((entry) => modelRouteForAgent(entry).model)
+          .filter((model) => !models.includes(model)),
+      ),
+    ];
+    if (refused.length > 0) {
       throw new CliError({
         code: 'PLAN_MODEL_UNSUPPORTED',
-        message: `The ${label} does not accept ${unplanned.join(', ')}, so every ${agent} agent needs a provider key, and no key serves ${keyless.join(', ')}. The ${label} accepts: ${models.join(', ')}.`,
-        hint: `Change the agent models in eval.json and run malm eval setup again, or add a key that serves them with malm ai-providers add.`,
+        message: `The ${label} does not accept ${refused.join(', ')}, and it runs every ${agent} agent. It accepts: ${models.join(', ')}.`,
+        hint: `Pick a model the ${label} accepts in eval.json and run malm eval setup again, or remove the plan with malm ai-providers remove ${plan}.`,
         details: { plan, models: models.join(',') },
       });
     }
+    plans.push(plan);
   }
   return plans;
 };

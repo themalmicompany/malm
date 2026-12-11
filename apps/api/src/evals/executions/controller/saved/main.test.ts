@@ -316,7 +316,7 @@ test('a missing reviewer image ends the trial as failed without a retry', async 
 
 test('a plan execution plans its reviewer on the plan token and the plan Secret', async () => {
   reviewRelease();
-  host.readControllerSavedWork.mockResolvedValue(reviewWork({ plan_reviews: true }));
+  host.readControllerSavedWork.mockResolvedValue(reviewWork({ plan_auth: true }));
   host.childHostProof.mockResolvedValue(stopProof);
   host.controllerModelCredential.mockResolvedValue({
     network: {},

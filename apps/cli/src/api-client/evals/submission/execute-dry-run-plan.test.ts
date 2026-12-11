@@ -148,7 +148,8 @@ test('a dry run refuses an agent model its plan does not accept, before any requ
   expect(refusal).toMatchObject({
     code: 'PLAN_MODEL_UNSUPPORTED',
     message:
-      'The ChatGPT plan does not accept gpt-5.5, so every Codex agent needs a provider key, and no key serves gpt-5.5. The ChatGPT plan accepts: gpt-5.6-luna, gpt-6-luna.',
+      'The ChatGPT plan does not accept gpt-5.5, and it runs every Codex agent. It accepts: gpt-5.6-luna, gpt-6-luna.',
+    hint: 'Pick a model the ChatGPT plan accepts in eval.json and run malm eval setup again, or remove the plan with malm ai-providers remove chatgpt-plan.',
     details: { plan: 'chatgpt-plan', models: 'gpt-5.6-luna,gpt-6-luna' },
   });
   expect(boundary.request).not.toHaveBeenCalled();
@@ -206,18 +207,7 @@ test('a plan carries its agents when it accepts every model, even beside a key',
   ]);
 });
 
-test('a key carries the agents when their plan does not accept every model', () => {
-  expect(evaluationPlans(connected(['claude-opus-5-5']), [opus])).toStrictEqual([]);
-  // One agent the plan refuses moves every agent of that kind to the key, when it serves them all.
-  expect(
-    evaluationPlans(connected(['gpt-5.5', 'gpt-6'], ['gpt-5.5']), [
-      codex('gpt-5.5'),
-      codex('gpt-6'),
-    ]),
-  ).toStrictEqual([]);
-});
-
-test('a model neither the plan nor a key serves is refused with its stable code', () => {
+test('a model the plan does not accept is refused even when a key serves it', () => {
   const refusal = (run: () => unknown) => {
     try {
       run();
@@ -226,21 +216,25 @@ test('a model neither the plan nor a key serves is refused with its stable code'
     }
     return undefined;
   };
-  expect(refusal(() => evaluationPlans(connected(['gpt-5.5']), [opus]))).toMatchObject({
+  expect(refusal(() => evaluationPlans(connected(['claude-opus-5-5']), [opus]))).toMatchObject({
     code: 'PLAN_MODEL_UNSUPPORTED',
     message:
-      'The Claude plan does not accept claude-opus-5-5, so every Claude Code agent needs a provider key, and no key serves claude-opus-5-5. The Claude plan accepts: claude-sonnet-5-5.',
+      'The Claude plan does not accept claude-opus-5-5, and it runs every Claude Code agent. It accepts: claude-sonnet-5-5.',
+    hint: 'Pick a model the Claude plan accepts in eval.json and run malm eval setup again, or remove the plan with malm ai-providers remove claude-plan.',
     details: { plan: 'claude-plan', models: 'claude-sonnet-5-5' },
   });
-  // The key serves the refused model but not the plan-only one, so one credential serves neither.
+  // One refused agent refuses the run, though the plan accepts the other and a key serves both.
   expect(
     refusal(() =>
-      evaluationPlans(connected(['gpt-6'], ['gpt-5.5']), [codex('gpt-5.5'), codex('gpt-6')]),
+      evaluationPlans(connected(['gpt-5.5', 'gpt-6'], ['gpt-5.5']), [
+        codex('gpt-5.5'),
+        codex('gpt-6'),
+      ]),
     ),
   ).toMatchObject({
     code: 'PLAN_MODEL_UNSUPPORTED',
     message:
-      'The ChatGPT plan does not accept gpt-6, so every Codex agent needs a provider key, and no key serves gpt-5.5. The ChatGPT plan accepts: gpt-5.5.',
+      'The ChatGPT plan does not accept gpt-6, and it runs every Codex agent. It accepts: gpt-5.5.',
   });
 });
 

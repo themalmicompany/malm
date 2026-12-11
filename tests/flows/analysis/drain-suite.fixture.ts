@@ -325,7 +325,7 @@ export const drainSuite = () => {
       const claude = seeded.fixture.source.config.agents.find((agent) => agent.kind === 'claude');
       expect.assert(claude);
       await admin.execute(
-        sql`UPDATE malm.executions SET uses_plan_auth=true,uses_plan_reviews=true WHERE id=${seeded.fixture.execution}`,
+        sql`UPDATE malm.executions SET uses_plan_auth=true WHERE id=${seeded.fixture.execution}`,
       );
       await admin.execute(
         sql`UPDATE malm.analyses SET reviewer_agent=${toJsonValue(claude)}::jsonb WHERE id=${seeded.analysisId}`,
