@@ -55,6 +55,9 @@ Names start with the agent; the driver reads it from the name and expects a pass
 - Plugins, each in its own format: `claude-plugin` (`@faircopy/plugin`), `codex-plugin`
   (`@tanaab/codex-tools`), `codex-plugin-agent-plugins` (`@klingai/plugin-global`, `agent-plugins`
   format) and `opencode-plugin` (`@tarquinen/opencode-dcp`).
+- Claude plugin sources besides npm: `claude-plugin-git` (a pinned commit of Anthropic's public
+  plugin repository), `claude-plugin-marketplace` (a plugin from that repository's Claude Code
+  marketplace at the same commit) and `claude-plugin-folder` (a plugin folder next to `eval.json`).
 - Must fail: `claude-fail-call-limit` runs three calls against a limit of one;
   `claude-fail-sequence` asks for the opposite of the order its `sequence` requires.
 

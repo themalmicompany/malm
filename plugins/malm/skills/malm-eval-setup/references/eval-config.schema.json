@@ -94,7 +94,7 @@
             "path": {
               "type": "string",
               "minLength": 1,
-              "description": "A raw 64-bit Linux ELF executable for the server platform, as a path relative to eval.json. Scripts, archives and macOS binaries are rejected."
+              "description": "Path relative to eval.json. For a CLI, a raw 64-bit Linux ELF executable for the server platform; scripts, archives and macOS binaries are rejected. For a plugin, the plugin folder; setup uploads its files."
             }
           },
           "required": ["kind", "path"],
@@ -116,6 +116,76 @@
             }
           },
           "required": ["kind", "url", "sha256"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "git-repository" },
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "description": "Public HTTPS Git clone URL. Private repositories are not supported."
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$",
+              "description": "Full 40-character commit ID. Branches and tags are refused."
+            },
+            "directory": {
+              "description": "Folder inside the repository. Defaults to the repository root.",
+              "type": "string",
+              "minLength": 1
+            },
+            "include": {
+              "description": "Files and directories under directory to use. A plugin defaults to the whole directory; a build requires it.",
+              "minItems": 1,
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          },
+          "required": ["kind", "url", "revision"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "marketplace" },
+            "marketplace": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": { "type": "string", "const": "claude" },
+                    "url": {
+                      "type": "string",
+                      "format": "uri",
+                      "description": "Public HTTPS Git clone URL of a repository with .claude-plugin/marketplace.json."
+                    },
+                    "revision": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{40}$",
+                      "description": "Full 40-character commit ID of the marketplace. Branches and tags are refused."
+                    }
+                  },
+                  "required": ["kind", "url", "revision"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "The marketplace that lists the plugin. Claude Code marketplaces are supported."
+            },
+            "plugin": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$",
+              "description": "Plugin name as the marketplace lists it."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$",
+              "description": "Exact plugin version the marketplace lists. Preparation fails on a mismatch."
+            }
+          },
+          "required": ["kind", "marketplace", "plugin", "version"],
           "additionalProperties": false
         }
       ]

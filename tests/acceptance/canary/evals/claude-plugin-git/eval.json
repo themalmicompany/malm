@@ -1,0 +1,60 @@
+{
+  "name": "claude-plugin-git",
+  "company": {
+    "id": "malm",
+    "name": "Malm",
+    "logo_url": "https://malm.fi/logo.png",
+    "product": {
+      "id": "malm",
+      "name": "Malm"
+    }
+  },
+  "source": {
+    "kind": "git-repository",
+    "url": "https://github.com/anthropics/claude-plugins-official.git",
+    "revision": "60e6c443233dcc096fe1b0f571d009689815ad92",
+    "directory": "plugins/frontend-design",
+    "include": [".claude-plugin", "skills"]
+  },
+  "interface": {
+    "kind": "plugin",
+    "format": "claude"
+  },
+  "agents": [
+    {
+      "kind": "claude",
+      "model": "claude-sonnet-5-5",
+      "auth": {
+        "kind": "api-key",
+        "key_env": "ANTHROPIC_API_KEY"
+      }
+    }
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": {
+      "kind": "env",
+      "from_env": "ANTHROPIC_API_KEY"
+    }
+  },
+  "settings": {
+    "concurrency": 1,
+    "repetitions": 1
+  },
+  "scenarios": [
+    {
+      "id": "design-page",
+      "prompt": "Use the frontend-design skill to write a single-file landing page for a note-taking app to index.html.",
+      "requirements": [
+        {
+          "id": "out",
+          "kind": "file",
+          "path": "index.html",
+          "expect": {
+            "exists": true,
+            "nonempty": true
+          }
+        }
+      ]
+    }
+  ]
+}

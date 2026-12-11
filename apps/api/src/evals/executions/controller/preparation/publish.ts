@@ -178,10 +178,12 @@ export const publishAndCommit = async (context: PreparationContext, input: Publi
   }
   await validateBuilderArchive(
     context.runtime,
-    context.unit,
-    context.directory,
-    input.podUid,
-    input.preparation,
+    {
+      unit: context.unit,
+      directory: context.directory,
+      coordinatorUid: input.podUid,
+      preparation: input.preparation,
+    },
     context.signal,
   );
   const published =

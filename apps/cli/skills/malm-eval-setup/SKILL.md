@@ -15,7 +15,7 @@ Before the first step, run `malm server status`; if `malm` is missing or rejects
 
 1. Interview the user a few questions at a time, offering sensible defaults, and never invent answers:
    - the company and product;
-   - the agent interface: a CLI, an MCP server (remote URL, or a local stdio command from npm or PyPI) or an npm plugin whose `format` matches every agent: `claude` for Claude Code, `codex` or `agent-plugins` for Codex, `opencode` (optional `entry`) for OpenCode;
+   - the agent interface: a CLI, an MCP server (remote URL, or a local stdio command from npm or PyPI) or a plugin (from npm, a public Git commit, a Claude Code marketplace commit or a folder next to `eval.json`) whose `format` matches every agent: `claude` for Claude Code, `codex` or `agent-plugins` for Codex, `opencode` (optional `entry`) for OpenCode;
    - where it comes from: package and exact version (npm or PyPI), a download URL with its sha256, or a local file, which must be a raw 64-bit Linux ELF executable (scripts, archives and macOS binaries are rejected with `PREPARATION_LOCAL_SOURCE_INVALID`);
    - which agents to compare: `claude` (key `ANTHROPIC_API_KEY`), `codex` (`OPENAI_API_KEY`), `opencode` (`DEEPSEEK_API_KEY`). Use a `model` the Malm server serves and never guess one: the preview (`malm eval execute --dry-run`) lists the models served and blocks any other with `MODEL_NOT_ALLOWED`. Claude Code can instead use a Claude plan and Codex a ChatGPT plan (see the CLI management Skill);
    - 1 to 3 tasks in a real user's words, and how to tell each one succeeded;

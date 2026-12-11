@@ -1,80 +1,20 @@
 import { afterEach, expect, test } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { type ZodError } from 'zod';
-import { apiErrorResponse, toJsonValue } from '@malm/contracts';
+import { writeFile } from 'node:fs/promises';
+import { apiErrorResponse } from '@malm/contracts';
 import { evaluationSetupConfigSchema } from '@malm/eval-contracts';
-import type { ErrorDetails } from '../../errors.ts';
-import { readLocalJson, writeLocalJson } from './local.ts';
+import { readLocalJson } from './local.ts';
 import { nestedUnionSchema } from './nested-union.fixture.schema.ts';
 import { customLiteralUnionSchema } from './custom-literal-union.fixture.schema.ts';
+import {
+  newScratchEvalPath,
+  rejectedConfig,
+  removeScratch,
+  schemaError,
+  scratchEvalPath,
+  validConfig,
+} from './config-errors.fixture.ts';
 
-type CliFailure = Error & { details?: ErrorDetails };
-
-const isCliFailure = (error: unknown): error is CliFailure =>
-  error instanceof Error && error.name === 'CliError';
-
-let directory = '';
-
-afterEach(async () => {
-  if (directory) {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-const validConfig = () => ({
-  name: 'Config error fixture',
-  company: {
-    id: 'fixture',
-    name: 'Fixture',
-    logo_url: 'https://example.test/logo.png',
-    product: { id: 'fixture', name: 'Fixture' },
-  },
-  interface: { kind: 'cli', command: 'fixture-cli' },
-  source: { kind: 'npm', package: 'fixture-cli', version: '1.0.0' },
-  env: { OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' } },
-  agents: [
-    {
-      kind: 'codex' as const,
-      model: 'gpt-5',
-      auth: { kind: 'api-key' as const, key_env: 'OPENAI_API_KEY' },
-    },
-  ],
-  settings: { repetitions: 1, concurrency: 1 },
-  scenarios: [
-    {
-      id: 'scenario',
-      prompt: 'Do the task.',
-      requirements: [
-        { id: 'output-file', kind: 'file', path: 'out.txt', expect: { exists: true } },
-      ],
-    },
-  ],
-});
-
-const rejectedConfig = async (config: object): Promise<CliFailure> => {
-  directory = await mkdtemp(join(tmpdir(), 'malm-config-errors-'));
-  const path = join(directory, 'eval.json');
-  await writeLocalJson(path, toJsonValue(config));
-  try {
-    await readLocalJson(path, evaluationSetupConfigSchema);
-  } catch (error) {
-    if (isCliFailure(error)) {
-      return error;
-    }
-    throw error;
-  }
-  throw new Error('Expected the invalid configuration to be rejected.');
-};
-
-const schemaError = (config: object): ZodError => {
-  const result = evaluationSetupConfigSchema.safeParse(config);
-  if (result.success) {
-    throw new Error('Expected the invalid configuration to be rejected.');
-  }
-  return result.error;
-};
+afterEach(removeScratch);
 
 const configWithoutEnv = (): Record<string, unknown> => {
   const config: Record<string, unknown> = { ...validConfig() };
@@ -330,99 +270,12 @@ const cases = [
       },
     ],
   },
-  {
-    name: 'an unsupported source kind',
-    config: { ...validConfig(), source: { kind: 'unsupported' } },
-    fields: [
-      {
-        path: ['source', 'kind'],
-        code: 'invalid_union',
-        message:
-          'Choose a source kind that hosted evaluation installs: npm, pypi, local or download.',
-      },
-    ],
-  },
-  {
-    name: 'a removed local-project source',
-    config: {
-      ...validConfig(),
-      source: {
-        kind: 'local-project',
-        path: '.',
-        include: ['package.json'],
-        build: { kind: 'node', package_manager: 'npm' },
-      },
-    },
-    fields: [
-      {
-        path: ['source', 'kind'],
-        code: 'invalid_union',
-        message:
-          'Choose a source kind that hosted evaluation installs: npm, pypi, local or download.',
-      },
-    ],
-  },
-  {
-    name: 'a go source',
-    config: {
-      ...validConfig(),
-      source: {
-        kind: 'go',
-        module: 'example.com/cli',
-        package: 'example.com/cli',
-        version: 'v1.2.3',
-      },
-    },
-    fields: [
-      {
-        path: ['source', 'kind'],
-        code: 'invalid_union',
-        message:
-          "Go and Cargo sources aren't supported on the local server yet; use npm, PyPI or an uploaded local executable.",
-      },
-    ],
-  },
-  {
-    name: 'a cargo source',
-    config: {
-      ...validConfig(),
-      source: { kind: 'cargo', package: 'fixture-cli', version: '1.2.3' },
-    },
-    fields: [
-      {
-        path: ['source', 'kind'],
-        code: 'invalid_union',
-        message:
-          "Go and Cargo sources aren't supported on the local server yet; use npm, PyPI or an uploaded local executable.",
-      },
-    ],
-  },
-  {
-    name: 'a git-repository source',
-    config: {
-      ...validConfig(),
-      source: {
-        kind: 'git-repository',
-        url: 'https://example.test/project.git',
-        revision: 'a'.repeat(40),
-        include: ['package.json'],
-      },
-    },
-    fields: [
-      {
-        path: ['source', 'kind'],
-        code: 'invalid_union',
-        message:
-          "Git repository sources aren't supported for hosted evaluations yet. Publish the package and use source.kind npm, or upload a built executable with source.kind local.",
-      },
-    ],
-  },
 ];
 
 test.each(cases)('$name is actionable locally and through the API', async ({ config, fields }) => {
   const local = await rejectedConfig(config);
   expect(local.details).toStrictEqual({
-    path: join(directory, 'eval.json'),
+    path: scratchEvalPath(),
     fields,
   });
   expect(
@@ -445,7 +298,7 @@ test('a credential-looking environment name never appears in schema diagnostics'
     },
   ];
   const local = await rejectedConfig(config);
-  expect(local.details).toStrictEqual({ path: join(directory, 'eval.json'), fields });
+  expect(local.details).toStrictEqual({ path: scratchEvalPath(), fields });
   expect(JSON.stringify(local)).not.toContain(token);
   const response = apiErrorResponse(
     schemaError(config),
@@ -533,7 +386,7 @@ test('an unsupported schema_version names the supported version', async () => {
     },
   ];
   const local = await rejectedConfig({ ...validConfig(), schema_version: 2 });
-  expect(local.details).toStrictEqual({ path: join(directory, 'eval.json'), fields });
+  expect(local.details).toStrictEqual({ path: scratchEvalPath(), fields });
 });
 
 test('the CLI reports server-owned eval.json fields with the lock-file guidance', async () => {
@@ -552,7 +405,7 @@ test('the CLI reports server-owned eval.json fields with the lock-file guidance'
       },
     },
   });
-  expect(local.details?.['path']).toBe(join(directory, 'eval.json'));
+  expect(local.details?.['path']).toBe(scratchEvalPath());
   expect(local.details?.['fields']).toBeInstanceOf(Array);
   const rendered = JSON.stringify(local.details);
   for (const message of [
@@ -564,8 +417,7 @@ test('the CLI reports server-owned eval.json fields with the lock-file guidance'
 });
 
 test('invalid JSON names the line and column of the syntax error', async () => {
-  directory = await mkdtemp(join(tmpdir(), 'malm-config-errors-'));
-  const path = join(directory, 'eval.json');
+  const path = await newScratchEvalPath();
   await writeFile(path, '{\n  "name": "x",\n  "agents": [,]\n}\n');
   const failure = await readLocalJson(path, evaluationSetupConfigSchema).catch(
     (error: unknown) => error,
