@@ -3,6 +3,7 @@ import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { toJsonValue } from '@malm/contracts';
 import {
+  analysisReviewer,
   cancelAnalysis,
   publicAnalysis,
   readAnalysis,
@@ -89,6 +90,31 @@ describe.skipIf(!dbUrl)(
         interim,
         ...queued.slice(0, 6),
       ]);
+    });
+    test('the analysis reviewer follows the plan auth stored on the execution', async () => {
+      const fixture = await seed();
+      const reviewerIndex = fixture.source.config.agents.findIndex(
+        (agent) => agent.kind === 'claude',
+      );
+      const claude = fixture.source.config.agents[reviewerIndex];
+      expect.assert(claude);
+      const reviewer = () =>
+        fixture.tenant((client) =>
+          analysisReviewer(
+            client,
+            { org: fixture.org, execution: fixture.execution },
+            { config: fixture.source.config, reviewerIndex, reviewModels: ['gpt-5.2'] },
+          ),
+        );
+      expect(await reviewer()).toStrictEqual({
+        kind: 'codex',
+        model: 'gpt-5.2',
+        auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
+      });
+      await admin.execute(
+        sql`UPDATE malm.executions SET uses_plan_auth=true WHERE id=${fixture.execution}`,
+      );
+      expect(await reviewer()).toStrictEqual(claude);
     });
     test('status and cancel still work on a row whose controller columns no longer parse', async () => {
       const fixture = await seed();

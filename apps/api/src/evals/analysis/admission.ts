@@ -226,10 +226,10 @@ export const analysisReviewer = async (
 ) => {
   const [row] = (
     await client.execute(
-      sql`SELECT uses_plan_reviews AS plan FROM malm.executions WHERE org_id=${org}::uuid AND id=${execution}::uuid`,
+      sql`SELECT uses_plan_auth FROM malm.executions WHERE org_id=${org}::uuid AND id=${execution}::uuid`,
     )
   ).rows;
-  return analysisReviewerFor(choice, row?.['plan'] === true);
+  return analysisReviewerFor(choice, row?.['uses_plan_auth'] === true);
 };
 
 export const cancelAnalysis = async (
