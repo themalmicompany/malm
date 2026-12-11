@@ -9,19 +9,17 @@ try {
     parseJson(await readBoundedStdin(1024 ** 2, 'Preparation request is oversized.')),
   );
   const options = preparationOptionsFromRequest(request);
-  const candidate = await prepareEvaluation(
-    request.input_directory,
-    request.config,
-    (stage) => {
+  const candidate = await prepareEvaluation(request.input_directory, request.config, {
+    onProgress: (stage) => {
       process.stderr.write(
         `${JSON.stringify({ malm_preparation_progress: { stage, started_at: new Date().toISOString() } })}\n`,
       );
     },
-    request.environment ?? {},
+    environment: request.environment ?? {},
     options,
-    request.protected_addresses ?? [],
-    request.image_export,
-  );
+    protectedAddresses: request.protected_addresses ?? [],
+    imageExport: request.image_export,
+  });
   process.stdout.write(JSON.stringify(candidate));
 } catch (error) {
   process.stderr.write(

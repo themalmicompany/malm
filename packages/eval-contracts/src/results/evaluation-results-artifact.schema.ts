@@ -3,6 +3,7 @@ import { sha256Schema } from '../platform/inputs.schema.ts';
 import { evalAuthMethodSchema } from '../config/eval-agent.schema.ts';
 import { evaluationCompanySchema } from '../config/eval-config.schema.ts';
 import { pluginFormatSchema } from '../config/eval-requirements.schema.ts';
+import { evalSourceSchema } from '../config/eval-source.schema.ts';
 import { pluginInspectionSchema } from '../preparation/prepared-eval-candidate.schema.ts';
 import { independentJudgingSummarySchema } from './automatic-judgment.schema.ts';
 import { gradingPolicySchema } from './grading-policy.schema.ts';
@@ -44,6 +45,8 @@ const candidateSchema = z
     kind: z.enum(['cli', 'mcp-stdio', 'mcp-http', 'plugin']),
     format: pluginFormatSchema.optional(),
     components: pluginInspectionSchema.optional(),
+    /** Where a plugin was loaded from; `sha256` is the digest of what was loaded. */
+    source: evalSourceSchema.optional(),
     name: text,
     version: text.optional(),
     sha256: sha256Schema.optional(),

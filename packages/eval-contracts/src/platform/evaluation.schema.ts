@@ -12,7 +12,9 @@ import {
 import { envName } from '../config/eval-agent.schema.ts';
 import {
   downloadSourceSchema,
+  gitRepositorySourceSchema,
   localSourceSchema,
+  marketplaceSourceSchema,
   npmSourceSchema,
   pypiSourceSchema,
 } from '../config/eval-source.schema.ts';
@@ -27,6 +29,16 @@ import { inputPathSchema } from './inputs.schema.ts';
 
 const operationalEnvironment =
   /^(?:MALM_|DOCKER_|PYTHON|LD_|DYLD_|NPM_CONFIG_|PNPM_|NODE_|GIT_|SSL_CERT_|CURL_CA_BUNDLE$|BASH_ENV$|ENV$|PATH$|HOME$|SHELL$|CDPATH$|ANTHROPIC_BASE_URL$|OPENAI_BASE_URL$)/u;
+const hostedGitIssues = (config: EvalConfigDraft, context: z.RefinementCtx) => {
+  if (config.source?.kind === 'git-repository' && config.interface.kind !== 'plugin') {
+    context.addIssue({
+      code: 'custom',
+      path: ['source', 'kind'],
+      message:
+        'Git repository sources load plugins only on this server. Publish the CLI or MCP server package and use source.kind npm, or upload a built executable with source.kind local.',
+    });
+  }
+};
 const hostedConfigIssues = (config: EvalConfigDraft, context: z.RefinementCtx) => {
   for (const [name] of Object.entries(config.env ?? {})) {
     if (operationalEnvironment.test(name)) {
@@ -42,29 +54,37 @@ const hostedConfigIssues = (config: EvalConfigDraft, context: z.RefinementCtx) =
       code: 'custom',
       path: ['source'],
       message:
-        'Hosted local sources require one declared executable file with a safe input-relative path.',
+        'Hosted local sources require an executable file or plugin folder with a safe input-relative path.',
     });
   }
+  hostedGitIssues(config, context);
 };
 /** Stored and runtime configuration, including internal MTEST observations. */
 export const hostedEvalConfigSchema = mtestEvalConfigSchema.superRefine(hostedConfigIssues);
 /** Canonical authoring schema URL, used as the generated JSON Schema `$id`. */
 export const evaluationSchemaUrl = 'https://docs.malmhq.com/schemas/eval/v1.json';
-const hostedSourceKinds = 'npm, pypi, local or download';
+const hostedSourceKinds = 'npm, pypi, local, download, git-repository or marketplace';
 const sourceKindSchema = z.object({ kind: z.string() });
 const sourceKind = (input: unknown) => {
   const parsed = sourceKindSchema.safeParse(input);
   return parsed.success ? parsed.data.kind : undefined;
 };
+/** Hosted Git sources load plugin files; they never build. */
+const hostedGitRepositorySourceSchema = gitRepositorySourceSchema.omit({ build: true });
 /** Only the sources hosted setup accepts. Stored configurations keep the full union. */
 const evaluationAuthoringSourceSchema = z.discriminatedUnion(
   'kind',
-  [npmSourceSchema, pypiSourceSchema, localSourceSchema, downloadSourceSchema],
+  [
+    npmSourceSchema,
+    pypiSourceSchema,
+    localSourceSchema,
+    downloadSourceSchema,
+    hostedGitRepositorySourceSchema,
+    marketplaceSourceSchema,
+  ],
   {
     error: (issue) => {
       switch (sourceKind(issue.input)) {
-        case 'git-repository':
-          return "Git repository sources aren't supported for hosted evaluations yet. Publish the package and use source.kind npm, or upload a built executable with source.kind local.";
         case 'go':
         case 'cargo':
           return "Go and Cargo sources aren't supported on the local server yet; use npm, PyPI or an uploaded local executable.";
@@ -133,6 +153,20 @@ export const evaluationSetupConfigSchema = z
   .transform(stripAuthoringMarkers)
   .pipe(hostedSetupConfigSchema);
 
+const withoutServerOwnedProperties = (properties: z.infer<typeof jsonObjectSchema>) => {
+  const stripped: typeof properties = {};
+  for (const [key, entry] of Object.entries(properties)) {
+    // connection_check is accepted but unpublished until the local server can run it.
+    if (key === 'evaluation_id' || key === 'connection_check') {
+      continue;
+    }
+    if ((key === 'id' || key === 'version') && 'name' in properties && 'field' in properties) {
+      continue;
+    }
+    stripped[key] = entry;
+  }
+  return stripped;
+};
 /**
  * Removes the server-owned fields from a generated authoring schema: the top-level
  * `evaluation_id` and the connection `id`/`version` pins. The parsers still reject
@@ -148,21 +182,9 @@ const withoutServerOwnedFields = (
     return value;
   }
   const properties = value['properties'];
-  let next = value;
-  if (isJsonObject(properties)) {
-    const stripped: typeof properties = {};
-    for (const [key, entry] of Object.entries(properties)) {
-      // connection_check is accepted but unpublished until the local server can run it.
-      if (key === 'evaluation_id' || key === 'connection_check') {
-        continue;
-      }
-      if ((key === 'id' || key === 'version') && 'name' in properties && 'field' in properties) {
-        continue;
-      }
-      stripped[key] = entry;
-    }
-    next = { ...value, properties: stripped };
-  }
+  const next = isJsonObject(properties)
+    ? { ...value, properties: withoutServerOwnedProperties(properties) }
+    : value;
   return Object.fromEntries(
     Object.entries(next).map(([key, entry]) => [key, withoutServerOwnedFields(entry)]),
   );

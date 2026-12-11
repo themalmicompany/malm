@@ -10,6 +10,13 @@ export const checkpointReferenceSchema = z
     sha256: sha256Schema,
   })
   .strict();
+/** Hidden names plugin formats require; other dotfiles stay out of uploads. */
+export const pluginDotNames = new Set([
+  '.claude-plugin',
+  '.codex-plugin',
+  '.mcp.json',
+  '.lsp.json',
+]);
 export const inputPathSchema = z
   .string()
   .min(1)
@@ -20,7 +27,7 @@ export const inputPathSchema = z
         .split('/')
         .every(
           (part) =>
-            /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(part) &&
+            (/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(part) || pluginDotNames.has(part)) &&
             !['node_modules', '.git', '.env', 'credentials.json', 'auth.json'].includes(part),
         ),
     'Only regular declared files with safe relative paths are accepted.',
@@ -30,6 +37,8 @@ export const inputFileSchema = z
     path: inputPathSchema,
     bytes: z.number().int().nonnegative(),
     sha256: sha256Schema,
+    /** Set when the file had an executable bit, so plugin hooks and binaries keep it. */
+    executable: z.literal(true).optional(),
   })
   .strict();
 export const inputPlanRequestSchema = z

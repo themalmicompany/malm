@@ -10,8 +10,8 @@ const pluginFileSchema = z
 /** What `pluginTreeProof` reads from the installed plugin package. */
 export const pluginTreeSchema = z
   .object({
-    name: z.string().min(1),
-    version: z.string().min(1),
+    name: z.string().min(1).optional(),
+    version: z.string().min(1).optional(),
     entries: z.array(z.discriminatedUnion('kind', [pluginDirectorySchema, pluginFileSchema])),
   })
   .strict();
