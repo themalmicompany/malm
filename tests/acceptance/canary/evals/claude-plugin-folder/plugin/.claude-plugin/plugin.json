@@ -1,0 +1,5 @@
+{
+  "name": "malm-canary-folder",
+  "version": "0.1.0",
+  "description": "Malm canary plugin loaded from a local folder."
+}

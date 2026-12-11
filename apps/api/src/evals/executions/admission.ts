@@ -26,7 +26,7 @@ const requireSupportedInterface = (config: EvalConfig) => {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
-      `This server cannot run ${config.interface.kind} evals yet. Set interface.kind to "cli" with a published package or an uploaded Linux executable, "mcp-stdio" with a published package, "mcp-http" for a remote server, or "plugin" with an npm package.`,
+      `This server cannot run ${config.interface.kind} evals yet. Set interface.kind to "cli" with a published package or an uploaded Linux executable, "mcp-stdio" with a published package, "mcp-http" for a remote server, or "plugin" with an npm package, Git commit, marketplace plugin or uploaded folder.`,
     );
   }
 };
@@ -83,7 +83,8 @@ const requireCodexMcpAuth = (config: EvalConfig) => {
 };
 
 const requireSupportedSource = (config: EvalConfig) => {
-  if (config.source?.kind === 'git-repository') {
+  // A plugin Git source is fetched and snapshotted inside the disk-limited builder; it never builds.
+  if (config.source?.kind === 'git-repository' && config.interface.kind !== 'plugin') {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
@@ -141,10 +142,20 @@ export const requireDeclaredSource = (
   manifest: z.infer<typeof inputManifestSchema>,
 ) => {
   const source = config.source;
-  if (
-    source?.kind === 'local' &&
-    !manifest.files.some((file) => file.path === source.path && file.bytes > 0)
-  ) {
+  if (source?.kind !== 'local') {
+    return;
+  }
+  if (config.interface.kind === 'plugin') {
+    if (!manifest.files.some((file) => file.path.startsWith(`${source.path}/`))) {
+      throw new ApiError(
+        409,
+        'EVALUATION_SOURCE_INPUT_MISSING',
+        'Upload and seal the declared plugin folder before submitting.',
+      );
+    }
+    return;
+  }
+  if (!manifest.files.some((file) => file.path === source.path && file.bytes > 0)) {
     throw new ApiError(
       409,
       'EVALUATION_SOURCE_INPUT_MISSING',
