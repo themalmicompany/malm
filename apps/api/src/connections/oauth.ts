@@ -21,8 +21,6 @@ import {
 } from './oauth-grant.ts';
 import { decodeCallbackState } from './oauth-state.ts';
 
-export type { OAuthActor } from './oauth-consent.ts';
-
 type ProviderResponse = Awaited<ReturnType<ReturnType<typeof createHttpClient>>>;
 const fetchResponse = (response: ProviderResponse, body: Uint8Array) =>
   new Response([204, 205, 304].includes(response.status) ? null : new Uint8Array(body), {

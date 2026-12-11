@@ -28,6 +28,8 @@ export const denied = (
       ? 'Connection authorization failed. Check issuer, registered client, scopes and consent. No eval was replayed.'
       : authorizationErrors[code],
   );
+export const oauthDiscoveryUnavailable = (message: string) =>
+  new ApiError(409, 'CONNECTION_OAUTH_DISCOVERY', message);
 export const connectionChanged = () =>
   new ApiError(
     409,

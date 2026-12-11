@@ -2,11 +2,11 @@ import * as oauth from 'oauth4webapi';
 import { connectionHttpsUrlSchema, connectionAuthSchema, toJsonValue } from '@malm/contracts';
 import type { publicOAuthRequest } from './oauth.ts';
 import {
-  oauthDiscoveryUnavailable as unavailable,
   resolveOAuthClient,
   type ClientDiscovery,
-  type OAuthConnectionAuth as Auth,
+  type OAuthConnectionAuth,
 } from './oauth-registration.ts';
+import { oauthDiscoveryUnavailable } from './oauth-errors.ts';
 
 type Request = typeof publicOAuthRequest;
 type Challenge = Record<string, string>;
@@ -25,11 +25,13 @@ const getDocument = (request: Request, url: string, accept = 'application/json')
 
 const challengeParts = (header: string) => {
   if (header.length > 8192) {
-    throw unavailable('OAuth challenge exceeds its size allowance.');
+    throw oauthDiscoveryUnavailable('OAuth challenge exceeds its size allowance.');
   }
   const parts = header.match(/(?:[^",]|"(?:\\.|[^"\\])*")+/gu) ?? [];
   if (parts.join(',') !== header) {
-    throw unavailable('Malformed OAuth challenge. Check the MCP server authentication response.');
+    throw oauthDiscoveryUnavailable(
+      'Malformed OAuth challenge. Check the MCP server authentication response.',
+    );
   }
   return parts;
 };
@@ -40,7 +42,9 @@ const addChallengeParameter = (current: Challenge, parameter: string) => {
     );
   const key = pair?.[1]?.toLowerCase();
   if (!pair || !key || Object.hasOwn(current, key)) {
-    throw unavailable('Malformed or duplicate Bearer challenge parameter. Check the MCP server.');
+    throw oauthDiscoveryUnavailable(
+      'Malformed or duplicate Bearer challenge parameter. Check the MCP server.',
+    );
   }
   current[key] = (pair[2] ?? pair[3] ?? '').replaceAll(/\\(.)/gu, '$1');
 };
@@ -70,7 +74,7 @@ export const bearerChallenge = (header: string | null) => {
     readChallengePart(state, part);
   }
   if (state.challenges.length > 1) {
-    throw unavailable(
+    throw oauthDiscoveryUnavailable(
       'Multiple Bearer challenges were returned. Configure an explicit OAuth issuer and scopes.',
     );
   }
@@ -93,7 +97,7 @@ const fetchResourceMetadata = async (discovery: Discovery, resource: URL, challe
 };
 /** Configured scopes win, then the Bearer challenge, then the resource metadata. */
 const resourceScopes = (
-  auth: Auth,
+  auth: OAuthConnectionAuth,
   challenge: Challenge,
   metadata: oauth.ResourceServer,
 ): string[] => {
@@ -106,7 +110,7 @@ const resourceScopes = (
 const discoverResourceIssuer = async (discovery: Discovery) => {
   const { auth } = discovery;
   if (!auth.resource) {
-    throw unavailable('Supply an MCP resource URL or OAuth issuer.');
+    throw oauthDiscoveryUnavailable('Supply an MCP resource URL or OAuth issuer.');
   }
   const resource = new URL(auth.resource);
   const probe = await getDocument(
@@ -125,7 +129,7 @@ const discoverResourceIssuer = async (discovery: Discovery) => {
     !Array.isArray(metadata.authorization_servers) ||
     metadata.authorization_servers.length !== 1
   ) {
-    throw unavailable(
+    throw oauthDiscoveryUnavailable(
       'MCP metadata must identify one authorization server for automatic setup. Supply the intended issuer explicitly when multiple servers are offered.',
     );
   }
@@ -155,11 +159,14 @@ const discoverAuthorizationServer = async (request: Request, issuer: string) => 
     // Invalid metadata is not permission to try an unrelated issuer or registration endpoint.
     return await oauth.processDiscoveryResponse(issuerUrl, response);
   }
-  throw unavailable(
+  throw oauthDiscoveryUnavailable(
     'OAuth metadata was not found. Check the issuer or MCP protected-resource metadata.',
   );
 };
-const assertAuthorizationServer = (auth: Auth, metadata: oauth.AuthorizationServer) => {
+const assertAuthorizationServer = (
+  auth: OAuthConnectionAuth,
+  metadata: oauth.AuthorizationServer,
+) => {
   for (const endpoint of [
     metadata.authorization_endpoint,
     metadata.token_endpoint,
@@ -175,14 +182,14 @@ const assertAuthorizationServer = (auth: Auth, metadata: oauth.AuthorizationServ
     metadata.code_challenge_methods_supported &&
     !metadata.code_challenge_methods_supported.includes('S256')
   ) {
-    throw unavailable(
+    throw oauthDiscoveryUnavailable(
       'This authorization server does not advertise PKCE S256. Register a compatible OAuth client/server before authorizing.',
     );
   }
 };
 
 export const discoverConnectionOAuth = async (
-  auth: Auth,
+  auth: OAuthConnectionAuth,
   request: Request,
   redirectUri?: string,
 ) => {

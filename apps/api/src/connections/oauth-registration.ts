@@ -1,24 +1,26 @@
 import * as oauth from 'oauth4webapi';
-import { ApiError, connectionAuthSchema, connectionValueSchema } from '@malm/contracts';
+import { connectionAuthSchema, connectionValueSchema } from '@malm/contracts';
 import type { z } from 'zod';
+import { oauthDiscoveryUnavailable } from './oauth-errors.ts';
 
 export type OAuthConnectionAuth = Extract<z.infer<typeof connectionAuthSchema>, { type: 'oauth2' }>;
-type Auth = OAuthConnectionAuth;
 /** What client resolution needs from an in-progress discovery. */
 export type ClientDiscovery = {
-  auth: Auth;
+  auth: OAuthConnectionAuth;
   redirectUri?: string | undefined;
   settings: Parameters<typeof oauth.dynamicClientRegistrationRequest>[2];
 };
-type Registered = { client_id: string; client_auth: Auth['client_auth']; client_secret?: string };
+type Registered = {
+  client_id: string;
+  client_auth: OAuthConnectionAuth['client_auth'];
+  client_secret?: string;
+};
 type RegistrationTarget = {
   issuer: string;
   scopes: string[];
   redirectUri: string;
   loopback: boolean;
 };
-export const oauthDiscoveryUnavailable = (message: string) =>
-  new ApiError(409, 'CONNECTION_OAUTH_DISCOVERY', message);
 
 const registrationAuthMethod = (registration: oauth.OmitSymbolProperties<oauth.Client>) => {
   const method =
@@ -35,7 +37,7 @@ const registrationAuthMethod = (registration: oauth.OmitSymbolProperties<oauth.C
   return method;
 };
 const registeredClient = (
-  auth: Auth,
+  auth: OAuthConnectionAuth,
   registration: oauth.OmitSymbolProperties<oauth.Client>,
   target: RegistrationTarget,
 ): Registered => {

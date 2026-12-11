@@ -8,11 +8,11 @@ import type { ConnectionCipher } from './encryption.ts';
 import { readCredentialsPayload } from './encryption.ts';
 import { connectionChanged, denied } from './oauth-errors.ts';
 import { discoverConnectionOAuth } from './oauth-discovery.ts';
+import type { OAuthConnectionAuth } from './oauth-registration.ts';
 
 export type Connection = typeof connections.$inferSelect;
 export type Payload = z.infer<typeof credentialsPayloadSchema>;
 type Authorization = NonNullable<Payload['authorization']>;
-type OAuthSettings = Extract<Connection['auth'], { type: 'oauth2' }>;
 /**
  * A fresh tenant transaction. OAuth provider calls run between two separate
  * transactions so a slow issuer never pins the organization row or a pool
@@ -49,7 +49,7 @@ const clientAuthentication = (authorization: Authorization, payload: Payload) =>
     ? oauth.ClientSecretBasic(secret)
     : oauth.ClientSecretPost(secret);
 };
-const grantParameters = (authorization: Authorization, auth: OAuthSettings) => {
+const grantParameters = (authorization: Authorization, auth: OAuthConnectionAuth) => {
   const parameters = new URLSearchParams();
   if (authorization.scopes.length) {
     parameters.set('scope', authorization.scopes.join(' '));
@@ -61,7 +61,7 @@ const grantParameters = (authorization: Authorization, auth: OAuthSettings) => {
 };
 const readAuthorization = async (
   dependencies: OAuthDependencies,
-  auth: OAuthSettings,
+  auth: OAuthConnectionAuth,
   { payload, initialize }: { payload: Payload; initialize: boolean },
 ) => {
   if (initialize && !payload.authorization) {
