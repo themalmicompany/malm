@@ -3,16 +3,13 @@ import type { z } from 'zod';
 import { ApiError } from '@malm/contracts';
 import {
   controllerReviewerPlacementSchema,
-  kubernetesObservationSchema,
-  kubernetesStopProofSchema,
   kubernetesReleaseProofSchema,
   kubernetesAbsenceProofSchema,
-  kubernetesAbsenceConfirmationSchema,
 } from '@malm/eval-contracts';
 import type { controllerSavedReviewerSchema, trialPodIdentitySchema } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
-import { controllerNoStartCleanupSchema } from '../config.schema.ts';
-import { controllerInClusterTokenPath, kubernetesControl } from '../control.ts';
+import { controllerInClusterTokenPath } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import type { ReviewerAllocation, ReviewerCall } from './owner.ts';
 
 type Reviewer = z.infer<typeof controllerSavedReviewerSchema>;
@@ -35,9 +32,9 @@ const observeReviewer = async (
   request: { operation: 'place' | 'observe'; identity?: PodIdentity },
 ) => {
   placementAttempts.set(reviewer.operation.context_id, Date.now());
-  return kubernetesObservationSchema.parse(
-    await kubernetesControl(config, { ...reviewer.operation, ...request }),
-  );
+  return request.operation === 'place'
+    ? sandbox.place(config, reviewer.operation)
+    : sandbox.observe(config, reviewer.operation, request.identity);
 };
 
 /** Wait for this process to own the placement request, or for an earlier one to be recorded. */
@@ -121,13 +118,7 @@ export const stopSavedReviewer = async (
   if (!reviewer.identity?.node_uid || !reviewer.identity.volume_uid) {
     throw new Error('Reviewer stop needs its original live-node and volume identity.');
   }
-  const stopped = kubernetesStopProofSchema.parse(
-    await kubernetesControl(config, {
-      ...reviewer.operation,
-      operation: 'stop',
-      identity: reviewer.identity,
-    }),
-  );
+  const stopped = await sandbox.stop(config, reviewer.operation, reviewer.identity);
   await owner.stop(scope, trial, stopped);
 };
 
@@ -143,14 +134,10 @@ export const releaseSavedReviewer = async (call: ReviewerCall, trial: string) =>
     throw new Error('Retain reviewer storage until its original checkpoint is acknowledged.');
   }
   await stopSavedReviewer(call, { trial, reviewer });
-  const released = kubernetesReleaseProofSchema.parse(
-    await kubernetesControl(config, {
-      ...reviewer.operation,
-      operation: 'release',
-      identity: reviewer.identity,
-      acknowledgement_sha256: current.checkpoint.sha256,
-    }),
-  );
+  const released = await sandbox.release(config, reviewer.operation, {
+    identity: reviewer.identity,
+    acknowledgementSha256: current.checkpoint.sha256,
+  });
   await owner.release(scope, trial, released);
 };
 
@@ -161,13 +148,7 @@ const discardReviewerPod = async (
   identity: PodIdentity,
 ) => {
   const result = kubernetesReleaseProofSchema.omit({ acknowledgement_sha256: true }).parse({
-    ...controllerNoStartCleanupSchema.parse(
-      await kubernetesControl(config, {
-        ...reviewer.operation,
-        operation: 'discard-unstarted',
-        identity,
-      }),
-    ),
+    ...(await sandbox.removeUnstarted(config, reviewer.operation, identity)),
     identity,
     observed_at: new Date().toISOString(),
   });
@@ -194,12 +175,10 @@ const releaseAbsentReviewer = async (
     throw new Error('Uncertain reviewer creation requires inspection of its original workspace.');
   }
   // Only this read-only probe uses the installed release; pinned releases may predate it.
-  const absent = kubernetesAbsenceConfirmationSchema.parse(
-    await kubernetesControl(installed, {
-      ...reviewer.operation,
-      operation: 'confirm-absent',
-      identity: reviewer.identity ?? undefined,
-    }),
+  const absent = await sandbox.confirmAbsent(
+    installed,
+    reviewer.operation,
+    reviewer.identity ?? undefined,
   );
   const proof = kubernetesAbsenceProofSchema.parse({
     placement: 'absent',
@@ -239,9 +218,7 @@ export const recoverUnstartedReviewer = async (
       'Reviewer output is uncertain; retain its original workspace without replay.',
     );
   }
-  const observed = kubernetesObservationSchema.parse(
-    await kubernetesControl(config, { ...reviewer.operation, operation: 'observe' }),
-  );
+  const observed = await sandbox.observe(config, reviewer.operation);
   if (observed.state === 'absent') {
     await releaseAbsentReviewer(call, target, installed);
     return;

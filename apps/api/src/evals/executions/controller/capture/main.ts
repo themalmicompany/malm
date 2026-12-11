@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { Database } from '../../../../database/connection.ts';
 import type { ObjectStore } from '@malm/object-storage';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
-import { kubernetesStopProofSchema } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import {
   planTrialCapture,
@@ -17,7 +16,7 @@ import { verifyTrialCapture, trialCaptureStaging } from './verify.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerLaunchFactSchema } from '../config.schema.ts';
 import { controllerAttemptDirectory } from '../runtime.ts';
-import { kubernetesControl } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { optionalControllerFact, readControllerFact, saveControllerFact } from '../state.ts';
 import { controllerVerifiedCaptureSchema } from './capture.schema.ts';
 import { collectControllerCapture } from './collect.ts';
@@ -48,13 +47,7 @@ const readStopProof = async ({ config, pool, scope, root }: CaptureAttempt) => {
   const proof =
     Math.abs(Date.now() - Date.parse(outcome.proof.observed_at)) < 30000
       ? outcome.proof
-      : kubernetesStopProofSchema.parse(
-          await kubernetesControl(config, {
-            ...launch.operation,
-            operation: 'stop',
-            identity: outcome.proof.identity,
-          }),
-        );
+      : await sandbox.stop(config, launch.operation, outcome.proof.identity);
   return { proof, unknown: outcome.result.status === 'unknown' };
 };
 

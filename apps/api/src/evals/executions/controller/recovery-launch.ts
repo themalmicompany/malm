@@ -1,12 +1,7 @@
 import { join } from 'node:path';
-import {
-  controllerComputeWorkspace,
-  kubernetesObservationSchema,
-  kubernetesStopProofSchema,
-} from '@malm/eval-contracts';
+import { controllerComputeWorkspace } from '@malm/eval-contracts';
 import { holdTrialFinalization, markTrialUncertain, recordTrialPod } from './ownership.ts';
-import { controllerNoStartCleanupSchema } from './config.schema.ts';
-import { kubernetesControl } from './control.ts';
+import { sandbox } from './sandbox/adapter.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { readControllerMemberCompletion } from './runtime/completion.ts';
 import { retainedControllerRuntime } from './release.ts';
@@ -23,13 +18,7 @@ type LaunchFact = NonNullable<RecoveryFacts['fact']>;
 
 const observeTrialPod = async (facts: RecoveryFacts, fact: LaunchFact) => {
   const { config, pool, scope, row } = facts;
-  const observed = kubernetesObservationSchema.parse(
-    await kubernetesControl(config, {
-      ...fact.operation,
-      operation: 'observe',
-      ...(row.pod_identity ? { identity: row.pod_identity } : {}),
-    }),
-  );
+  const observed = await sandbox.observe(config, fact.operation, row.pod_identity ?? undefined);
   return observed.state !== 'absent'
     ? recordTrialPod(pool, scope, observed.identity)
     : row.pod_identity;
@@ -43,13 +32,7 @@ const discardUnstartedPod = async (
   identity: PodIdentity,
 ) => {
   const { config, compute } = facts;
-  controllerNoStartCleanupSchema.parse(
-    await kubernetesControl(config, {
-      ...fact.operation,
-      operation: 'discard-unstarted',
-      identity,
-    }),
-  );
+  await sandbox.removeUnstarted(config, fact.operation, identity);
   if (compute) {
     await revokeComputeTrialAccess(config, compute, identity.name);
   }
@@ -58,9 +41,7 @@ const discardUnstartedPod = async (
 
 const stopTrialRuntime = async (facts: RecoveryFacts, fact: LaunchFact, identity: PodIdentity) => {
   const { config, compute } = facts;
-  const proof = kubernetesStopProofSchema.parse(
-    await kubernetesControl(config, { ...fact.operation, operation: 'stop', identity }),
-  );
+  const proof = await sandbox.stop(config, fact.operation, identity);
   if (compute) {
     await revokeComputeTrialAccess(config, compute, identity.name);
   }

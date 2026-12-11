@@ -11,7 +11,7 @@ import { controllerLaunchFactSchema, controllerRequestedFactSchema } from '../co
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerAttemptDirectory } from '../runtime.ts';
 import { readControllerFact, optionalControllerFact, saveControllerFact } from '../state.ts';
-import { kubernetesControl } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { readTrialReleaseReceipt, acknowledgeTrialReleaseReceipt } from './receipts.ts';
 import { controllerReleaseReceiptSchema } from './capture.schema.ts';
 import { releaseSettledComputeGroup } from '../runtime/compute-lifecycle.ts';
@@ -159,14 +159,10 @@ const releaseWorkspaceDisk = async (
   ) {
     throw new Error('Workspace release lacks its original capture authority.');
   }
-  const proof = kubernetesReleaseProofSchema.parse(
-    await kubernetesControl(config, {
-      ...launch.operation,
-      operation: 'release',
-      identity: acknowledged.identity,
-      acknowledgement_sha256: acknowledged.capture.sha256,
-    }),
-  );
+  const proof = await sandbox.release(config, launch.operation, {
+    identity: acknowledged.identity,
+    acknowledgementSha256: acknowledged.capture.sha256,
+  });
   const previous = await optionalControllerFact(
     join(root, 'disk-released.json'),
     kubernetesReleaseProofSchema,

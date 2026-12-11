@@ -1,9 +1,8 @@
 import type { Server, Socket } from 'node:net';
 import type { Database } from '../../../../database/connection.ts';
-import { kubernetesStopProofSchema } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
-import { kubernetesControl } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { measureControllerPhase, observeControllerAgent } from '../telemetry.ts';
 import type { RuntimeAssignment } from './assignment.ts';
 import type { ComputeAllocation } from './compute.schema.ts';
@@ -70,12 +69,7 @@ export const stopPlacement = (
 ) => {
   member.stopping ??= measureControllerPhase(
     'stop',
-    () =>
-      kubernetesControl(session.config, {
-        ...granted.operation,
-        operation: 'stop',
-        identity: granted.placement.identity,
-      }).then((proof) => kubernetesStopProofSchema.parse(proof)),
+    () => sandbox.stop(session.config, granted.operation, granted.placement.identity),
     member.scope,
   );
   return member.stopping;
