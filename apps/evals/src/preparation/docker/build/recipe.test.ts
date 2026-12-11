@@ -1,17 +1,18 @@
 import { expect, test } from 'vitest';
-import {
-  recipeFor,
-  npmPluginRecipe,
-  CANDIDATE_BASE_PATH,
-  PYTHON_CANDIDATE_PATH,
-} from './recipe.ts';
+import { recipeFor, CANDIDATE_BASE_PATH, PYTHON_CANDIDATE_PATH } from './recipe.ts';
+import { npmPluginRecipe } from './plugin-recipe.ts';
 import { npmCommandProof, pluginTreeProof, pythonCommandProof } from './package-command.ts';
 
 const npmSource = { kind: 'npm', package: 'semver', version: '7.8.6' } as const;
 const recorderSha256 = 'a'.repeat(64);
 
 test('the npm recipe captures facts before tenant code and proves identity in the proof stage', async () => {
-  const recipe = await recipeFor(npmSource, 'semver', '/tmp/context', recorderSha256);
+  const recipe = await recipeFor({
+    source: npmSource,
+    command: 'semver',
+    context: '/tmp/context',
+    recorderSha256,
+  });
 
   // Identity facts are captured in the pack stage before any tenant code runs.
   expect(recipe.sourceRecipe).toContain('sha256sum candidate.tgz > npm-sha256');
@@ -48,16 +49,16 @@ test('the npm recipe captures facts before tenant code and proves identity in th
 });
 
 test('the python recipe reads distribution metadata as files, never the candidate interpreter', async () => {
-  const recipe = await recipeFor(
-    {
+  const recipe = await recipeFor({
+    source: {
       kind: 'pypi',
       package: 'requests',
       version: '2.32.3',
     } as const,
-    'requests',
-    '/tmp/context',
+    command: 'requests',
+    context: '/tmp/context',
     recorderSha256,
-  );
+  });
 
   expect(recipe.proof?.script).toBe(pythonCommandProof);
   expect(recipe.proof?.args).toStrictEqual([
@@ -85,14 +86,14 @@ test('the python recipe reads distribution metadata as files, never the candidat
 const localSource = { kind: 'local', path: 'tool' } as const;
 
 test('the local recipe installs the verified executable under the interface command', async () => {
-  const recipe = await recipeFor(
-    localSource,
-    'mytool',
-    '/tmp/context',
+  const recipe = await recipeFor({
+    source: localSource,
+    command: 'mytool',
+    context: '/tmp/context',
     recorderSha256,
-    'local-source',
-    '/lib/ld-linux-aarch64.so.1',
-  );
+    localSourceFile: 'local-source',
+    localInterpreter: '/lib/ld-linux-aarch64.so.1',
+  });
 
   expect(recipe.sourceRecipe).toStrictEqual(
     [
@@ -113,19 +114,19 @@ test('the local recipe installs the verified executable under the interface comm
 });
 
 test('the local recipe omits the loader probe for a static executable', async () => {
-  const recipe = await recipeFor(
-    localSource,
-    'mytool',
-    '/tmp/context',
+  const recipe = await recipeFor({
+    source: localSource,
+    command: 'mytool',
+    context: '/tmp/context',
     recorderSha256,
-    'local-source',
-  );
+    localSourceFile: 'local-source',
+  });
   expect(recipe.dynamicExecutable).toBeUndefined();
 });
 
 test('the local recipe refuses when no verified executable was staged', async () => {
   await expect(
-    recipeFor(localSource, 'mytool', '/tmp/context', recorderSha256),
+    recipeFor({ source: localSource, command: 'mytool', context: '/tmp/context', recorderSha256 }),
   ).rejects.toMatchObject({
     name: 'PreparationPodError',
     code: 'PREPARATION_LOCAL_SOURCE_INVALID',
@@ -133,16 +134,21 @@ test('the local recipe refuses when no verified executable was staged', async ()
 });
 
 test('a stdio MCP recipe proves the command at its own path with no recorder', async () => {
-  const npm = await recipeFor(npmSource, 'semver', '/tmp/context', undefined);
+  const npm = await recipeFor({
+    source: npmSource,
+    command: 'semver',
+    context: '/tmp/context',
+    recorderSha256: undefined,
+  });
   expect(npm.proof?.args.slice(4, 5)).toStrictEqual(['/c/usr/local/bin/semver']);
   expect(npm.proof?.args.slice(7, 8)).toStrictEqual(['/c/usr/local/bin/semver']);
   expect(npm.proof?.args.slice(9, 10)).toStrictEqual(['']);
-  const pypi = await recipeFor(
-    { kind: 'pypi', package: 'requests', version: '2.32.3' },
-    'requests',
-    '/tmp/context',
-    undefined,
-  );
+  const pypi = await recipeFor({
+    source: { kind: 'pypi', package: 'requests', version: '2.32.3' },
+    command: 'requests',
+    context: '/tmp/context',
+    recorderSha256: undefined,
+  });
   expect(pypi.proof?.args.slice(7, 8)).toStrictEqual(['']);
 });
 
@@ -179,10 +185,16 @@ test('the npm plugin recipe registers a Codex marketplace from the package manif
 test('the download recipe installs the staged bytes exactly like a local executable', async () => {
   const sha256 = 'a'.repeat(64);
   const download = { kind: 'download', url: 'https://example.test/mytool', sha256 } as const;
-  const args = ['mytool', '/tmp/context', recorderSha256, 'local-source', '/lib/ld.so'] as const;
+  const input = {
+    command: 'mytool',
+    context: '/tmp/context',
+    recorderSha256,
+    localSourceFile: 'local-source',
+    localInterpreter: '/lib/ld.so',
+  };
   const [fromDownload, fromLocal] = await Promise.all([
-    recipeFor(download, ...args),
-    recipeFor(localSource, ...args),
+    recipeFor({ source: download, ...input }),
+    recipeFor({ source: localSource, ...input }),
   ]);
   expect(fromDownload).toStrictEqual(fromLocal);
 });

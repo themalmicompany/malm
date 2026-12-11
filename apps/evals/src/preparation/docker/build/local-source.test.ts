@@ -60,7 +60,12 @@ const withSource = async (body: Buffer, run: (path: string) => Promise<void>) =>
 test('the builder re-reads the streamed local executable and accepts a matching ELF', async () => {
   const body = elf(183); // EM_AARCH64
   await withSource(body, async (path) => {
-    const read = await readBuilderLocalSource(path, expected(body), 'linux/arm64', signal());
+    const read = await readBuilderLocalSource({
+      sourcePath: path,
+      expected: expected(body),
+      platform: 'linux/arm64',
+      signal: signal(),
+    });
     // A static ET_EXEC has no PT_INTERP, so no loader probe is required.
     expect(read).toStrictEqual({ body });
   });
@@ -69,7 +74,12 @@ test('the builder re-reads the streamed local executable and accepts a matching 
 test('the builder returns the interpreter of a dynamic executable', async () => {
   const body = dynamicElf(183, '/lib/ld-linux-aarch64.so.1');
   await withSource(body, async (path) => {
-    const read = await readBuilderLocalSource(path, expected(body), 'linux/arm64', signal());
+    const read = await readBuilderLocalSource({
+      sourcePath: path,
+      expected: expected(body),
+      platform: 'linux/arm64',
+      signal: signal(),
+    });
     expect(read).toStrictEqual({ body, interpreter: '/lib/ld-linux-aarch64.so.1' });
   });
 });
@@ -78,9 +88,12 @@ test('the builder refuses a local executable shared by a hard link', async () =>
   const body = elf(183);
   await withSource(body, async (path) => {
     await link(path, path + '-second');
-    const error = await readBuilderLocalSource(path, expected(body), 'linux/arm64', signal()).catch(
-      (reason: unknown) => reason,
-    );
+    const error = await readBuilderLocalSource({
+      sourcePath: path,
+      expected: expected(body),
+      platform: 'linux/arm64',
+      signal: signal(),
+    }).catch((reason: unknown) => reason);
     expect(error).toMatchObject({
       name: 'PreparationPodError',
       code: 'PREPARATION_LOCAL_SOURCE_INVALID',
@@ -91,12 +104,12 @@ test('the builder refuses a local executable shared by a hard link', async () =>
 test('the builder refuses a local executable whose size differs from the verified upload', async () => {
   const body = elf(183);
   await withSource(body, async (path) => {
-    const error = await readBuilderLocalSource(
-      path,
-      { sha256: expected(body).sha256, bytes: body.length + 1 },
-      'linux/arm64',
-      signal(),
-    ).catch((reason: unknown) => reason);
+    const error = await readBuilderLocalSource({
+      sourcePath: path,
+      expected: { sha256: expected(body).sha256, bytes: body.length + 1 },
+      platform: 'linux/arm64',
+      signal: signal(),
+    }).catch((reason: unknown) => reason);
     expect(error).toMatchObject({
       name: 'PreparationPodError',
       code: 'PREPARATION_LOCAL_SOURCE_INVALID',
@@ -107,12 +120,12 @@ test('the builder refuses a local executable whose size differs from the verifie
 test('the builder refuses local executable bytes that differ from the verified upload', async () => {
   const body = elf(183);
   await withSource(body, async (path) => {
-    const error = await readBuilderLocalSource(
-      path,
-      { sha256: '0'.repeat(64), bytes: body.length },
-      'linux/arm64',
-      signal(),
-    ).catch((reason: unknown) => reason);
+    const error = await readBuilderLocalSource({
+      sourcePath: path,
+      expected: { sha256: '0'.repeat(64), bytes: body.length },
+      platform: 'linux/arm64',
+      signal: signal(),
+    }).catch((reason: unknown) => reason);
     expect(error).toMatchObject({
       name: 'PreparationPodError',
       code: 'PREPARATION_LOCAL_SOURCE_INVALID',
@@ -123,9 +136,12 @@ test('the builder refuses local executable bytes that differ from the verified u
 test('the builder refuses a local executable built for another platform', async () => {
   const body = elf(62); // EM_X86_64, but arm64 was requested
   await withSource(body, async (path) => {
-    const error = await readBuilderLocalSource(path, expected(body), 'linux/arm64', signal()).catch(
-      (reason: unknown) => reason,
-    );
+    const error = await readBuilderLocalSource({
+      sourcePath: path,
+      expected: expected(body),
+      platform: 'linux/arm64',
+      signal: signal(),
+    }).catch((reason: unknown) => reason);
     expect(error).toMatchObject({
       name: 'PreparationPodError',
       code: 'PREPARATION_LOCAL_SOURCE_INVALID',
@@ -137,9 +153,12 @@ test('the builder refuses a local executable built for another platform', async 
 test('the builder refuses a local executable that is not an ELF', async () => {
   const body = Buffer.from('#!/bin/sh\necho not an elf\n');
   await withSource(body, async (path) => {
-    const error = await readBuilderLocalSource(path, expected(body), 'linux/arm64', signal()).catch(
-      (reason: unknown) => reason,
-    );
+    const error = await readBuilderLocalSource({
+      sourcePath: path,
+      expected: expected(body),
+      platform: 'linux/arm64',
+      signal: signal(),
+    }).catch((reason: unknown) => reason);
     expect(error).toMatchObject({
       name: 'PreparationPodError',
       code: 'PREPARATION_LOCAL_SOURCE_INVALID',

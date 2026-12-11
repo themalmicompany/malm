@@ -20,126 +20,190 @@ import { prepareReviewRuntime } from '../execution/review/runtime/prepare-runtim
 import { prepareCliRecorderRuntime } from './runtime/cli-recorder.ts';
 import { retainPreparedImage } from './docker/build/export.ts';
 
-export type { PreparationProgress } from './prepare.schema.ts';
+/** How one preparation runs; every field is optional. */
+type PreparationSettings = {
+  onProgress?: PreparationProgress | undefined;
+  environment?: NodeJS.ProcessEnv | undefined;
+  options?: PreparationOptions | undefined;
+  protectedAddresses?: readonly string[] | undefined;
+  imageExport?: 'oci_v1' | undefined;
+};
+
+type Scoped = ReturnType<typeof preparationOptionsSchema.parse> | undefined;
+
+type SourceInput = {
+  evaluationDirectory: string;
+  config: EvalConfig;
+  preparationDirectory: string;
+  environment: NodeJS.ProcessEnv;
+  protectedAddresses: readonly string[];
+};
+
+const sourcePreparers: Record<
+  NonNullable<EvalConfig['source']>['kind'],
+  (input: SourceInput) => Promise<PreparedEvalCandidate>
+> = {
+  'git-repository': ({ config, preparationDirectory, environment }) =>
+    prepareGitRepository({ config, preparationDirectory, environment }),
+  go: ({ config, preparationDirectory, environment }) =>
+    prepareGoPackage({ config, preparationDirectory, environment }),
+  cargo: ({ config, preparationDirectory, environment }) =>
+    prepareRustCrate({ config, preparationDirectory, environment }),
+  local: (input) => prepareNativeExecutable(input),
+  download: (input) => prepareNativeExecutable(input),
+  pypi: ({ config, preparationDirectory, environment }) =>
+    preparePythonPackage({ config, preparationDirectory, environment }),
+  npm: ({ config, preparationDirectory, environment }) =>
+    prepareNpmPackage({ config, preparationDirectory, environment }),
+};
+
+const saveCandidate = async (
+  config: EvalConfig,
+  candidate: PreparedEvalCandidate,
+  run: { scoped: Scoped; imageExport: 'oci_v1' | undefined },
+) => {
+  if (run.imageExport) {
+    if (!run.scoped) {
+      throw new Error('Portable image export requires bounded preparation ownership.');
+    }
+    await retainPreparedImage(run.scoped, candidate);
+  }
+  await savePreparedEvalCandidate(config.evaluation_id, candidate, run.scoped);
+};
+
+const prepareReviewRuntimes = async (config: EvalConfig, scoped: Scoped) => {
+  if (scoped && config.scenarios.some((scenario) => scenario.expectations?.length)) {
+    for (const reviewer of new Map(config.agents.map((agent) => [agent.kind, agent])).values()) {
+      await prepareReviewRuntime(reviewer);
+    }
+  }
+};
+
+type HttpMcpInterface = Extract<EvalConfig['interface'], { kind: 'mcp-http' }>;
+
+const httpMcpDeferral = (config: EvalConfig, mcp: HttpMcpInterface) => {
+  const connected = Object.values(config.env ?? {}).some((value) => value.kind === 'connection');
+  if (connected) {
+    return { kind: 'mcp' as const, tools: [], discovery: 'deferred' as const };
+  }
+  return mcp.auth ? deferPodMcpDiscovery() : undefined;
+};
+
+/** The target credential as an auth header value, unless discovery is deferred. */
+const httpMcpAuth = (
+  config: EvalConfig,
+  mcp: HttpMcpInterface,
+  run: { deferred: boolean; environment: NodeJS.ProcessEnv },
+) => {
+  const { auth } = mcp;
+  const credentialName = auth?.key_env;
+  const credentialValue =
+    credentialName && !run.deferred
+      ? resolveEvaluationEnvironment(config, [credentialName], run.environment)[credentialName]
+      : undefined;
+  return auth && credentialValue
+    ? { auth: { header: auth.header, value: `${auth.prefix ?? ''}${credentialValue}` } }
+    : {};
+};
+
+const prepareHttpMcp = async (
+  config: EvalConfig,
+  mcp: HttpMcpInterface,
+  run: {
+    preparationDirectory: string;
+    environment: NodeJS.ProcessEnv;
+    onProgress: PreparationProgress | undefined;
+  },
+): Promise<PreparedEvalCandidate> => {
+  const { auth, server_name: name, url } = mcp;
+  const deferral = httpMcpDeferral(config, mcp);
+  const header = httpMcpAuth(config, mcp, {
+    deferred: deferral !== undefined,
+    environment: run.environment,
+  });
+  run.onProgress?.('building-image');
+  const runtime = await ensureRuntimeImage(config, run.preparationDirectory);
+  const inspection = deferral ?? (await inspectHttpMcp({ runtime, url, ...header }));
+  return {
+    kind: 'mcp-http',
+    runtime,
+    identity: { name },
+    inspection: Array.isArray(inspection) ? { kind: 'mcp', tools: inspection } : inspection,
+    name,
+    url,
+    ...(auth ? { auth } : {}),
+  };
+};
+
+/** Keep or check the command's shell PATH; prepared paths are checked, others preserved. */
+const settleShellPath = async (
+  config: EvalConfig & { source: NonNullable<EvalConfig['source']> },
+  candidate: PreparedEvalCandidate,
+  preparationDirectory: string,
+) => {
+  if (candidate.kind === 'mcp-http' || candidate.kind === 'plugin') {
+    return;
+  }
+  const nativeCli =
+    candidate.kind === 'cli' &&
+    (config.source.kind === 'local' || config.source.kind === 'download');
+  const preparedPath = nativeCli || config.source.kind === 'npm';
+  candidate.runtime = await (preparedPath
+    ? checkShellPath(candidate.runtime, candidate.command)
+    : preserveShellPath(candidate.runtime, preparationDirectory, candidate.command));
+};
+
+const prepareSourceCandidate = async (input: SourceInput) => {
+  const { config, preparationDirectory } = input;
+  const { source } = config;
+  if (source === undefined) {
+    throw new Error('CLI and stdio MCP require a source. Set source in eval.json and retry setup.');
+  }
+  const candidate = await sourcePreparers[source.kind](input);
+  await settleShellPath({ ...config, source }, candidate, preparationDirectory);
+  if (config.interface.kind === 'cli' && config.interface.readiness_args) {
+    await checkCliReadiness(candidate, config.interface.readiness_args);
+  }
+  return prepareCliRecorderRuntime(config, candidate, preparationDirectory);
+};
 
 export const prepareEvaluation = async (
   evaluationDirectory: string,
   config: EvalConfig,
-  onProgress?: PreparationProgress,
-  environment: NodeJS.ProcessEnv = process.env,
-  options?: PreparationOptions,
-  protectedAddresses: readonly string[] = [],
-  imageExport?: 'oci_v1',
+  settings: PreparationSettings = {},
 ): Promise<PreparedEvalCandidate> => {
+  const { onProgress, options, protectedAddresses = [], imageExport } = settings;
   const scoped = options ? preparationOptionsSchema.parse(options) : undefined;
   if (scoped && scoped.owner.config_sha256 !== canonicalJson(toJsonValue(config)).hash) {
     throw new Error('Scoped preparation configuration changed.');
   }
-  const loaded = await loadEvaluationEnvironment(evaluationDirectory, environment);
-  environment = loaded.values;
+  const loaded = await loadEvaluationEnvironment(
+    evaluationDirectory,
+    settings.environment ?? process.env,
+  );
+  const environment = loaded.values;
   onProgress?.('starting');
   const preparationDirectory = await createPreparationDirectory(config.evaluation_id, scoped);
   return withPreparationDocker(scoped, async () => {
-    const saveCandidate = async (candidate: PreparedEvalCandidate) => {
-      if (imageExport) {
-        if (!scoped) {
-          throw new Error('Portable image export requires bounded preparation ownership.');
-        }
-        await retainPreparedImage(scoped, candidate);
-      }
-      await savePreparedEvalCandidate(config.evaluation_id, candidate, scoped);
-    };
-    if (scoped && config.scenarios.some((scenario) => scenario.expectations?.length)) {
-      for (const reviewer of new Map(config.agents.map((agent) => [agent.kind, agent])).values()) {
-        await prepareReviewRuntime(reviewer);
-      }
-    }
-    if (config.interface.kind === 'mcp-http') {
-      const { auth, server_name: name, url } = config.interface;
-      const connected = Object.values(config.env ?? {}).some(
-        (value) => value.kind === 'connection',
-      );
-      const deferral = connected
-        ? { kind: 'mcp' as const, tools: [], discovery: 'deferred' as const }
-        : auth
-          ? deferPodMcpDiscovery()
-          : undefined;
-      const credentialName = auth?.key_env;
-      const credentialValue =
-        credentialName && !deferral
-          ? resolveEvaluationEnvironment(config, [credentialName], environment)[credentialName]
-          : undefined;
+    await prepareReviewRuntimes(config, scoped);
+    if (config.interface.kind !== 'mcp-http') {
       onProgress?.('building-image');
-      const runtime = await ensureRuntimeImage(config, preparationDirectory);
-      const inspection =
-        deferral ??
-        (await inspectHttpMcp({
-          runtime,
-          url,
-          ...(auth && credentialValue
-            ? { auth: { header: auth.header, value: `${auth.prefix ?? ''}${credentialValue}` } }
-            : {}),
-        }));
-      const candidate: PreparedEvalCandidate = {
-        kind: 'mcp-http',
-        runtime,
-        identity: { name },
-        inspection: Array.isArray(inspection) ? { kind: 'mcp', tools: inspection } : inspection,
-        name,
-        url,
-        ...(auth ? { auth } : {}),
-      };
-      await saveCandidate(candidate);
-      onProgress?.('completed');
-      return candidate;
     }
-    onProgress?.('building-image');
-    let candidate: PreparedEvalCandidate;
-    switch (config.source?.kind) {
-      case 'git-repository':
-        candidate = await prepareGitRepository({ config, preparationDirectory, environment });
-        break;
-      case 'go':
-        candidate = await prepareGoPackage({ config, preparationDirectory, environment });
-        break;
-      case 'cargo':
-        candidate = await prepareRustCrate({ config, preparationDirectory, environment });
-        break;
-      case 'local':
-      case 'download':
-        candidate = await prepareNativeExecutable({
-          evaluationDirectory,
-          environment,
-          config,
-          preparationDirectory,
-          protectedAddresses,
-        });
-        break;
-      case 'pypi':
-        candidate = await preparePythonPackage({ config, preparationDirectory, environment });
-        break;
-      case 'npm':
-        candidate = await prepareNpmPackage({ config, preparationDirectory, environment });
-        break;
-      case undefined:
-        throw new Error(
-          'CLI and stdio MCP require a source. Set source in eval.json and retry setup.',
-        );
-    }
-    if (candidate.kind !== 'mcp-http' && candidate.kind !== 'plugin') {
-      const nativeCli =
-        candidate.kind === 'cli' &&
-        (config.source.kind === 'local' || config.source.kind === 'download');
-      const preparedPath = nativeCli || config.source.kind === 'npm';
-      candidate.runtime = await (preparedPath
-        ? checkShellPath(candidate.runtime, candidate.command)
-        : preserveShellPath(candidate.runtime, preparationDirectory, candidate.command));
-    }
-    if (config.interface.kind === 'cli' && config.interface.readiness_args) {
-      await checkCliReadiness(candidate, config.interface.readiness_args);
-    }
-    candidate = await prepareCliRecorderRuntime(config, candidate, preparationDirectory);
-    await saveCandidate(candidate);
+    const candidate =
+      config.interface.kind === 'mcp-http'
+        ? await prepareHttpMcp(config, config.interface, {
+            preparationDirectory,
+            environment,
+            onProgress,
+          })
+        : await prepareSourceCandidate({
+            evaluationDirectory,
+            config,
+            preparationDirectory,
+            environment,
+            protectedAddresses,
+          });
+    await saveCandidate(config, candidate, { scoped, imageExport });
     onProgress?.('completed');
     return candidate;
   });

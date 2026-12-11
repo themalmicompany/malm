@@ -133,6 +133,20 @@ export const evaluationSetupConfigSchema = z
   .transform(stripAuthoringMarkers)
   .pipe(hostedSetupConfigSchema);
 
+const withoutServerOwnedProperties = (properties: z.infer<typeof jsonObjectSchema>) => {
+  const stripped: typeof properties = {};
+  for (const [key, entry] of Object.entries(properties)) {
+    // connection_check is accepted but unpublished until the local server can run it.
+    if (key === 'evaluation_id' || key === 'connection_check') {
+      continue;
+    }
+    if ((key === 'id' || key === 'version') && 'name' in properties && 'field' in properties) {
+      continue;
+    }
+    stripped[key] = entry;
+  }
+  return stripped;
+};
 /**
  * Removes the server-owned fields from a generated authoring schema: the top-level
  * `evaluation_id` and the connection `id`/`version` pins. The parsers still reject
@@ -148,21 +162,9 @@ const withoutServerOwnedFields = (
     return value;
   }
   const properties = value['properties'];
-  let next = value;
-  if (isJsonObject(properties)) {
-    const stripped: typeof properties = {};
-    for (const [key, entry] of Object.entries(properties)) {
-      // connection_check is accepted but unpublished until the local server can run it.
-      if (key === 'evaluation_id' || key === 'connection_check') {
-        continue;
-      }
-      if ((key === 'id' || key === 'version') && 'name' in properties && 'field' in properties) {
-        continue;
-      }
-      stripped[key] = entry;
-    }
-    next = { ...value, properties: stripped };
-  }
+  const next = isJsonObject(properties)
+    ? { ...value, properties: withoutServerOwnedProperties(properties) }
+    : value;
   return Object.fromEntries(
     Object.entries(next).map(([key, entry]) => [key, withoutServerOwnedFields(entry)]),
   );
