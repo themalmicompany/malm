@@ -181,7 +181,10 @@ const saveInput = async (options: SaveOptions) => ({
   secretStdin: options.secretStdin === true,
 });
 
-const savedNext = (action: SaveAction, result: { use: string; auth: { type: string } }) => {
+const savedNext = (
+  action: SaveAction,
+  result: { name: string; use: string; auth: { type: string } },
+) => {
   if (action === 'delete') {
     return 'Run malm secrets list to check the remaining secrets.';
   }
@@ -190,7 +193,7 @@ const savedNext = (action: SaveAction, result: { use: string; auth: { type: stri
   }
   return result.auth.type === 'oauth2'
     ? 'Complete secrets authorize, then rerun eval setup. Actual interface access is checked separately.'
-    : 'Reference it in eval.json as { "secret": "<name>" }, then rerun eval setup.';
+    : `Reference it in eval.json as { "secret": "${result.name}" }, then rerun eval setup.`;
 };
 
 const saveCommand = (command: Command, action: SaveAction) => {

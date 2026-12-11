@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -283,6 +283,31 @@ test('add refuses an existing name with another use before reading the value', a
   expect(boundary.request).toHaveBeenCalledTimes(1);
 });
 
+test('a saved trial secret names its eval.json reference', async () => {
+  process.env['MALM_TEST_VALUE'] = 'synthetic-value';
+  const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    boundary.request.mockResolvedValueOnce(secret('example-api', 1));
+    await run(
+      'add',
+      'example-api',
+      '--use',
+      'trial',
+      '--destination',
+      'https://api.example.com',
+      '--from-env',
+      'MALM_TEST_VALUE',
+    );
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
+  const printed = write.mock.calls.map(([text]) => String(text)).join('');
+  expect(JSON.parse(printed)).toMatchObject({
+    next: 'Reference it in eval.json as { "secret": "example-api" }, then rerun eval setup.',
+  });
+});
+
 test('a saved model secret does not point at eval setup', async () => {
   process.env['MALM_TEST_VALUE'] = 'synthetic-value';
   const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
@@ -349,6 +374,64 @@ test('a missing value environment variable fails before any write', async () => 
     code: 'SECRET_INPUT_REQUIRED',
   });
   expect(boundary.request).toHaveBeenCalledTimes(1);
+});
+
+test('a value over 16 KiB is invalid input and nothing is sent', async () => {
+  process.env['MALM_TEST_VALUE'] = 'x'.repeat(16 * 1024 + 1);
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    await expect(
+      run(
+        'add',
+        'example-api',
+        '--use',
+        'trial',
+        '--destination',
+        'https://api.example.com',
+        '--from-env',
+        'MALM_TEST_VALUE',
+      ),
+    ).rejects.toMatchObject({ code: 'SECRET_INPUT_INVALID' });
+    expect(boundary.request).toHaveBeenCalledTimes(1);
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
+});
+
+test('an OAuth secret without a client secret refuses a supplied value', async () => {
+  process.env['MALM_TEST_VALUE'] = 'synthetic-value';
+  const oauthConfig = join(directory, 'oauth.json');
+  await writeFile(
+    oauthConfig,
+    JSON.stringify({
+      type: 'oauth2',
+      flow: 'authorization_code',
+      resource: 'https://api.example.com/mcp',
+    }),
+  );
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    await expect(
+      run(
+        'add',
+        'oauth-api',
+        '--use',
+        'trial',
+        '--destination',
+        'https://api.example.com',
+        '--oauth-config',
+        oauthConfig,
+        '--from-env',
+        'MALM_TEST_VALUE',
+      ),
+    ).rejects.toMatchObject({
+      code: 'SECRET_INPUT_INVALID',
+      hint: 'Run the command again without --from-env or --secret-stdin.',
+    });
+    expect(boundary.request).toHaveBeenCalledTimes(1);
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
 });
 
 test.each(['pending', 'authorized'] as const)(

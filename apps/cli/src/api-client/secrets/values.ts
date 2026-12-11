@@ -9,12 +9,8 @@ type SecretValueInput = {
   fromEnv?: string | undefined;
 };
 
-const invalidValue = () =>
-  new CliError({
-    code: 'SECRET_INPUT_REQUIRED',
-    message: 'The secret value is missing, empty or invalid; no value was saved.',
-    hint: 'Supply one non-empty value of at most 16 KiB with --from-env <VAR>, --secret-stdin or the hidden prompt.',
-  });
+const valueHint =
+  'Supply one non-empty value of at most 16 KiB with --from-env <VAR>, --secret-stdin or the hidden prompt.';
 
 const readEnvironmentValue = (fromEnv: string) => {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(fromEnv)) {
@@ -58,7 +54,7 @@ const readStdinText = async () => {
       throw new CliError({
         code: 'SECRET_INPUT_TOO_LARGE',
         message: 'Credential input exceeds 64 KiB.',
-        hint: 'Reduce the credential input to at most 64 KiB; split independent secrets if necessary.',
+        hint: 'A secret holds one value of at most 16 KiB; supply only that value.',
       });
     }
     chunks.push(Buffer.from(chunk));
@@ -71,25 +67,50 @@ const readHiddenValue = async () => {
   return typeof answer === 'string' ? answer : undefined;
 };
 
+/** A value-less secret refuses a supplied value instead of dropping it. */
+const refuseValueInput = (input: SecretValueInput) => {
+  if (input.fromEnv !== undefined || input.stdin) {
+    throw new CliError({
+      code: 'SECRET_INPUT_INVALID',
+      message: 'This OAuth secret takes no value; nothing was saved.',
+      hint: 'Run the command again without --from-env or --secret-stdin.',
+    });
+  }
+};
+
+const checkedValue = (value: string | undefined) => {
+  if (!value) {
+    throw new CliError({
+      code: 'SECRET_INPUT_REQUIRED',
+      message: 'The secret value is missing or empty; no value was saved.',
+      hint: valueHint,
+    });
+  }
+  const parsed = secretValueSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new CliError({
+      code: 'SECRET_INPUT_INVALID',
+      message: 'The secret value is longer than 16 KiB or contains a NUL byte; no value was saved.',
+      hint: valueHint,
+    });
+  }
+  return parsed.data;
+};
+
 /** The secret's one value, or none when `required` is false (an OAuth secret without client secret). */
 export const readSecretValue = async (
   required: boolean,
   input: SecretValueInput,
 ): Promise<string | undefined> => {
   if (!required) {
+    refuseValueInput(input);
     return undefined;
   }
-  let value: string | undefined;
   if (input.fromEnv !== undefined) {
-    value = readEnvironmentValue(input.fromEnv);
-  } else if (input.stdin) {
-    value = (await readStdinText()).replace(/\r?\n$/u, '');
-  } else if (input.human && process.stdin.isTTY) {
-    value = await readHiddenValue();
+    return checkedValue(readEnvironmentValue(input.fromEnv));
   }
-  const parsed = secretValueSchema.safeParse(value);
-  if (!parsed.success) {
-    throw invalidValue();
+  if (input.stdin) {
+    return checkedValue((await readStdinText()).replace(/\r?\n$/u, ''));
   }
-  return parsed.data;
+  return checkedValue(input.human && process.stdin.isTTY ? await readHiddenValue() : undefined);
 };

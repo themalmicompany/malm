@@ -81,7 +81,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-test('a secret pin applies only while the authored secret and field still match', () => {
+test('a secret pin applies only while the authored secret still matches', () => {
   const pin = {
     secret: 'linear-read',
     id: '20000000-0000-4000-8000-000000000010',
