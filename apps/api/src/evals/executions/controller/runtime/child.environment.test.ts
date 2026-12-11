@@ -243,25 +243,30 @@ test('an offline pod stages, then runs once with its invocation uploaded as a fi
   expect(host.spawn).not.toHaveBeenCalled();
   const target = { pod: environmentPod, journal: envHandle.journal, uid: envHandle.uid };
   expect(host.child.stage).toHaveBeenCalledWith(config, target, expect.any(AbortSignal));
-  const invocationFile = host.writeFile.mock.calls[0]?.[0];
-  expect(invocationFile).toMatch(
-    new RegExp('^' + directory + '/\\.malm-invocation-[0-9a-f-]{36}\\.json$', 'u'),
-  );
-  expect(host.writeFile).toHaveBeenCalledWith(
-    invocationFile,
-    JSON.stringify(input.invocation) + '\n',
-    { flag: 'wx', mode: 0o600 },
-  );
   expect(host.child.invoke).toHaveBeenCalledWith(
     config,
-    { ...target, entry: 'controller-report.js', invocationFile },
+    {
+      ...target,
+      entry: 'controller-report.js',
+      invocation: JSON.stringify(input.invocation) + '\n',
+    },
     expect.any(AbortSignal),
   );
-  expect(host.rm).toHaveBeenCalledWith(invocationFile, { force: true });
+  // The invocation never rests on the controller's disk.
+  expect(host.writeFile).not.toHaveBeenCalled();
   // A reply that declares no interactive report exports only the declared page.
   expect(host.child.export).toHaveBeenCalledWith(
     config,
-    { ...target, output: { path: 'report.html', max_bytes: 128 * 1024, optional: false } },
+    {
+      ...target,
+      output: {
+        path: 'report.html',
+        max_bytes: 128 * 1024,
+        optional: false,
+        bytes: 2,
+        sha256: 'a'.repeat(64),
+      },
+    },
     30000,
   );
   expect(host.export).not.toHaveBeenCalled();
@@ -269,14 +274,15 @@ test('an offline pod stages, then runs once with its invocation uploaded as a fi
   expect(host.release).not.toHaveBeenCalled();
 });
 
-test('an exported output whose SHA-256 differs is removed and its pod retained', async () => {
+test('an output the environment refuses to publish retains its pod', async () => {
   host.child.invoke.mockResolvedValue({ code: 0, stdout: greeting + reportReply, stderr: '' });
-  host.child.export.mockResolvedValue({ state: 'present', bytes: 2, sha256: 'b'.repeat(64) });
+  host.child.export.mockRejectedValue(new Error('CHILD_OUTPUT_RETAINED'));
 
   await expect(runBoundedChild(config, input, new AbortController().signal)).rejects.toThrow(
-    'Child output differs from its declared byte count or SHA-256.',
+    'Child output export failed; retain the original pod and journal.',
   );
-  expect(host.rm).toHaveBeenCalledWith(join(directory, 'report.html'), { force: true });
+  // The environment proves bytes and SHA-256 before publishing, so nothing is removed here.
+  expect(host.rm).not.toHaveBeenCalledWith(join(directory, 'report.html'), { force: true });
   expect(host.stop).not.toHaveBeenCalled();
   expect(host.release).not.toHaveBeenCalled();
 });
@@ -331,7 +337,6 @@ test('cancelling a running offline child kills its invoke and stops the pod by U
   await expect(runBoundedChild(config, input, controller.signal)).rejects.toThrow(
     'The invoke helper was killed.',
   );
-  expect(host.rm).toHaveBeenCalledTimes(1);
   expect(host.stop).toHaveBeenCalledWith(config, envHandle);
   expect(host.release).not.toHaveBeenCalled();
 });
@@ -451,8 +456,9 @@ test('the inspector runs as its own pod kind without staging or export', async (
     pod: handle.environment,
     entry: 'linear-inspector.js',
   });
-  // The invocation carries the read token: its file is removed once the invoke returns.
-  expect(host.rm).toHaveBeenCalledTimes(1);
+  expect(host.child.invoke.mock.calls[0]?.[1].invocation).toContain('"read_token"');
+  // The invocation carries the read token, so it goes only to the helper's stdin.
+  expect(host.writeFile).not.toHaveBeenCalled();
   expect(host.child.export).not.toHaveBeenCalled();
   expect(host.spawn).not.toHaveBeenCalled();
   expect(host.stop).toHaveBeenCalledTimes(1);

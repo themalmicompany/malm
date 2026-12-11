@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 import { parseJson } from '@malm/contracts';
 import { analysisArtifactLimits } from '@malm/eval-contracts';
@@ -101,9 +100,10 @@ export const placeEnvironmentChild = async (
 };
 
 /**
- * Harbor's exec is not interactive, so the invocation is uploaded as a file and the
- * entry runs once with it as input. The greeting stays the first line, checked after
- * the run; the invocation reached only the pod the environment checked by UID.
+ * Harbor's exec is not interactive, so the environment uploads the invocation as a
+ * file and the entry runs once with it as input. The invocation travels on the
+ * helper's stdin, so a credential in it never rests on the controller's disk. The
+ * greeting stays the first line, checked after the run.
  */
 const invokeEnvironmentChild = async (
   config: ExecutionControllerConfig,
@@ -111,28 +111,17 @@ const invokeEnvironmentChild = async (
   signal: AbortSignal,
 ): Promise<ChildResult> => {
   const { input, childPod } = run;
-  const invocationFile = join(childPod.directory, '.malm-invocation-' + randomUUID() + '.json');
-  await writeFile(invocationFile, JSON.stringify(input.invocation) + '\n', {
-    flag: 'wx',
-    mode: 0o600,
-  });
-  let reply;
-  try {
-    reply = await kubernetesChild.invoke(
-      config,
-      {
-        pod: childPod.environment,
-        journal: childPod.journal,
-        uid: childPod.uid,
-        entry: input.entry,
-        invocationFile,
-      },
-      signal,
-    );
-  } finally {
-    // The invocation can carry a credential, such as the inspector's read token.
-    await rm(invocationFile, { force: true });
-  }
+  const reply = await kubernetesChild.invoke(
+    config,
+    {
+      pod: childPod.environment,
+      journal: childPod.journal,
+      uid: childPod.uid,
+      entry: input.entry,
+      invocation: JSON.stringify(input.invocation) + '\n',
+    },
+    signal,
+  );
   const greeting = 'ready ' + childPod.uid + ' ' + config.CONTROLLER_RUNTIME_SHA256 + '\n';
   if (!reply.stdout.startsWith(greeting)) {
     throw new Error('Child pod stream belongs to a different pod or release.');
@@ -175,7 +164,13 @@ const exportEnvironmentOutput = async (
         pod: pod.environment,
         journal: pod.journal,
         uid: pod.uid,
-        output: { path, max_bytes: output.maxBytes, optional: output.optional ?? false },
+        output: {
+          path,
+          max_bytes: output.maxBytes,
+          optional: output.optional ?? false,
+          bytes: output.bytes ?? null,
+          sha256: output.sha256 ?? null,
+        },
       },
       exportTimeout(output.maxBytes),
     )
@@ -187,15 +182,6 @@ const exportEnvironmentOutput = async (
     });
   if (exported.state === 'missing') {
     return undefined;
-  }
-  if (
-    exported.bytes > output.maxBytes ||
-    exported.bytes !== (output.bytes ?? exported.bytes) ||
-    exported.sha256 !== (output.sha256 ?? exported.sha256)
-  ) {
-    // The environment published the file after its own byte proof; never keep a mismatch.
-    await rm(join(pod.directory, path), { force: true });
-    throw new ChildRetainError('Child output differs from its declared byte count or SHA-256.');
   }
   return { path, bytes: exported.bytes, sha256: exported.sha256 };
 };

@@ -54,9 +54,10 @@ and analysis) and the Linear inspector run in pods that the same Harbor
 environment builds with its `child` profile. The controller drives it through
 `kubernetes-control.py` (`controller/sandbox/kubernetes-child.ts`). Each pod is
 tokenless, runs on the child node pool and gets a deny-all NetworkPolicy; the
-inspector may reach only its pinned IPv4 on TCP 443. The invocation is uploaded
-as a file, and the controller still checks the node's pid limit, the greeting,
-and each output's byte count and SHA-256. It stops the pod by UID.
+inspector may reach only its pinned IPv4 on TCP 443. The invocation reaches the
+helper on stdin and the pod as an uploaded file. The environment publishes an
+output only after its byte count and declared SHA-256 match. The controller
+still checks the node's pid limit and the greeting, and stops the pod by UID.
 
 ## Cancellation and recovery
 

@@ -332,7 +332,7 @@ CHILD_OPERATIONS = {
     "observe": set(),
     "discard": set(),
     "stage": {"uid"},
-    "invoke": {"uid", "entry", "invocation_file"},
+    "invoke": {"uid", "entry", "invocation"},
     "export": {"uid", "output"},
 }
 
@@ -400,11 +400,16 @@ def operate_child_pod(request):
         if operation == "stage":
             return environment.stage_child()
         if operation == "invoke":
-            return environment.invoke_child(request["entry"], request["invocation_file"])
+            return environment.invoke_child(request["entry"], request["invocation"])
         output = request["output"]
-        if not isinstance(output, dict) or set(output) != {"path", "max_bytes", "optional"}:
+        if not isinstance(output, dict) or set(output) != {
+            "path", "max_bytes", "optional", "bytes", "sha256",
+        }:
             raise ValueError("Child output requires its declared path, bound and target.")
-        return environment.export_child(**output)
+        return environment.export_child(
+            output["path"], output["max_bytes"], output["optional"],
+            output["bytes"], output["sha256"],
+        )
 
 
 def operate_child(request):

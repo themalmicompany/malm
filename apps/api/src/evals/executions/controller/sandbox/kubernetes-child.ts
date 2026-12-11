@@ -131,8 +131,9 @@ export const kubernetesChild = {
       await runChildHelper(
         config,
         { ...target, request: { operation: 'place' } },
-        // The environment waits up to 120 s for readiness after both creates.
-        { maxBuffer: replyLimit, timeout: 180000, signal },
+        // Up to 60 s of creates and read-back, then a 120 s readiness wait whose polls can
+        // overrun; the margin lets the environment report CHILD_POD_UNSCHEDULABLE itself.
+        { maxBuffer: replyLimit, timeout: 300000, signal },
       ),
     ),
   /** Delete this intent's pod and policy by UID; a foreign UID at the name is reported only. */
@@ -159,7 +160,7 @@ export const kubernetesChild = {
   /** Run the sealed entry once; an abort kills the helper and the caller stops the pod by UID. */
   invoke: async (
     config: ExecutionControllerConfig,
-    target: Target & { uid: string; entry: string; invocationFile: string },
+    target: Target & { uid: string; entry: string; invocation: string },
     signal: AbortSignal,
   ) =>
     childInvokedSchema.parse(
@@ -171,18 +172,24 @@ export const kubernetesChild = {
             operation: 'invoke',
             uid: target.uid,
             entry: target.entry,
-            invocation_file: target.invocationFile,
+            invocation: target.invocation,
           },
         },
         { maxBuffer: 128 * 1024 ** 2, signal },
       ),
     ),
-  /** Stream one declared output into the unit directory; the caller checks bytes and SHA-256. */
+  /** Stream one declared output into the unit directory once its bytes and any declared SHA-256 match. */
   export: async (
     config: ExecutionControllerConfig,
     target: Target & {
       uid: string;
-      output: { path: string; max_bytes: number; optional: boolean };
+      output: {
+        path: string;
+        max_bytes: number;
+        optional: boolean;
+        bytes: number | null;
+        sha256: string | null;
+      };
     },
     timeout: number,
   ) =>
