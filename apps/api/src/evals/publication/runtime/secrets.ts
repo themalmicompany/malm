@@ -130,7 +130,11 @@ const frozenConnectionValues = async (
   const connected = connectionReferences(record.config).length
     ? await sources.tenant.transaction(async (client) => {
         await client.execute(sql`SELECT set_config('malm.org_id', ${scope.orgId}, true)`);
-        return readExecutionConnections(client, scope.orgId, record.config, 'redaction');
+        return readExecutionConnections(client, {
+          orgId: scope.orgId,
+          config: record.config,
+          purpose: 'redaction',
+        });
       })
     : [];
   const { connections } = sources;

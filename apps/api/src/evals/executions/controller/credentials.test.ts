@@ -196,8 +196,10 @@ test('a preparation claim resolves a stored static connection into its environme
     // The action claim reads its connections through the action transaction, not the trial path.
     expect(host.withAction).toHaveBeenCalledWith(database, scope, expect.any(Function));
     expect(host.withAttempt).not.toHaveBeenCalled();
-    expect(host.readConnections.mock.calls[0]?.[1]).toBe(scope.org_id);
-    expect(host.readConnections.mock.calls[0]?.[2]).toBe(evaluation);
+    expect(host.readConnections.mock.calls[0]?.[1]).toStrictEqual({
+      orgId: scope.org_id,
+      config: evaluation,
+    });
   } finally {
     await database.$client.end();
   }
@@ -222,7 +224,7 @@ test('a preparation claim refuses a connection it cannot read in its own organiz
       code: 'CONNECTION_CHANGED',
     });
     // Tenant scoping comes from the claim, so a foreign connection is never returned.
-    expect(host.readConnections.mock.calls[0]?.[1]).toBe(scope.org_id);
+    expect(host.readConnections.mock.calls[0]?.[1]?.orgId).toBe(scope.org_id);
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
     await database.$client.end();

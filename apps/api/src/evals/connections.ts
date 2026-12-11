@@ -29,22 +29,87 @@ export const observationConnectionMatches = (
   connectionReferences(config).every((reference) => reference.id !== ref.id);
 export const connectionFields = (row: Pick<typeof connections.$inferSelect, 'auth'>) =>
   row.auth.type === 'static' ? row.auth.fields : ['access_token'];
+type ConnectionRow = typeof connections.$inferSelect;
+type ConnectionReference = ReturnType<typeof connectionReferences>[number];
+/** An MCP interface may only send the credential to its own origin, and OAuth only as its Bearer resource. */
+const mcpInterfaceRejects = (
+  row: Pick<ConnectionRow, 'auth' | 'destinations'>,
+  config: EvalConfigDraft,
+) => {
+  if (config.interface.kind !== 'mcp-http') {
+    return false;
+  }
+  if (!row.destinations.includes(new URL(config.interface.url).origin)) {
+    return true;
+  }
+  return (
+    row.auth.type === 'oauth2' &&
+    (row.auth.resource !== config.interface.url ||
+      config.interface.auth?.key_env === undefined ||
+      config.interface.auth.header.toLowerCase() !== 'authorization' ||
+      config.interface.auth.prefix !== 'Bearer ')
+  );
+};
 export const connectionMatches = (
-  row: Pick<typeof connections.$inferSelect, 'auth' | 'destinations' | 'name'>,
-  ref: ReturnType<typeof connectionReferences>[number],
+  row: Pick<ConnectionRow, 'auth' | 'destinations' | 'name'>,
+  ref: ConnectionReference,
   config: EvalConfigDraft,
 ) =>
   row.name === ref.name &&
   connectionFields(row).includes(ref.field) &&
-  !(
-    config.interface.kind === 'mcp-http' &&
-    (!row.destinations.includes(new URL(config.interface.url).origin) ||
-      (row.auth.type === 'oauth2' &&
-        (row.auth.resource !== config.interface.url ||
-          config.interface.auth?.key_env === undefined ||
-          config.interface.auth.header.toLowerCase() !== 'authorization' ||
-          config.interface.auth.prefix !== 'Bearer ')))
-  );
+  !mcpInterfaceRejects(row, config);
+
+type ExecutionConnectionRead = {
+  orgId: string;
+  config: EvalConfig;
+  purpose: 'runtime' | 'redaction';
+};
+type ConnectionPin = { id: string; revision: number };
+const selectExecutionConnection = async (
+  db: Transaction | Database,
+  read: ExecutionConnectionRead,
+  pin: ConnectionPin,
+) => {
+  const [row] = await db
+    .select()
+    .from(connections)
+    .where(
+      and(
+        eq(connections.org_id, read.orgId),
+        eq(connections.id, pin.id),
+        ...(read.purpose === 'runtime' ? [eq(connections.revision, pin.revision)] : []),
+      ),
+    );
+  return row;
+};
+const assertExecutionConnection = (
+  row: ConnectionRow | undefined,
+  ref: ConnectionReference,
+  read: ExecutionConnectionRead,
+) => {
+  if (
+    !row ||
+    !connectionMatches(row, ref, read.config) ||
+    (read.purpose === 'runtime' && row.status !== 'active')
+  ) {
+    throw new ApiError(
+      409,
+      'CONNECTION_CHANGED',
+      'The selected connection or credential field changed or was disabled. Explicitly select and synchronize it; no replacement credential was used.',
+    );
+  }
+  if (
+    read.purpose === 'runtime' &&
+    row.auth.type === 'oauth2' &&
+    row.check_status !== 'authorized'
+  ) {
+    throw new ApiError(
+      409,
+      'CONNECTION_RECONNECT_REQUIRED',
+      'Complete browser/device authorization for this exact connection version before execution.',
+    );
+  }
+};
 
 /**
  * The caller holds the org lock. OAuth refresh additionally locks only its
@@ -54,11 +119,14 @@ export const connectionMatches = (
  */
 export const readExecutionConnections = async (
   db: Transaction | Database,
-  orgId: string,
-  config: EvalConfig,
-  purpose: 'runtime' | 'redaction' = 'runtime',
+  {
+    orgId,
+    config,
+    purpose = 'runtime',
+  }: Omit<ExecutionConnectionRead, 'purpose'> & { purpose?: ExecutionConnectionRead['purpose'] },
 ) => {
-  const rows: (typeof connections.$inferSelect)[] = [];
+  const read = { orgId, config, purpose };
+  const rows: ConnectionRow[] = [];
   for (const ref of connectionReferences(config)) {
     if (!ref.id || !ref.revision) {
       throw new ApiError(
@@ -69,61 +137,35 @@ export const readExecutionConnections = async (
     }
     let row = rows.find((item) => item.id === ref.id);
     if (!row) {
-      [row] = await db
-        .select()
-        .from(connections)
-        .where(
-          and(
-            eq(connections.org_id, orgId),
-            eq(connections.id, ref.id),
-            ...(purpose === 'runtime' ? [eq(connections.revision, ref.revision)] : []),
-          ),
-        );
+      row = await selectExecutionConnection(db, read, { id: ref.id, revision: ref.revision });
       if (row) {
         rows.push(row);
       }
     }
-    if (
-      !row ||
-      !connectionMatches(row, ref, config) ||
-      (purpose === 'runtime' && row.status !== 'active')
-    ) {
-      throw new ApiError(
-        409,
-        'CONNECTION_CHANGED',
-        'The selected connection or credential field changed or was disabled. Explicitly select and synchronize it; no replacement credential was used.',
-      );
-    }
-    if (purpose === 'runtime' && row.auth.type === 'oauth2' && row.check_status !== 'authorized') {
-      throw new ApiError(
-        409,
-        'CONNECTION_RECONNECT_REQUIRED',
-        'Complete browser/device authorization for this exact connection version before execution.',
-      );
-    }
+    assertExecutionConnection(row, ref, read);
   }
   return rows;
 };
-export const validateConnectionPins = async (
-  db: Transaction,
-  orgId: string,
-  config: EvalConfigDraft,
-) => {
+const selectPinnedConnection = async (db: Transaction, orgId: string, pin: ConnectionPin) => {
+  const [row] = await db
+    .select()
+    .from(connections)
+    .where(
+      and(
+        eq(connections.org_id, orgId),
+        eq(connections.id, pin.id),
+        eq(connections.revision, pin.revision),
+      ),
+    )
+    .for('share');
+  return row;
+};
+const validateEnvironmentPins = async (db: Transaction, orgId: string, config: EvalConfigDraft) => {
   for (const ref of connectionReferences(config)) {
     if (!ref.id || !ref.revision) {
       continue;
     }
-    const [row] = await db
-      .select()
-      .from(connections)
-      .where(
-        and(
-          eq(connections.org_id, orgId),
-          eq(connections.id, ref.id),
-          eq(connections.revision, ref.revision),
-        ),
-      )
-      .for('share');
+    const row = await selectPinnedConnection(db, orgId, { id: ref.id, revision: ref.revision });
     if (!row || !connectionMatches(row, ref, config)) {
       throw new ApiError(
         404,
@@ -132,21 +174,13 @@ export const validateConnectionPins = async (
       );
     }
   }
+};
+const validateObserverPins = async (db: Transaction, orgId: string, config: EvalConfigDraft) => {
   for (const ref of observationConnectionReference(config)) {
     if (!ref.id || !ref.revision) {
       continue;
     }
-    const [row] = await db
-      .select()
-      .from(connections)
-      .where(
-        and(
-          eq(connections.org_id, orgId),
-          eq(connections.id, ref.id),
-          eq(connections.revision, ref.revision),
-        ),
-      )
-      .for('share');
+    const row = await selectPinnedConnection(db, orgId, { id: ref.id, revision: ref.revision });
     if (!row || !observationConnectionMatches(row, ref, config)) {
       throw new ApiError(
         404,
@@ -155,4 +189,12 @@ export const validateConnectionPins = async (
       );
     }
   }
+};
+export const validateConnectionPins = async (
+  db: Transaction,
+  orgId: string,
+  config: EvalConfigDraft,
+) => {
+  await validateEnvironmentPins(db, orgId, config);
+  await validateObserverPins(db, orgId, config);
 };

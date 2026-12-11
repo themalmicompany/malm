@@ -125,8 +125,7 @@ test.skipIf(!dbUrl)(
             },
           },
         },
-        false,
-        false,
+        { human: false, refresh: false },
       ),
     ).toStrictEqual({
       'example-worker': 'not_checked',
@@ -173,10 +172,9 @@ test.skipIf(!dbUrl)(
       runtime,
       { actor: { kind: 'api-key', id: 'synthetic-a' }, org_id: orgA },
       async (tx) => {
-        const observer = await createConnection(
-          tx,
-          orgA,
-          connectionCreateSchema.parse({
+        const observer = await createConnection(tx, {
+          orgId: orgA,
+          input: connectionCreateSchema.parse({
             id: uuid(),
             name: 'mtest-linear-reader',
             destinations: ['https://api.linear.app'],
@@ -184,7 +182,7 @@ test.skipIf(!dbUrl)(
             credentials: { read_token: 'synthetic-observation-token' },
           }),
           cipher,
-        );
+        });
         const allocations = fixtureConfig.agents.flatMap((_agent, coding_agent_index) =>
           Array.from({ length: fixtureConfig.settings.repetitions }, (_repeat, index) => ({
             agent_index: coding_agent_index,
@@ -281,7 +279,7 @@ test.skipIf(!dbUrl)('generic named fields, file bindings and destination checks'
           config_json: '{"key":"synthetic-file"}\n',
         },
       });
-      const saved = await createConnection(tx, orgA, input, cipher);
+      const saved = await createConnection(tx, { orgId: orgA, input, cipher });
       expect(saved.fields).toStrictEqual(['username', 'password', 'config_json']);
       const config = hostedEvalConfigSchema.parse({
         ...fixtureConfig,

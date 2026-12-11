@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { mkdir, open, unlink, realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { connectionFilesSchema } from '@malm/contracts';
+import { connectionFilesSchema, parseJson } from '@malm/contracts';
 
 /** Runs inside the trial, never in a build context or product-server filesystem. */
 export const materializeConnectionFiles = async (input: unknown) => {
@@ -34,7 +34,7 @@ if (import.meta.main) {
     if (!stat.isFile() || stat.size > 131072 || stat.mode & 0o077) {
       throw new Error('Invalid private trial input.');
     }
-    await materializeConnectionFiles(JSON.parse(await file.readFile('utf8')));
+    await materializeConnectionFiles(parseJson(await file.readFile('utf8')));
   } catch {
     throw new Error('Private credential file setup failed.');
   } finally {

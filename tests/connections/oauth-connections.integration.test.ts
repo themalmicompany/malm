@@ -91,7 +91,7 @@ test.skipIf(!dbUrl)(
       await inOrganization(
         runtime,
         principal,
-        (tx) => createConnection(tx, orgA, input, cipher),
+        (tx) => createConnection(tx, { orgId: orgA, input, cipher }),
         true,
       );
       const start = await service.start(
@@ -330,7 +330,7 @@ test.skipIf(!dbUrl)(
     await inOrganization(
       runtime,
       principal,
-      (tx) => createConnection(tx, orgA, input, cipher),
+      (tx) => createConnection(tx, { orgId: orgA, input, cipher }),
       true,
     );
     const start = await service.start(

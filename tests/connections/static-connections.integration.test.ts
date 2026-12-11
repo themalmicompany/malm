@@ -171,7 +171,7 @@ test.skipIf(!dbUrl)('Kubernetes Connection reads are scoped to active static pin
   const read = (orgId: string) =>
     controllerDb.transaction(async (tx) => {
       await scopeControllerConnections(tx, orgId);
-      return readExecutionConnections(tx, orgId, config);
+      return readExecutionConnections(tx, { orgId, config });
     });
   const [saved] = await read(orgA);
   expect.assert(saved);
