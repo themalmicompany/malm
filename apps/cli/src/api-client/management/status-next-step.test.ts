@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCli } from '../../cli.ts';
 import { writeServerApiKey } from '../../server/api-key-file.ts';
 import { writeServerState } from '../../server/state.ts';
+import { evaluationStarterJson } from '../evals/setup/starter.ts';
 import type * as Client from '../client.ts';
 
 const identity = vi.hoisted(() => vi.fn());
@@ -126,4 +127,20 @@ test('signed in with a provider, status moves on to eval setup --init', async ()
       },
     },
   });
+});
+
+test('status says when eval.json still has the starter placeholders', async () => {
+  await writeFile(join(project, 'eval.json'), evaluationStarterJson);
+  const starter = await json();
+  expect(starter).toMatchObject({ data: { starter_placeholders: true } });
+  expect(JSON.stringify(starter)).toContain('still has the starter placeholders');
+  await writeFile(
+    join(project, 'eval.json'),
+    evaluationStarterJson
+      .replace('Replace this prompt', 'Look up an order')
+      .replace('your-tool', 'get_order'),
+  );
+  const done = await json();
+  expect(done).toMatchObject({ data: { starter_placeholders: false } });
+  expect(JSON.stringify(done)).not.toContain('starter placeholders');
 });

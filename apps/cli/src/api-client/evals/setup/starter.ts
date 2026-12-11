@@ -3,6 +3,14 @@
 // MCP server, tool name and task with the user's own supported target.
 import { evaluationSchemaUrl } from '@malm/eval-contracts';
 
+const starterPromptLead = 'Replace this prompt';
+const starterTool = 'your-tool';
+
+/** Whether eval.json text still carries the placeholders the starters write. */
+export const hasStarterPlaceholders = (text: string): boolean => {
+  return text.includes(`"${starterPromptLead}`) || text.includes(`"${starterTool}"`);
+};
+
 export const evaluationStarter = {
   $schema: evaluationSchemaUrl,
   name: 'Your MCP evaluation',
@@ -30,10 +38,9 @@ export const evaluationStarter = {
   scenarios: [
     {
       id: 'first-task',
-      prompt:
-        'Replace this prompt with one task your MCP server supports. Use only its documented tools, do not modify anything, and summarize the observable result.',
+      prompt: `${starterPromptLead} with one task your MCP server supports. Use only its documented tools, do not modify anything, and summarize the observable result.`,
       requirements: [
-        { id: 'tool-call', kind: 'mcp', match: { tool: 'your-tool' }, expect: { success: true } },
+        { id: 'tool-call', kind: 'mcp', match: { tool: starterTool }, expect: { success: true } },
         { id: 'call-budget', kind: 'call-limit', max_calls: 3 },
       ],
     },
@@ -53,7 +60,7 @@ export const cliStarter = (
     scenarios: [
       {
         id: 'first-task',
-        prompt: `Replace this prompt with one task ${command} supports. Use only its documented commands, do not modify anything, and summarize the observable result.`,
+        prompt: `${starterPromptLead} with one task ${command} supports. Use only its documented commands, do not modify anything, and summarize the observable result.`,
         requirements: [
           {
             id: 'cli-call',

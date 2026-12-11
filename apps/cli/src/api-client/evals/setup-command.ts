@@ -64,7 +64,7 @@ const synchronize = async (
           ]
         : []),
     ],
-    next: `Preview with ${['malm', ...(await accountOptionArguments(account())), 'eval', 'execute', '--evaluation', result.evaluation_id, '--dry-run'].map(shellArgument).join(' ')}. Live model access and capacity are not verified by setup.`,
+    next: `${result.starter_placeholders ? 'eval.json still has the starter placeholders (the "Replace this prompt" text, your-tool). Replace them with your own task and tool, then run malm eval setup again.\n' : ''}Preview with ${['malm', ...(await accountOptionArguments(account())), 'eval', 'execute', '--evaluation', result.evaluation_id, '--dry-run'].map(shellArgument).join(' ')}. Live model access and capacity are not verified by setup.`,
   });
 };
 

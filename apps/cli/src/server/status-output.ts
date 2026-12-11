@@ -1,3 +1,4 @@
+import { reviewsLine } from '../ai-providers/review-line.ts';
 import { shellArgument, type HumanResult } from '../presentation.ts';
 import type { ServerStatus } from './server.schema.ts';
 import type { ServerStatusResult } from './status.ts';
@@ -45,12 +46,7 @@ const aiProviderFields = (
         ? configured.map((item) => `${item.provider}: ${item.models.join(', ')}`).join('; ')
         : `none${addProvider}`,
     ],
-    [
-      'Reviews',
-      list.review_models.length
-        ? `on ${list.review_models.join(', ')}`
-        : `off, they need an API key${addProvider}`,
-    ],
+    ['Reviews', reviewsLine(list)],
   ];
 };
 

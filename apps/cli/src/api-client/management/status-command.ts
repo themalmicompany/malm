@@ -1,9 +1,11 @@
+import { readFile } from 'node:fs/promises';
 import type { Command } from 'commander';
 import type { z } from 'zod';
 import type { accountOptionsSchema } from '../account.schema.ts';
 import { inspectSkills } from './lifecycle.ts';
 import { managementOptionsSchema } from './lifecycle.schema.ts';
 import { printResult, shellArgument, type OutputMode } from '../../presentation.ts';
+import { hasStarterPlaceholders } from '../evals/setup/starter.ts';
 import { whoAmI } from '../account.ts';
 import { CliError } from '../../errors.ts';
 import { readServerState } from '../../server/state.ts';
@@ -93,6 +95,7 @@ const serverStep = async (
 type StatusResult = Omit<Awaited<ReturnType<typeof inspectSkills>>, 'api_access'> & {
   api_access: Awaited<ReturnType<typeof signInStatus>>;
   runtime: ReturnType<typeof runtimeStatus>;
+  starter_placeholders: boolean;
 };
 type Field = [string, string];
 
@@ -109,6 +112,9 @@ const configurationErrorFields = ({ configuration }: StatusResult): Field[] =>
       ]
     : [];
 
+const starterFields = ({ starter_placeholders: starter }: StatusResult): Field[] =>
+  starter ? [['Starter', 'eval.json still has placeholders']] : [];
+
 const lastSyncText = (result: StatusResult) => {
   const last = result.last_synchronization;
   if (last) {
@@ -124,6 +130,7 @@ const statusFields = (result: StatusResult): Field[] => [
   ['Skills', result.skills.status],
   ['Configuration', `${result.configuration.status}: ${result.configuration.path}`],
   ...configurationErrorFields(result),
+  ...starterFields(result),
   ['Last sync', lastSyncText(result)],
   ...pendingFields(result),
   [
@@ -153,7 +160,10 @@ const statusNext = (result: StatusResult) => {
   const after = result.setup_action
     ? `\nAfter access is verified: ${command(result.setup_action.argv)}.`
     : '';
-  return `${result.next}${setup}${next}${after}`;
+  const starter = result.starter_placeholders
+    ? '\neval.json still has the starter placeholders (the "Replace this prompt" text, your-tool): replace them with your own task and tool using the malm-eval-setup Skill.'
+    : '';
+  return `${result.next}${starter}${setup}${next}${after}`;
 };
 
 export const registerStatusCommand = (
@@ -198,6 +208,9 @@ export const registerStatusCommand = (
         ...step,
         ...(step && { setup_action: null, account_setup: null }),
         runtime: runtimeStatus(),
+        starter_placeholders:
+          local.configuration.status === 'valid' &&
+          hasStarterPlaceholders(await readFile(local.configuration.path, 'utf8')),
       };
       printResult(result, mode(), {
         title: 'Local evaluation status',

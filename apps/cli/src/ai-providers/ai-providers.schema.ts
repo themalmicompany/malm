@@ -23,6 +23,8 @@ export const aiProviderListSchema = z.strictObject({
       models: z.array(z.string()),
     }),
   ),
-  // Reviews run only on these models; a Claude plan's models are served but never reviewed.
+  // Reviews of API key runs use these models; runs on the Claude plan are reviewed on the plan.
   review_models: z.array(z.string()),
 });
+
+export type AiProviderList = z.infer<typeof aiProviderListSchema>;
