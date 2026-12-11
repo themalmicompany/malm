@@ -118,7 +118,7 @@ const fixture = (race?: 'state' | 'replacement' | 'database') => {
       active = false;
     }
   };
-  connectionRoutes(api, tenant, cipher);
+  connectionRoutes(api, tenant, { cipher });
   provider.mockReset().mockImplementation((path: string) => {
     phases.push(path);
     // The provider call must never run with a tenant transaction open.

@@ -1,5 +1,19 @@
 import { parseJson, type JsonValue } from './serialization/canonical-json.ts';
 
+const addJsonStrings = (secrets: Set<string>, parsed: JsonValue) => {
+  const pending = [parsed];
+  while (pending.length) {
+    const item = pending.pop();
+    if (typeof item === 'string' && item) {
+      secrets.add(item);
+    } else if (Array.isArray(item)) {
+      pending.push(...item);
+    } else if (item && typeof item === 'object') {
+      pending.push(...Object.values(item));
+    }
+  }
+};
+
 /**
  * Credential files may be parsed/reformatted by tools, so protect their string
  * values too. Returns the original values plus every non-empty string found in
@@ -14,17 +28,7 @@ export const connectionRedactionValues = (values: string[]) => {
     } catch {
       continue;
     }
-    const pending = [parsed];
-    while (pending.length) {
-      const item = pending.pop();
-      if (typeof item === 'string' && item) {
-        secrets.add(item);
-      } else if (Array.isArray(item)) {
-        pending.push(...item);
-      } else if (item && typeof item === 'object') {
-        pending.push(...Object.values(item));
-      }
-    }
+    addJsonStrings(secrets, parsed);
   }
   return [...secrets];
 };

@@ -80,6 +80,7 @@ const fixture = (options?: { race?: 'state' | 'replacement' | 'database'; tenant
     new NodePgSession(pool.$client, dialect, undefined),
     undefined,
   );
+  const race = options?.race;
   const write = vi.fn((statement: { text: string }, params: unknown[]) => {
     expect(active).toBe(true);
     phases.push('write');
@@ -89,12 +90,12 @@ const fixture = (options?: { race?: 'state' | 'replacement' | 'database'; tenant
         '"malm"."connections"."encrypted_token" = $9',
     );
     expect(params.slice(4)).toStrictEqual([org.id, id, 1, 'active', encrypted.encrypted_token]);
-    if (options?.race === 'database') {
+    if (race === 'database') {
       return Promise.reject(repositoryError);
     }
     // A competing write changes the ciphertext; replacement retires the row.
-    const currentStatus = options?.race === 'replacement' ? 'retired' : 'active';
-    const currentToken = options?.race === 'state' ? 'new-ciphertext' : encrypted.encrypted_token;
+    const currentStatus = race === 'replacement' ? 'retired' : 'active';
+    const currentToken = race === 'state' ? 'new-ciphertext' : encrypted.encrypted_token;
     if (params[7] !== currentStatus || params[8] !== currentToken) {
       return Promise.resolve({ rows: [] });
     }

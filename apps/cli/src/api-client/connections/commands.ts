@@ -206,13 +206,12 @@ const registerSave = (
   saveCommand(command, action).action(async (name: string, options: SaveOptions) => {
     checkSaveInput(options);
     const account = await loadAccount(context.accountOptions());
-    const result = await saveConnection(
-      account,
+    const result = await saveConnection(account, {
+      ...(await saveInput(options)),
       name,
       action,
-      await saveInput(options),
-      context.mode() === 'human',
-    );
+      human: context.mode() === 'human',
+    });
     printResult(result, context.mode(), {
       title: action === 'delete' ? 'Connection deleted' : 'Connection saved',
       fields: [

@@ -177,12 +177,10 @@ const startOperation = async (context: OperationContext, pinned: EvalConfigDraft
   const id = options.evaluation ?? previous?.evaluation_id;
   const current = await readCurrentDefinition(context, id);
   assertLockCurrent(context, current);
-  progress.connectionChecks = await attachSetupConnections(
-    pinned,
-    account,
-    context.interactive && process.stdin.isTTY && process.stdout.isTTY,
-    options.refreshConnections,
-  );
+  progress.connectionChecks = await attachSetupConnections(pinned, account, {
+    human: context.interactive && process.stdin.isTTY && process.stdout.isTTY,
+    refresh: options.refreshConnections,
+  });
   const operation = buildOperation(context, { pinned, id, current });
   await writeLocalJson(source.pending, toJsonValue(operation), true);
   progress.retained = true;

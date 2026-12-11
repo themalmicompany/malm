@@ -74,7 +74,7 @@ const readScopedConnections = async (
   { scope, evaluation }: TargetCredentialRequest,
 ) => {
   await scopeControllerConnections(client, scope.org_id);
-  return readExecutionConnections(client, scope.org_id, evaluation);
+  return readExecutionConnections(client, { orgId: scope.org_id, config: evaluation });
 };
 
 /** Read the referenced Connections only while the trial or preparation still owns its work. */

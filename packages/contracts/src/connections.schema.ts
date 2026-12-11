@@ -65,6 +65,11 @@ const oauthConnectionAuthSchema = z.strictObject({
   resource: connectionHttpsUrlSchema.optional(),
   client_auth: z.enum(['none', 'client_secret_basic', 'client_secret_post']).default('none'),
 });
+type OAuthConnectionAuth = z.infer<typeof oauthConnectionAuthSchema>;
+const unsupportedOAuthClient = (auth: OAuthConnectionAuth) =>
+  (!auth.issuer && !auth.resource) ||
+  (auth.client_id && !auth.issuer) ||
+  (!auth.client_id && (auth.flow !== 'authorization_code' || auth.client_auth !== 'none'));
 /**
  * Static fields or OAuth 2.0. Without `client_id`, OAuth must use
  * `authorization_code`, `client_auth: 'none'` and an `issuer` or `resource`; a
@@ -76,11 +81,7 @@ export const connectionAuthSchema = z
     if (auth.type !== 'oauth2') {
       return;
     }
-    if (
-      (!auth.issuer && !auth.resource) ||
-      (auth.client_id && !auth.issuer) ||
-      (!auth.client_id && (auth.flow !== 'authorization_code' || auth.client_auth !== 'none'))
-    ) {
+    if (unsupportedOAuthClient(auth)) {
       context.addIssue({
         code: 'custom',
         message:
