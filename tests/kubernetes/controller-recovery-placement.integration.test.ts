@@ -1,10 +1,11 @@
-import { describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 // Registers the host mocks, so it loads before any controller module.
 import { host } from './controller-capture.host.fixture.ts';
 import { join } from 'node:path';
 import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
-import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
+import { canonicalJson, parseJson, sha256, toJsonValue } from '@malm/contracts';
+import type { Organization } from '@malm/contracts';
 import {
   controllerExecutionActionSchema,
   controllerExecutionCheckpointSchema,
@@ -12,8 +13,20 @@ import {
   evaluationRuntimeNode,
   sealTrialSelection,
   trialAt,
+  trialSelectionBatch,
 } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
+import { openDatabase } from '../../apps/api/src/database/connection.ts';
+import type { Database, Transaction } from '../../apps/api/src/database/connection.ts';
+import { inOrganization } from '../../apps/api/src/database/client.ts';
+import { cancelExecution } from '../../apps/api/src/evals/executions/service.ts';
+import { admitControllerRerun } from '../../apps/api/src/evals/executions/controller/actions/rerun.ts';
+import { readExecutionTrial } from '../../apps/api/src/evals/executions/history/trials.ts';
+import {
+  readControllerExecutionCheckpoint,
+  readControllerExecutionResultRow,
+  readControllerResultPage,
+} from '../../apps/api/src/evals/results/controller-execution.ts';
 import { claimTrialAttempt } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { controllerKubectl } from '../../apps/api/src/evals/executions/controller/control.ts';
 import { resumePendingRecoveries } from '../../apps/api/src/evals/executions/controller/trial-finalize.ts';
@@ -36,9 +49,11 @@ import { controllerRuntimeLocation } from '../../apps/api/src/evals/executions/c
 import { computeName } from '../../apps/api/src/evals/executions/controller/runtime/compute-placement.ts';
 import { candidate as preparedCandidate } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
+import { preparedImageFixture } from './controller-ownership.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
 import {
   artifact,
+  bucket,
   evaluation,
   frozen,
   org,
@@ -47,6 +62,25 @@ import {
 
 describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () => {
   const { suite } = useCaptureSuite();
+  const actor = { kind: 'api-key' as const, id: 'fixture-key' };
+  let api: Database;
+
+  beforeAll(async () => {
+    await suite.admin.execute(
+      sql`ALTER ROLE malm_api LOGIN PASSWORD 'capture-integration-fixture'`,
+    );
+    const target = new URL(suite.url);
+    target.username = 'malm_api';
+    target.password = 'capture-integration-fixture';
+    api = openDatabase(target.toString());
+    suite.connections.push(api);
+  });
+
+  /** Runs work as the API does for the fixture organization's API key. */
+  const asApi = <T>(
+    work: (tx: Transaction, organization: Organization) => Promise<T>,
+    write = false,
+  ) => inOrganization(api, { actor, org_id: org }, work, write);
 
   /** Two claimed, unstarted trials; the second has a placement intent and no placement. */
   const seedUnplaced = async () => {
@@ -58,6 +92,15 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       frozen,
       trials.map((trial) => trial.trial_id),
     );
+    const inline = trialSelectionBatch(execution, frozen, selection, 0, 64).map(
+      ({ trial_id, scenario_id, coding_agent_index, repetition, attempt }) => ({
+        trial_id,
+        scenario_id,
+        coding_agent_index,
+        repetition,
+        attempt,
+      }),
+    );
     const work = {
       action: 'execute',
       action_revision: 1,
@@ -68,13 +111,13 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       requested_at: new Date().toISOString(),
     };
     await admin.execute(
-      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,created_by_kind,created_by_id,materialized_count,is_materialized) VALUES (${execution},${org},${evaluation},${toJsonValue(frozen)}::jsonb,${toJsonValue({ key: 'inputs/fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${toJsonValue({ manifest: selection, trials: [] })}::jsonb,'running',${request},'api-key','fixture-key',2,true)`,
+      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,created_by_kind,created_by_id,materialized_count,is_materialized) VALUES (${execution},${org},${evaluation},${toJsonValue(frozen)}::jsonb,${toJsonValue({ key: 'inputs/fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${toJsonValue({ manifest: selection, trials: inline })}::jsonb,'running',${request},'api-key','fixture-key',2,true)`,
     );
     await admin.execute(
       sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${request},${execution},${org},'submit',${toJsonValue(work)}::jsonb,${toJsonValue({ ...resources, concurrency: 2 })}::jsonb,${'a'.repeat(64)})`,
     );
     await admin.execute(
-      sql`INSERT INTO malm.execution_states(execution_id,org_id,preparation) VALUES (${execution},${org},${toJsonValue(preparedCandidate)}::jsonb)`,
+      sql`INSERT INTO malm.execution_states(execution_id,org_id,preparation,prepared_image) VALUES (${execution},${org},${toJsonValue(preparedCandidate)}::jsonb,${toJsonValue(preparedImageFixture)}::jsonb)`,
     );
     const scopes: ControllerScope[] = [];
     for (const trial of trials) {
@@ -217,6 +260,7 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       nextOrdinal: 0,
       entries: 2,
     });
+    await suite.store.putJson({ bucket, key: pageRef.key }, parseJson(encoded.bytes.toString()));
     await acknowledgeControllerReportPage(suite.controller, parent, pageRef);
     const html = '<html>fixture</html>';
     const summary = await readControllerReportSummary(suite.controller, parent);
@@ -239,6 +283,7 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       nextOrdinal: 0,
       entries: 0,
     });
+    await suite.store.putJson({ bucket, key: manifestRef.key }, parseJson(body.bytes.toString()));
     await commitControllerReport(suite.controller, parent, { manifest, reference: manifestRef });
     return summary;
   };
@@ -247,7 +292,7 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
     { cancel: false, status: 'failed' },
     { cancel: true, status: 'cancelled' },
   ])(
-    'the unplaced trial ends $status with its cause and the run settles through its report',
+    'the unplaced trial ends $status, and the settled run serves results, download and a rerun of it (#207)',
     async ({ cancel, status }) => {
       // The pod was deleted by hand, so its placement can never be observed.
       vi.mocked(controllerKubectl).mockRejectedValue(
@@ -255,9 +300,14 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       );
       const { launched, stuck } = await seedUnplaced();
       if (cancel) {
-        await suite.admin.execute(
-          sql`UPDATE malm.executions SET cancel_requested_at=clock_timestamp(),status='stopping' WHERE id=${stuck.execution_id}`,
+        const stopping = await asApi(
+          (tx, organization) =>
+            cancelExecution(tx, organization, actor, {
+              params: { orgId: org, evaluationId: evaluation, executionId: stuck.execution_id },
+            }),
+          true,
         );
+        expect(stopping.status).toBe('stopping');
       }
       const loop = recoveryLoop();
       await recover(loop, 4);
@@ -288,6 +338,58 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       expect(await executionStatus(stuck.execution_id)).toBe('finalizing');
       expect((await publishReport(stuck)).status).toBe(status);
       expect(await executionStatus(stuck.execution_id)).toBe(status);
+
+      // Results and download read the parent checkpoint, its report and its result pages.
+      const settled = await asApi(async (tx) => {
+        const parent = await readControllerExecutionResultRow(
+          tx,
+          org,
+          evaluation,
+          stuck.execution_id,
+        );
+        expect.assert(parent);
+        const signal = AbortSignal.timeout(10_000);
+        return {
+          baseline: parent.ref.sha256,
+          checkpoint: await readControllerExecutionCheckpoint(suite.store, bucket, parent, signal),
+          page: await readControllerResultPage(suite.store, bucket, parent, undefined, signal),
+          // `rerun --trial --dry-run` requires the selected trial to be settled and released.
+          trial: await readExecutionTrial(tx, org, evaluation, stuck.execution_id, stuck.trial_id),
+        };
+      });
+      expect(settled.checkpoint).toMatchObject({ status, files: [{ path: 'report.html' }] });
+      expect(
+        settled.page?.entries.map((entry) => ({ trial_id: entry.trial_id, status: entry.status })),
+      ).toStrictEqual([
+        { trial_id: launched.trial_id, status },
+        { trial_id: stuck.trial_id, status },
+      ]);
+      expect(settled.trial).toMatchObject({
+        trial_id: stuck.trial_id,
+        attempt: 1,
+        status,
+        is_retained: false,
+      });
+
+      // The stuck trial is rerun on its own against the settled checkpoint.
+      const request = randomUUID();
+      const rerun = await asApi((tx) =>
+        admitControllerRerun(
+          tx,
+          org,
+          evaluation,
+          stuck.execution_id,
+          {
+            request_id: request,
+            expected_revision: 1,
+            baseline_sha256: settled.baseline,
+            trials: [{ trial_id: stuck.trial_id, attempt: 1 }],
+          },
+          'e'.repeat(64),
+          actor,
+        ),
+      );
+      expect(rerun.work_request).toMatchObject({ request_id: request, action: 'rerun' });
     },
   );
 });
