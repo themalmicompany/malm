@@ -1,7 +1,4 @@
-import { constants } from 'node:fs';
-import { chmod, chown, link, lstat, mkdir, open, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import type { Database } from '../../../database/connection.ts';
 import { canonicalJson, parseJson, sha256, toJsonValue } from '@malm/contracts';
 import {
@@ -12,18 +9,25 @@ import {
   mtestObservationEvidencePaths,
   trialForId,
   type EvalConfig,
-  type LinearObservationReceipt,
 } from '@malm/eval-contracts';
-import { readTrialReleaseReceipt } from './capture/receipts.ts';
-import { errorCode } from '@malm/os-compat';
 import { controllerReleaseReceiptSchema } from './capture/capture.schema.ts';
 import type { ExecutionControllerConfig } from './config.schema.ts';
-import {
-  observationPlanFor,
-  readSealedObservationPair,
-  type Plan,
-} from './observation-lifecycle.ts';
+import { observationPlanFor } from './observation-lifecycle.ts';
+import { readSealedObservationPair, type Plan } from './observation-phase.ts';
 import { LinearObservationError } from './observation.ts';
+import {
+  placeSealedCopies,
+  readNoFollow,
+  reuseBaselineCopies,
+  type CheckpointFile,
+  type SealedCopies,
+} from './observation-grading-copies.ts';
+import {
+  assertBoundToRelease,
+  assertReleasedTrial,
+  committedReleaseArtifact,
+  type ReleaseReceipt,
+} from './observation-grading-release.ts';
 import { controllerAttemptDirectory } from './runtime.ts';
 import { optionalControllerFact } from './state.ts';
 
@@ -43,33 +47,17 @@ type GradingWork = {
 
 type AttemptReference = { judge_state?: { path: string; sha256: string } | undefined };
 
-type CheckpointFile = { path: string; sha256: string; bytes: number };
-
 /** The frozen plan fields the controller can derive before it reads the committed release. */
 type ReleasePlan = Omit<Plan, 'artifact_sha256'>;
 
 /** Everything the controller staged, or the fixed paths that must stay uncited. */
 export type ControllerObservationExpectation =
-  | { status: 'sealed'; files: [CheckpointFile, CheckpointFile] }
-  | { status: 'incomplete'; paths: [string, string] | null };
+  SealedCopies | { status: 'incomplete'; paths: [string, string] | null };
 
 const observationCopyPattern = new RegExp(
   `(?:^|/)${MTEST_OBSERVATION_DIRECTORY}/(?:before|after)\\.json$`,
   'u',
 );
-
-const readNoFollow = async (path: string) => {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const info = await handle.stat();
-    if (!info.isFile()) {
-      throw new Error('Controller observation copy is not a regular file.');
-    }
-    return await handle.readFile();
-  } finally {
-    await handle.close();
-  }
-};
 
 /**
  * Resolve the frozen observation plan for one saved trial. A scenario that does not
@@ -131,133 +119,7 @@ const observationSnapshot = async (input: {
   }
   return parsed.data;
 };
-
-const ensureCopyDirectory = async (directory: string) => {
-  await mkdir(directory, { mode: 0o750 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EEXIST') {
-      throw error;
-    }
-  });
-  const info = await lstat(directory);
-  if (!info.isDirectory() || info.isSymbolicLink()) {
-    throw new Error('Controller observation directory is redirected.');
-  }
-  await chmod(directory, 0o750);
-  if (process.getuid?.() === 0) {
-    await chown(directory, 0, 2000);
-  }
-};
-
-const syncDirectory = async (directory: string) => {
-  const handle = await open(
-    directory,
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-};
-
-/**
- * Publish the canonical JSON of one sealed receipt. The copy is hash-equal to the receipt
- * the controller sealed, even though its bytes are the canonical re-encoding; an existing
- * different copy is a collision.
- */
-const placeCopy = async (path: string, body: Uint8Array) => {
-  const expected = sha256(body);
-  const existing = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') {
-      throw error;
-    }
-    return null;
-  });
-  if (existing) {
-    if (
-      !existing.isFile() ||
-      existing.isSymbolicLink() ||
-      (process.getuid?.() === 0 && existing.uid !== 0)
-    ) {
-      throw new Error('Controller observation copy is redirected or writable.');
-    }
-    const bytes = await readNoFollow(path);
-    if (bytes.length !== body.length || sha256(bytes) !== expected) {
-      throw new Error('Controller observation path is occupied by different bytes.');
-    }
-    return;
-  }
-  const temporary = join(dirname(path), '.observation-' + randomUUID() + '.pending');
-  const handle = await open(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-    0o440,
-  );
-  try {
-    await handle.writeFile(body);
-    await handle.chmod(0o440);
-    if (process.getuid?.() === 0) {
-      await handle.chown(0, 2000);
-    }
-    await handle.sync();
-    try {
-      await link(temporary, path);
-    } catch (error) {
-      if (errorCode(error) !== 'EEXIST') {
-        throw error;
-      }
-    }
-  } finally {
-    await handle.close();
-    await unlink(temporary).catch(() => undefined);
-  }
-  await syncDirectory(dirname(path));
-  const bytes = await readNoFollow(path);
-  if (bytes.length !== body.length || sha256(bytes) !== expected) {
-    throw new Error('Controller observation copy changed during placement.');
-  }
-};
-
-const copyOf = (receipt: LinearObservationReceipt) => {
-  const encoded = canonicalJson(toJsonValue(receipt));
-  return { bytes: encoded.bytes, sha256: encoded.hash, size: encoded.bytes.length } as const;
-};
-
-/**
- * A retry may already hold the two copies in its verified baseline. Reusing them keeps
- * the earlier controller attestation and needs no second Linear read; the staged bytes
- * must still match the committed hashes.
- */
-const reuseBaselineCopies = async (input: {
-  baseline: { files: ReadonlyArray<CheckpointFile> } | null;
-  paths: [string, string] | null;
-  target: string;
-}): Promise<ControllerObservationExpectation | null> => {
-  if (!input.baseline || !input.paths) {
-    return null;
-  }
-  const copied = input.paths.map((path) =>
-    input.baseline?.files.find((file) => file.path === path),
-  );
-  const [before, after] = copied;
-  if (!before || !after) {
-    return null;
-  }
-  for (const file of [before, after]) {
-    const bytes = await readNoFollow(join(input.target, file.path)).catch(() => null);
-    if (!bytes || bytes.length !== file.bytes || sha256(bytes) !== file.sha256) {
-      return null;
-    }
-  }
-  return { status: 'sealed', files: [before, after] };
-};
-
-/**
- * Place the byte copies the sealed saved grader expects. The controller is the only writer
- * of `controller-observation/`, and it reuses the two receipts it sealed for the released
- * trial instead of reading Linear a second time.
- */
-export const stageControllerObservation = async (input: {
+type StageInput = {
   config: ExecutionControllerConfig;
   pool: Database;
   scope: ActionScope;
@@ -266,104 +128,52 @@ export const stageControllerObservation = async (input: {
   attempt: AttemptReference;
   target: string;
   baseline: { files: ReadonlyArray<CheckpointFile> } | null;
-}): Promise<ControllerObservationExpectation | null> => {
-  const trial = input.trial;
-  const resolved = observationGradingPlan({
-    work: input.work,
-    scope: input.scope,
-    trial,
-  });
-  if (!resolved) {
-    return null;
-  }
+};
+
+type SealedPair = NonNullable<Awaited<ReturnType<typeof readSealedObservationPair>>>;
+
+/** The fixed copy paths exist only when the sealed state names a snapshot. */
+const observationCopyPaths = async (input: StageInput) => {
   const snapshot = await observationSnapshot({
     target: input.target,
     attempt: input.attempt,
     scope: input.scope,
-    trial,
+    trial: input.trial,
   });
   const paths = snapshot ? mtestObservationEvidencePaths(snapshot) : null;
   const fixed: [string, string] | null = paths ? [paths.before, paths.after] : null;
-  const directory = controllerAttemptDirectory(input.config, {
-    execution_id: input.scope.execution_id,
-    trial_id: trial.trial_id,
-    attempt: trial.attempt,
-  });
-  const released = await optionalControllerFact(
-    join(directory, 'capture-released.json'),
-    controllerReleaseReceiptSchema,
-  );
-  if (!released) {
-    return (
-      (await reuseBaselineCopies({
-        baseline: input.baseline,
-        paths: fixed,
-        target: input.target,
-      })) ?? { status: 'incomplete', paths: fixed }
-    );
-  }
-  if (
-    released.scope.org_id !== input.scope.org_id ||
-    released.scope.execution_id !== input.scope.execution_id ||
-    released.scope.trial_id !== trial.trial_id ||
-    released.scope.attempt !== trial.attempt
-  ) {
-    throw new Error('Saved observation release belongs to another trial.');
-  }
-  const committed = await readTrialReleaseReceipt(input.pool, released.scope);
-  if (!committed) {
-    throw new Error('Saved observation has no committed release.');
-  }
-  // FOUND-71 sealed every receipt with the trial-time runtime, which the committed
-  // capture records as `manifest.release_hash`. A controller deploy between the trial and
-  // this grade changes the current runtime, never the sealed artifact.
-  const artifact_sha256 = committed.capture.manifest?.release_hash;
-  if (!artifact_sha256) {
-    throw new Error('Saved observation has no committed release artifact.');
-  }
-  const plan: Plan = { ...resolved.plan, artifact_sha256 };
-  let pair: Awaited<ReturnType<typeof readSealedObservationPair>>;
+  return { snapshot, paths, fixed };
+};
+
+const baselineOrIncomplete = async (
+  input: StageInput,
+  fixed: [string, string] | null,
+): Promise<ControllerObservationExpectation> =>
+  (await reuseBaselineCopies({
+    baseline: input.baseline,
+    paths: fixed,
+    target: input.target,
+  })) ?? { status: 'incomplete', paths: fixed };
+
+/** Null when an unresolved marker or conflicting facts mean no sealed pair can exist. */
+const sealedPairUnlessUnresolved = async (
+  request: Parameters<typeof readSealedObservationPair>[0],
+) => {
   try {
-    pair = await readSealedObservationPair({
-      directory,
-      scope: released.scope,
-      plan,
-    });
+    return { pair: await readSealedObservationPair(request) };
   } catch (error) {
-    // An unresolved marker or conflicting facts cannot produce a sealed pair. The saved
-    // grader then keeps its frozen ungradable finding instead of failing the action;
-    // absent copies are never rescued by a baseline reuse here.
     if (
       error instanceof LinearObservationError &&
       (error.code === 'LINEAR_OBSERVATION_UNRESOLVED' ||
         error.code === 'LINEAR_OBSERVATION_CONFLICT')
     ) {
-      return { status: 'incomplete', paths: fixed };
+      return null;
     }
     throw error;
   }
-  if (!pair || !snapshot || !paths) {
-    return (
-      (await reuseBaselineCopies({
-        baseline: input.baseline,
-        paths: fixed,
-        target: input.target,
-      })) ?? { status: 'incomplete', paths: fixed }
-    );
-  }
-  const stop = committed.capture.stop_proof;
-  if (
-    !stop ||
-    pair.after.capture_sha256 !== committed.capture.sha256 ||
-    pair.after.capture_sha256 !== committed.proof.acknowledgement_sha256 ||
-    pair.after.release_acknowledgement_sha256 !== committed.proof.acknowledgement_sha256 ||
-    pair.after.stop_proof_sha256 !== canonicalJson(toJsonValue(stop)).hash ||
-    pair.after.pod_identity_sha256 !== canonicalJson(toJsonValue(committed.proof.identity)).hash ||
-    pair.after.stopped_at !== stop.observed_at ||
-    pair.after.released_at !== committed.proof.observed_at
-  ) {
-    throw new Error('Saved observation is not bound to the committed release.');
-  }
+};
+
+const assertGradable = (plan: Plan, released: ReleaseReceipt, pair: SealedPair) => {
   const grade = gradeMtestObservation({
     issue_id: plan.issue_id,
     scope: {
@@ -383,18 +193,63 @@ export const stageControllerObservation = async (input: {
   if (grade.status !== 'graded') {
     throw new Error(`Saved observation cannot be graded (${grade.reason}).`);
   }
-  const before = copyOf(pair.before);
-  const after = copyOf(pair.after);
-  await ensureCopyDirectory(join(input.target, snapshot, MTEST_OBSERVATION_DIRECTORY));
-  await placeCopy(join(input.target, paths.before), before.bytes);
-  await placeCopy(join(input.target, paths.after), after.bytes);
-  return {
-    status: 'sealed',
-    files: [
-      { path: paths.before, sha256: before.sha256, bytes: before.size },
-      { path: paths.after, sha256: after.sha256, bytes: after.size },
-    ],
-  };
+};
+
+/**
+ * Place the byte copies the sealed saved grader expects. The controller is the only writer
+ * of `controller-observation/`, and it reuses the two receipts it sealed for the released
+ * trial instead of reading Linear a second time.
+ */
+export const stageControllerObservation = async (
+  input: StageInput,
+): Promise<ControllerObservationExpectation | null> => {
+  const trial = input.trial;
+  const resolved = observationGradingPlan({
+    work: input.work,
+    scope: input.scope,
+    trial,
+  });
+  if (!resolved) {
+    return null;
+  }
+  const { snapshot, paths, fixed } = await observationCopyPaths(input);
+  const directory = controllerAttemptDirectory(input.config, {
+    execution_id: input.scope.execution_id,
+    trial_id: trial.trial_id,
+    attempt: trial.attempt,
+  });
+  const released = await optionalControllerFact(
+    join(directory, 'capture-released.json'),
+    controllerReleaseReceiptSchema,
+  );
+  if (!released) {
+    return baselineOrIncomplete(input, fixed);
+  }
+  assertReleasedTrial(released, input);
+  const { committed, artifact_sha256 } = await committedReleaseArtifact(input.pool, released);
+  const plan: Plan = { ...resolved.plan, artifact_sha256 };
+  // The saved grader then keeps its frozen ungradable finding instead of failing the
+  // action; absent copies are never rescued by a baseline reuse here.
+  const sealed = await sealedPairUnlessUnresolved({ directory, scope: released.scope, plan });
+  if (!sealed) {
+    return { status: 'incomplete', paths: fixed };
+  }
+  const pair = sealed.pair;
+  if (!pair || !snapshot || !paths) {
+    return baselineOrIncomplete(input, fixed);
+  }
+  assertBoundToRelease(pair.after, committed);
+  assertGradable(plan, released, pair);
+  return placeSealedCopies({ target: input.target, snapshot, paths, pair });
+};
+
+const verifySealedCopies = (expectation: SealedCopies, files: ReadonlyArray<CheckpointFile>) => {
+  for (const expected of expectation.files) {
+    const file = files.find((entry) => entry.path === expected.path);
+    if (!file || file.sha256 !== expected.sha256 || file.bytes !== expected.bytes) {
+      throw new Error('Saved grading observation copy differs from its sealed receipt.');
+    }
+  }
 };
 
 /**
@@ -409,12 +264,7 @@ export const verifyControllerObservation = (
     return;
   }
   if (expectation.status === 'sealed') {
-    for (const expected of expectation.files) {
-      const file = files.find((entry) => entry.path === expected.path);
-      if (!file || file.sha256 !== expected.sha256 || file.bytes !== expected.bytes) {
-        throw new Error('Saved grading observation copy differs from its sealed receipt.');
-      }
-    }
+    verifySealedCopies(expectation, files);
     return;
   }
   const cited = expectation.paths

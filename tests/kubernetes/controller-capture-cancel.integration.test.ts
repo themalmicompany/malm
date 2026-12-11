@@ -5,8 +5,8 @@ import { sql } from 'drizzle-orm';
 import { openDatabase } from '../../apps/api/src/database/connection.ts';
 import { buildServers } from '../../apps/api/src/server.ts';
 import { executionSchema } from '@malm/eval-contracts';
-import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership.ts';
-import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans.ts';
+import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
+import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
 import { unusedBuiltIn } from '../../apps/api/src/auth/built-in/unused.fixture.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
@@ -102,12 +102,10 @@ describe.skipIf(!dbUrl)('controller capture of a cancelled or lost trial', () =>
       await suite.admin.execute(
         sql`UPDATE malm.attempts SET failure=NULL,status='running' WHERE org_id=${org} AND execution_id=${scope.execution_id}`,
       );
-      await holdTrialFinalization(
-        suite.controller,
-        scope,
-        { identity, node_runtime_absent: true, observed_at: new Date().toISOString() },
-        true,
-      );
+      await holdTrialFinalization(suite.controller, scope, {
+        proof: { identity, node_runtime_absent: true, observed_at: new Date().toISOString() },
+        uncertain: true,
+      });
       const applied = await capture(scope);
       expect.assert(applied.sha256);
       await releaseCapturedTrial(suite.controller, scope, {

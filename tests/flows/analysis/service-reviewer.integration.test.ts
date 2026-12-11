@@ -177,7 +177,7 @@ describe.skipIf(!dbUrl)(
         stop_proof: null,
         release_proof: null,
       });
-      await pinAnalysisReviewer(controller, scope, entry.trial_id, reviewer);
+      await pinAnalysisReviewer(controller, scope, { trial: entry.trial_id, reviewer });
       expect(await requestAnalysisPlacement(controller, scope, entry.trial_id)).toBe(true);
       const identity = {
         name: reviewer.intent.pod_name,
@@ -188,7 +188,7 @@ describe.skipIf(!dbUrl)(
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordAnalysisPod(controller, scope, entry.trial_id, identity);
+      await recordAnalysisPod(controller, scope, { trial: entry.trial_id, identity });
       const nonce = randomBytes(32).toString('base64url');
       const agent = fixture.source.config.agents[0];
       expect.assert(agent);
@@ -284,17 +284,20 @@ describe.skipIf(!dbUrl)(
         acknowledgement_sha256: 'a'.repeat(64),
       };
       await expect(
-        releaseAnalysisReviewer(controller, scope, entry.trial_id, proof),
+        releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof }),
       ).rejects.toThrow(/Retain analysis storage/u);
       const output = {
         key: `orgs/${fixture.org}/evaluations/${fixture.evaluation}/executions/${fixture.execution}/analyses/${row.id}/manifests/${'a'.repeat(64)}`,
         sha256: 'a'.repeat(64),
         bytes: 100,
       };
-      await stopAnalysisReviewer(controller, scope, entry.trial_id, {
-        identity,
-        node_runtime_absent: true,
-        observed_at: new Date().toISOString(),
+      await stopAnalysisReviewer(controller, scope, {
+        trial: entry.trial_id,
+        proof: {
+          identity,
+          node_runtime_absent: true,
+          observed_at: new Date().toISOString(),
+        },
       });
       await finishAnalysis(controller, scope, { status: 'cancelled', output });
       const committedTiming = async () => {
@@ -306,7 +309,7 @@ describe.skipIf(!dbUrl)(
       };
       const committed = await committedTiming();
       expect(committed?.['output_committed_at']).toMatch(/^\d{4}-\d{2}-\d{2} /u);
-      await releaseAnalysisReviewer(controller, scope, entry.trial_id, proof);
+      await releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof });
       expect(await committedTiming()).toStrictEqual(committed);
       expect(await timing()).toStrictEqual(launchedTiming);
       const reused = await fixture.tenant(async (client) =>
@@ -387,7 +390,7 @@ describe.skipIf(!dbUrl)(
           stop_proof: null,
           release_proof: null,
         });
-        await pinAnalysisReviewer(controller, scope, entry.trial_id, reviewer);
+        await pinAnalysisReviewer(controller, scope, { trial: entry.trial_id, reviewer });
         expect(await requestAnalysisPlacement(controller, scope, entry.trial_id)).toBe(true);
         return { accepted, scope, entry, reviewer };
       };
@@ -408,35 +411,47 @@ describe.skipIf(!dbUrl)(
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordAnalysisPod(controller, launched.scope, launched.entry.trial_id, podIdentity);
+      await recordAnalysisPod(controller, launched.scope, {
+        trial: launched.entry.trial_id,
+        identity: podIdentity,
+      });
       await expect(
-        releaseAnalysisReviewer(controller, launched.scope, launched.entry.trial_id, {
-          ...proof,
-          identity: podIdentity,
+        releaseAnalysisReviewer(controller, launched.scope, {
+          trial: launched.entry.trial_id,
+          proof: {
+            ...proof,
+            identity: podIdentity,
+          },
         }),
       ).rejects.toThrow(/Retain analysis storage/u);
       await reserveAnalysisPublication(controller, launched.scope, 4096, 16);
       await launchAnalysisReviewer(controller, launched.scope);
       await expect(
-        releaseAnalysisReviewer(controller, launched.scope, launched.entry.trial_id, proof),
+        releaseAnalysisReviewer(controller, launched.scope, {
+          trial: launched.entry.trial_id,
+          proof,
+        }),
       ).rejects.toThrow(/Retain analysis storage/u);
 
       const { accepted, scope, entry, reviewer } = await prepareRequestedReviewer();
       // Another identity keeps the original refusal.
       await expect(
-        releaseAnalysisReviewer(controller, scope, entry.trial_id, {
-          ...proof,
-          identity: {
-            namespace: reviewer.intent.namespace,
-            name: reviewer.intent.pod_name,
-            uid: randomUUID(),
-            disk_uid: randomUUID(),
+        releaseAnalysisReviewer(controller, scope, {
+          trial: entry.trial_id,
+          proof: {
+            ...proof,
+            identity: {
+              namespace: reviewer.intent.namespace,
+              name: reviewer.intent.pod_name,
+              uid: randomUUID(),
+              disk_uid: randomUUID(),
+            },
           },
         }),
       ).rejects.toThrow(/Retain analysis storage/u);
-      expect(await releaseAnalysisReviewer(controller, scope, entry.trial_id, proof)).toStrictEqual(
-        proof,
-      );
+      expect(
+        await releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof }),
+      ).toStrictEqual(proof);
       expect(
         (
           await admin.execute(
@@ -445,9 +460,9 @@ describe.skipIf(!dbUrl)(
         ).rows,
       ).toStrictEqual([{ released: true, proof }]);
       // The idempotent retry returns the recorded proof.
-      expect(await releaseAnalysisReviewer(controller, scope, entry.trial_id, proof)).toStrictEqual(
-        proof,
-      );
+      expect(
+        await releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof }),
+      ).toStrictEqual(proof);
     });
   },
 );

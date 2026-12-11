@@ -8,7 +8,7 @@ import {
   controllerLaunchAbandonedCause,
 } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
-import { releaseUnstartedTrial } from './ownership.ts';
+import { releaseUnstartedTrial } from './ownership-release.ts';
 import { ControllerOperationError, reportControllerError } from './diagnostics.ts';
 import { readControllerLaunchFailure } from './launch-failure.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';

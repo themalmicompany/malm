@@ -6,6 +6,7 @@ import { judgeCheckpointFits } from '@malm/eval-contracts';
 import {
   readControllerResultRow,
   readControllerResultCheckpoint,
+  type ExecutionScope,
 } from '../../results/controller.ts';
 import {
   readControllerSavedResultRow,
@@ -16,12 +17,14 @@ import { selectJudgeSources } from './sources.ts';
 
 export const readControllerJudgeSource = async (
   client: Transaction,
-  org: string,
-  evaluation: string,
-  execution: string,
+  { org_id: org, evaluation_id: evaluation, execution_id: execution }: ExecutionScope,
   trial: { trial_id: string; attempt: number },
 ) => {
-  const native = await readControllerResultRow(client, org, evaluation, execution, trial);
+  const native = await readControllerResultRow(
+    client,
+    { org_id: org, evaluation_id: evaluation, execution_id: execution },
+    trial,
+  );
   const latest = await client.execute(
     sql`SELECT request_id FROM malm.trial_actions WHERE org_id=${org}::uuid AND execution_id=${execution}::uuid AND trial_id=${trial.trial_id} AND attempt=${trial.attempt} AND state='verified' ORDER BY created_at DESC LIMIT 1`,
   );
@@ -48,11 +51,10 @@ export const readControllerJudgeSource = async (
 /** Storage validation runs outside tenant transactions; admission later rechecks the parent hash. */
 export const checkControllerJudgeSource = async (
   row: Awaited<ReturnType<typeof readControllerJudgeSource>>,
-  store: ObjectStore,
-  bucket: string,
+  { store, bucket }: { store: ObjectStore; bucket: string },
   signal: AbortSignal,
 ) => {
-  const native = await readControllerResultCheckpoint(store, bucket, row.native, signal);
+  const native = await readControllerResultCheckpoint({ store, bucket }, row.native, signal);
   const saved = row.saved
     ? await readControllerSavedCheckpoint(store, bucket, row.saved, signal)
     : null;

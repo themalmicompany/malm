@@ -6,8 +6,8 @@ import {
   pinTrialLaunch,
   recordTrialPod,
   grantTrialStart,
-  releaseUnstartedTrial,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import { releaseUnstartedTrial } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { type ControllerScope } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
@@ -230,7 +230,7 @@ describe.skipIf(!dbUrl)(
         volume_uid: randomUUID(),
       };
       await recordTrialPod(controller, scope, identity);
-      await grantTrialStart(controller, scope, identity);
+      await grantTrialStart(controller, scope, { identity });
       const granted = await timing(scope.execution_id);
       expect(granted?.['start_granted_at']).toMatch(/^\d{4}-\d{2}-\d{2} /u);
       expect(granted).toStrictEqual({
@@ -301,7 +301,7 @@ describe.skipIf(!dbUrl)(
         volume_uid: randomUUID(),
       };
       await recordTrialPod(controller, started, identity);
-      await grantTrialStart(controller, started, identity);
+      await grantTrialStart(controller, started, { identity });
       await controller.transaction(async (tx) => {
         await tx.execute(sql`SELECT set_config('malm.org_id', ${started.org_id}, true)`);
         await tx.execute(
@@ -323,7 +323,7 @@ describe.skipIf(!dbUrl)(
       ).rejects.toMatchObject({
         code: 'ATTEMPT_START_UNCERTAIN',
       });
-      await expect(grantTrialStart(controller, started, identity)).rejects.toMatchObject({
+      await expect(grantTrialStart(controller, started, { identity })).rejects.toMatchObject({
         code: 'ATTEMPT_NOT_STARTABLE',
       });
       await expect(

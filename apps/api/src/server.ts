@@ -136,7 +136,7 @@ const storageRoutes = (
       ...(options.reviewModels ? { reviewModels: options.reviewModels } : {}),
     },
   });
-  savedActionRoutes(publicApi, withTenant, storage.store, storage.bucket, traceparent);
+  savedActionRoutes(publicApi, withTenant, { ...storage, traceparent });
 };
 
 export const buildServers = async (options: ServerOptions) => {

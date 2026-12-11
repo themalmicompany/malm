@@ -12,10 +12,10 @@ import {
 import {
   claimTrialAttempt,
   grantTrialStart,
-  holdTrialFinalization,
   pinTrialLaunch,
   recordTrialPod,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import { computeName } from '../../apps/api/src/evals/executions/controller/runtime/compute-placement.ts';
 import { candidate as preparedCandidate } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { controllerAttemptDirectory } from '../../apps/api/src/evals/executions/controller/runtime.ts';
@@ -112,7 +112,7 @@ export const seedCapture = async (
     volume_uid: randomUUID(),
   };
   await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, identity);
+  await grantTrialStart(controller, scope, { identity });
   await cancelRunning?.(execution);
   const status = cancelRunning ? 'cancelled' : 'failed';
   const proof = {
@@ -120,7 +120,7 @@ export const seedCapture = async (
     node_runtime_absent: true as const,
     observed_at: new Date().toISOString(),
   };
-  await holdTrialFinalization(controller, scope, proof);
+  await holdTrialFinalization(controller, scope, { proof: proof });
 
   const root = controllerAttemptDirectory(config, scope);
   const runtime = controllerRuntimeLocation(config.CONTROLLER_STATE_DIRECTORY, scope);

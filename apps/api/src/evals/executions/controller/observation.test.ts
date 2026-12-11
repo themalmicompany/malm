@@ -18,12 +18,12 @@ import {
 import type { executionControllerConfigSchema } from './config.schema.ts';
 import { controllerFactSchema } from './config.schema.ts';
 import {
-  observeLinearIssue,
   observationReceiptPath,
   observationRequestPath,
   readLinearObservationReceipt,
   saveLinearObservationReceipt,
 } from './observation.ts';
+import { observeLinearIssue } from './observation-read.ts';
 import { linearObservationExitSchema } from './observation.schema.ts';
 const store = vi.hoisted(() => ({ facts: new Map<string, string>() }));
 const host = vi.hoisted(
@@ -308,6 +308,16 @@ test('the request is durable before the child starts', async () => {
   expect(host.runBoundedChild).toHaveBeenCalledTimes(1);
 });
 
+const expectInspectorInput = (request: LinearObservationRequest) => {
+  const input = host.runBoundedChild.mock.calls[0]?.[1];
+  expect(input?.entry).toBe('linear-inspector.js');
+  expect(input?.unit).toBe('malm-observe-' + request.identity.replaceAll('-', ''));
+  expect(input?.directory.startsWith(attemptDirectory + '/')).toBe(true);
+  expect(input?.directory).not.toBe(attemptDirectory);
+  expect(input?.invocation).toMatchObject({ address, read_token: token });
+  expect(JSON.stringify(input?.invocation).split(token)).toHaveLength(2);
+};
+
 test('the child receives the token once and the persisted facts never contain it', async () => {
   const request = requestFor();
   const receipt = await observeLinearIssue(
@@ -316,13 +326,7 @@ test('the child receives the token once and the persisted facts never contain it
     new AbortController().signal,
   );
 
-  const input = host.runBoundedChild.mock.calls[0]?.[1];
-  expect(input?.entry).toBe('linear-inspector.js');
-  expect(input?.unit).toBe('malm-observe-' + request.identity.replaceAll('-', ''));
-  expect(input?.directory.startsWith(attemptDirectory + '/')).toBe(true);
-  expect(input?.directory).not.toBe(attemptDirectory);
-  expect(input?.invocation).toMatchObject({ address, read_token: token });
-  expect(JSON.stringify(input?.invocation).split(token)).toHaveLength(2);
+  expectInspectorInput(request);
   for (const [path, text] of store.facts) {
     expect(path).not.toContain(token);
     expect(text).not.toContain(token);
@@ -340,7 +344,11 @@ test('the child receives the token once and the persisted facts never contain it
     issue: observedIssue,
   });
   expect(
-    await readLinearObservationReceipt(attemptDirectory, 'before', 1, receipt.identity),
+    await readLinearObservationReceipt(attemptDirectory, {
+      phase: 'before',
+      generation: 1,
+      identity: receipt.identity,
+    }),
   ).toStrictEqual(receipt);
 });
 
@@ -422,7 +430,11 @@ test('a receipt is written once and conflicts are refused', async () => {
     { directory: attemptDirectory, request, credential: token },
     new AbortController().signal,
   );
-  const path = observationReceiptPath(attemptDirectory, 'before', 1, receipt.identity);
+  const path = observationReceiptPath(attemptDirectory, {
+    phase: 'before',
+    generation: 1,
+    identity: receipt.identity,
+  });
   const text = store.facts.get(path);
   if (text === undefined) {
     throw new Error('No receipt was written.');
@@ -444,7 +456,11 @@ test('a receipt is written once and conflicts are refused', async () => {
   expect(store.facts.get(path)).toBe(text);
   expect(receiptFacts()).toHaveLength(2);
   expect(
-    await readLinearObservationReceipt(attemptDirectory, 'before', 1, nextIdentity),
+    await readLinearObservationReceipt(attemptDirectory, {
+      phase: 'before',
+      generation: 1,
+      identity: nextIdentity,
+    }),
   ).toStrictEqual({ ...receipt, identity: nextIdentity });
 });
 
@@ -488,7 +504,11 @@ test('a final read without its stop binding is refused', async () => {
 test('an agent-authored receipt file is refused by the controller-fact reader', async () => {
   const actual = await vi.importActual<typeof StateModule>('./state.ts');
   await mkdir(attemptDirectory, { recursive: true });
-  const path = observationReceiptPath(attemptDirectory, 'before', 1, randomUUID());
+  const path = observationReceiptPath(attemptDirectory, {
+    phase: 'before',
+    generation: 1,
+    identity: randomUUID(),
+  });
   await writeFile(path, JSON.stringify({ protocol: 'linear_mtest_observation_v2' }), {
     mode: 0o666,
   });

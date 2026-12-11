@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { controllerComputeWorkspace } from '@malm/eval-contracts';
-import { holdTrialFinalization, markTrialUncertain, recordTrialPod } from './ownership.ts';
+import { holdTrialFinalization, markTrialUncertain } from './ownership-release.ts';
+import { recordTrialPod } from './ownership.ts';
 import { sandbox } from './sandbox/adapter.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { readControllerMemberCompletion } from './runtime/completion.ts';
@@ -109,12 +110,10 @@ const settleRecoveredOutcome = async (
     await writeRecoveredOutcome(facts, evidence, proof);
   }
   const { previous, completion } = evidence;
-  await holdTrialFinalization(
-    facts.pool,
-    facts.scope,
+  await holdTrialFinalization(facts.pool, facts.scope, {
     proof,
-    previous && confirmed ? previous.result.status === 'unknown' : !completion,
-  );
+    uncertain: previous && confirmed ? previous.result.status === 'unknown' : !completion,
+  });
 };
 
 /** Stops a started attempt's pod and keeps its outcome for capture. */

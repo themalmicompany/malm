@@ -147,7 +147,11 @@ test('the final observation runs after the release read and before the only ackn
     'ack',
   ]);
   expect(host.acknowledgeTrialReleaseReceipt).toHaveBeenCalledTimes(1);
-  expect(host.observeAfterRelease.mock.calls[0]?.slice(0, 3)).toStrictEqual([config, pool, scope]);
+  expect(host.observeAfterRelease.mock.calls[0]?.slice(0, 3)).toStrictEqual([
+    config,
+    pool,
+    expect.objectContaining({ scope }),
+  ]);
 });
 
 test('an already acknowledged release skips the final read and still acknowledges once', async () => {

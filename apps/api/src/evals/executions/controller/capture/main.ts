@@ -10,8 +10,8 @@ import {
   finishTrialCaptureFile,
   reserveTrialCaptureVerification,
   finishTrialCaptureVerification,
-  applyTrialCapture,
 } from './plans.ts';
+import { applyTrialCapture } from './plans-apply.ts';
 import { verifyTrialCapture, trialCaptureStaging } from './verify.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerLaunchFactSchema } from '../config.schema.ts';
@@ -22,7 +22,8 @@ import { controllerVerifiedCaptureSchema } from './capture.schema.ts';
 import { collectControllerCapture } from './collect.ts';
 import { openCaptureFile } from './files.ts';
 import { readCaptureOutcome } from './outcome.ts';
-import { holdTrialFinalization, withControllerAttempt } from '../ownership.ts';
+import { withControllerAttempt } from '../ownership.ts';
+import { holdTrialFinalization } from '../ownership-release.ts';
 
 type ControllerCapture = { pool: Database; store: ObjectStore; scope: ControllerScope };
 type CaptureAttempt = ControllerCapture & {
@@ -62,7 +63,7 @@ const uploadCaptureFiles = async ({
   const hash = captured.sha256;
   for (const [index] of captured.manifest.files.entries()) {
     signal.throwIfAborted();
-    const reserved = await reserveTrialCaptureFile(pool, scope, hash, index);
+    const reserved = await reserveTrialCaptureFile(pool, scope, { hash, index });
     if (!reserved) {
       continue;
     }
@@ -89,9 +90,19 @@ const uploadCaptureFiles = async ({
       } finally {
         await file.close();
       }
-      await finishTrialCaptureFile(pool, scope, hash, index, reserved.transfer.id, true);
+      await finishTrialCaptureFile(pool, scope, {
+        hash,
+        index,
+        token: reserved.transfer.id,
+        success: true,
+      });
     } catch (error) {
-      await finishTrialCaptureFile(pool, scope, hash, index, reserved.transfer.id, false);
+      await finishTrialCaptureFile(pool, scope, {
+        hash,
+        index,
+        token: reserved.transfer.id,
+        success: false,
+      });
       throw error;
     }
   }
@@ -125,7 +136,12 @@ const verifyCaptureOnce = async (attempt: CaptureAttempt) => {
     reference,
     outcome,
   });
-  await finishTrialCaptureVerification(pool, scope, hash, reserved.transfer.id, reference, outcome);
+  await finishTrialCaptureVerification(pool, scope, {
+    hash,
+    token: reserved.transfer.id,
+    reference,
+    outcome,
+  });
 };
 
 const settleCaptureVerification = async (attempt: CaptureAttempt) => {
@@ -145,14 +161,12 @@ const settleCaptureVerification = async (attempt: CaptureAttempt) => {
   ) {
     throw new Error('Retained capture verification belongs to another scope.');
   }
-  await finishTrialCaptureVerification(
-    pool,
-    scope,
+  await finishTrialCaptureVerification(pool, scope, {
     hash,
-    saved.token,
-    saved.reference,
-    saved.outcome,
-  );
+    token: saved.token,
+    reference: saved.reference,
+    outcome: saved.outcome,
+  });
 };
 
 const acknowledgeCapture = async (root: string) => {
@@ -193,9 +207,9 @@ export const captureControllerAttempt = async (
     Promise.resolve(row.capture?.state === 'reserved'),
   );
   if (reserved) {
-    await holdTrialFinalization(pool, scope, proof, unknown);
+    await holdTrialFinalization(pool, scope, { proof, uncertain: unknown });
   }
-  await planTrialCapture(pool, scope, captured.manifest, proof);
+  await planTrialCapture(pool, scope, { manifest: captured.manifest, stop: proof });
   await measureControllerPhase('upload', () => uploadCaptureFiles(attempt), scope);
   await settleCaptureVerification(attempt);
   const applied = await applyTrialCapture(pool, scope, hash);

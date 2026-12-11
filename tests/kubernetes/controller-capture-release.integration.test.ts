@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 // Registers the host mocks, so it loads before any controller module.
 import { host } from './controller-capture.host.fixture.ts';
 import { sql } from 'drizzle-orm';
-import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans.ts';
+import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
 import { resumeControllerRelease } from '../../apps/api/src/evals/executions/controller/capture/release.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
@@ -61,10 +61,12 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
     expect(host.observeAfterRelease.mock.calls[0]).toStrictEqual([
       suite.config,
       suite.controller,
-      scope,
-      { capture: pendingRelease, proof, status: 'failed' },
-      root,
-      signal,
+      {
+        scope,
+        released: { capture: pendingRelease, proof, status: 'failed' },
+        directory: root,
+        signal,
+      },
     ]);
     expect(await pending()).toStrictEqual({ pending: 'true', retention_state: 'released' });
     expect(host.observeAfterRelease).toHaveBeenCalledTimes(1);
