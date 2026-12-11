@@ -17,6 +17,23 @@ export const pluginDotNames = new Set([
   '.mcp.json',
   '.lsp.json',
 ]);
+const excludedNames = new Set([
+  '.git',
+  '.malm',
+  'node_modules',
+  'target',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.npmrc',
+  '.pypirc',
+  '.netrc',
+  '.ssh',
+  '.aws',
+]);
+/** Names no plugin or project snapshot loads: dependencies, generated storage and credentials. */
+export const excludedFromSnapshot = (name: string) =>
+  excludedNames.has(name) || /^\.env(?:\.|$)/u.test(name) || /\.(?:pem|key|p12|pfx)$/iu.test(name);
 export const inputPathSchema = z
   .string()
   .min(1)

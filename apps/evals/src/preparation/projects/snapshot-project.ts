@@ -1,24 +1,8 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath, writeFile } from 'node:fs/promises';
+import { excludedFromSnapshot } from '@malm/eval-contracts';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
-
-const excludedNames = new Set([
-  '.git',
-  '.malm',
-  'node_modules',
-  'target',
-  '.venv',
-  'venv',
-  '__pycache__',
-  '.npmrc',
-  '.pypirc',
-  '.netrc',
-  '.ssh',
-  '.aws',
-]);
-const excluded = (name: string) =>
-  excludedNames.has(name) || /^\.env(?:\.|$)/u.test(name) || /\.(?:pem|key|p12|pfx)$/iu.test(name);
 
 type Snapshot = {
   project: string;
@@ -39,7 +23,7 @@ const assertDestinationOutside = async (project: string, destination: string) =>
 
 /** Whether `path` is excluded and skipped; an explicitly selected excluded path is refused. */
 const skipExcluded = (snapshot: Snapshot, path: string, explicitlyIncluded: boolean) => {
-  if (!path.split('/').some(excluded)) {
+  if (!path.split('/').some(excludedFromSnapshot)) {
     return false;
   }
   if (explicitlyIncluded) {
