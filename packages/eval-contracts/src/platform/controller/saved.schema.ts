@@ -69,8 +69,7 @@ export const controllerSavedReviewerSchema = z
   })
   .strict();
 
-/** A grading revision references its original capture; it never replaces task ownership or bytes. */
-export const controllerSavedTrialCheckpointSchema = controllerActionClaimSchema
+const savedTrialCheckpointObjectSchema = controllerActionClaimSchema
   .extend({
     protocol: z.literal('controller_saved_trial_v1'),
     action: z.enum(['grade', 'judge']),
@@ -79,38 +78,64 @@ export const controllerSavedTrialCheckpointSchema = controllerActionClaimSchema
     attempt: controllerTrialCheckpointSchema.shape.attempts.element,
     files: z.array(checkpointFileSchema).min(2),
   })
-  .strict()
-  .superRefine((value, context) => {
+  .strict();
+
+type SavedTrialCheckpoint = z.infer<typeof savedTrialCheckpointObjectSchema>;
+
+const savedTrialRevisionInvalid = (value: SavedTrialCheckpoint) =>
+  value.action === 'judge' && value.request_id === value.source.request_id
+    ? value.action_revision !== value.source.action_revision
+    : value.action_revision <= value.source.action_revision;
+
+const savedTrialSourceChanged = (
+  value: SavedTrialCheckpoint,
+  encoded: ReturnType<typeof canonicalJson>,
+) =>
+  value.source_checkpoint.sha256 !== encoded.hash ||
+  value.source_checkpoint.bytes !== encoded.bytes.length ||
+  value.org_id !== value.source.org_id ||
+  value.evaluation_id !== value.source.evaluation_id ||
+  value.execution_id !== value.source.execution_id ||
+  savedTrialRevisionInvalid(value) ||
+  value.source.redaction_checked !== true;
+
+const savedTrialAttemptChanged = (
+  attempt: SavedTrialCheckpoint['attempt'],
+  original: SavedTrialCheckpoint['attempt'],
+) =>
+  attempt.trial_id !== original.trial_id ||
+  attempt.attempt !== original.attempt ||
+  attempt.status !== original.status ||
+  attempt.record !== original.record ||
+  canonicalJson(toJsonValue(attempt.recovery)).hash !==
+    canonicalJson(toJsonValue(original.recovery)).hash;
+
+const savedTrialInventoryChanged = (
+  value: SavedTrialCheckpoint,
+  files: Map<string, z.infer<typeof checkpointFileSchema>>,
+) =>
+  files.size !== value.files.length ||
+  value.source.files.some(
+    (file) =>
+      canonicalJson(toJsonValue(files.get(file.path) ?? null)).hash !==
+      canonicalJson(toJsonValue(file)).hash,
+  ) ||
+  !value.attempt.grade ||
+  !files.has(value.attempt.grade) ||
+  (value.attempt.judge_state &&
+    files.get(value.attempt.judge_state.path)?.sha256 !== value.attempt.judge_state.sha256);
+
+/** A grading revision references its original capture; it never replaces task ownership or bytes. */
+export const controllerSavedTrialCheckpointSchema = savedTrialCheckpointObjectSchema.superRefine(
+  (value, context) => {
     const original = value.source.attempts[0];
     const encoded = canonicalJson(toJsonValue(value.source));
     const files = new Map(value.files.map((file) => [file.path, file]));
     if (
       !original ||
-      value.source_checkpoint.sha256 !== encoded.hash ||
-      value.source_checkpoint.bytes !== encoded.bytes.length ||
-      value.org_id !== value.source.org_id ||
-      value.evaluation_id !== value.source.evaluation_id ||
-      value.execution_id !== value.source.execution_id ||
-      (value.action === 'judge' && value.request_id === value.source.request_id
-        ? value.action_revision !== value.source.action_revision
-        : value.action_revision <= value.source.action_revision) ||
-      value.source.redaction_checked !== true ||
-      value.attempt.trial_id !== original.trial_id ||
-      value.attempt.attempt !== original.attempt ||
-      value.attempt.status !== original.status ||
-      value.attempt.record !== original.record ||
-      canonicalJson(toJsonValue(value.attempt.recovery)).hash !==
-        canonicalJson(toJsonValue(original.recovery)).hash ||
-      files.size !== value.files.length ||
-      value.source.files.some(
-        (file) =>
-          canonicalJson(toJsonValue(files.get(file.path) ?? null)).hash !==
-          canonicalJson(toJsonValue(file)).hash,
-      ) ||
-      !value.attempt.grade ||
-      !files.has(value.attempt.grade) ||
-      (value.attempt.judge_state &&
-        files.get(value.attempt.judge_state.path)?.sha256 !== value.attempt.judge_state.sha256)
+      savedTrialSourceChanged(value, encoded) ||
+      savedTrialAttemptChanged(value.attempt, original) ||
+      savedTrialInventoryChanged(value, files)
     ) {
       context.addIssue({
         code: 'custom',
@@ -118,9 +143,10 @@ export const controllerSavedTrialCheckpointSchema = controllerActionClaimSchema
           'Saved grading must preserve its exact original native capture and bounded inventory.',
       });
     }
-  });
+  },
+);
 
-const controllerSavedInvocationSchema = z
+const savedInvocationObjectSchema = z
   .object({
     scope: controllerActionClaimSchema,
     directory: z.string().startsWith('/').max(4096),
@@ -129,26 +155,37 @@ const controllerSavedInvocationSchema = z
     baseline: controllerSavedTrialCheckpointSchema.nullable(),
     revision: gradeWorkRequestSchema.shape.grading_revisions.element,
   })
-  .strict()
-  .superRefine((value, context) => {
-    const baseline = value.baseline;
-    const source = value.source;
+  .strict();
+
+type SavedInvocation = z.infer<typeof savedInvocationObjectSchema>;
+
+const savedInvocationScopeInvalid = ({ scope, source, baseline }: SavedInvocation) =>
+  scope.org_id !== source.org_id ||
+  scope.evaluation_id !== source.evaluation_id ||
+  scope.execution_id !== source.execution_id ||
+  (scope.request_id === source.request_id
+    ? scope.action_revision !== source.action_revision || baseline !== null
+    : scope.action_revision <= source.action_revision);
+
+const savedInvocationSourceInvalid = ({ revision, source, source_checkpoint }: SavedInvocation) =>
+  revision.trial_id !== source.trial_id ||
+  revision.attempt !== source.attempt ||
+  source.redaction_checked !== true ||
+  source_checkpoint.sha256 !== canonicalJson(toJsonValue(source)).hash ||
+  source_checkpoint.bytes !== canonicalJson(toJsonValue(source)).bytes.length;
+
+const savedInvocationBaselineInvalid = ({ baseline, scope, source_checkpoint }: SavedInvocation) =>
+  baseline &&
+  (baseline.action_revision >= scope.action_revision ||
+    baseline.source_checkpoint.sha256 !== source_checkpoint.sha256 ||
+    canonicalJson(toJsonValue(baseline.source)).hash !== source_checkpoint.sha256);
+
+const controllerSavedInvocationSchema = savedInvocationObjectSchema.superRefine(
+  (value, context) => {
     if (
-      value.scope.org_id !== source.org_id ||
-      value.scope.evaluation_id !== source.evaluation_id ||
-      value.scope.execution_id !== source.execution_id ||
-      (value.scope.request_id === source.request_id
-        ? value.scope.action_revision !== source.action_revision || baseline !== null
-        : value.scope.action_revision <= source.action_revision) ||
-      value.revision.trial_id !== source.trial_id ||
-      value.revision.attempt !== source.attempt ||
-      source.redaction_checked !== true ||
-      value.source_checkpoint.sha256 !== canonicalJson(toJsonValue(source)).hash ||
-      value.source_checkpoint.bytes !== canonicalJson(toJsonValue(source)).bytes.length ||
-      (baseline &&
-        (baseline.action_revision >= value.scope.action_revision ||
-          baseline.source_checkpoint.sha256 !== value.source_checkpoint.sha256 ||
-          canonicalJson(toJsonValue(baseline.source)).hash !== value.source_checkpoint.sha256))
+      savedInvocationScopeInvalid(value) ||
+      savedInvocationSourceInvalid(value) ||
+      savedInvocationBaselineInvalid(value)
     ) {
       context.addIssue({
         code: 'custom',
@@ -156,7 +193,21 @@ const controllerSavedInvocationSchema = z
           'Saved grading requires one exact sanitized source and a fresh allocated revision.',
       });
     }
-  });
+  },
+);
+
+const reviewerPlacementForeign = (
+  placement: z.infer<typeof controllerReviewerPlacementSchema>,
+  { scope, revision }: SavedInvocation,
+) =>
+  placement.scope.org_id !== scope.org_id ||
+  placement.scope.execution_id !== scope.execution_id ||
+  placement.scope.request_id !== scope.request_id ||
+  placement.scope.controller_id !== scope.controller_id ||
+  placement.scope.controller_epoch !== scope.action_revision ||
+  placement.scope.trial_id !== revision.trial_id ||
+  placement.scope.attempt !== revision.attempt ||
+  placement.context_id !== revision.grade_id;
 
 export const controllerSavedGradeInvocationSchema = controllerSavedInvocationSchema.safeExtend({
   protocol: z.literal('controller_saved_grade_v1'),
@@ -180,17 +231,7 @@ export const controllerSavedJudgeInvocationSchema = controllerSavedInvocationSch
       .optional(),
   })
   .superRefine((input, context) => {
-    const scope = input.placement.scope;
-    if (
-      scope.org_id !== input.scope.org_id ||
-      scope.execution_id !== input.scope.execution_id ||
-      scope.request_id !== input.scope.request_id ||
-      scope.controller_id !== input.scope.controller_id ||
-      scope.controller_epoch !== input.scope.action_revision ||
-      scope.trial_id !== input.revision.trial_id ||
-      scope.attempt !== input.revision.attempt ||
-      input.placement.context_id !== input.revision.grade_id
-    ) {
+    if (reviewerPlacementForeign(input.placement, input)) {
       context.addIssue({
         code: 'custom',
         message: 'Reviewer placement must belong to the allocated saved action and grade.',

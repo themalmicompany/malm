@@ -371,7 +371,8 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       if (cancel) {
         const stopping = await asApi(
           (tx, organization) =>
-            cancelExecution(tx, organization, actor, {
+            cancelExecution(tx, organization, {
+              actor,
               params: { orgId: org, evaluationId: evaluation, executionId: stuck.execution_id },
             }),
           true,
