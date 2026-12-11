@@ -4,6 +4,7 @@ import { CliError } from '../../errors.ts';
 import {
   connectionAuthSchema,
   connectionOAuthStartReceiptSchema,
+  connectionUseSchema,
   toJsonValue,
 } from '@malm/contracts';
 import type { accountOptionsSchema } from '../account.schema.ts';
@@ -64,9 +65,10 @@ export const authorizeConnection = async (
 type AccountOptions = () => z.infer<typeof accountOptionsSchema>;
 type SaveAction = 'add' | 'replace' | 'delete';
 type SaveOptions = {
+  use?: string;
   destination?: string[];
   field?: string[];
-  valueEnv?: string;
+  fromEnv?: string;
   oauthConfig?: string;
   valuesStdin?: boolean;
   secretStdin?: boolean;
@@ -75,14 +77,14 @@ type SaveOptions = {
 const registerList = (command: Command, accountOptions: AccountOptions, mode: () => OutputMode) => {
   command
     .command('list')
-    .description('Show names, credential field names, scopes and authorization status')
+    .description('Show names, uses, credential field names, scopes and authorization status')
     .action(async () => {
       const result = await listConnections(await loadAccount(accountOptions()));
       printResult(result, mode(), {
         title: 'Organization connections',
         fields: result.items.map((item) => [
           item.name,
-          `${item.status} · ${item.check_status} · r${String(item.revision)} · ${item.fields.join(', ')}`,
+          `${item.use} · ${item.status} · ${item.check_status} · r${String(item.revision)} · ${item.fields.join(', ')}`,
         ]),
         next: 'Reference a connection by name in eval setup, or run malm connections authorize <name> to authorize one.',
       });
@@ -132,8 +134,8 @@ const prompts =
   'Check connections --help and supply credentials through hidden prompts or an approved stdin pipe.';
 
 const checkOAuthInput = (options: SaveOptions) => {
-  if (options.oauthConfig && (options.field || options.valueEnv !== undefined)) {
-    throw inputError('Choose --field, --value-env or --oauth-config.', prompts);
+  if (options.oauthConfig && (options.field || options.fromEnv !== undefined)) {
+    throw inputError('Choose --field, --from-env or --oauth-config.', prompts);
   }
 };
 
@@ -142,13 +144,28 @@ const checkSaveInput = (options: SaveOptions) => {
   if (options.valuesStdin && options.secretStdin) {
     throw inputError('Choose either --values-stdin or --secret-stdin.', prompts);
   }
-  if (options.valueEnv !== undefined && stdin) {
+  if (options.fromEnv !== undefined && stdin) {
     throw inputError(
-      'Choose --value-env or an approved stdin pipe, not both.',
+      'Choose --from-env or an approved stdin pipe, not both.',
       'Check connections --help and supply credentials through one input method.',
     );
   }
   checkOAuthInput(options);
+};
+
+const useHint =
+  'Pass --use trial for a value delivered into trials, model for a model provider key, or sandbox for a sandbox provider key.';
+
+/** Commander requires --use on `add`; the stored use never changes afterwards. */
+const addUse = (action: SaveAction, use: string | undefined) => {
+  if (action !== 'add') {
+    return {};
+  }
+  const parsed = connectionUseSchema.safeParse(use);
+  if (!parsed.success) {
+    throw inputError(`--use must be trial, model or sandbox, not ${use ?? ''}.`, useHint);
+  }
+  return { use: parsed.data };
 };
 
 const oauthInput = async (path: string | undefined) =>
@@ -157,17 +174,20 @@ const oauthInput = async (path: string | undefined) =>
 const saveInput = async (options: SaveOptions) => ({
   ...(options.destination ? { destinations: options.destination } : {}),
   ...(options.field ? { fields: options.field } : {}),
-  ...(options.valueEnv === undefined ? {} : { valueEnv: options.valueEnv }),
+  ...(options.fromEnv === undefined ? {} : { fromEnv: options.fromEnv }),
   ...(await oauthInput(options.oauthConfig)),
   valuesStdin: options.valuesStdin === true,
   secretStdin: options.secretStdin === true,
 });
 
-const savedNext = (action: SaveAction, oauth: boolean) => {
+const savedNext = (action: SaveAction, result: { use: string; auth: { type: string } }) => {
   if (action === 'delete') {
     return 'Run malm connections list to check the remaining connections.';
   }
-  return oauth
+  if (result.use !== 'trial') {
+    return 'eval.json cannot reference this connection. Run malm connections list to check it.';
+  }
+  return result.auth.type === 'oauth2'
     ? 'Complete connections authorize, then rerun eval setup. Actual interface access is checked separately.'
     : 'Reuse its named fields in eval setup. Configure an explicit sandbox connection check where the interface needs one.';
 };
@@ -182,13 +202,14 @@ const saveCommand = (command: Command, action: SaveAction) => {
     );
   if (action === 'add') {
     item
+      .requiredOption('--use <use>', 'Who receives the value: trial, model or sandbox')
       .requiredOption('--destination <origins...>', 'Approved HTTPS origins')
       .option('--field <names...>', 'Named credential fields for a static connection')
-      .option('--value-env <name>', 'Read a single `value` field from this environment variable')
+      .option('--from-env <VAR>', 'Read a single `value` field from this environment variable')
       .option('--oauth-config <path>', 'Nonsecret standard OAuth client configuration JSON');
   }
   if (action === 'replace') {
-    item.option('--value-env <name>', 'Read a single `value` field from this environment variable');
+    item.option('--from-env <VAR>', 'Read a single `value` field from this environment variable');
   }
   if (action !== 'delete') {
     item
@@ -205,21 +226,23 @@ const registerSave = (
 ) => {
   saveCommand(command, action).action(async (name: string, options: SaveOptions) => {
     checkSaveInput(options);
+    const use = addUse(action, options.use);
     const account = await loadAccount(context.accountOptions());
-    const result = await saveConnection(
-      account,
+    const result = await saveConnection(account, {
+      ...(await saveInput(options)),
+      ...use,
       name,
       action,
-      await saveInput(options),
-      context.mode() === 'human',
-    );
+      human: context.mode() === 'human',
+    });
     printResult(result, context.mode(), {
       title: action === 'delete' ? 'Connection deleted' : 'Connection saved',
       fields: [
         ['Connection', result.name],
+        ['Use', result.use],
         ['Authorization', result.check_status],
       ],
-      next: savedNext(action, result.auth.type === 'oauth2'),
+      next: savedNext(action, result),
     });
   });
 };

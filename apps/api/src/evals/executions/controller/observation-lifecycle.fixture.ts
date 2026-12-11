@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { credentialHost, host, store } from './observation-lifecycle-mocks.fixture.ts';
 import { openDatabase, type Database } from '../../../database/connection.ts';
-import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
+import { canonicalJson, parseJson, toJsonValue, type ConnectionUse } from '@malm/contracts';
 import {
   MTEST_LINEAR_DOCUMENT_SHA256,
   MTEST_LINEAR_QUERY_VERSION,
@@ -44,13 +44,16 @@ export const readConnection = {
   revision: 1,
 };
 const cipher = connectionCipher({ active: 'test', keys: { test: 'ab'.repeat(32) } });
-export const connectionRow = (overrides: { status?: string; org_id?: string } = {}) => {
+export const connectionRow = (
+  overrides: { status?: string; org_id?: string; use?: ConnectionUse } = {},
+) => {
   const orgId = overrides.org_id ?? scope.org_id;
   return {
     org_id: orgId,
     id: connectionId,
     revision: 1,
     name: connectionName,
+    use: overrides.use ?? 'trial',
     auth: { type: 'static' as const, fields: ['read_token'] },
     destinations: ['https://api.linear.app'],
     status: overrides.status ?? 'active',

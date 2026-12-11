@@ -188,9 +188,10 @@ Options:
 
 | Option                       | Required | Description                                                | Default |
 | ---------------------------- | -------- | ---------------------------------------------------------- | ------- |
+| `--use <use>`                | Yes      | Who receives the value: trial, model or sandbox            |         |
 | `--destination <origins...>` | Yes      | Approved HTTPS origins                                     |         |
 | `--field <names...>`         | No       | Named credential fields for a static connection            |         |
-| `--value-env <name>`         | No       | Read a single `value` field from this environment variable |         |
+| `--from-env <VAR>`           | No       | Read a single `value` field from this environment variable |         |
 | `--oauth-config <path>`      | No       | Nonsecret standard OAuth client configuration JSON         |         |
 | `--values-stdin`             | No       | Read a credential JSON object from an approved pipe        |         |
 | `--secret-stdin`             | No       | Read one raw credential value from an approved pipe        |         |
@@ -223,7 +224,7 @@ Arguments:
 
 ### `malm connections list`
 
-Show names, credential field names, scopes and authorization status
+Show names, uses, credential field names, scopes and authorization status
 
 No arguments or options.
 
@@ -239,11 +240,11 @@ Arguments:
 
 Options:
 
-| Option               | Required | Description                                                | Default |
-| -------------------- | -------- | ---------------------------------------------------------- | ------- |
-| `--value-env <name>` | No       | Read a single `value` field from this environment variable |         |
-| `--values-stdin`     | No       | Read a credential JSON object from an approved pipe        |         |
-| `--secret-stdin`     | No       | Read one raw credential value from an approved pipe        |         |
+| Option             | Required | Description                                                | Default |
+| ------------------ | -------- | ---------------------------------------------------------- | ------- |
+| `--from-env <VAR>` | No       | Read a single `value` field from this environment variable |         |
+| `--values-stdin`   | No       | Read a credential JSON object from an approved pipe        |         |
+| `--secret-stdin`   | No       | Read one raw credential value from an approved pipe        |         |
 
 ## `malm eval`
 

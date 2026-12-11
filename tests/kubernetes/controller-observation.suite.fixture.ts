@@ -182,7 +182,7 @@ export const useObservationSuite = () => {
       1,
     );
     await suite.admin.execute(
-      sql`INSERT INTO malm.connections(org_id,id,revision,name,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerConnectionId},1,${readerConnection.name},'static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
+      sql`INSERT INTO malm.connections(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerConnectionId},1,${readerConnection.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
     );
     await enrollOrganization(suite.admin, otherOrg);
     for (const [other, owner] of [
@@ -196,7 +196,7 @@ export const useObservationSuite = () => {
         other.revision,
       );
       await suite.admin.execute(
-        sql`INSERT INTO malm.connections(org_id,id,revision,name,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.name},'static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
+        sql`INSERT INTO malm.connections(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
       );
     }
     await suite.admin.execute(

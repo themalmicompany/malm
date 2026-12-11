@@ -176,12 +176,10 @@ export const buildServers = async (options: ServerOptions) => {
     pool: options.pool,
     userIdentity: options.builtInCli.userIdentity,
   });
-  connectionRoutes(
-    publicApi,
-    withTenant,
-    options.connections,
-    options.connectionRedirectUri,
-    (request) => {
+  connectionRoutes(publicApi, withTenant, {
+    cipher: options.connections,
+    redirectUri: options.connectionRedirectUri,
+    actor: (request) => {
       const principal = principals.get(request);
       if (!principal?.oauth_role) {
         return undefined;
@@ -190,7 +188,7 @@ export const buildServers = async (options: ServerOptions) => {
         id: principal.actor.id,
       };
     },
-  );
+  });
   organizationApiKeyRoutes(publicApi, withTenant, options.builtInApiKeys, (request) =>
     principals.get(request),
   );

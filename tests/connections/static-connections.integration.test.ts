@@ -87,6 +87,7 @@ test.skipIf(!dbUrl)('operator suspend and resume gates the same connection over 
     body: JSON.stringify({
       id: connectionId,
       name: `operator-lifecycle-${connectionId}`,
+      use: 'trial',
       auth,
       destinations,
       credentials: { api_key: token },
@@ -150,6 +151,7 @@ test.skipIf(!dbUrl)('Kubernetes Connection reads are scoped to active static pin
     revision: 1,
     kind: 'static',
     name: 'controller-static',
+    use: 'trial',
     auth,
     destinations: ['https://1.1.1.1'],
     ...cipher.encrypt(
@@ -171,7 +173,7 @@ test.skipIf(!dbUrl)('Kubernetes Connection reads are scoped to active static pin
   const read = (orgId: string) =>
     controllerDb.transaction(async (tx) => {
       await scopeControllerConnections(tx, orgId);
-      return readExecutionConnections(tx, orgId, config);
+      return readExecutionConnections(tx, { orgId, config });
     });
   const [saved] = await read(orgA);
   expect.assert(saved);
@@ -252,6 +254,7 @@ test.skipIf(!dbUrl)(
     const input = {
       id,
       name: 'example-staging',
+      use: 'trial',
       auth,
       destinations,
       credentials: { api_key: token },
@@ -267,6 +270,7 @@ test.skipIf(!dbUrl)(
       id,
       org_id: orgA,
       name: 'example-staging',
+      use: 'trial',
       auth,
       destinations,
       fields: ['api_key'],
@@ -381,6 +385,8 @@ test.skipIf(!dbUrl)(
         'connections',
         'add',
         'example-cli',
+        '--use',
+        'trial',
         '--destination',
         ...destinations,
         '--field',

@@ -125,6 +125,7 @@ test('a Connection for another origin than the MCP URL is refused', () => {
   const accepted = config(linearInterface, npm, { LINEAR_KEY: linearConnection });
   const row = (destinations: string[]) => ({
     name: 'linear',
+    use: 'trial' as const,
     destinations,
     auth: { type: 'static' as const, fields: ['token'] },
   });
@@ -133,6 +134,20 @@ test('a Connection for another origin than the MCP URL is refused', () => {
     false,
   );
 });
+
+test.each(['model', 'sandbox'] as const)(
+  'a %s Connection never matches a trial reference',
+  (use) => {
+    const accepted = config(linearInterface, npm, { LINEAR_KEY: linearConnection });
+    const row = {
+      name: 'linear',
+      use,
+      destinations: ['https://mcp.linear.app'],
+      auth: { type: 'static' as const, fields: ['token'] },
+    };
+    expect(connectionMatches(row, linearConnection, accepted)).toBe(false);
+  },
+);
 
 test('Codex with a header prefix it cannot apply is refused', () => {
   const refused = config(
@@ -150,6 +165,7 @@ test('Codex with a header prefix it cannot apply is refused', () => {
 
 const oauthRow = (destinations: string[], resource = linearInterface.url) => ({
   name: 'linear',
+  use: 'trial',
   status: 'active',
   check_status: 'authorized',
   destinations,
@@ -172,11 +188,11 @@ const readiness = (row: ReturnType<typeof oauthRow>, interfaceConfig: object = l
     new NodePgSession(database.$client, dialect, undefined),
     undefined,
   );
-  // The readiness query selects status, check_status, name, auth and destinations.
+  // The readiness query selects status, check_status, name, use, auth and destinations.
   Object.defineProperty(database.$client, 'query', {
     value: () =>
       Promise.resolve({
-        rows: [[row.status, row.check_status, row.name, row.auth, row.destinations]],
+        rows: [[row.status, row.check_status, row.name, row.use, row.auth, row.destinations]],
       }),
   });
   return executionCredentialReadiness(

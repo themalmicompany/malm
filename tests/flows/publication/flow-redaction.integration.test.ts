@@ -120,8 +120,8 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     // The publisher's operator role cannot read connection rows; the resolver
     // reads this one through the organization's API role.
     await flow.admin.execute(sql`INSERT INTO malm.connections
-      (id, org_id, name, kind, auth, destinations, encrypted_token, key_id)
-      VALUES (${connectionId}, ${flow.orgA}::uuid, ${connectionName}, 'static',
+      (id, org_id, name, use, kind, auth, destinations, encrypted_token, key_id)
+      VALUES (${connectionId}, ${flow.orgA}::uuid, ${connectionName}, 'trial', 'static',
         '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
         ${sealed.encrypted_token}, ${sealed.key_id})`);
     const report = await seedReportExecution(evaluationId, evaluationConfig, {
@@ -161,8 +161,8 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
       1,
     );
     await flow.admin.execute(sql`INSERT INTO malm.connections
-      (id, org_id, name, kind, auth, destinations, encrypted_token, key_id)
-      VALUES (${connectionId}, ${flow.orgA}::uuid, ${connectionName}, 'static',
+      (id, org_id, name, use, kind, auth, destinations, encrypted_token, key_id)
+      VALUES (${connectionId}, ${flow.orgA}::uuid, ${connectionName}, 'trial', 'static',
         '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
         ${sealed.encrypted_token}, ${sealed.key_id})`);
     const report = await seedReportExecution(evaluationId, evaluationConfig, {

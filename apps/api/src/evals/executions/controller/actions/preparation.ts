@@ -105,12 +105,10 @@ export const requestControllerPreparation = (
       );
     }
     if (
-      !(await controllerPreparationCredentialsLive(
-        client,
-        scope.org_id,
-        row.config,
-        launch.credentialPolicy ?? [],
-      ))
+      !(await controllerPreparationCredentialsLive(client, scope.org_id, {
+        config: row.config,
+        policy: launch.credentialPolicy ?? [],
+      }))
     ) {
       throw new ApiError(
         409,

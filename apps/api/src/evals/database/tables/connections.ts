@@ -9,7 +9,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { connectionAuthSchema } from '@malm/contracts';
+import { connectionAuthSchema, connectionUseSchema, type ConnectionUse } from '@malm/contracts';
 
 import { api, malm, executionController } from './roles.ts';
 import { organizations } from './organizations.ts';
@@ -36,6 +36,7 @@ export const connections = malm
         .primaryKey(),
       org_id: uuid('org_id').notNull(),
       name: text('name').notNull(),
+      use: text('use').$type<ConnectionUse>().notNull(),
       revision: integer('revision').default(1).notNull(),
       kind: text('kind').$type<ConnectionKind>().notNull(),
       auth: typedJson(connectionAuthSchema, 'connections.auth').notNull(),
@@ -59,6 +60,7 @@ export const connections = malm
       unique('connections_org_id_name_key').on(table.org_id, table.name),
       check('connections_revision_check', sql`${table.revision} > 0`),
       check('connections_kind_auth_check', sql`${table.kind} = ${table.auth}->>'type'`),
+      check('connections_use_check', sql.raw(`"use" IN (${enumValues(connectionUseSchema)})`)),
       check('connections_kind_check', sql.raw(`kind IN (${enumValues(connectionKindSchema)})`)),
       check(
         'connections_status_check',

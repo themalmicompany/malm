@@ -31,6 +31,7 @@ export const connectionMetadata = (row: typeof connections.$inferSelect) =>
     id: row.id,
     org_id: row.org_id,
     name: row.name,
+    use: row.use,
     auth: row.auth,
     destinations: row.destinations,
     fields: row.auth.type === 'static' ? row.auth.fields : ['access_token'],
@@ -90,13 +91,18 @@ const sameCredentialValues = (
   canonicalJson(toJsonValue(readCredentialsPayload(cipher, row).values)).hash ===
   canonicalJson(toJsonValue(values)).hash;
 
-export const createConnection = async (
-  db: Transaction,
-  orgId: string,
-  input: z.infer<typeof connectionCreateSchema>,
-  cipher: ConnectionCipher,
-) => {
-  validateCredentials(input.auth, input.credentials);
+type ConnectionCreate = {
+  orgId: string;
+  input: z.infer<typeof connectionCreateSchema>;
+  cipher: ConnectionCipher;
+};
+type ConnectionChange = {
+  orgId: string;
+  id: string;
+  input: z.infer<typeof connectionChangeSchema> | z.infer<typeof connectionReplaceSchema>;
+  cipher: ConnectionCipher;
+};
+const requireResourceInScope = (input: ConnectionCreate['input']) => {
   if (
     input.auth.type === 'oauth2' &&
     input.auth.resource &&
@@ -108,6 +114,21 @@ export const createConnection = async (
       'The OAuth resource must belong to an explicitly approved destination origin.',
     );
   }
+};
+/** A retried create carries the same id, name, use, scope and credentials. */
+const sameCreate = (existing: typeof connections.$inferSelect, create: ConnectionCreate) =>
+  existing.name === create.input.name &&
+  existing.use === create.input.use &&
+  canonicalJson(toJsonValue(existing.auth)).hash ===
+    canonicalJson(toJsonValue(create.input.auth)).hash &&
+  canonicalJson(toJsonValue(existing.destinations)).hash ===
+    canonicalJson(toJsonValue(create.input.destinations)).hash &&
+  sameCredentialValues(create.cipher, existing, create.input.credentials);
+
+export const createConnection = async (db: Transaction, create: ConnectionCreate) => {
+  const { orgId, input, cipher } = create;
+  validateCredentials(input.auth, input.credentials);
+  requireResourceInScope(input);
   const id = input.id ?? newId();
   const [existing] = await db
     .select()
@@ -115,15 +136,7 @@ export const createConnection = async (
     .where(and(eq(connections.org_id, orgId), eq(connections.id, id)))
     .limit(1);
   if (existing) {
-    // A retried create carries the same id, name, scope and credentials.
-    if (
-      existing.name === input.name &&
-      canonicalJson(toJsonValue(existing.auth)).hash ===
-        canonicalJson(toJsonValue(input.auth)).hash &&
-      canonicalJson(toJsonValue(existing.destinations)).hash ===
-        canonicalJson(toJsonValue(input.destinations)).hash &&
-      sameCredentialValues(cipher, existing, input.credentials)
-    ) {
+    if (sameCreate(existing, create)) {
       return connectionMetadata(existing);
     }
     throw conflict();
@@ -141,6 +154,7 @@ export const createConnection = async (
     .values({
       id,
       name: input.name,
+      use: input.use,
       kind: input.auth.type,
       auth: input.auth,
       destinations: input.destinations,
@@ -162,10 +176,7 @@ export const createConnection = async (
  */
 export const changeConnection = async (
   db: Transaction,
-  orgId: string,
-  id: string,
-  input: z.infer<typeof connectionChangeSchema> | z.infer<typeof connectionReplaceSchema>,
-  cipher: ConnectionCipher,
+  { orgId, id, input, cipher }: ConnectionChange,
 ) => {
   const current = await readConnection(db, orgId, id);
   const replacing = 'credentials' in input;

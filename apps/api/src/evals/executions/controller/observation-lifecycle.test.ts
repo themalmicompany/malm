@@ -97,11 +97,13 @@ test('the baseline reuses frozen work already held by the placement path', async
   });
 });
 
-test('a missing, disabled or other-org observer connection fails before any request', async () => {
+test('a missing, disabled, other-org or non-trial observer connection fails before any request', async () => {
   const cases = [
     { label: 'missing', row: undefined },
     { label: 'disabled', row: connectionRow({ status: 'disabled' }) },
     { label: 'other org', row: connectionRow({ org_id: '10000000-0000-4000-8000-000000000009' }) },
+    { label: 'model use', row: connectionRow({ use: 'model' }) },
+    { label: 'sandbox use', row: connectionRow({ use: 'sandbox' }) },
   ];
   for (const item of cases) {
     store.facts.clear();

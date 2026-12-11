@@ -163,12 +163,10 @@ export const renewControllerAction = (
     if (
       !controllerActionEligible(row, action) ||
       (action.phase === 'preparation' &&
-        !(await controllerPreparationCredentialsLive(
-          client,
-          scope.org_id,
-          row.config,
-          credentialPolicy,
-        )))
+        !(await controllerPreparationCredentialsLive(client, scope.org_id, {
+          config: row.config,
+          policy: credentialPolicy,
+        })))
     ) {
       return false;
     }

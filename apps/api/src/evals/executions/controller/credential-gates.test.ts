@@ -78,7 +78,8 @@ test.skipIf(!databaseUrl)(
         CREATE TABLE malm.executions (org_id uuid, id uuid, config jsonb);
         CREATE TABLE malm.model_grants (org_id uuid, execution_id uuid, scope jsonb);
         CREATE TABLE malm.connections (
-          org_id uuid, id uuid, revision integer, status text, kind text, auth jsonb, destinations jsonb, name text, check_status text
+          org_id uuid, id uuid, revision integer, status text, kind text, auth jsonb, destinations jsonb, name text, check_status text,
+          use text DEFAULT 'trial'
         );
         INSERT INTO malm.organizations VALUES
           ('40000000-0000-4000-8000-000000000001','active');
@@ -108,6 +109,8 @@ test.skipIf(!databaseUrl)(
           );
           for (const [label, update, live] of [
             ['active exact revision', sql`SELECT 1`, true],
+            ['model use', sql`UPDATE malm.connections SET use='model'`, false],
+            ['trial use again', sql`UPDATE malm.connections SET use='trial'`, true],
             [
               'observer alias',
               sql`UPDATE malm.connections SET id=${observerId} WHERE name=${policy.reference}`,
@@ -133,7 +136,10 @@ test.skipIf(!databaseUrl)(
             expect(await controllerCredentialsLive(client, scope), label).toBe(live);
             expect(await controllerCredentialsLive(client, scope, [policy]), label).toBe(live);
             expect(
-              await controllerPreparationCredentialsLive(client, scope.org_id, config, [policy]),
+              await controllerPreparationCredentialsLive(client, scope.org_id, {
+                config,
+                policy: [policy],
+              }),
               label,
             ).toBe(live);
           }
@@ -152,7 +158,10 @@ test.skipIf(!databaseUrl)(
             'unpinned connection',
           ).toBe(false);
           expect(
-            await controllerPreparationCredentialsLive(client, scope.org_id, config, [policy]),
+            await controllerPreparationCredentialsLive(client, scope.org_id, {
+              config,
+              policy: [policy],
+            }),
             'unpinned connection does not affect preparation',
           ).toBe(true);
           // An authorized OAuth Connection is pinned by its access token, not a stored field.

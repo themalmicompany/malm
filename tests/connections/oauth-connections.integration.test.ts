@@ -73,6 +73,7 @@ test.skipIf(!dbUrl)(
       const input = connectionCreateSchema.parse({
         id: uuid(),
         name: 'oauth-' + flow.replaceAll('_', '-'),
+        use: 'trial',
         destinations,
         auth: {
           type: 'oauth2',
@@ -91,7 +92,7 @@ test.skipIf(!dbUrl)(
       await inOrganization(
         runtime,
         principal,
-        (tx) => createConnection(tx, orgA, input, cipher),
+        (tx) => createConnection(tx, { orgId: orgA, input, cipher }),
         true,
       );
       const start = await service.start(
@@ -321,6 +322,7 @@ test.skipIf(!dbUrl)(
     const input = connectionCreateSchema.parse({
       id: uuid(),
       name: 'automatic-mcp',
+      use: 'trial',
       destinations: ['https://api.example.com'],
       auth: { type: 'oauth2', resource, flow: 'authorization_code' },
       credentials: {},
@@ -330,7 +332,7 @@ test.skipIf(!dbUrl)(
     await inOrganization(
       runtime,
       principal,
-      (tx) => createConnection(tx, orgA, input, cipher),
+      (tx) => createConnection(tx, { orgId: orgA, input, cipher }),
       true,
     );
     const start = await service.start(
