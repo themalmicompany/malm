@@ -12,7 +12,7 @@ import {
   pendingControllerMaterializations,
 } from './materialization.ts';
 import { readControllerAnalysisWaiting, readControllerCounts } from './monitoring.ts';
-import { expireControllerAttempts } from './ownership.ts';
+import { expireControllerAttempts } from './ownership-release.ts';
 import { controllerGateRowSchema } from './ownership.schema.ts';
 import { claimNewParentAction } from './parent-claims.ts';
 import { launchParentAction } from './parent-jobs.ts';

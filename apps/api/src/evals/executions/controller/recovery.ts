@@ -1,6 +1,6 @@
 import type { Database } from '../../../database/connection.ts';
 import type { ControllerScope } from '@malm/eval-contracts';
-import { markTrialUncertain } from './ownership.ts';
+import { markTrialUncertain } from './ownership-release.ts';
 import type { ExecutionControllerConfig } from './config.schema.ts';
 import { readRecoveryFacts } from './recovery-facts.ts';
 import type { RecoveryFacts } from './recovery-facts.ts';

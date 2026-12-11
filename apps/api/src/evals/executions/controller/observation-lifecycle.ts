@@ -8,83 +8,32 @@ import {
   linearObservationRequestSchema,
   type ControllerScope,
   type EvalConfig,
-  type LinearObservationGeneration,
   type LinearObservationPhase,
-  type LinearObservationReceipt,
-  type LinearObservationRequest,
+  type LinearObservationUnresolved,
 } from '@malm/eval-contracts';
 import { readControllerWork, readReleasedControllerWork } from './work.ts';
 import { controllerRequestedFactSchema } from './config.schema.ts';
 import type { ExecutionControllerConfig } from './config.schema.ts';
 import {
   LinearObservationError,
-  listObservationFacts,
   markLinearObservationUnresolved,
-  observeLinearIssue,
-  optionalLinearObservationRequest,
-  readLinearObservationAborted,
-  readLinearObservationReceipt,
   readLinearObservationUnresolved,
   type LinearObservationStopBinding,
 } from './observation.ts';
+import { observeLinearIssue } from './observation-read.ts';
+import { inspectPhase, phaseFactsMatch, selectPhase, type Plan } from './observation-phase.ts';
+import { releaseBinding, type ControllerTrialRelease } from './observation-release-binding.ts';
 import {
   readObservationConnection,
   resolveObservationCredential,
 } from './observation-credential.ts';
 import { optionalControllerFact } from './state.ts';
 
-const generations = [1, 2] as const;
-const identityPattern = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const receiptName = new RegExp(
-  `^observation-(before|after)-([12])-(${identityPattern})\\.json$`,
-  'u',
-);
-const abortedName = new RegExp(
-  `^observation-(before|after)-([12])-aborted-(${identityPattern})\\.json$`,
-  'u',
-);
-const exitName = new RegExp(`^observation-exit-(${identityPattern})\\.json$`, 'u');
-
 /** Frozen work already read by the placement path; re-reading it is unnecessary. */
 export type ControllerObservationWork = Pick<
   Awaited<ReturnType<typeof readControllerWork>>,
   'config' | 'input_manifest' | 'attempt'
 >;
-
-export type Plan = {
-  issue_id: string;
-  source_sha256: string;
-  config_sha256: string;
-  artifact_sha256: string;
-};
-
-type PhaseInspection = {
-  requests: Array<{
-    generation: LinearObservationGeneration;
-    request: LinearObservationRequest;
-  }>;
-  receipts: Array<{
-    generation: LinearObservationGeneration;
-    identity: string;
-    receipt: LinearObservationReceipt;
-  }>;
-  aborted: Array<{
-    generation: LinearObservationGeneration;
-    identity: string;
-    scope: ControllerScope;
-  }>;
-  exits: Set<string>;
-};
-
-type PhaseSelection =
-  | { status: 'sealed'; receipt: LinearObservationReceipt }
-  | {
-      status: 'read';
-      generation: LinearObservationGeneration;
-      request?: LinearObservationRequest;
-    }
-  | { status: 'conflict' }
-  | { status: 'exhausted' };
 
 /** The scenario block is the only signal; a read or search scenario stays inert. */
 export const observationPlanFor = (
@@ -110,162 +59,17 @@ export const observationPlanFor = (
   return { issue_id: allocation.issue_id };
 };
 
-const inspectPhase = async (
-  directory: string,
-  phase: LinearObservationPhase,
-): Promise<PhaseInspection> => {
-  const names = await listObservationFacts(directory);
-  const requests: PhaseInspection['requests'] = [];
-  for (const generation of generations) {
-    const request = await optionalLinearObservationRequest(directory, phase, generation);
-    if (request) {
-      requests.push({ generation, request });
-    }
-  }
-  const receipts: PhaseInspection['receipts'] = [];
-  const aborted: PhaseInspection['aborted'] = [];
-  const exits = new Set<string>();
-  for (const name of names) {
-    const exit = exitName.exec(name);
-    if (exit?.[1]) {
-      exits.add(exit[1]);
-    }
-    const match = receiptName.exec(name);
-    if (match && match[1] === phase) {
-      const generation: LinearObservationGeneration = match[2] === '2' ? 2 : 1;
-      const identity = match[3];
-      if (identity) {
-        receipts.push({
-          generation,
-          identity,
-          receipt: await readLinearObservationReceipt(directory, phase, generation, identity),
-        });
-      }
-      continue;
-    }
-    const interrupted = abortedName.exec(name);
-    if (interrupted && interrupted[1] === phase) {
-      const generation: LinearObservationGeneration = interrupted[2] === '2' ? 2 : 1;
-      const identity = interrupted[3];
-      if (identity) {
-        const marker = await readLinearObservationAborted(directory, phase, generation, identity);
-        if (marker) {
-          aborted.push({ generation, identity, scope: marker.scope });
-        }
-      }
-    }
-  }
-  return { requests, receipts, aborted, exits };
-};
-
-const matches = (left: object, right: object) =>
-  canonicalJson(toJsonValue(left)).hash === canonicalJson(toJsonValue(right)).hash;
-
-/**
- * A shutdown abort after the request and before any child exit did not consume
- * the read; reuse that exact request. An exit diagnostic proves an attempt.
- */
-const unconsumedAbort = (
-  inspection: PhaseInspection,
-  generation: LinearObservationGeneration,
-  identity: string,
-) =>
-  !inspection.exits.has(identity) &&
-  inspection.aborted.some(
-    (candidate) => candidate.generation === generation && candidate.identity === identity,
-  );
-
-/** Exactly one request and its identity-scoped receipt are the canonical observation. */
-const selectPhase = (inspection: PhaseInspection): PhaseSelection => {
-  if (inspection.receipts.length > 1) {
-    return { status: 'conflict' };
-  }
-  const [entry] = inspection.receipts;
-  if (entry) {
-    const request = inspection.requests.find(
-      (candidate) =>
-        candidate.generation === entry.generation && candidate.request.identity === entry.identity,
-    );
-    if (!request) {
-      return { status: 'conflict' };
-    }
-    return { status: 'sealed', receipt: entry.receipt };
-  }
-  if (inspection.requests.length === 0) {
-    // A marker without its request cannot authorize a reuse.
-    return inspection.aborted.length ? { status: 'conflict' } : { status: 'read', generation: 1 };
-  }
-  const first = inspection.requests.find((candidate) => candidate.generation === 1);
-  const second = inspection.requests.find((candidate) => candidate.generation === 2);
-  if (first && !second) {
-    return unconsumedAbort(inspection, 1, first.request.identity)
-      ? { status: 'read', generation: 1, request: first.request }
-      : { status: 'read', generation: 2 };
-  }
-  if (first && second && unconsumedAbort(inspection, 2, second.request.identity)) {
-    return { status: 'read', generation: 2, request: second.request };
-  }
-  return { status: 'exhausted' };
-};
-
 const failPhase = async (
   directory: string,
-  phase: LinearObservationPhase,
-  scope: ControllerScope,
-  reason: 'RECEIPT_CONFLICT' | 'READ_EXHAUSTED' | 'RELEASE_MISMATCH',
+  unresolved: Pick<LinearObservationUnresolved, 'phase' | 'scope' | 'reason'>,
 ): Promise<never> => {
+  const { phase } = unresolved;
   const existing = await readLinearObservationUnresolved(directory, phase);
-  const marker =
-    existing ?? (await markLinearObservationUnresolved(directory, phase, scope, reason));
+  const marker = existing ?? (await markLinearObservationUnresolved(directory, unresolved));
   throw new LinearObservationError(
     'LINEAR_OBSERVATION_UNRESOLVED',
     `The ${phase} MTEST observation is unresolved (${marker.reason}) and requires an operator.`,
   );
-};
-
-/** Every fact in one phase must belong to the same trial and frozen plan. */
-const phaseFactsMatch = (
-  inspection: PhaseInspection,
-  phase: LinearObservationPhase,
-  scope: ControllerScope,
-  plan: Plan,
-) => {
-  for (const { request } of inspection.requests) {
-    if (
-      request.phase !== phase ||
-      !matches(request.scope, scope) ||
-      request.issue_id !== plan.issue_id ||
-      request.source_sha256 !== plan.source_sha256 ||
-      request.config_sha256 !== plan.config_sha256 ||
-      request.artifact_sha256 !== plan.artifact_sha256
-    ) {
-      return false;
-    }
-  }
-  for (const { receipt } of inspection.receipts) {
-    if (
-      receipt.phase !== phase ||
-      !matches(receipt.scope, scope) ||
-      receipt.issue_id !== plan.issue_id ||
-      receipt.source_sha256 !== plan.source_sha256 ||
-      receipt.config_sha256 !== plan.config_sha256 ||
-      receipt.artifact_sha256 !== plan.artifact_sha256
-    ) {
-      return false;
-    }
-  }
-  for (const marker of inspection.aborted) {
-    if (
-      !matches(marker.scope, scope) ||
-      !inspection.requests.some(
-        (request) =>
-          request.generation === marker.generation && request.request.identity === marker.identity,
-      )
-    ) {
-      return false;
-    }
-  }
-  return true;
 };
 
 const settlePhase = async (
@@ -291,8 +95,8 @@ const settlePhase = async (
     );
   }
   const inspection = await inspectPhase(directory, phase);
-  if (!phaseFactsMatch(inspection, phase, scope, plan)) {
-    return failPhase(directory, phase, scope, 'RECEIPT_CONFLICT');
+  if (!phaseFactsMatch(inspection, { phase, scope, plan })) {
+    return failPhase(directory, { phase, scope, reason: 'RECEIPT_CONFLICT' });
   }
   const selection = selectPhase(inspection);
   if (selection.status === 'sealed') {
@@ -335,9 +139,9 @@ const settlePhase = async (
     );
   }
   if (selection.status === 'exhausted') {
-    return failPhase(directory, phase, scope, 'READ_EXHAUSTED');
+    return failPhase(directory, { phase, scope, reason: 'READ_EXHAUSTED' });
   }
-  return failPhase(directory, phase, scope, 'RECEIPT_CONFLICT');
+  return failPhase(directory, { phase, scope, reason: 'RECEIPT_CONFLICT' });
 };
 
 /**
@@ -347,11 +151,14 @@ const settlePhase = async (
 export const observeBeforeLaunch = async (
   config: ExecutionControllerConfig,
   pool: Database,
-  scope: ControllerScope,
-  directory: string,
-  signal: AbortSignal,
-  work?: ControllerObservationWork,
+  input: {
+    scope: ControllerScope;
+    directory: string;
+    signal: AbortSignal;
+    work?: ControllerObservationWork | undefined;
+  },
 ) => {
+  const { scope, directory, signal, work } = input;
   // The placement path already holds this member's frozen work; only direct
   // callers need the extra read. `pinTrialLaunch` re-validates ownership first.
   const frozen = work ?? (await readControllerWork(pool, scope));
@@ -391,24 +198,27 @@ export const observeBeforeLaunch = async (
   }
 };
 
-/** The committed release fields the final read binds to; a superset is accepted. */
-export type ControllerTrialRelease = {
-  capture: {
-    release_receipt_pending?: boolean | undefined;
-    manifest: {
-      release_hash: string;
-      config_sha256: string;
-      input_sha256: string;
-    } | null;
-    sha256: string | null;
-    stop_proof: { identity: object; observed_at: string } | null;
-  };
-  proof: {
-    acknowledgement_sha256: string;
-    identity: object;
-    observed_at: string;
-  };
-  status: string;
+/** The sealed baseline the final read must match, or undefined when it does not. */
+const readSealedBaseline = async (
+  directory: string,
+  planned: NonNullable<ReturnType<typeof observationPlanFor>>,
+  work: ControllerObservationWork,
+) => {
+  const before = await inspectPhase(directory, 'before');
+  const selected = selectPhase(before);
+  if (selected.status !== 'sealed') {
+    return undefined;
+  }
+  const sealed = selected.receipt;
+  if (
+    sealed.phase !== 'before' ||
+    sealed.issue_id !== planned.issue_id ||
+    sealed.source_sha256 !== work.input_manifest.sha256 ||
+    sealed.config_sha256 !== canonicalJson(toJsonValue(work.config)).hash
+  ) {
+    return undefined;
+  }
+  return sealed;
 };
 
 /**
@@ -418,11 +228,14 @@ export type ControllerTrialRelease = {
 export const observeAfterRelease = async (
   config: ExecutionControllerConfig,
   pool: Database,
-  scope: ControllerScope,
-  released: ControllerTrialRelease,
-  directory: string,
-  signal: AbortSignal,
+  input: {
+    scope: ControllerScope;
+    released: ControllerTrialRelease;
+    directory: string;
+    signal: AbortSignal;
+  },
 ) => {
+  const { scope, released, directory, signal } = input;
   if (!released.capture.release_receipt_pending) {
     return null;
   }
@@ -433,40 +246,18 @@ export const observeAfterRelease = async (
   try {
     planned = observationPlanFor(work.config, work.attempt);
   } catch {
-    return failPhase(directory, 'after', scope, 'RELEASE_MISMATCH');
+    return failPhase(directory, { phase: 'after', scope, reason: 'RELEASE_MISMATCH' });
   }
   if (!planned) {
     return null;
   }
-  const before = await inspectPhase(directory, 'before');
-  const selected = selectPhase(before);
-  if (selected.status !== 'sealed') {
-    return failPhase(directory, 'after', scope, 'RELEASE_MISMATCH');
+  const sealed = await readSealedBaseline(directory, planned, work);
+  if (!sealed) {
+    return failPhase(directory, { phase: 'after', scope, reason: 'RELEASE_MISMATCH' });
   }
-  const sealed = selected.receipt;
-  if (
-    sealed.phase !== 'before' ||
-    sealed.issue_id !== planned.issue_id ||
-    sealed.source_sha256 !== work.input_manifest.sha256 ||
-    sealed.config_sha256 !== canonicalJson(toJsonValue(work.config)).hash
-  ) {
-    return failPhase(directory, 'after', scope, 'RELEASE_MISMATCH');
-  }
-  const { capture, proof } = released;
-  const manifest = capture.manifest;
-  const stop = capture.stop_proof;
-  if (
-    !manifest ||
-    !capture.sha256 ||
-    !stop ||
-    !matches(stop.identity, proof.identity) ||
-    proof.acknowledgement_sha256 !== capture.sha256 ||
-    Date.parse(stop.observed_at) > Date.parse(proof.observed_at) ||
-    manifest.release_hash !== sealed.artifact_sha256 ||
-    manifest.config_sha256 !== sealed.config_sha256 ||
-    manifest.input_sha256 !== sealed.source_sha256
-  ) {
-    return failPhase(directory, 'after', scope, 'RELEASE_MISMATCH');
+  const binding = releaseBinding(released, sealed);
+  if (!binding) {
+    return failPhase(directory, { phase: 'after', scope, reason: 'RELEASE_MISMATCH' });
   }
   return settlePhase(config, pool, {
     directory,
@@ -480,72 +271,7 @@ export const observeAfterRelease = async (
     },
     evaluation: work.config,
     scenario_id: work.attempt.scenario_id,
-    binding: {
-      capture_sha256: capture.sha256,
-      stop_proof_sha256: canonicalJson(toJsonValue(stop)).hash,
-      pod_identity_sha256: canonicalJson(toJsonValue(proof.identity)).hash,
-      release_acknowledgement_sha256: proof.acknowledgement_sha256,
-      stopped_at: stop.observed_at,
-      released_at: proof.observed_at,
-    },
+    binding,
     signal,
   });
-};
-
-export type SealedObservationPair = {
-  before: Extract<LinearObservationReceipt, { phase: 'before' }>;
-  after: Extract<LinearObservationReceipt, { phase: 'after' }>;
-};
-
-/**
- * Reuse the two receipts a released declaring trial already sealed. Saved grading calls
- * this instead of reading Linear again: a phase with no facts is unavailable, and any
- * partial, conflicting or unresolved phase refuses the grade rather than inventing one.
- */
-export const readSealedObservationPair = async (input: {
-  directory: string;
-  scope: ControllerScope;
-  plan: Plan;
-}): Promise<SealedObservationPair | null> => {
-  const selected: Partial<SealedObservationPair> = {};
-  for (const phase of ['before', 'after'] as const) {
-    const unresolved = await readLinearObservationUnresolved(input.directory, phase);
-    if (unresolved) {
-      throw new LinearObservationError(
-        'LINEAR_OBSERVATION_UNRESOLVED',
-        `The ${phase} MTEST observation is unresolved (${unresolved.reason}) and requires an operator.`,
-      );
-    }
-    const inspection = await inspectPhase(input.directory, phase);
-    if (!phaseFactsMatch(inspection, phase, input.scope, input.plan)) {
-      throw new LinearObservationError(
-        'LINEAR_OBSERVATION_CONFLICT',
-        `The ${phase} MTEST observation facts conflict with the frozen trial.`,
-      );
-    }
-    const selection = selectPhase(inspection);
-    if (selection.status === 'sealed') {
-      if (selection.receipt.phase === 'before') {
-        selected.before = selection.receipt;
-      } else {
-        selected.after = selection.receipt;
-      }
-      continue;
-    }
-    if (
-      selection.status === 'read' &&
-      inspection.requests.length === 0 &&
-      inspection.receipts.length === 0 &&
-      inspection.aborted.length === 0
-    ) {
-      return null;
-    }
-    throw new LinearObservationError(
-      'LINEAR_OBSERVATION_CONFLICT',
-      `The ${phase} MTEST observation is not sealed.`,
-    );
-  }
-  return selected.before && selected.after
-    ? { before: selected.before, after: selected.after }
-    : null;
 };

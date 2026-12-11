@@ -116,7 +116,7 @@ export const placeControllerTrial = async ({
   await pinTrialLaunch(pool, scope, intent);
   // A declaring scenario is read, fail-closed, after ownership is pinned and
   // strictly before the first external create request or the start grant.
-  await observeBeforeLaunch(config, pool, scope, root, signal, work);
+  await observeBeforeLaunch(config, pool, { scope, directory: root, signal, work });
   signal.throwIfAborted();
   await saveControllerFact(join(root, 'placement-requested.json'), {
     scope,
@@ -141,7 +141,7 @@ export const placeControllerTrial = async ({
         identity: observed.identity,
       });
       assertLease();
-      await grantTrialStart(pool, scope, placement.identity, assertLease);
+      await grantTrialStart(pool, scope, { identity: placement.identity, assertLease });
       if (compute && !signal.aborted) {
         await grantComputeTrialAccess(config, compute, placement, signal);
       }

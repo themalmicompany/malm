@@ -118,8 +118,10 @@
   "apps/api/src/evals/executions/controller/model-grant.ts": {
     "judge": 4
   },
+  "apps/api/src/evals/executions/controller/observation-grading.fixture.ts": {
+    "coding-agent": 1
+  },
   "apps/api/src/evals/executions/controller/observation-grading.test.ts": {
-    "coding-agent": 1,
     "judge": 1,
     "runs-path": 1
   },
@@ -127,9 +129,12 @@
     "judge": 5,
     "judge-type": 2
   },
-  "apps/api/src/evals/executions/controller/observation-lifecycle.test.ts": {
-    "coding-agent": 6,
+  "apps/api/src/evals/executions/controller/observation-lifecycle.fixture.ts": {
+    "coding-agent": 2,
     "runs-path": 1
+  },
+  "apps/api/src/evals/executions/controller/observation-lifecycle.test.ts": {
+    "coding-agent": 4
   },
   "apps/api/src/evals/executions/controller/observation-lifecycle.ts": {
     "coding-agent": 2,
@@ -207,7 +212,7 @@
   "apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts": {
     "runs-path": 1
   },
-  "apps/api/src/evals/executions/controller/runtime/compute-placement.test.ts": {
+  "apps/api/src/evals/executions/controller/runtime/compute-placement.fixture.ts": {
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/runtime/members.ts": {
@@ -1147,13 +1152,18 @@
   "tests/kubernetes/controller-capture.seed.fixture.ts": {
     "coding-agent": 3
   },
+  "tests/kubernetes/controller-observation-credential.integration.test.ts": {
+    "runs-path": 4
+  },
   "tests/kubernetes/controller-observation-grading.integration.test.ts": {
     "coding-agent": 5,
     "judge": 3
   },
   "tests/kubernetes/controller-observation.integration.test.ts": {
-    "coding-agent": 6,
-    "runs-path": 7
+    "runs-path": 3
+  },
+  "tests/kubernetes/controller-observation.suite.fixture.ts": {
+    "coding-agent": 6
   },
   "tests/kubernetes/controller-ownership-attempt-ownership.integration.test.ts": {
     "coding-agent": 1,
@@ -1247,7 +1257,10 @@
     "judge": 8,
     "judge-type": 2
   },
+  "tests/kubernetes/scheduling/postgres.fixture.ts": {
+    "coding-agent": 3
+  },
   "tests/kubernetes/scheduling/postgres.integration.test.ts": {
-    "coding-agent": 9
+    "coding-agent": 6
   }
 }

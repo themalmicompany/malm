@@ -97,7 +97,7 @@ export const seed = async (tenant = org, definition = evaluation) => {
     volume_uid: randomUUID(),
   };
   await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, identity);
+  await grantTrialStart(controller, scope, { identity });
   return { scope, route, nonce };
 };
 /** One live plan-auth attempt whose trial agent is Claude on the messages route. */
@@ -196,6 +196,6 @@ export const seedPlan = async () => {
     volume_uid: randomUUID(),
   };
   await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, identity);
+  await grantTrialStart(controller, scope, { identity });
   return { execution, route, nonce };
 };

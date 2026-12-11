@@ -85,9 +85,11 @@ vi.mock('./runtime.ts', () => ({
 }));
 vi.mock('./ownership.ts', () => ({
   withControllerAttempt: host.withControllerAttempt,
+  recordTrialPod: host.recordPod,
+}));
+vi.mock('./ownership-release.ts', () => ({
   releaseUnstartedTrial: host.releaseUnstarted,
   markTrialUncertain: host.markUncertain,
-  recordTrialPod: host.recordPod,
   holdTrialFinalization: host.holdFinalization,
 }));
 
@@ -448,5 +450,7 @@ test('a recovered started attempt stops its pod and keeps an unknown outcome for
       },
     ],
   ]);
-  expect(host.holdFinalization.mock.calls).toStrictEqual([[pool, scope, stop, true]]);
+  expect(host.holdFinalization.mock.calls).toStrictEqual([
+    [pool, scope, { proof: stop, uncertain: true }],
+  ]);
 });

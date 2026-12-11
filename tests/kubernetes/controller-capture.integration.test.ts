@@ -189,13 +189,11 @@ describe.skipIf(!dbUrl)('controller capture from files to object storage', () =>
       expires_at: takeover.transfer.expires_at,
     };
     await expect(
-      finishTrialCaptureVerification(
-        suite.controller,
-        scope,
-        expected.hash,
-        active.id,
-        expected.reference,
-      ),
+      finishTrialCaptureVerification(suite.controller, scope, {
+        hash: expected.hash,
+        token: active.id,
+        reference: expected.reference,
+      }),
     ).rejects.toMatchObject({ code: 'TRIAL_CHECKPOINT_CONFLICT' });
     expect(await captureRow(suite, scope)).toStrictEqual({
       capture: uploadingCapture(seeded, { completed, active: takeoverTransfer }),
