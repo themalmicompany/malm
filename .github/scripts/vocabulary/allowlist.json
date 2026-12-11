@@ -488,6 +488,9 @@
   "apps/evals/src/execution/harbor/harbor-assignment.py": {
     "coding-agent": 2
   },
+  "apps/evals/src/execution/harbor/harbor-kubernetes-environment.py": {
+    "judge": 1
+  },
   "apps/evals/src/execution/harbor/harbor-launcher.py": {
     "coding-agent": 3
   },
