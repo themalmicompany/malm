@@ -6,6 +6,7 @@ import { createModelGateway } from './gateway.ts';
 import { ModelError } from './limits.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 
+const anyFunction: unknown = expect.any(Function);
 const host = vi.hoisted(() => ({
   resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
@@ -196,7 +197,7 @@ test('a ChatGPT plan grant forwards its caller bearer and account to the ChatGPT
     'openai',
     { authorization: 'Bearer fake-chatgpt-bearer', 'chatgpt-account-id': 'account-1' },
     body,
-    { stream: false },
+    { stream: false, accounting: { chunk: anyFunction, finish: anyFunction } },
   ]);
 });
 

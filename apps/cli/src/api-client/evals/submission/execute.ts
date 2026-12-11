@@ -8,7 +8,12 @@ import { readyLocalServerOrigin } from '../../origin.ts';
 import type { z } from 'zod';
 import { submissionFailure, isReportedAsIs } from './execute-failure.ts';
 import { dryRunOutput, submittedOutput } from './execute-output.ts';
-import { connectedPlans, readPlanCredentials, storePlanSecret } from './execute-plan-secret.ts';
+import {
+  connectedPlans,
+  planNote,
+  readPlanCredentials,
+  storePlanSecret,
+} from './execute-plan-secret.ts';
 import {
   createReceipt,
   loadSavedReceipt,
@@ -63,11 +68,9 @@ const submitEvaluation = async (
   const connected = await connectedPlans(accountOptions, { resume: options.resume, run });
   if (options.dryRun) {
     const plans = await previewPlans(target, connected);
-    return dryRunOutput(
-      target,
-      await requestPreview(target, selection),
-      plans.includes('claude-plan'),
-    );
+    // The local login check runs before any request.
+    const note = await planNote(connected, plans);
+    return dryRunOutput(target, await requestPreview(target, selection), note);
   }
   await awaitLocalRuntimeImages(account, options.evaluation, run);
   const saved = options.resume

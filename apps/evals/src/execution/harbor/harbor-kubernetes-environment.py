@@ -161,11 +161,10 @@ def delete_retained_disk(api, ownership):
 
 def plan_mount(plan_auth, controller_managed):
     """The one plan mount a controller-managed pod's Secret reference names."""
-    # Without `plans`, the Claude plan.
-    plans = plan_auth.get("plans", ["claude-plan"]) if isinstance(plan_auth, dict) else None
+    plans = plan_auth.get("plans") if isinstance(plan_auth, dict) else None
     if (
         not isinstance(plan_auth, dict)
-        or set(plan_auth) - {"analysis_id", "plans"} != {"execution_id", "org_id"}
+        or set(plan_auth) - {"analysis_id"} != {"execution_id", "org_id", "plans"}
         or not isinstance(plans, list)
         or len(plans) != 1
         or plans[0] not in PLAN_MOUNTS

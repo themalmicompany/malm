@@ -1,5 +1,5 @@
 {
-  "id": "b46d3e44-feb0-474d-bce7-d34029cb361b",
+  "id": "0a5dd0ce-57f6-45ce-8b3a-72c751a3118b",
   "prevId": "ebe884ff-8d01-4461-82cc-6c811ad280a6",
   "version": "7",
   "dialect": "postgresql",
@@ -2141,6 +2141,13 @@
         },
         "uses_chatgpt_plan": {
           "name": "uses_chatgpt_plan",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "uses_plan_reviews": {
+          "name": "uses_plan_reviews",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

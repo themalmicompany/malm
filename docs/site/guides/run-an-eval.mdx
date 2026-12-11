@@ -53,9 +53,9 @@ malm ai-providers add chatgpt-plan  # reads that login and serves the models you
 malm eval execute --evaluation EVAL_ID
 ```
 
-Once a plan is added, every agent it covers runs on it, even if the server also has that provider's key. OpenCode agents keep using their API key. For the Claude plan, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env` to skip the prompt; in a script with no terminal, that is the only way. AI reviews and the analysis of a Claude Code agent's run also use the Claude plan and count against its limits, so they need no provider key. The dry run says so. On the ChatGPT plan, reviews and analysis still need a provider key.
+Once a plan is added, the agents it covers run on it when it accepts all their models, even if the server also has that provider's key. If it doesn't accept one of them, they all use the provider key. OpenCode agents keep using their API key. For the Claude plan, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env` to skip the prompt; in a script with no terminal, that is the only way. AI reviews and the analysis of a Claude Code agent's run use the Anthropic key when the server has one. Without one, they use the Claude plan and count against its limits. The dry run says which plans a run uses. On the ChatGPT plan, reviews and analysis still need a provider key.
 
-An agent whose model the plan doesn't accept is refused before the run starts with `PLAN_MODEL_UNSUPPORTED`, which lists the models the plan accepts. Each ChatGPT plan run takes the current access token from your Codex login. Your refresh token never leaves this machine, and Malm never refreshes the login. If the login expires within 12 hours, the run stops with `CHATGPT_PLAN_LOGIN_STALE`: run `codex login` again.
+An agent model that neither the plan nor a key serves is refused before the run starts with `PLAN_MODEL_UNSUPPORTED`, which lists the models the plan accepts. Each ChatGPT plan run takes the current access token from your Codex login. Your refresh token never leaves this machine, and Malm never refreshes the login. If the login expires within 12 hours, the run stops with `CHATGPT_PLAN_LOGIN_STALE`: run `codex login` again.
 
 ## Options
 

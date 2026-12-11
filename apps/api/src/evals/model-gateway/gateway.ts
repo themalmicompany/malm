@@ -252,12 +252,11 @@ export const createModelGateway = (
         route,
         planHeaders(credential),
         text,
-        { stream: request.stream },
-        signal,
         {
-          chunk: usage.chunk,
-          finish: (complete) => finish(usage.finish(complete)),
+          stream: request.stream,
+          accounting: { chunk: usage.chunk, finish: (complete) => finish(usage.finish(complete)) },
         },
+        signal,
       );
       observation?.watch(response.body);
       return response;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { taskEnforcementSchema } from '../task-admission/resources/profile.schema.ts';
+import { executionPlanSchema } from '../execution.schema.ts';
 const text = z.string().min(1);
 const privateAddress = z.ipv4().refine((value) => {
   const [a, b] = value.split('.').map(Number);
@@ -66,17 +67,14 @@ const kubernetesEnvironmentObject = z
      * A plan Secret mounted in the trial pod. The Secret name comes from
      * `analysis_id` for an analyst's own copy, else from `execution_id`; the
      * credential never enters this object. `plans` names the plans it carries
-     * (a pod mounts only its own agent's); without it, the Claude plan only.
+     * (a pod mounts only its own agent's).
      */
     plan_auth: z
       .object({
         execution_id: z.uuid(),
         org_id: z.uuid(),
         analysis_id: z.uuid().optional(),
-        plans: z
-          .array(z.enum(['claude-plan', 'chatgpt-plan']))
-          .min(1)
-          .optional(),
+        plans: z.array(executionPlanSchema).min(1),
       })
       .strict()
       .optional(),

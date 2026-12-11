@@ -13,6 +13,7 @@ import { createModelGateway } from './gateway.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 import { ModelError } from './limits.ts';
 
+const anyFunction: unknown = expect.any(Function);
 const host = vi.hoisted(() => ({
   resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
@@ -282,7 +283,7 @@ test('the handler forwards the caller header and trial grant unchanged on the pl
       'anthropic-beta': 'oauth-2025-04-20',
     },
     body,
-    { stream: false },
+    { stream: false, accounting: { chunk: anyFunction, finish: anyFunction } },
   ]);
   expect(call?.[4]).toBeInstanceOf(AbortSignal);
   // The stored call row is built only from the grant scope, never the header.
@@ -327,7 +328,7 @@ test('the handler forwards a Codex ChatGPT plan call with its account on the res
     'openai',
     { authorization: bearer, 'chatgpt-account-id': 'account-1' },
     responses,
-    { stream: true },
+    { stream: true, accounting: { chunk: anyFunction, finish: anyFunction } },
   ]);
   expect(output.join('')).not.toContain(bearer);
 });

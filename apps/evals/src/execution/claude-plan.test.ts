@@ -21,6 +21,7 @@ const executionId = '00000000-0000-4000-8000-000000000001';
 const planAuth = {
   execution_id: executionId,
   org_id: '00000000-0000-4000-8000-000000000002',
+  plans: ['claude-plan' as const],
 };
 const kubernetes = {
   kubeconfig: '/tmp/kubeconfig',

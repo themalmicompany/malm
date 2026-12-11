@@ -199,7 +199,7 @@ describe('model gateway without a key', () => {
     });
   });
 
-  test('a re-run on a plan-only server keeps serving the plan model, never for reviews', async () => {
+  test("a re-run on a plan-only server keeps serving both plans' models, never for reviews", async () => {
     await seedKubeconfig();
     await seedState({
       model_config_secret: modelConfigSecretName,
@@ -218,6 +218,9 @@ describe('model gateway without a key', () => {
       if (argv[0] === 'docker' && argv[1] === 'inspect' && argv[3] !== dockerIpFormat) {
         return runningServer(argv);
       }
+      if (argv.includes('malm-chatgpt-plan') && argv.includes('get')) {
+        return { stdout: '["gpt-5.5"]' };
+      }
       return argv.includes('malm-claude-plan') && argv.includes('get')
         ? { stdout: 'secret/malm-claude-plan\n' }
         : respond(argv, calls);
@@ -229,7 +232,7 @@ describe('model gateway without a key', () => {
     );
 
     const upgrade = calls.find((argv) => argv.includes(helmImage) && argv.includes('upgrade'));
-    expect(upgrade).toContain('api.executionModels=["claude-sonnet-5-5"]');
+    expect(upgrade).toContain('api.executionModels=["claude-sonnet-5-5","gpt-5.5"]');
     expect(upgrade).toContain('api.reviewModels=[]');
   });
 });

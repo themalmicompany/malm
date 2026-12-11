@@ -3,6 +3,8 @@ import type { EvalAgent, ExecutionPlan } from '@malm/eval-contracts';
 import { agentPlan, modelRouteForAgent } from '@malm/eval-contracts';
 import { chatgptPlanAuthJson, readChatgptLogin } from '../../../ai-providers/chatgpt-login.ts';
 import { readChatgptPlanModels } from '../../../ai-providers/chatgpt-plan-models.ts';
+import { readModelConfigSecret } from '../../../server/lifecycle/secrets/model-config.ts';
+import { readServerState } from '../../../server/state.ts';
 import { claudePlanProfile } from '../../../ai-providers/claude-plan.ts';
 import { claudePlanModels, claudePlanSecretExists } from '../../../ai-providers/plan-secret.ts';
 import { readClaudeContainerTokenForRun } from '../../../claude-plan/container-token.ts';
@@ -32,29 +34,38 @@ type PlanSecretUpload = {
 };
 type Cluster = { target: ReturnType<typeof k3dTarget>; namespace: string };
 
-/** The plans connected on the local server, read once per submission. */
-export type ConnectedPlans = { claude: boolean; chatgptModels: string[] | undefined };
+/** The plans connected on the local server and the models its provider keys serve, read once per submission. */
+export type ConnectedPlans = {
+  claude: boolean;
+  chatgptModels: string[] | undefined;
+  keyModels: string[];
+};
 
-/**
- * The plans this machine's local server has added. Each agent runs on its own
- * plan when one is added, otherwise on its provider key.
- */
+/** The plans this machine's local server has added, and the models its keys serve. */
 export const connectedPlans = async (
   accountOptions: AccountOptions,
   { resume, run }: { resume: string | undefined; run: typeof runProcess },
 ): Promise<ConnectedPlans> => {
   // A resumed request keeps its saved auth and never creates a plan Secret again.
   if (resume !== undefined || !(await selectedLocalServer(accountOptions))) {
-    return { claude: false, chatgptModels: undefined };
+    return { claude: false, chatgptModels: undefined, keyModels: [] };
   }
   // The cluster Secret and ConfigMap, not this machine's files, say a plan is added.
+  const keys =
+    (await readServerState())?.model_config_secret_created === true
+      ? (await readModelConfigSecret(run, k3dTarget())).providers
+      : [];
   return {
     claude: await claudePlanSecretExists(run),
     chatgptModels: await readChatgptPlanModels(run),
+    keyModels: keys.flatMap((route) => route.allowedModels),
   };
 };
 
-/** The plans an evaluation runs on, after refusing an agent model its plan does not accept. */
+/**
+ * The plans an evaluation runs on. A plan carries every agent of its kind, so it is used when it
+ * accepts all their models; otherwise provider keys carry them. A model neither serves is refused.
+ */
 export const evaluationPlans = (
   connected: ConnectedPlans,
   agents: readonly EvalAgent[],
@@ -63,30 +74,66 @@ export const evaluationPlans = (
     {
       plan: 'claude-plan',
       label: 'Claude plan',
+      agent: 'Claude Code',
       models: connected.claude ? claudePlanModels : undefined,
     },
-    { plan: 'chatgpt-plan', label: 'ChatGPT plan', models: connected.chatgptModels },
+    {
+      plan: 'chatgpt-plan',
+      label: 'ChatGPT plan',
+      agent: 'Codex',
+      models: connected.chatgptModels,
+    },
   ] as const;
   const plans: ExecutionPlan[] = [];
-  for (const { plan, label, models } of covered) {
-    const planned = agents.filter((agent) => agentPlan(agent) === plan);
+  for (const { plan, label, agent, models } of covered) {
+    const planned = agents.filter((entry) => agentPlan(entry) === plan);
     if (models === undefined || planned.length === 0) {
       continue;
     }
-    const refused = planned
-      .map((agent) => modelRouteForAgent(agent).model)
-      .filter((model) => !models.includes(model));
-    if (refused.length > 0) {
+    const wanted = planned.map((entry) => modelRouteForAgent(entry).model);
+    const unplanned = [...new Set(wanted.filter((model) => !models.includes(model)))];
+    if (unplanned.length === 0) {
+      plans.push(plan);
+      continue;
+    }
+    // The CLI owns this check: the API has no account model list to check a plan against.
+    const keyless = [...new Set(wanted.filter((model) => !connected.keyModels.includes(model)))];
+    if (keyless.length > 0) {
       throw new CliError({
         code: 'PLAN_MODEL_UNSUPPORTED',
-        message: `The ${label} does not accept ${[...new Set(refused)].join(', ')}. It accepts: ${models.join(', ')}.`,
-        hint: `Change the agent model in eval.json and run malm eval setup again, or run malm ai-providers remove ${plan} to use a provider key instead.`,
+        message: `The ${label} does not accept ${unplanned.join(', ')}, so every ${agent} agent needs a provider key, and no key serves ${keyless.join(', ')}. The ${label} accepts: ${models.join(', ')}.`,
+        hint: `Change the agent models in eval.json and run malm eval setup again, or add a key that serves them with malm ai-providers add.`,
         details: { plan, models: models.join(',') },
       });
     }
-    plans.push(plan);
   }
   return plans;
+};
+
+/**
+ * What a dry run says about the plans it would use. It reads the ChatGPT login, with no network
+ * call, so a stale login fails here rather than after submit.
+ */
+export const planNote = async (
+  connected: ConnectedPlans,
+  plans: readonly ExecutionPlan[],
+): Promise<string | undefined> => {
+  if (plans.includes('chatgpt-plan')) {
+    await readChatgptLogin();
+  }
+  // As the API decides: an Anthropic key keeps the reviews.
+  const planReviews =
+    plans.includes('claude-plan') &&
+    !connected.keyModels.some((model) => model.startsWith('claude-'));
+  const notes = [
+    ...(plans.includes('claude-plan') ? ['Claude Code agents run on the Claude plan.'] : []),
+    ...(plans.includes('chatgpt-plan') ? ['Codex agents run on the ChatGPT plan.'] : []),
+    planReviews
+      ? 'AI reviews, and analysis of Claude Code agents, run on the Claude plan.'
+      : 'AI reviews use provider keys.',
+    'Plan runs count against the plan usage limits.',
+  ];
+  return plans.length > 0 ? notes.join(' ') : undefined;
 };
 
 /** The credentials for the request's plans; none on a resumed request, which connects no plan. */

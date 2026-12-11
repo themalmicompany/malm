@@ -26,7 +26,7 @@ vi.mock('../setup/definition.ts', () => ({
 }));
 vi.mock('../../../server/runtime-images.ts', () => ({ ensureEvalRuntimeImages: mocks.ensure }));
 vi.mock('./execute-plan-secret.ts', () => ({
-  connectedPlans: () => Promise.resolve({ claude: false, chatgptModels: undefined }),
+  connectedPlans: () => Promise.resolve({ claude: false, chatgptModels: undefined, keyModels: [] }),
 }));
 vi.mock('./execute-request.ts', () => ({
   parseExecuteOptions: (raw: object) => raw,

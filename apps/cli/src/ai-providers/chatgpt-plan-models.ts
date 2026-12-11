@@ -9,6 +9,7 @@ import {
 import { kubectlContainer } from '../server/lifecycle/tools.ts';
 import type { runProcess } from '../server/process.ts';
 import { savedPlanModelsSchema } from './chatgpt-login.schema.ts';
+import { claudePlanModels, claudePlanSecretExists } from './plan-secret.ts';
 
 type Run = typeof runProcess;
 
@@ -58,6 +59,12 @@ export const readChatgptPlanModels = async (run: Run): Promise<string[] | undefi
   }
   return parsed.data;
 };
+
+/** Every added plan's models: the gateway serves them, and no plan model is ever reviewed. */
+export const servedPlanModels = async (run: Run): Promise<string[]> => [
+  ...((await claudePlanSecretExists(run)) ? claudePlanModels : []),
+  ...((await readChatgptPlanModels(run)) ?? []),
+];
 
 export const writeChatgptPlanModels = async (run: Run, models: string[]) => {
   const manifest = `${JSON.stringify({

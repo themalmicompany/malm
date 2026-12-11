@@ -35,9 +35,10 @@ sidebarTitle: 'FAQ'
   <Accordion title="Can I use my Claude or ChatGPT subscription instead of an API key?">
     Yes, on a local server. For Claude Code, run `malm ai-providers add claude-plan` and paste the
     token from `claude setup-token`. For Codex, sign in with `codex login`, then run `malm
-    ai-providers add chatgpt-plan`. Each agent then runs on its plan, and OpenCode agents keep using
-    their API key. AI reviews and the analysis of a Claude Code agent's run use the Claude plan too
-    and count against its limits. See [Run an eval](/guides/run-an-eval).
+    ai-providers add chatgpt-plan`. Each agent then runs on its plan when the plan accepts its
+    model, and OpenCode agents keep using their API key. Without an Anthropic key, AI reviews and
+    the analysis of a Claude Code agent's run use the Claude plan too and count against its limits.
+    See [Run an eval](/guides/run-an-eval).
   </Accordion>
   <Accordion title="What is the admin password?">
     `malm server up` creates the admin `admin@malm.local` with a generated password and prints the

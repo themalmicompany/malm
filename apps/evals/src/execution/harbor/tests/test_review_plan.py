@@ -17,7 +17,7 @@ KEY_ENV = {
     'ANTHROPIC_BASE_URL': 'https://gateway.example',
 }
 PLAN_ENV = {name: value for name, value in KEY_ENV.items() if name != 'ANTHROPIC_API_KEY'}
-PLAN_AUTH = {'execution_id': '1' * 8 + '-1111-1111-1111-' + '1' * 12, 'org_id': '2' * 8 + '-2222-2222-2222-' + '2' * 12}
+PLAN_AUTH = {'execution_id': '1' * 8 + '-1111-1111-1111-' + '1' * 12, 'org_id': '2' * 8 + '-2222-2222-2222-' + '2' * 12, 'plans': ['claude-plan']}
 
 
 def request(model_environment, **extra):

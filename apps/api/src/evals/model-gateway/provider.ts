@@ -272,9 +272,8 @@ export const forwardPlanProvider = async (
   provider: keyof typeof planProviders,
   credential: Record<string, string>,
   body: string,
-  request: { stream: boolean },
+  request: { stream: boolean; accounting?: Accounting },
   signal: AbortSignal,
-  accounting?: Accounting,
 ) => {
   try {
     const target = planProviders[provider];
@@ -286,7 +285,7 @@ export const forwardPlanProvider = async (
       maxRequestBytes: Buffer.byteLength(body),
       headers: { 'content-type': 'application/json', ...credential },
     });
-    return await streamResponse(response, request, signal, accounting, true);
+    return await streamResponse(response, request, signal, request.accounting, true);
   } catch (error) {
     if (error instanceof ModelError) {
       throw error;

@@ -6,7 +6,7 @@ import { resolveApiOrigin, type OriginSelection } from '../api-client/origin.ts'
 import type { z } from 'zod';
 import { aiProviderListSchema, releaseValuesSchema } from './ai-providers.schema.ts';
 import { claudePlanModels, claudePlanSecretExists } from './plan-secret.ts';
-import { readChatgptPlanModels } from './chatgpt-plan-models.ts';
+import { readChatgptPlanModels, servedPlanModels } from './chatgpt-plan-models.ts';
 import { keyFor, requirePricedModels, type AddSource } from './served-models.ts';
 import { aiProviders, providerLabels, type AiProvider } from './provider-key.ts';
 import { listActiveExecutions } from '../server/active-executions.ts';
@@ -168,10 +168,7 @@ export const reloadGateway = async (run: Run, config: ModelGatewayConfig) => {
   const values = await readReleaseValues(run);
   const revision = modelConfigRevision(config);
   const served = config.providers.flatMap((route) => route.allowedModels);
-  // A plan's models are served but never reviewed.
-  const plan = (await claudePlanSecretExists(run)) ? claudePlanModels : [];
-  const chatgpt = (await readChatgptPlanModels(run)) ?? [];
-  const executionModels = [...new Set([...served, ...plan, ...chatgpt])];
+  const executionModels = [...new Set([...served, ...(await servedPlanModels(run))])];
   if (await releaseCurrent(run, values, { revision, executionModels })) {
     return 'unchanged' as const;
   }

@@ -105,7 +105,7 @@ class CodexPlanExecTest(unittest.TestCase):
 
 class PlanSecretNarrowingTest(unittest.TestCase):
     def environment(self, plans):
-        plan_auth = {'execution_id': 'e', 'org_id': 'o', **({'plans': plans} if plans else {})}
+        plan_auth = {'execution_id': 'e', 'org_id': 'o', 'plans': plans}
         environment = SimpleNamespace(kwargs={'malm_kubernetes': {'namespace': 'ns', 'plan_auth': plan_auth}})
         environment.model_copy = lambda deep=False: SimpleNamespace(
             kwargs=json.loads(json.dumps(environment.kwargs))
@@ -117,9 +117,7 @@ class PlanSecretNarrowingTest(unittest.TestCase):
         cases = (
             (both, 'chatgpt-plan', ['chatgpt-plan']),
             (both, 'claude-plan', ['claude-plan']),
-            (None, 'claude-plan', ['claude-plan']),
             (['claude-plan'], 'chatgpt-plan', None),
-            (None, 'chatgpt-plan', None),
             (both, None, None),
         )
         for plans, keep, expected in cases:

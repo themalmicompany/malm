@@ -197,7 +197,7 @@ type Admission = {
   hash: string;
   definition: Definition;
   ref: InputRef;
-  planAuth: PlanAuth;
+  planAuth: PlanAuth & { reviews: boolean };
   reviewAgents: (ReturnType<typeof resolveReviewAgent> | null)[];
   selection: ReturnType<typeof sealTrialSelection>;
   trials: ReturnType<typeof selectTrials>['trials'];
@@ -249,17 +249,31 @@ const insertAdmission = (request: SubmissionRequest, admission: Admission) => {
     // One row per thing: the execution, its accepted request, and its controller state.
     await client.execute(sql`INSERT INTO malm.executions
       (id, org_id, evaluation_id, config, inputs, selection, status, uses_plan_auth,
-       uses_chatgpt_plan, review_agents, current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
+       uses_chatgpt_plan, uses_plan_reviews, review_agents, current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
       VALUES (${id}::uuid, ${org.id}::uuid, ${evaluationId}::uuid,
         ${JSON.stringify(definition.config)}::jsonb, ${JSON.stringify(ref)}::jsonb,
         ${JSON.stringify(storedSelection)}::jsonb, 'queued', ${planAuth.claude},
-        ${planAuth.chatgpt}, ${JSON.stringify(reviewAgents)}::jsonb, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
+        ${planAuth.chatgpt}, ${planAuth.reviews}, ${JSON.stringify(reviewAgents)}::jsonb, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
     await client.execute(sql`INSERT INTO malm.execution_requests
       (id, execution_id, org_id, kind, request, resources, request_sha256)
       VALUES (${body.request_id}::uuid, ${id}::uuid, ${org.id}::uuid, 'submit',
         ${JSON.stringify(work)}::jsonb, ${JSON.stringify(resources)}::jsonb, ${hash})`);
     return recordAdmittedExecution(client, org.id, evaluationId, id);
   });
+};
+
+/** An Anthropic key keeps the reviews; only a Claude plan without one reviews on the plan. */
+export const submissionReviews = (
+  claudePlan: boolean,
+  agents: readonly EvalAgent[],
+  reviewModels: readonly string[] | undefined,
+) => {
+  const reviews = claudePlan && !reviewModels?.some((model) => model.startsWith('claude-'));
+  const reviewAgents = agents.map(
+    (agent) =>
+      (reviews ? planReviewAgent(agent) : resolveReviewAgent(agent, reviewModels, false)) ?? null,
+  );
+  return { reviews, reviewAgents };
 };
 
 /** Accept once in SQL before the transport sends a best-effort queue notice. */
@@ -278,19 +292,17 @@ export const submitExecution = async (request: SubmissionRequest) => {
   await requireVerifiedManifest(request, definition, ref);
   const id = randomUUID();
   const { selection, trials } = selectTrials(id, definition.config, body.trials);
-  const reviewAgents = definition.config.agents.map(
-    (agent) =>
-      // Reviews run on the Claude plan only; a ChatGPT plan's agents are reviewed with keys.
-      (planAuth.claude
-        ? planReviewAgent(agent)
-        : resolveReviewAgent(agent, options?.reviewModels, false)) ?? null,
+  const { reviews, reviewAgents } = submissionReviews(
+    planAuth.claude,
+    definition.config.agents,
+    options?.reviewModels,
   );
   return insertAdmission(request, {
     id,
     hash,
     definition,
     ref,
-    planAuth,
+    planAuth: { ...planAuth, reviews },
     reviewAgents,
     selection,
     trials,

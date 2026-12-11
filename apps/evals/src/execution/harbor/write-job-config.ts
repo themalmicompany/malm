@@ -23,63 +23,52 @@ import { requireCliRecorderRuntime } from '../../preparation/runtime/cli-recorde
 import { configureEvaluationPlugin } from '../../agents/configure-plugin.ts';
 import type { TrialModelCredential } from '../assigned/assignment.schema.ts';
 import { readTrialSecurityProfile } from '../../runtime/container-security.ts';
-/** The in-container credential paths a plan trial pod reads; the controller adds the mounts. */
-const CLAUDE_PLAN_SECRET_TOKEN_PATH = '/run/malm-plan/claude/oauth-token';
-const CHATGPT_PLAN_SECRET_AUTH_PATH = '/run/malm-plan/codex/auth.json';
-
-/** Environment names that must never reach a Claude plan execution. */
-const CLAUDE_PLAN_BLOCKED_ENV_NAMES = new Set([
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN',
-  'CLAUDE_CODE_OAUTH_TOKEN',
-  'ANTHROPIC_BASE_URL',
-  'ANTHROPIC_CUSTOM_HEADERS',
-  'CLAUDE_CODE_USE_BEDROCK',
-  'CLAUDE_CODE_USE_VERTEX',
-]);
-
-/** Environment names that must never reach a ChatGPT plan execution. */
-const CHATGPT_PLAN_BLOCKED_ENV_NAMES = new Set([
-  'OPENAI_API_KEY',
-  'OPENAI_BASE_URL',
-  'CODEX_API_KEY',
-  'CODEX_HOME',
-]);
-
+/**
+ * Per plan: the in-container credential path its trial pod reads (the controller adds the mount)
+ * and the environment names that must never reach its execution.
+ */
 const planAgents = [
   {
     plan: 'claude-plan',
     kind: 'claude',
-    mount: ['claude', CLAUDE_PLAN_SECRET_TOKEN_PATH],
-    blocked: CLAUDE_PLAN_BLOCKED_ENV_NAMES,
-    refusal:
-      'Claude plan authentication requires an evaluation with at least one Claude Code agent.',
+    names: ['Claude', 'Claude Code'],
+    mount: ['claude', '/run/malm-plan/claude/oauth-token'],
+    blocked: [
+      'ANTHROPIC_API_KEY',
+      'ANTHROPIC_AUTH_TOKEN',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'ANTHROPIC_BASE_URL',
+      'ANTHROPIC_CUSTOM_HEADERS',
+      'CLAUDE_CODE_USE_BEDROCK',
+      'CLAUDE_CODE_USE_VERTEX',
+    ],
   },
   {
     plan: 'chatgpt-plan',
     kind: 'codex',
-    mount: ['codex', CHATGPT_PLAN_SECRET_AUTH_PATH],
-    blocked: CHATGPT_PLAN_BLOCKED_ENV_NAMES,
-    refusal: 'ChatGPT plan authentication requires an evaluation with at least one Codex agent.',
+    names: ['ChatGPT', 'Codex'],
+    mount: ['codex', '/run/malm-plan/codex/auth.json'],
+    blocked: ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY', 'CODEX_HOME'],
   },
 ] as const;
 
 /** The plan credential mounts an execution's agents read and the env names its plans block. */
 const planMounts = (
-  planAuth: { plans?: readonly string[] | undefined } | undefined,
+  planAuth: { plans: readonly string[] } | undefined,
   agents: readonly { kind: string }[],
 ) => {
-  // Without `plans`, plan_auth means the Claude plan.
-  const plans = planAuth ? (planAuth.plans ?? ['claude-plan']) : [];
+  const plans = planAuth?.plans ?? [];
   const used = planAgents.filter(({ plan }) => plans.includes(plan));
-  for (const { kind, refusal } of used) {
+  for (const { kind, names } of used) {
     if (!agents.some((agent) => agent.kind === kind)) {
-      throw new Error(refusal);
+      throw new Error(
+        `${names[0]} plan authentication requires an evaluation with at least one ${names[1]} agent.`,
+      );
     }
   }
   return {
     mounts: Object.fromEntries(used.map(({ mount }) => mount)),
-    blocked: new Set(used.flatMap(({ blocked }) => [...blocked])),
+    blocked: new Set<string>(used.flatMap(({ blocked }) => blocked)),
   };
 };
 

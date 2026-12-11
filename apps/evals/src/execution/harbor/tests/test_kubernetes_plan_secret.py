@@ -17,7 +17,7 @@ spec.loader.exec_module(module)
 IMAGE = 'registry.example/malm@sha256:' + 'a' * 64
 EXECUTION = '00000000-0000-4000-8000-000000000001'
 ORG = '00000000-0000-4000-8000-000000000002'
-PLAN_AUTH = {'execution_id': EXECUTION, 'org_id': ORG}
+PLAN_AUTH = {'execution_id': EXECUTION, 'org_id': ORG, 'plans': ['claude-plan']}
 SECRET_NAME = 'malm-plan-' + EXECUTION
 LABELS = {
     'app.kubernetes.io/managed-by': 'malm-cli',
@@ -285,6 +285,7 @@ class ChatgptPlanSecretTest(unittest.TestCase):
         for plan_auth, managed in (
             ({**PLAN_AUTH, 'plans': ['claude-plan', 'chatgpt-plan']}, True),
             ({**PLAN_AUTH, 'plans': []}, True),
+            ({'execution_id': EXECUTION, 'org_id': ORG}, True),
             ({**PLAN_AUTH, 'plans': ['other-plan']}, True),
             ({**PLAN_AUTH, 'plans': 'chatgpt-plan'}, True),
             # A controller's analysis copy holds only the Claude plan token.

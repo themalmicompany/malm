@@ -47,6 +47,8 @@ export const executions = malm
       uses_plan_auth: boolean('uses_plan_auth').default(false).notNull(),
       /** Codex agents run on the ChatGPT plan. */
       uses_chatgpt_plan: boolean('uses_chatgpt_plan').default(false).notNull(),
+      /** Claude reviews and analyses run on the Claude plan: it carries Claude agents and no Anthropic key serves reviews. */
+      uses_plan_reviews: boolean('uses_plan_reviews').default(false).notNull(),
       /** Per config agent, the agent that reviews its trials, resolved once at submission; null when no review model is served. */
       review_agents: typedJson(reviewAgentsSchema, 'executions.review_agents')
         .default(sql`'[]'::jsonb`)

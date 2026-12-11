@@ -229,10 +229,10 @@ export const analysisReviewer = async (
 ) => {
   const [row] = (
     await client.execute(
-      sql`SELECT uses_plan_auth FROM malm.executions WHERE org_id=${org}::uuid AND id=${execution}::uuid`,
+      sql`SELECT uses_plan_reviews AS plan FROM malm.executions WHERE org_id=${org}::uuid AND id=${execution}::uuid`,
     )
   ).rows;
-  return analysisReviewerFor(config, reviewerIndex, row?.['uses_plan_auth'] === true, reviewModels);
+  return analysisReviewerFor(config, reviewerIndex, row?.['plan'] === true, reviewModels);
 };
 
 /** Serialize on the organization before checking bounds and idempotency. Never update execution heads. */

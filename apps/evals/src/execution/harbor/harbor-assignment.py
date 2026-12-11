@@ -24,7 +24,7 @@ def without_plan_secret(environment, keep=None):
         return environment
     stripped = environment.model_copy(deep=True)
     plan_auth = stripped.kwargs['malm_kubernetes']['plan_auth']
-    if keep is not None and keep in plan_auth.get('plans', ['claude-plan']):
+    if keep is not None and keep in plan_auth['plans']:
         plan_auth['plans'] = [keep]
     else:
         del stripped.kwargs['malm_kubernetes']['plan_auth']

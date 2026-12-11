@@ -112,7 +112,7 @@ test('a queued review places its reviewer, grants the launch, then publishes lik
 test('a queued review of a plan execution runs on its own copy of the plan token, then deletes it', async () => {
   reviewed();
   expect.assert(typeof state.work === 'object' && state.work !== null);
-  Object.assign(state.work, { plan_auth: true });
+  Object.assign(state.work, { plan_reviews: true });
 
   await run();
 

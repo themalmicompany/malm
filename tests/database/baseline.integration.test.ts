@@ -103,8 +103,7 @@ describe('the baseline is generated from the next/ schemas', () => {
       // the setting; apps/api policies.test.ts proves the snapshot matches it.
       // Migration 0005 adds execution_states.capacity_wait after the baseline; migration 0006
       // adds executions.review_agents and analyses.reviewer_agent. Migration 0007 lets the
-      // controller read OAuth Connections and store a refreshed token. Migration 0010 adds
-      // executions.uses_chatgpt_plan.
+      // controller read OAuth Connections and store a refreshed token. 0010 adds two plan flags.
       const baselineForm = regenerated
         .replace("AND kind IN ('static', 'oauth2') AND status", "AND kind = 'static' AND status")
         .replace(/CREATE POLICY "connections_controller_refresh" [^\n]*\n/u, '')
@@ -112,7 +111,7 @@ describe('the baseline is generated from the next/ schemas', () => {
         .replace('\t"capacity_wait" jsonb,\n', '')
         .replace('\t"review_agents" jsonb DEFAULT \'[]\'::jsonb NOT NULL,\n', '')
         .replace('\t"reviewer_agent" jsonb NOT NULL,\n', '')
-        .replace('\t"uses_chatgpt_plan" boolean DEFAULT false NOT NULL,\n', '');
+        .replaceAll(/\t"uses_(chatgpt_plan|plan_reviews)" boolean DEFAULT false NOT NULL,\n/gu, '');
       expect(baselineForm.trimEnd()).toBe(withoutDroppedTables(generatedSection(committed)));
     } finally {
       await rm(directory, { recursive: true, force: true });

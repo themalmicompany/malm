@@ -13,8 +13,8 @@ import type { ControllerAgentActivity, TrialRecord } from '@malm/eval-contracts'
 
 // shortcut: an execution on both plans records the ChatGPT plan, whose evidence drives
 // interruption classification, for every agent; record it per agent with #305.
-const recordedPlan = (planAuth: { plans?: readonly string[] | undefined }) =>
-  planAuth.plans?.includes('chatgpt-plan') === true ? 'chatgpt-plan' : 'claude-plan';
+const recordedPlan = (planAuth: { plans: readonly string[] }) =>
+  planAuth.plans.includes('chatgpt-plan') ? 'chatgpt-plan' : 'claude-plan';
 
 export const executeAssignedEvaluation = async (
   work: AssignedExecution,

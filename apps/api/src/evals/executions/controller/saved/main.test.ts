@@ -316,7 +316,7 @@ test('a missing reviewer image ends the trial as failed without a retry', async 
 
 test('a plan execution plans its reviewer on the plan token and the plan Secret', async () => {
   reviewRelease();
-  host.readControllerSavedWork.mockResolvedValue(reviewWork({ plan_auth: true }));
+  host.readControllerSavedWork.mockResolvedValue(reviewWork({ plan_reviews: true }));
   host.childHostProof.mockResolvedValue(stopProof);
   host.controllerModelCredential.mockResolvedValue({
     network: {},
@@ -333,7 +333,12 @@ test('a plan execution plans its reviewer on the plan token and the plan Secret'
   expect(host.controllerModelCredential.mock.lastCall?.[0]).toMatchObject({ planAuth: true });
   expect(host.planControllerReviewer.mock.lastCall?.[2]).toMatchObject({
     network: {
-      plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id, analysis_id: gradeId },
+      plan_auth: {
+        execution_id: scope.execution_id,
+        org_id: scope.org_id,
+        analysis_id: gradeId,
+        plans: ['claude-plan'],
+      },
     },
   });
 });
