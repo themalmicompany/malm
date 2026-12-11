@@ -120,7 +120,6 @@ test('the published authoring schema omits internal, vendor and placeholder surf
     'local-project',
     'local-directory',
     'npm-archive',
-    'git-repository',
     'model_credential_env',
   ]) {
     expect(exported, removed).not.toContain(removed);

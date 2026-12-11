@@ -19,6 +19,9 @@ const identitySchema = z
       .describe('Checksum of the retained candidate artifact, when available.')
       .optional(),
     commit: text.describe('Resolved Git commit, when applicable.').optional(),
+    source: evalSourceSchema
+      .describe('Where a plugin was loaded from; `sha256` is the digest of what loaded.')
+      .optional(),
   })
   .strict();
 

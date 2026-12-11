@@ -40,13 +40,18 @@ test('every agent covers every interface kind and every source kind appears', ()
     }
   }
   const sources = new Set(configs.map(({ config }) => config.source?.kind));
-  for (const kind of ['npm', 'pypi', 'local', 'download']) {
+  for (const kind of ['npm', 'pypi', 'local', 'download', 'git-repository', 'marketplace']) {
     expect(sources).toContain(kind);
   }
   const formats = configs.flatMap(({ config }) =>
     config.interface.kind === 'plugin' ? [config.interface.format] : [],
   );
-  expect(formats.sort()).toStrictEqual(['agent-plugins', 'claude', 'codex', 'opencode']);
+  expect([...new Set(formats)].sort()).toStrictEqual([
+    'agent-plugins',
+    'claude',
+    'codex',
+    'opencode',
+  ]);
 });
 
 test('the two must-fail evals breach a call limit and a sequence', async () => {

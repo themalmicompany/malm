@@ -235,7 +235,9 @@ describe.skipIf(!dbUrl)(
       });
       // The archived export is validated against the recovered coordinator pod UID.
       expect(preparationBoundaries.validateArchive).toHaveBeenCalledTimes(1);
-      expect(preparationBoundaries.validateArchive.mock.calls[0]?.[3]).toBe(fixture.podHost.uid);
+      expect(preparationBoundaries.validateArchive.mock.calls[0]?.[1]).toMatchObject({
+        coordinatorUid: fixture.podHost.uid,
+      });
 
       const row = (
         await admin.execute(

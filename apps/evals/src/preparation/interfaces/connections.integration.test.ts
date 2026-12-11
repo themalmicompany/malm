@@ -50,7 +50,7 @@ test('authenticated HTTP MCP image preparation requires no customer credential o
         auth: { header: 'Authorization', key_env: 'TARGET_KEY', prefix: 'Bearer ' },
       },
     });
-    const prepared = await prepareEvaluation(directory, selected, undefined, {});
+    const prepared = await prepareEvaluation(directory, selected, { environment: {} });
     expect(prepared).toStrictEqual({
       ...candidate,
       auth: { header: 'Authorization', key_env: 'TARGET_KEY', prefix: 'Bearer ' },
@@ -86,7 +86,9 @@ test.each([
           ...(environment ? { auth: { header: 'Authorization', key_env: 'TARGET_KEY' } } : {}),
         },
       });
-      const prepared = await prepareEvaluation(directory, selected, undefined, environment ?? {});
+      const prepared = await prepareEvaluation(directory, selected, {
+        environment: environment ?? {},
+      });
       expect(observed.run.mock.calls.length).toBe(0);
       expect(preparedEvalCandidateSchema.parse(prepared).inspection).toStrictEqual({
         kind: 'mcp',

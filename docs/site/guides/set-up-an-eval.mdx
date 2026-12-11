@@ -184,7 +184,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
     }
     ```
 
-    The plugin must be on npm, in a format the agents in the eval load. See [interface](#interface).
+    The plugin can also come from a Git commit, a Claude Code marketplace or a local folder, in a format the agents in the eval load. See [plugin sources](#plugin-sources).
 
   </Tab>
 </Tabs>
@@ -193,7 +193,7 @@ The sections below explain the main fields. Every field is in the [eval.json ref
 
 ## source
 
-What Malm installs. Always an exact version: ranges, tags and Git URLs are rejected.
+What Malm installs. Always an exact version or a full Git commit ID: ranges, branches and tags are rejected.
 
 | `kind`     | For                                      | Fields                          |
 | ---------- | ---------------------------------------- | ------------------------------- |
@@ -203,6 +203,8 @@ What Malm installs. Always an exact version: ranges, tags and Git URLs are rejec
 | `local`    | A 64-bit Linux executable you upload     | `path`, relative to `eval.json` |
 
 A `local` file must be a raw 64-bit Linux ELF executable for the server's platform. Scripts, ZIP or tar archives and macOS binaries are rejected with `PREPARATION_LOCAL_SOURCE_INVALID`.
+
+A plugin can also load from Git, a marketplace or a folder: see [plugin sources](#plugin-sources).
 
 An `mcp-stdio` interface needs an `npm` or `pypi` package. Outside the trial workspace the filesystem is read-only, so a stdio server must not write into its own install directory. If it keeps a data file, use its `args` to put that file in the workspace.
 
@@ -217,7 +219,7 @@ The agent interface under test.
 | `mcp-stdio` | `server_name`, `command` | `args`                                                        |
 | `plugin`    | —                        | `format`, `commands`, `entry`                                 |
 
-The local server loads a plugin only from a pinned `npm` package, in the format the agent loads natively. Malm never converts a plugin, and every agent in the eval must support its `format`. Leave `format` out and Malm detects it from the package files; set it when detection is ambiguous.
+The local server loads a plugin from one of the [plugin sources](#plugin-sources), in the format the agent loads natively. Malm never converts a plugin, and every agent in the eval must support its `format`. Leave `format` out and Malm detects it from the package files; set it when detection is ambiguous.
 
 | `format`                   | Loaded by   | Agent `kind` that supports it |
 | -------------------------- | ----------- | ----------------------------- |
@@ -236,6 +238,33 @@ To test a CLI with and without its Skills, set up two evals with the same scenar
 "source": { "kind": "npm", "package": "@malmhq/malm", "version": "0.1.0" },
 "interface": { "kind": "plugin", "format": "claude", "commands": ["malm"] }
 ```
+
+### Plugin sources
+
+Each plugin source is pinned, and the report records it with the SHA-256 of the files that were loaded.
+
+| `kind`           | Loads                                        | Fields                                                                   |
+| ---------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
+| `npm`            | A published npm package                      | `package`, `version`                                                     |
+| `git-repository` | A public Git repository at one commit        | `url`, `revision`, optional `directory` and `include`                    |
+| `marketplace`    | A plugin listed in a Claude Code marketplace | `marketplace` (`kind: "claude"`, `url`, `revision`), `plugin`, `version` |
+| `local`          | A plugin folder next to `eval.json`          | `path`                                                                   |
+
+```json
+"source": {
+  "kind": "git-repository",
+  "url": "https://github.com/example/plugins.git",
+  "revision": "60e6c443233dcc096fe1b0f571d009689815ad92",
+  "directory": "plugins/example"
+}
+```
+
+- `revision` must be a full 40-character commit ID. A branch or tag is refused by `malm eval setup` with `LOCAL_SCHEMA_INVALID`; replace it with the commit it points to, from `git rev-parse <branch>`.
+- `url` must be a public HTTPS clone URL. Private repositories, SSH and credentials in the URL aren't supported. Git submodules and symlinks that leave the plugin folder are refused.
+- A `git-repository` plugin loads every file under `directory`; `include` narrows it to the listed files and folders.
+- A `marketplace` repository needs `.claude-plugin/marketplace.json`. The plugin must live in a folder of that repository, and its version, from its `plugin.json` or else its marketplace entry, must equal `version`. Plugins the marketplace loads from another repository are refused: use `git-repository` with that repository's commit.
+- `malm eval setup` uploads a `local` folder's files with the eval inputs and keeps their executable bits. It skips `node_modules`, `.git` and hidden files other than `.claude-plugin`, `.codex-plugin`, `.mcp.json` and `.lsp.json`. It refuses links, names that aren't letters, digits, `.`, `_` and `-`, and credential-like names (`auth`, `login`, `token`, `secret`, `cookie`, `credential` or key files). Each error names the file: rename it, or load the plugin from `git-repository`.
+- Git, marketplace and folder plugins don't load `.env` files, `target`, `venv`, `.venv`, `__pycache__`, `.npmrc`, `.ssh` or `*.key` and `*.pem` files. Keep files the plugin needs out of these names.
 
 ## agents
 

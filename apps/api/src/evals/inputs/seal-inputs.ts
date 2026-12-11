@@ -1,3 +1,4 @@
+import { toJsonValue } from '@malm/contracts';
 import { inputManifestSchema } from '@malm/eval-contracts';
 import type { ObjectStore } from '@malm/object-storage';
 import type { uploadStateSchema } from './inputs.schema.ts';
@@ -33,10 +34,14 @@ export const sealInputs = async ({
     upload_id: plan.id,
     files,
   });
-  const object = await store.putJson({ bucket, key: `${base}/manifest.json` }, manifest, {
-    maxBytes: 262144,
-    signal,
-  });
+  const object = await store.putJson(
+    { bucket, key: `${base}/manifest.json` },
+    toJsonValue(manifest),
+    {
+      maxBytes: 262144,
+      signal,
+    },
+  );
   return {
     key: object.key,
     sha256: object.sha256,

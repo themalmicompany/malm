@@ -1,17 +1,21 @@
-import { expect, test } from 'vitest';
-import {
-  recipeFor,
-  npmPluginRecipe,
-  CANDIDATE_BASE_PATH,
-  PYTHON_CANDIDATE_PATH,
-} from './recipe.ts';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import { recipeFor, CANDIDATE_BASE_PATH, PYTHON_CANDIDATE_PATH } from './recipe.ts';
+import { filePluginRecipe, npmPluginRecipe } from './plugin-recipe.ts';
 import { npmCommandProof, pluginTreeProof, pythonCommandProof } from './package-command.ts';
 
 const npmSource = { kind: 'npm', package: 'semver', version: '7.8.6' } as const;
 const recorderSha256 = 'a'.repeat(64);
 
 test('the npm recipe captures facts before tenant code and proves identity in the proof stage', async () => {
-  const recipe = await recipeFor(npmSource, 'semver', '/tmp/context', recorderSha256);
+  const recipe = await recipeFor({
+    source: npmSource,
+    command: 'semver',
+    context: '/tmp/context',
+    recorderSha256,
+  });
 
   // Identity facts are captured in the pack stage before any tenant code runs.
   expect(recipe.sourceRecipe).toContain('sha256sum candidate.tgz > npm-sha256');
@@ -48,16 +52,16 @@ test('the npm recipe captures facts before tenant code and proves identity in th
 });
 
 test('the python recipe reads distribution metadata as files, never the candidate interpreter', async () => {
-  const recipe = await recipeFor(
-    {
+  const recipe = await recipeFor({
+    source: {
       kind: 'pypi',
       package: 'requests',
       version: '2.32.3',
     } as const,
-    'requests',
-    '/tmp/context',
+    command: 'requests',
+    context: '/tmp/context',
     recorderSha256,
-  );
+  });
 
   expect(recipe.proof?.script).toBe(pythonCommandProof);
   expect(recipe.proof?.args).toStrictEqual([
@@ -85,14 +89,14 @@ test('the python recipe reads distribution metadata as files, never the candidat
 const localSource = { kind: 'local', path: 'tool' } as const;
 
 test('the local recipe installs the verified executable under the interface command', async () => {
-  const recipe = await recipeFor(
-    localSource,
-    'mytool',
-    '/tmp/context',
+  const recipe = await recipeFor({
+    source: localSource,
+    command: 'mytool',
+    context: '/tmp/context',
     recorderSha256,
-    'local-source',
-    '/lib/ld-linux-aarch64.so.1',
-  );
+    localSourceFile: 'local-source',
+    localInterpreter: '/lib/ld-linux-aarch64.so.1',
+  });
 
   expect(recipe.sourceRecipe).toStrictEqual(
     [
@@ -113,19 +117,19 @@ test('the local recipe installs the verified executable under the interface comm
 });
 
 test('the local recipe omits the loader probe for a static executable', async () => {
-  const recipe = await recipeFor(
-    localSource,
-    'mytool',
-    '/tmp/context',
+  const recipe = await recipeFor({
+    source: localSource,
+    command: 'mytool',
+    context: '/tmp/context',
     recorderSha256,
-    'local-source',
-  );
+    localSourceFile: 'local-source',
+  });
   expect(recipe.dynamicExecutable).toBeUndefined();
 });
 
 test('the local recipe refuses when no verified executable was staged', async () => {
   await expect(
-    recipeFor(localSource, 'mytool', '/tmp/context', recorderSha256),
+    recipeFor({ source: localSource, command: 'mytool', context: '/tmp/context', recorderSha256 }),
   ).rejects.toMatchObject({
     name: 'PreparationPodError',
     code: 'PREPARATION_LOCAL_SOURCE_INVALID',
@@ -133,16 +137,21 @@ test('the local recipe refuses when no verified executable was staged', async ()
 });
 
 test('a stdio MCP recipe proves the command at its own path with no recorder', async () => {
-  const npm = await recipeFor(npmSource, 'semver', '/tmp/context', undefined);
+  const npm = await recipeFor({
+    source: npmSource,
+    command: 'semver',
+    context: '/tmp/context',
+    recorderSha256: undefined,
+  });
   expect(npm.proof?.args.slice(4, 5)).toStrictEqual(['/c/usr/local/bin/semver']);
   expect(npm.proof?.args.slice(7, 8)).toStrictEqual(['/c/usr/local/bin/semver']);
   expect(npm.proof?.args.slice(9, 10)).toStrictEqual(['']);
-  const pypi = await recipeFor(
-    { kind: 'pypi', package: 'requests', version: '2.32.3' },
-    'requests',
-    '/tmp/context',
-    undefined,
-  );
+  const pypi = await recipeFor({
+    source: { kind: 'pypi', package: 'requests', version: '2.32.3' },
+    command: 'requests',
+    context: '/tmp/context',
+    recorderSha256: undefined,
+  });
   expect(pypi.proof?.args.slice(7, 8)).toStrictEqual(['']);
 });
 
@@ -179,10 +188,71 @@ test('the npm plugin recipe registers a Codex marketplace from the package manif
 test('the download recipe installs the staged bytes exactly like a local executable', async () => {
   const sha256 = 'a'.repeat(64);
   const download = { kind: 'download', url: 'https://example.test/mytool', sha256 } as const;
-  const args = ['mytool', '/tmp/context', recorderSha256, 'local-source', '/lib/ld.so'] as const;
+  const input = {
+    command: 'mytool',
+    context: '/tmp/context',
+    recorderSha256,
+    localSourceFile: 'local-source',
+    localInterpreter: '/lib/ld.so',
+  };
   const [fromDownload, fromLocal] = await Promise.all([
-    recipeFor(download, ...args),
-    recipeFor(localSource, ...args),
+    recipeFor({ source: download, ...input }),
+    recipeFor({ source: localSource, ...input }),
   ]);
   expect(fromDownload).toStrictEqual(fromLocal);
+});
+
+test('file plugin recipes snapshot a pinned Git or marketplace commit offline, or copy the staged folder', async () => {
+  const runtime = await mkdtemp(join(tmpdir(), 'malm-runtime-'));
+  const context = await mkdtemp(join(tmpdir(), 'malm-context-'));
+  vi.stubEnv('MALM_EVAL_RUNTIME_DIR', runtime);
+  try {
+    await mkdir(join(runtime, 'preparation/projects'), { recursive: true });
+    await writeFile(join(runtime, 'preparation/projects/snapshot-public-git.mjs'), '');
+    const revision = 'a'.repeat(40);
+    const url = 'https://github.com/example/plugins.git';
+    const shared = {
+      facts: ['COPY --from=selected-project /project-sha256 /opt/malm/project-sha256'],
+      files: [{ path: '/opt/malm/project-sha256', kind: 'cat' }],
+      proof: {
+        script: pluginTreeProof,
+        args: ['/c', '/c/opt/malm/plugin', '', '', '/malm-probes/file-0'],
+      },
+    };
+    const git = await filePluginRecipe(
+      { kind: 'git-repository', url, revision, directory: 'plugins/demo' },
+      'claude',
+      context,
+    );
+    expect(git).toMatchObject({ ...shared, git: { url, revision } });
+    expect(git.sourceRecipe).toContain(
+      `RUN --network=none --mount=from=malm-git,target=/source ["node","/snapshot-public-git.mjs","directory","${revision}","plugins/demo"]`,
+    );
+    const market = await filePluginRecipe(
+      {
+        kind: 'marketplace',
+        marketplace: { kind: 'claude', url, revision },
+        plugin: 'demo',
+        version: '1.0.0',
+      },
+      'claude',
+      context,
+    );
+    expect(market).toMatchObject({ ...shared, git: { url, revision } });
+    expect(market.sourceRecipe).toContain(
+      `["node","/snapshot-public-git.mjs","marketplace","${revision}","demo","1.0.0"]`,
+    );
+    const folder = await filePluginRecipe({ kind: 'local', path: 'plugin' }, 'claude', context);
+    expect(folder).toMatchObject(shared);
+    expect(folder.git).toBeUndefined();
+    expect(folder.sourceRecipe).toContain('COPY plugin-folder/files/ /selected/');
+    for (const recipe of [git, market, folder]) {
+      expect(recipe.sourceRecipe).toContain('cp -R /selected/. /opt/malm/plugin/');
+      expect(recipe.sourceRecipe).not.toContain('marketplace.json');
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(runtime, { recursive: true, force: true });
+    await rm(context, { recursive: true, force: true });
+  }
 });
