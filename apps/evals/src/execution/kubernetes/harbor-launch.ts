@@ -15,6 +15,8 @@ const inheritedEnvironment = [
   'KUBERNETES_SERVICE_HOST',
   'KUBERNETES_SERVICE_PORT',
   'MALM_RUNTIME_POD_UID',
+  'MALM_RUNTIME_NODE_NAME',
+  'MALM_RUNTIME_NAMESPACE',
 ];
 
 const runEnvironment = () =>
@@ -62,8 +64,16 @@ const serveRun = (socket: Socket, command: HarborLaunchCommand, runs: Set<number
     [child.stderr, 'stderr'],
   ] as const) {
     const decoder = new StringDecoder('utf8');
+    const forward = (value: string) => {
+      if (value) {
+        send(name === 'stdout' ? { stdout: value } : { stderr: value });
+      }
+    };
     output.on('data', (data: Buffer) => {
-      send(name === 'stdout' ? { stdout: decoder.write(data) } : { stderr: decoder.write(data) });
+      forward(decoder.write(data));
+    });
+    output.once('end', () => {
+      forward(decoder.end());
     });
   }
   child.stdin.on('error', () => undefined);
@@ -77,13 +87,16 @@ const serveRun = (socket: Socket, command: HarborLaunchCommand, runs: Set<number
     }
   });
   child.once('error', () => socket.destroy());
-  child.once('close', (code: number | null) => {
+  // A descendant may still hold the run's pipes, and 'close' waits for them:
+  // kill the group as soon as the run itself exits.
+  child.once('exit', () => {
     exited = true;
+    killGroup(pid);
+  });
+  child.once('close', (code: number | null) => {
     if (pid) {
       runs.delete(pid);
     }
-    // The run's own children may outlive it; the group goes with the run.
-    killGroup(pid);
     send({ exit: code });
     socket.end();
   });
@@ -103,6 +116,10 @@ export const listenHarborLaunch = async (
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(socketPath, resolve);
+  });
+  // A failed accept must not end the server and every run it holds.
+  server.on('error', (error) => {
+    console.error('Harbor launch server could not accept a connection:', error.message);
   });
   await chmod(socketPath, 0o660);
   return {

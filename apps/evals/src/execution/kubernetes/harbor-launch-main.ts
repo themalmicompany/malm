@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { listenHarborLaunch } from './harbor-launch.ts';
 
 const socketPath = process.argv[2];
@@ -6,7 +7,7 @@ if (!socketPath) {
 }
 const launch = await listenHarborLaunch(socketPath, {
   file: process.execPath,
-  args: [new URL('./kubernetes.js', import.meta.url).pathname, '--compute-stdio'],
+  args: [fileURLToPath(new URL('./kubernetes.js', import.meta.url)), '--compute-stdio'],
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {

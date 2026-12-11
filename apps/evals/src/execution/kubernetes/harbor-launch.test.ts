@@ -89,6 +89,15 @@ test('a dropped connection kills the run and the processes it started', async ()
   await expect.poll(() => alive(grandchild)).toBe(false);
 });
 
+test('a run that exits ends its connection even when a descendant holds its output', async () => {
+  const socketPath = await launch(
+    "require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'inherit'}).unref();process.exitCode=4",
+  );
+  const run = await open(socketPath);
+  await run.closed;
+  expect(run.frames).toStrictEqual([{ exit: 4 }]);
+});
+
 test('a stale socket left by an earlier sidecar does not block the server', async () => {
   const directory = await mkdtemp('/tmp/hl-');
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
