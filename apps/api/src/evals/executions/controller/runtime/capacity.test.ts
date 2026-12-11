@@ -3,7 +3,11 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { openDatabase } from '../../../../database/connection.ts';
 import type * as FileSystem from 'node:fs/promises';
 import { sql } from 'drizzle-orm';
-import { controllerExecutionActionSchema, controllerScopeSchema } from '@malm/eval-contracts';
+import {
+  controllerExecutionActionSchema,
+  controllerPreparationResources,
+  controllerScopeSchema,
+} from '@malm/eval-contracts';
 import type * as telemetry from '../telemetry.ts';
 import { controllerConfig } from '../config.fixture.ts';
 import type { z } from 'zod';
@@ -330,12 +334,12 @@ test('refuses admission on a disk shortfall even when memory fits', async () => 
   diskAvailable(100n * MiB);
 
   await expect(
-    controllerHasHeadroom(config, pool, { scopes: [], admission: false, actions: [preparation] }),
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false, actions: [saved] }),
   ).resolves.toBe(false);
 
   expectObserved({
     memory_available: 8n * GiB,
-    memory_reserved: 2n * runtimeBytes,
+    memory_reserved: 4n * runtimeBytes,
     disk_available: 100n * MiB,
     disk_required: 128n * MiB,
   });
@@ -343,42 +347,30 @@ test('refuses admission on a disk shortfall even when memory fits', async () => 
 
 test('admits at the disk boundary and refuses one filesystem block below', async () => {
   memoryAvailable(8 * 1024 * 1024);
-  // 128 MiB held preparation plus the 96 MiB next request.
-  diskAvailable(224n * MiB);
-
-  await expect(
-    controllerHasHeadroom(config, pool, {
-      scopes: [],
-      admission: false,
-      actions: [preparation],
-      next: { resources: nextResources, phase: 'preparation' },
-    }),
-  ).resolves.toStrictEqual(true);
-  expectObserved({
+  // 128 MiB held saved run plus the 96 MiB next saved run.
+  const demand = {
+    scopes: [],
+    admission: false,
+    actions: [saved],
+    next: { resources: nextResources, phase: 'saved' as const },
+  };
+  const observed = (disk_available: bigint) => ({
     memory_available: 8n * GiB,
-    // 512 MiB preparation + 256 MiB layout + 640 MiB next + 256 MiB next layout.
-    memory_reserved: 1664n * MiB,
-    disk_available: 224n * MiB,
+    // 3 held saved runtimes plus 4 for the next saved run.
+    memory_reserved: 7n * runtimeBytes,
+    disk_available,
     disk_required: 224n * MiB,
   });
+  diskAvailable(224n * MiB);
+
+  await expect(controllerHasHeadroom(config, pool, demand)).resolves.toStrictEqual(true);
+  expectObserved(observed(224n * MiB));
 
   diskAvailable(224n * MiB - host.blockBytes);
 
-  await expect(
-    controllerHasHeadroom(config, pool, {
-      scopes: [],
-      admission: false,
-      actions: [preparation],
-      next: { resources: nextResources, phase: 'preparation' },
-    }),
-  ).resolves.toStrictEqual(false);
+  await expect(controllerHasHeadroom(config, pool, demand)).resolves.toStrictEqual(false);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
-    {
-      memory_available: 8n * GiB,
-      memory_reserved: 1664n * MiB,
-      disk_available: 224n * MiB - host.blockBytes,
-      disk_required: 224n * MiB,
-    },
+    observed(224n * MiB - host.blockBytes),
   ]);
 });
 
@@ -458,7 +450,7 @@ test('reserves the next preparation memory by its phase', async () => {
     memory_available: 8n * GiB,
     memory_reserved: 896n * MiB,
     disk_available: 64n * GiB,
-    disk_required: 96n * MiB,
+    disk_required: 0n,
   });
 
   await expect(
@@ -546,7 +538,7 @@ test('counts held trials for this controller and reads its own state directory',
   expect(host.statfsOptions).toStrictEqual([{ bigint: true }]);
 });
 
-test('names memory, then disk, as the limit that holds admission, and null with headroom', async () => {
+test('names memory, then disk, as the limit that holds admission, and null with headroom; a preparation never waits on disk', async () => {
   diskAvailable(64n * GiB);
   memoryAvailable(1024);
   await expect(
@@ -558,6 +550,16 @@ test('names memory, then disk, as the limit that holds admission, and null with 
   ).resolves.toBeNull();
   diskAvailable(64n * MiB);
   await expect(
-    controllerBlockingLimit(config, pool, { scopes: [], admission: false, actions: [preparation] }),
+    controllerBlockingLimit(config, pool, { scopes: [], admission: false, actions: [saved] }),
   ).resolves.toBe('disk');
+  // A preparation's 64 GiB is only its runaway limit: it starts on any free disk.
+  diskAvailable(host.blockBytes);
+  await expect(
+    controllerBlockingLimit(config, pool, {
+      scopes: [],
+      admission: true,
+      actions: [{ ...preparation, resources: controllerPreparationResources }],
+      next: { resources: controllerPreparationResources, phase: 'preparation' },
+    }),
+  ).resolves.toBeNull();
 });
