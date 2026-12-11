@@ -6,27 +6,30 @@ import type { apiErrorResponseSchema } from './api-errors.schema.ts';
 /** The API rejects a CLI older than `MIN_CLI_VERSION` with this code and HTTP 426. */
 export const cliVersionUnsupportedCode = 'CLI_VERSION_UNSUPPORTED' satisfies ApiErrorCode;
 
+/** A message alone, or a message with an explicit recovery hint or details. */
+type ApiErrorText =
+  | string
+  | ({ message: string } & Partial<
+      Pick<z.infer<typeof apiErrorResponseSchema>['error'], 'details' | 'hint'>
+    >);
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: ApiErrorCode;
   readonly hint: string;
   readonly details: z.infer<typeof apiErrorResponseSchema>['error']['details'];
-  constructor(
-    status: number,
-    code: ApiErrorCode,
-    message: string,
-    recovery?: Partial<Pick<z.infer<typeof apiErrorResponseSchema>['error'], 'details' | 'hint'>>,
-  ) {
-    super(message);
+  constructor(status: number, code: ApiErrorCode, text: ApiErrorText) {
+    const recovery = typeof text === 'string' ? { message: text } : text;
+    super(recovery.message);
     this.status = status;
     this.code = code;
-    this.hint = recovery?.hint ?? apiRecoveryHint(status, code);
-    this.details = recovery?.details;
+    this.hint = recovery.hint ?? apiRecoveryHint(status, code);
+    this.details = recovery.details;
   }
 }
 
 const issueText = (value: string, maximum: number): string =>
-  value.replace(/\p{Cc}/gu, '').slice(0, maximum);
+  value.replaceAll(/\p{Cc}/gu, '').slice(0, maximum);
 
 /** One cap keeps every error body inside the CLI's 64 KiB response budget. */
 export const zodIssueFieldLimit = 16;
@@ -210,13 +213,18 @@ export const zodIssueDetails = (
   };
 };
 
+/** The response status and code, the request's correlation ID and whether it was a safe read. */
+export type ApiErrorResponseContext = {
+  status: number;
+  code: string;
+  requestId: string;
+  safeRead: boolean;
+};
+
 /** Both API listeners expose the same safe recovery contract, never raw internal errors. */
 export const apiErrorResponse = (
   error: Error,
-  status: number,
-  code: string,
-  requestId: string,
-  safeRead: boolean,
+  { status, code, requestId, safeRead }: ApiErrorResponseContext,
 ): z.infer<typeof apiErrorResponseSchema> => ({
   error: {
     code,
@@ -229,54 +237,73 @@ export const apiErrorResponse = (
   },
 });
 
+const planReconnectHint =
+  'Reconnect the plan with malm ai-providers add claude-plan, or run codex login for the ChatGPT plan, then run the evaluation again.';
+
+const codeHints = new Map<string, string>([
+  [
+    'MODEL_GRANT_INVALID',
+    'Read the current assignment and obtain a grant for that authorized attempt. Do not reuse a stale grant.',
+  ],
+  [
+    'MODEL_SCOPE_INVALID',
+    'Read the current assignment and obtain a grant for that authorized attempt. Do not reuse a stale grant.',
+  ],
+  [
+    'MODEL_BUSY',
+    'Wait for a model slot and reconcile the same attempt. Do not create replacement execution work.',
+  ],
+  ...['MODEL_CANCELLED', 'MODEL_TIMEOUT', 'MODEL_UNAVAILABLE', 'MODEL_RESPONSE_LIMIT'].map(
+    (code): [string, string] => [
+      code,
+      'Preserve the attempt evidence and read its current state. A failed or interrupted model response does not prove the provider did no work.',
+    ],
+  ),
+  [
+    'MODEL_PROVIDER_AUTH_REJECTED',
+    'The operator model key was rejected by the provider. Set a valid key and run malm server down and malm server up; retrying will not help.',
+  ],
+  [
+    'MODEL_PROVIDER_PERMISSION_DENIED',
+    'The operator model key lacks permission for this model or workspace. Use a key with access and run malm server down and malm server up; retrying will not help.',
+  ],
+  [
+    'MODEL_PROVIDER_CREDIT_EXHAUSTED',
+    'The provider account has no credit or quota. Add credit or use another key, then run malm server down and malm server up; retrying will not help.',
+  ],
+  ['PLAN_AUTH_REJECTED', planReconnectHint],
+  ['TRIAL_PLAN_SECRET_INVALID', planReconnectHint],
+  ['TRIAL_PLAN_SECRET_MISSING', planReconnectHint],
+  [
+    'TRIAL_PLAN_SECRET_READ_FAILED',
+    'Retry the attempt. If it repeats, check that the local Malm server and its cluster are healthy.',
+  ],
+  [
+    'PLAN_RATE_LIMITED',
+    'The plan usage limit was reached. Wait before retrying; do not switch credentials to bypass it.',
+  ],
+]);
+
+const statusHints = new Map<number, string>([
+  [401, 'Select a valid organization API key and verify the selected API origin.'],
+  [403, 'Check the selected organization and its access status with an administrator.'],
+  [404, 'Check the resource ID within the selected organization.'],
+  [
+    409,
+    'Read the current resource and revision, then reconcile the same request before changing it.',
+  ],
+  [
+    429,
+    'Wait for the indicated Retry-After delay or available capacity. Do not create a replacement execution.',
+  ],
+  ...[400, 413, 415].map((status): [number, string] => [
+    status,
+    'Correct the request fields or upload size indicated by this error before submitting again.',
+  ]),
+]);
+
 /** Recovery guidance never assumes a failed write had no effect. */
-export const apiRecoveryHint = (status: number, code?: string): string => {
-  switch (code) {
-    case 'MODEL_GRANT_INVALID':
-    case 'MODEL_SCOPE_INVALID':
-      return 'Read the current assignment and obtain a grant for that authorized attempt. Do not reuse a stale grant.';
-    case 'MODEL_BUSY':
-      return 'Wait for a model slot and reconcile the same attempt. Do not create replacement execution work.';
-    case 'MODEL_CANCELLED':
-    case 'MODEL_TIMEOUT':
-    case 'MODEL_UNAVAILABLE':
-    case 'MODEL_RESPONSE_LIMIT':
-      return 'Preserve the attempt evidence and read its current state. A failed or interrupted model response does not prove the provider did no work.';
-    case 'MODEL_PROVIDER_AUTH_REJECTED':
-      return 'The operator model key was rejected by the provider. Set a valid key and run malm server down and malm server up; retrying will not help.';
-    case 'MODEL_PROVIDER_PERMISSION_DENIED':
-      return 'The operator model key lacks permission for this model or workspace. Use a key with access and run malm server down and malm server up; retrying will not help.';
-    case 'MODEL_PROVIDER_CREDIT_EXHAUSTED':
-      return 'The provider account has no credit or quota. Add credit or use another key, then run malm server down and malm server up; retrying will not help.';
-    case 'PLAN_AUTH_REJECTED':
-    case 'TRIAL_PLAN_SECRET_INVALID':
-    case 'TRIAL_PLAN_SECRET_MISSING':
-      return 'Reconnect the plan with malm ai-providers add claude-plan, or run codex login for the ChatGPT plan, then run the evaluation again.';
-    case 'TRIAL_PLAN_SECRET_READ_FAILED':
-      return 'Retry the attempt. If it repeats, check that the local Malm server and its cluster are healthy.';
-    case 'PLAN_RATE_LIMITED':
-      return 'The plan usage limit was reached. Wait before retrying; do not switch credentials to bypass it.';
-    case undefined:
-      break;
-    default:
-      break;
-  }
-  switch (status) {
-    case 401:
-      return 'Select a valid organization API key and verify the selected API origin.';
-    case 403:
-      return 'Check the selected organization and its access status with an administrator.';
-    case 404:
-      return 'Check the resource ID within the selected organization.';
-    case 409:
-      return 'Read the current resource and revision, then reconcile the same request before changing it.';
-    case 429:
-      return 'Wait for the indicated Retry-After delay or available capacity. Do not create a replacement execution.';
-    case 400:
-    case 413:
-    case 415:
-      return 'Correct the request fields or upload size indicated by this error before submitting again.';
-    default:
-      return 'Read the current operation state before retrying a write. Preserve its request ID and report this correlation ID if the failure persists.';
-  }
-};
+export const apiRecoveryHint = (status: number, code?: string): string =>
+  (code === undefined ? undefined : codeHints.get(code)) ??
+  statusHints.get(status) ??
+  'Read the current operation state before retrying a write. Preserve its request ID and report this correlation ID if the failure persists.';

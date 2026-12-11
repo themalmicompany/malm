@@ -172,13 +172,12 @@ export const buildModelGatewayServer = async (options: GatewayServerOptions) => 
       ...observations.context(request),
       status,
     });
-    const body = apiErrorResponse(
-      error instanceof Error ? error : new Error(),
+    const body = apiErrorResponse(error instanceof Error ? error : new Error(), {
       status,
       code,
-      request.id,
-      ['GET', 'HEAD'].includes(request.method),
-    );
+      requestId: request.id,
+      safeRead: ['GET', 'HEAD'].includes(request.method),
+    });
     if (error instanceof ModelError && error.provider) {
       // Already sanitized where the provider response was classified.
       body.error.message = error.provider.message;

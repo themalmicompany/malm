@@ -8,6 +8,13 @@ import {
   validConfig,
 } from './config-errors.fixture.ts';
 
+const invalidRequest = {
+  status: 400,
+  code: 'INVALID_REQUEST',
+  requestId: 'request-1',
+  safeRead: false,
+};
+
 afterEach(removeScratch);
 
 const cases = [
@@ -109,7 +116,7 @@ const cases = [
 test.each(cases)('$name is actionable locally and through the API', async ({ config, fields }) => {
   const local = await rejectedConfig(config);
   expect(local.details).toStrictEqual({ path: scratchEvalPath(), fields });
-  expect(
-    apiErrorResponse(schemaError(config), 400, 'INVALID_REQUEST', 'request-1', false).error.details,
-  ).toStrictEqual({ fields });
+  expect(apiErrorResponse(schemaError(config), invalidRequest).error.details).toStrictEqual({
+    fields,
+  });
 });

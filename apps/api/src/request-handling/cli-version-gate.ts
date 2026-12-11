@@ -43,18 +43,14 @@ export const minimumCliVersionGate = (configured: string | undefined) => {
       compareCliVersions(requestVersion, minimumCliVersionParts) < 0
     ) {
       done(
-        new ApiError(
-          426,
-          cliVersionUnsupportedCode,
-          `The Malm CLI ${headerValue} is older than the minimum supported version ${minimumCliVersion}.`,
-          {
-            hint: `Install Malm CLI ${minimumCliVersion} or later.`,
-            details: {
-              cli_version: headerValue,
-              minimum_cli_version: minimumCliVersion,
-            },
+        new ApiError(426, cliVersionUnsupportedCode, {
+          message: `The Malm CLI ${headerValue} is older than the minimum supported version ${minimumCliVersion}.`,
+          hint: `Install Malm CLI ${minimumCliVersion} or later.`,
+          details: {
+            cli_version: headerValue,
+            minimum_cli_version: minimumCliVersion,
           },
-        ),
+        }),
       );
       return;
     }

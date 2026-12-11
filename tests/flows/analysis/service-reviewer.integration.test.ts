@@ -13,11 +13,8 @@ import {
   kubernetesReviewerResources,
   modelRouteForAgent,
 } from '@malm/eval-contracts';
-import {
-  admitAnalysis,
-  cancelAnalysis,
-  readAnalysis,
-} from '../../../apps/api/src/evals/analysis/admission.ts';
+import { cancelAnalysis, readAnalysis } from '../../../apps/api/src/evals/analysis/admission.ts';
+import { admitAnalysis } from '../../../apps/api/src/evals/analysis/admit.ts';
 import {
   analysisControllerScope,
   analysisReviewerContext,
@@ -65,7 +62,11 @@ describe.skipIf(!dbUrl)(
     test('analyst nonce has its own model scope, one launch and acknowledged stop-before-release', async () => {
       const fixture = await seed();
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       const row = await fixture.tenant((client) => readAnalysis(client, fixture.org, accepted.id));
       const claimed = await claimAnalysis(controller, row, fixture.controller, 'f'.repeat(64));
@@ -324,7 +325,11 @@ describe.skipIf(!dbUrl)(
       const prepareRequestedReviewer = async () => {
         const fixture = await seed();
         const accepted = await fixture.tenant((client) =>
-          admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+          admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: fixture.request,
+            selection: fixture.selection,
+          }),
         );
         const row = await fixture.tenant((client) =>
           readAnalysis(client, fixture.org, accepted.id),
