@@ -13,7 +13,6 @@ import {
   evaluationRuntimeNode,
   sealTrialSelection,
   trialAt,
-  trialSelectionBatch,
 } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { openDatabase } from '../../apps/api/src/database/connection.ts';
@@ -49,7 +48,7 @@ import { controllerRuntimeLocation } from '../../apps/api/src/evals/executions/c
 import { computeName } from '../../apps/api/src/evals/executions/controller/runtime/compute-placement.ts';
 import { candidate as preparedCandidate } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
-import { preparedImageFixture } from './controller-ownership.fixture.ts';
+import { inlineSelection, preparedImageFixture } from './controller-ownership.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
 import {
   artifact,
@@ -92,15 +91,6 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       frozen,
       trials.map((trial) => trial.trial_id),
     );
-    const inline = trialSelectionBatch(execution, frozen, selection, 0, 64).map(
-      ({ trial_id, scenario_id, coding_agent_index, repetition, attempt }) => ({
-        trial_id,
-        scenario_id,
-        coding_agent_index,
-        repetition,
-        attempt,
-      }),
-    );
     const work = {
       action: 'execute',
       action_revision: 1,
@@ -111,7 +101,7 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       requested_at: new Date().toISOString(),
     };
     await admin.execute(
-      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,created_by_kind,created_by_id,materialized_count,is_materialized) VALUES (${execution},${org},${evaluation},${toJsonValue(frozen)}::jsonb,${toJsonValue({ key: 'inputs/fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${toJsonValue({ manifest: selection, trials: inline })}::jsonb,'running',${request},'api-key','fixture-key',2,true)`,
+      sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,created_by_kind,created_by_id,materialized_count,is_materialized) VALUES (${execution},${org},${evaluation},${toJsonValue(frozen)}::jsonb,${toJsonValue({ key: 'inputs/fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${toJsonValue({ manifest: selection, trials: inlineSelection(execution, frozen, selection) })}::jsonb,'running',${request},'api-key','fixture-key',2,true)`,
     );
     await admin.execute(
       sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${request},${execution},${org},'submit',${toJsonValue(work)}::jsonb,${toJsonValue({ ...resources, concurrency: 2 })}::jsonb,${'a'.repeat(64)})`,
