@@ -34,13 +34,7 @@ const requireEntryCheckpoint = async (
   item: PageItem & { evidenceLost: boolean },
 ) => {
   if (item.task_may_have_started && !item.evidenceLost) {
-    const source = await readControllerResultRow(
-      client,
-      scope.org_id,
-      scope.evaluation_id,
-      scope.execution_id,
-      item,
-    );
+    const source = await readControllerResultRow(client, scope, item);
     if (!item.checkpoint || !sameJson(source.ref, item.checkpoint)) {
       throw conflict();
     }

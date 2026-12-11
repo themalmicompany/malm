@@ -149,9 +149,7 @@ const loadExecutionResult = (routes: ResultRoutes, request: ResultRequest, histo
     const selected = historical ? attemptDownloadParamsSchema.parse(request.params) : null;
     const value = await readControllerResultRow(
       client,
-      org.id,
-      params.evaluationId,
-      params.executionId,
+      { org_id: org.id, evaluation_id: params.evaluationId, execution_id: params.executionId },
       selected ? { trial_id: selected.trialId, attempt: selected.attempt } : undefined,
     );
     if (baseline && baseline !== value.ref.sha256) {
@@ -167,7 +165,11 @@ const readExecutionResultCheckpoint = (
 ) =>
   row.kind === 'parent'
     ? readControllerExecutionCheckpoint(routes.store, routes.bucket, row.value, signal)
-    : readControllerResultCheckpoint(routes.store, routes.bucket, row.value, signal);
+    : readControllerResultCheckpoint(
+        { store: routes.store, bucket: routes.bucket },
+        row.value,
+        signal,
+      );
 
 const executionResultRoutes = (routes: ResultRoutes, historical: boolean) => {
   const { api, store, bucket } = routes;

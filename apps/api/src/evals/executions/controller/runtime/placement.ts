@@ -3,20 +3,75 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Database } from '../../../../database/connection.ts';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
-import {
-  controllerPlacementSchema,
-  kubernetesObservationSchema,
-  kubernetesPodPlanSchema,
-  trialLaunchIntentSchema,
-} from '@malm/eval-contracts';
+import { controllerPlacementSchema, trialLaunchIntentSchema } from '@malm/eval-contracts';
 import type { ControllerScope, KubernetesControlRequest } from '@malm/eval-contracts';
 import { grantTrialStart, pinTrialLaunch, recordTrialPod } from '../ownership.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
-import { controllerKubernetesKubeconfig, kubernetesControl } from '../control.ts';
+import { controllerKubernetesKubeconfig } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { observeBeforeLaunch, type ControllerObservationWork } from '../observation-lifecycle.ts';
 import { saveControllerFact } from '../state.ts';
 import { grantComputeTrialAccess } from './compute-access.ts';
 import type { ComputeAllocation } from './compute.schema.ts';
+
+/** Plan the original pod and fix its launch intent before anything is recorded. */
+const planTrialLaunch = async ({
+  config,
+  scope,
+  root,
+  contextId,
+  environment,
+}: {
+  config: ExecutionControllerConfig;
+  scope: ControllerScope;
+  root: string;
+  contextId: string;
+  environment: KubernetesControlRequest['environment'];
+}) => {
+  const intentId = randomUUID();
+  const operation: KubernetesControlRequest = {
+    protocol: 'controller_kubernetes_v1',
+    operation: 'plan',
+    directory: join(root, 'control', intentId),
+    context_id: contextId,
+    scope,
+    intent_id: intentId,
+    environment: {
+      ...environment,
+      candidate_env: undefined,
+      kubeconfig: controllerKubernetesKubeconfig(config),
+    },
+  };
+  const plan = await sandbox.plan(config, operation);
+  const intent = trialLaunchIntentSchema.parse({
+    protocol: 'kubernetes_attempt_v1',
+    intent_id: intentId,
+    pod_name: 'trial-' + contextId.replaceAll('-', ''),
+    namespace: environment.namespace,
+    image: environment.image,
+    artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
+    pod_spec_sha256: canonicalJson(toJsonValue(plan)).hash,
+    created_at: new Date().toISOString(),
+  });
+  return { operation, intent };
+};
+
+/** An uncertain create is observed under the original intent, never repeated. */
+const placeOrObserve = async (
+  config: ExecutionControllerConfig,
+  operation: KubernetesControlRequest,
+) => {
+  try {
+    return await sandbox.place(config, operation);
+  } catch (error) {
+    // A failed plan-Secret check is terminal: the trial must not observe and
+    // retry as if the create were merely uncertain.
+    if (error instanceof ApiError && error.code.startsWith('TRIAL_PLAN_SECRET_')) {
+      throw error;
+    }
+    return sandbox.observe(config, operation);
+  }
+};
 
 /** Create the original pod once and grant only after its exact placement is protected. */
 export const placeControllerTrial = async ({
@@ -46,30 +101,12 @@ export const placeControllerTrial = async ({
   compute?: ComputeAllocation;
   work?: ControllerObservationWork;
 }) => {
-  const intentId = randomUUID();
-  const operation: KubernetesControlRequest = {
-    protocol: 'controller_kubernetes_v1',
-    operation: 'plan',
-    directory: join(root, 'control', intentId),
-    context_id: contextId,
+  const { operation, intent } = await planTrialLaunch({
+    config,
     scope,
-    intent_id: intentId,
-    environment: {
-      ...environment,
-      candidate_env: undefined,
-      kubeconfig: controllerKubernetesKubeconfig(config),
-    },
-  };
-  const plan = kubernetesPodPlanSchema.parse(await kubernetesControl(config, operation));
-  const intent = trialLaunchIntentSchema.parse({
-    protocol: 'kubernetes_attempt_v1',
-    intent_id: intentId,
-    pod_name: 'trial-' + contextId.replaceAll('-', ''),
-    namespace: environment.namespace,
-    image: environment.image,
-    artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
-    pod_spec_sha256: canonicalJson(toJsonValue(plan)).hash,
-    created_at: new Date().toISOString(),
+    root,
+    contextId,
+    environment,
   });
   await saveControllerFact(join(root, 'launch-intent.json'), {
     scope,
@@ -79,29 +116,14 @@ export const placeControllerTrial = async ({
   await pinTrialLaunch(pool, scope, intent);
   // A declaring scenario is read, fail-closed, after ownership is pinned and
   // strictly before the first external create request or the start grant.
-  await observeBeforeLaunch(config, pool, scope, root, signal, work);
+  await observeBeforeLaunch(config, pool, { scope, directory: root, signal, work });
   signal.throwIfAborted();
   await saveControllerFact(join(root, 'placement-requested.json'), {
     scope,
     intent,
   });
   signal.throwIfAborted();
-  // An uncertain create is observed under the original intent, never repeated.
-  let observed;
-  try {
-    observed = kubernetesObservationSchema.parse(
-      await kubernetesControl(config, { ...operation, operation: 'place' }),
-    );
-  } catch (error) {
-    // A failed plan-Secret check is terminal: the trial must not observe and
-    // retry as if the create were merely uncertain.
-    if (error instanceof ApiError && error.code.startsWith('TRIAL_PLAN_SECRET_')) {
-      throw error;
-    }
-    observed = kubernetesObservationSchema.parse(
-      await kubernetesControl(config, { ...operation, operation: 'observe' }),
-    );
-  }
+  let observed = await placeOrObserve(config, operation);
   let recorded;
   for (;;) {
     signal.throwIfAborted();
@@ -119,7 +141,7 @@ export const placeControllerTrial = async ({
         identity: observed.identity,
       });
       assertLease();
-      await grantTrialStart(pool, scope, placement.identity, assertLease);
+      await grantTrialStart(pool, scope, { identity: placement.identity, assertLease });
       if (compute && !signal.aborted) {
         await grantComputeTrialAccess(config, compute, placement, signal);
       }
@@ -127,12 +149,6 @@ export const placeControllerTrial = async ({
     }
     signal.throwIfAborted();
     await waitForPlacement(intent.pod_name, signal);
-    observed = kubernetesObservationSchema.parse(
-      await kubernetesControl(config, {
-        ...operation,
-        operation: 'observe',
-        identity: observed.identity,
-      }),
-    );
+    observed = await sandbox.observe(config, operation, observed.identity);
   }
 };

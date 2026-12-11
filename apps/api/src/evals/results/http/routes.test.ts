@@ -149,14 +149,11 @@ test('without a parent result the checkpoint falls back to the trial result', as
   expect(response.statusCode).toBe(200);
   expect(response.json()).toStrictEqual({ files: [] });
   expect(mocks.readControllerResultRow.mock.lastCall?.slice(1)).toStrictEqual([
-    org,
-    evaluation,
-    execution,
+    { org_id: org, evaluation_id: evaluation, execution_id: execution },
     undefined,
   ]);
   expect(mocks.readControllerResultCheckpoint).toHaveBeenCalledWith(
-    store,
-    bucket,
+    { store, bucket },
     trialRow,
     expect.any(AbortSignal),
   );
@@ -188,9 +185,7 @@ test('a historical attempt reads only its own trial result', async () => {
   });
   expect(mocks.readControllerExecutionResultRow).not.toHaveBeenCalled();
   expect(mocks.readControllerResultRow.mock.lastCall?.slice(1)).toStrictEqual([
-    org,
-    evaluation,
-    execution,
+    { org_id: org, evaluation_id: evaluation, execution_id: execution },
     { trial_id: trial, attempt: 2 },
   ]);
 });

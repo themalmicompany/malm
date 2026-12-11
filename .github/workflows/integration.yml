@@ -150,7 +150,9 @@ jobs:
         env:
           MALM_KUBERNETES_REHEARSAL: '1'
         run: |
-          pnpm exec vitest run tests/kubernetes/controller-observation.integration.test.ts
+          pnpm exec vitest run --no-file-parallelism \
+            tests/kubernetes/controller-observation.integration.test.ts \
+            tests/kubernetes/controller-observation-credential.integration.test.ts
 
       - name: Verify customer connections with PostgreSQL and the packaged CLI
         run: |

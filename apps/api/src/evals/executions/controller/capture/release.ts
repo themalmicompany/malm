@@ -6,12 +6,12 @@ import type { ObjectStore } from '@malm/object-storage';
 import { trialCaptureStaging } from './verify.ts';
 import { kubernetesReleaseProofSchema } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
-import { readAcknowledgedTrialCapture, releaseCapturedTrial } from './plans.ts';
+import { readAcknowledgedTrialCapture, releaseCapturedTrial } from './plans-release.ts';
 import { controllerLaunchFactSchema, controllerRequestedFactSchema } from '../config.schema.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerAttemptDirectory } from '../runtime.ts';
 import { readControllerFact, optionalControllerFact, saveControllerFact } from '../state.ts';
-import { kubernetesControl } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { readTrialReleaseReceipt, acknowledgeTrialReleaseReceipt } from './receipts.ts';
 import { controllerReleaseReceiptSchema } from './capture.schema.ts';
 import { releaseSettledComputeGroup } from '../runtime/compute-lifecycle.ts';
@@ -132,7 +132,7 @@ export const resumeControllerRelease = async (
   // The judge is enqueued only by the acknowledgement below; a declaring trial
   // settles its final observation first, after the committed whole-pod stop.
   if (capture.release_receipt_pending) {
-    await observeAfterRelease(config, pool, scope, released, root, signal);
+    await observeAfterRelease(config, pool, { scope, released, directory: root, signal });
   }
   await acknowledgeTrialReleaseReceipt(pool, scope);
   if (released.capture.release_receipt_pending) {
@@ -159,14 +159,10 @@ const releaseWorkspaceDisk = async (
   ) {
     throw new Error('Workspace release lacks its original capture authority.');
   }
-  const proof = kubernetesReleaseProofSchema.parse(
-    await kubernetesControl(config, {
-      ...launch.operation,
-      operation: 'release',
-      identity: acknowledged.identity,
-      acknowledgement_sha256: acknowledged.capture.sha256,
-    }),
-  );
+  const proof = await sandbox.release(config, launch.operation, {
+    identity: acknowledged.identity,
+    acknowledgementSha256: acknowledged.capture.sha256,
+  });
   const previous = await optionalControllerFact(
     join(root, 'disk-released.json'),
     kubernetesReleaseProofSchema,

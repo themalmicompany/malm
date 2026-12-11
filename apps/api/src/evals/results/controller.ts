@@ -13,6 +13,8 @@ import {
   controllerTrialCheckpointSchema,
   nativeCheckpointLimits,
 } from '@malm/eval-contracts';
+import type { controllerActionClaimSchema, controllerResultHeadSchema } from '@malm/eval-contracts';
+import type { z } from 'zod';
 import { controllerResultRowSchema } from './controller.schema.ts';
 import { trialCaptureKey, trialCapturePrefix } from '../executions/controller/capture/verify.ts';
 
@@ -33,12 +35,88 @@ class ControllerResultShapeUnavailable extends ApiError {
 export const isControllerResultShapeUnavailable = (error: unknown) =>
   error instanceof ControllerResultShapeUnavailable;
 
+export type ExecutionScope = Pick<
+  z.infer<typeof controllerActionClaimSchema>,
+  'org_id' | 'evaluation_id' | 'execution_id'
+>;
+type ControllerResultRow = z.infer<typeof controllerResultRowSchema>;
+type Capture = ControllerResultRow['capture'];
+type VerifiedCapture = Capture & {
+  manifest: NonNullable<Capture['manifest']>;
+  verified: NonNullable<Capture['verified']>;
+  stop_proof: NonNullable<Capture['stop_proof']>;
+};
+
+const captureIsApplied = (capture: Capture): capture is VerifiedCapture =>
+  capture.manifest !== null &&
+  capture.state === 'applied' &&
+  capture.verified !== null &&
+  capture.stop_proof !== null;
+
+/** The sealed manifest names this execution's scope, config, preparation and inputs. */
+const manifestDiffersFromExecution = (
+  row: ControllerResultRow,
+  manifest: VerifiedCapture['manifest'],
+) =>
+  controllerScopeSchema.keyof().options.some((key) => manifest[key] !== row[key]) ||
+  manifest.evaluation_id !== row.evaluation_id ||
+  manifest.action_revision > row.action_revision ||
+  manifest.config_sha256 !== canonicalJson(toJsonValue(row.config_snapshot)).hash ||
+  manifest.preparation_sha256 !== canonicalJson(toJsonValue(row.preparation)).hash ||
+  manifest.input_sha256 !== row.input_manifest.sha256;
+
+/** The verified reference is the attempt's checkpoint and the stop proof names its pod. */
+const captureDiffersFromCheckpoint = (row: ControllerResultRow, capture: VerifiedCapture) =>
+  canonicalJson(toJsonValue(capture.stop_proof.identity)).hash !==
+    canonicalJson(toJsonValue(row.pod_identity)).hash ||
+  canonicalJson(toJsonValue(row.checkpoint)).hash !==
+    canonicalJson(toJsonValue(capture.verified)).hash ||
+  capture.verified.sha256 !== capture.sha256 ||
+  capture.verified.key !== trialCaptureKey(capture.manifest, capture.verified.sha256) ||
+  capture.verified.bytes !== canonicalJson(toJsonValue(capture.manifest)).bytes.byteLength;
+
+const requireVerifiedCapture = (row: ControllerResultRow) => {
+  const capture = row.capture;
+  if (
+    !captureIsApplied(capture) ||
+    !row.checkpoint ||
+    manifestDiffersFromExecution(row, capture.manifest) ||
+    captureDiffersFromCheckpoint(row, capture)
+  ) {
+    throw unavailable();
+  }
+  return capture;
+};
+
+const resultHeadDiffersFromCapture = (
+  head: z.infer<typeof controllerResultHeadSchema>,
+  capture: VerifiedCapture,
+) =>
+  head.manifest_sha256 !== capture.sha256 ||
+  head.action_revision !== capture.manifest.action_revision ||
+  head.sequence !== capture.manifest.sequence ||
+  head.status !== capture.manifest.status ||
+  canonicalJson(toJsonValue(head.checkpoint)).hash !==
+    canonicalJson(toJsonValue(capture.verified)).hash ||
+  canonicalJson(toJsonValue(head.stop_proof)).hash !==
+    canonicalJson(toJsonValue(capture.stop_proof)).hash;
+
+const requireResultHead = (row: ControllerResultRow, capture: VerifiedCapture) => {
+  const head = row.result_head;
+  if (
+    !head ||
+    head.protocol !== 'controller_results_v1' ||
+    controllerScopeSchema.keyof().options.some((key) => head[key] !== row[key]) ||
+    resultHeadDiffersFromCapture(head, capture)
+  ) {
+    throw unavailable();
+  }
+};
+
 /** Resolve durable acknowledgement under tenant RLS; no object I/O holds its transaction. */
 export const readControllerResultRow = async (
   client: Transaction,
-  org: string,
-  evaluation: string,
-  execution: string,
+  { org_id: org, evaluation_id: evaluation, execution_id: execution }: ExecutionScope,
   attempt?: { trial_id: string; attempt: number },
 ) => {
   const match = attempt
@@ -62,47 +140,10 @@ export const readControllerResultRow = async (
     throw new ControllerResultShapeUnavailable();
   }
   const row = parsed.data;
-  const capture = row.capture;
+  const capture = requireVerifiedCapture(row);
   const manifest = capture.manifest;
-  if (
-    !manifest ||
-    capture.state !== 'applied' ||
-    !capture.verified ||
-    !row.checkpoint ||
-    !capture.stop_proof ||
-    controllerScopeSchema.keyof().options.some((key) => manifest[key] !== row[key]) ||
-    manifest.evaluation_id !== row.evaluation_id ||
-    manifest.action_revision > row.action_revision ||
-    manifest.config_sha256 !== canonicalJson(toJsonValue(row.config_snapshot)).hash ||
-    manifest.preparation_sha256 !== canonicalJson(toJsonValue(row.preparation)).hash ||
-    manifest.input_sha256 !== row.input_manifest.sha256 ||
-    canonicalJson(toJsonValue(capture.stop_proof.identity)).hash !==
-      canonicalJson(toJsonValue(row.pod_identity)).hash ||
-    canonicalJson(toJsonValue(row.checkpoint)).hash !==
-      canonicalJson(toJsonValue(capture.verified)).hash ||
-    capture.verified.sha256 !== capture.sha256 ||
-    capture.verified.key !== trialCaptureKey(manifest, capture.verified.sha256) ||
-    capture.verified.bytes !== canonicalJson(toJsonValue(manifest)).bytes.byteLength
-  ) {
-    throw unavailable();
-  }
   if (!attempt) {
-    const head = row.result_head;
-    if (
-      !head ||
-      head.protocol !== 'controller_results_v1' ||
-      controllerScopeSchema.keyof().options.some((key) => head[key] !== row[key]) ||
-      head.manifest_sha256 !== capture.sha256 ||
-      head.action_revision !== manifest.action_revision ||
-      head.sequence !== manifest.sequence ||
-      head.status !== manifest.status ||
-      canonicalJson(toJsonValue(head.checkpoint)).hash !==
-        canonicalJson(toJsonValue(capture.verified)).hash ||
-      canonicalJson(toJsonValue(head.stop_proof)).hash !==
-        canonicalJson(toJsonValue(capture.stop_proof)).hash
-    ) {
-      throw unavailable();
-    }
+    requireResultHead(row, capture);
   }
   return {
     runtime: 'kubernetes_v1' as const,
@@ -115,8 +156,7 @@ export const readControllerResultRow = async (
 
 /** Downloads verify canonical bytes against the acknowledged inventory on every read. */
 export const readControllerResultCheckpoint = async (
-  store: ObjectStore,
-  bucket: string,
+  { store, bucket }: { store: ObjectStore; bucket: string },
   row: Awaited<ReturnType<typeof readControllerResultRow>>,
   signal: AbortSignal,
 ) => {

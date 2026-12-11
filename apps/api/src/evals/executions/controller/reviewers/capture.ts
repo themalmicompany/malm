@@ -5,7 +5,7 @@ import { canonicalJson, toJsonValue, sha256 } from '@malm/contracts';
 import { controllerReviewerCaptureSchema } from '@malm/eval-contracts';
 import type { controllerSavedReviewerSchema } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
-import { kubernetesControl } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { openCaptureFile } from '../capture/files.ts';
 
@@ -57,13 +57,7 @@ export const captureSavedReviewer = async (
   const path = join(directory, 'reviewer-captured.json');
   const capture =
     (await optionalControllerFact(path, controllerReviewerCaptureSchema)) ??
-    controllerReviewerCaptureSchema.parse(
-      await kubernetesControl(config, {
-        ...reviewer.operation,
-        operation: 'capture-reviewer',
-        identity: reviewer.identity ?? undefined,
-      }),
-    );
+    (await sandbox.captureReviewer(config, reviewer.operation, reviewer.identity ?? undefined));
   if (!captureMatchesReviewer(capture, reviewer)) {
     throw new Error('Reviewer capture differs from its original stopped disk.');
   }

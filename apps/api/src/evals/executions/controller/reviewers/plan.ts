@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
 import {
-  kubernetesPodPlanSchema,
   kubernetesReviewerResources,
   runtimeImagesSchema,
   runtimeRegistryReference,
@@ -13,7 +12,8 @@ import type { EvalAgent, KubernetesEnvironment } from '@malm/eval-contracts';
 import { ControllerOperationError } from '../diagnostics.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { computeNamespace, rehearsalModelFixture } from '../config.schema.ts';
-import { controllerKubernetesKubeconfig, kubernetesControl } from '../control.ts';
+import { controllerKubernetesKubeconfig } from '../control.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { controllerReviewerPlanSchema } from '../saved/saved.schema.ts';
 import type { ReviewerAllocation, ReviewerCall } from './owner.ts';
@@ -100,9 +100,7 @@ const freezeReviewerPlan = async (
       ...network,
     },
   };
-  const pod = kubernetesPodPlanSchema.parse(
-    await kubernetesControl(config, { ...operation, operation: 'plan' }),
-  );
+  const pod = await sandbox.plan(config, operation);
   return {
     operation,
     intent: trialLaunchIntentSchema.parse({
