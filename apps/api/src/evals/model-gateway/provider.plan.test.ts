@@ -27,6 +27,7 @@ vi.mock('@malm/http-client', async (importOriginal) => ({
 const bearer = 'Bearer fake-plan-bearer-sentinel';
 const body = '{"model":"claude-sonnet-5-5","max_tokens":16,"messages":[]}';
 const signal = new AbortController().signal;
+const anthropicCredential = { authorization: bearer, 'anthropic-version': '2023-06-01' };
 
 const upstream = (status: number, text: string, contentType = 'application/json'): Upstream => ({
   status,
@@ -54,9 +55,14 @@ beforeEach(() => {
 test('a plan call goes only to the fixed Anthropic messages host with the caller header', async () => {
   request.mockResolvedValueOnce(upstream(200, '{"id":"message"}'));
   const response = await forwardPlanProvider(
-    bearer,
+    'anthropic',
+    {
+      authorization: bearer,
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': 'oauth-2025-04-20',
+    },
     body,
-    { stream: false, version: '2023-06-01', beta: 'oauth-2025-04-20' },
+    { stream: false },
     signal,
   );
   expect(createHttpClient.mock.calls).toStrictEqual([['https://api.anthropic.com']]);
@@ -85,7 +91,7 @@ test('a plan call goes only to the fixed Anthropic messages host with the caller
 
 test('the plan request never adds an operator key, the grant header or a provider key', async () => {
   request.mockResolvedValueOnce(upstream(200, '{}'));
-  await forwardPlanProvider(bearer, body, { stream: false, version: '2023-06-01' }, signal);
+  await forwardPlanProvider('anthropic', anthropicCredential, body, { stream: false }, signal);
   const headers = request.mock.calls[0]?.[1].headers;
   expect(headers).toStrictEqual({
     'content-type': 'application/json',
@@ -97,11 +103,56 @@ test('the plan request never adds an operator key, the grant header or a provide
   expect(JSON.stringify(request.mock.calls)).not.toContain('operator-key');
 });
 
+test('a ChatGPT plan call goes only to the fixed Codex responses host with the caller headers', async () => {
+  request.mockResolvedValueOnce(upstream(200, '{"id":"response"}'));
+  const responses = '{"model":"gpt-5.6-luna","input":[]}';
+  const credential = { authorization: bearer, 'chatgpt-account-id': 'account-1' };
+  const response = await forwardPlanProvider(
+    'openai',
+    credential,
+    responses,
+    { stream: false },
+    signal,
+  );
+  expect(createHttpClient.mock.calls).toStrictEqual([['https://chatgpt.com']]);
+  expect(request.mock.calls).toStrictEqual([
+    [
+      '/backend-api/codex/responses',
+      {
+        method: 'POST',
+        signal,
+        timeoutMs: null,
+        body: responses,
+        maxRequestBytes: Buffer.byteLength(responses),
+        headers: { 'content-type': 'application/json', ...credential },
+      },
+    ],
+  ]);
+  response.body.destroy();
+});
+
+test('a ChatGPT plan usage limit becomes the plan rate-limit code without the upstream body', async () => {
+  request.mockResolvedValueOnce(
+    upstream(429, '{"error":{"type":"usage_limit_reached","plan_type":"free"}}'),
+  );
+  const error = await refusal(
+    forwardPlanProvider(
+      'openai',
+      { authorization: bearer, 'chatgpt-account-id': 'account-1' },
+      '{"model":"gpt-5.6-luna"}',
+      { stream: false },
+      signal,
+    ),
+  );
+  expect(error.code).toStrictEqual('PLAN_RATE_LIMITED');
+  expect(JSON.stringify(error)).not.toContain('usage_limit_reached');
+});
+
 test('a plan 401 becomes an actionable reconnect code without the upstream body', async () => {
   const leak = 'upstream-body-with-' + bearer;
   request.mockResolvedValueOnce(upstream(401, leak));
   const error = await refusal(
-    forwardPlanProvider(bearer, body, { stream: false, version: '2023-06-01' }, signal),
+    forwardPlanProvider('anthropic', anthropicCredential, body, { stream: false }, signal),
   );
   expect(error.code).toStrictEqual('PLAN_AUTH_REJECTED');
   expect(`${error.message} ${String(error)}`).not.toContain('upstream-body');
@@ -111,7 +162,7 @@ test('a plan 401 becomes an actionable reconnect code without the upstream body'
 test('a plan 429 becomes an actionable rate-limit code', async () => {
   request.mockResolvedValueOnce(upstream(429, '{"error":"limited"}'));
   const error = await refusal(
-    forwardPlanProvider(bearer, body, { stream: false, version: '2023-06-01' }, signal),
+    forwardPlanProvider('anthropic', anthropicCredential, body, { stream: false }, signal),
   );
   expect(error.code).toStrictEqual('PLAN_RATE_LIMITED');
 });

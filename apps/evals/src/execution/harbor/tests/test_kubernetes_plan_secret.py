@@ -30,6 +30,7 @@ def environment(plan_auth=PLAN_AUTH):
     instance = object.__new__(module.KubernetesEnvironment)
     instance.runtime = {'plan_auth': plan_auth} if plan_auth else {}
     instance.plan_auth = plan_auth
+    instance.plan_mount = module.plan_mount(plan_auth, True) if plan_auth else None
     instance.enforcement = None
     instance.reviewer = False
     instance.context_id = uuid.uuid4()
@@ -75,6 +76,7 @@ class PlanSecretPodTest(unittest.TestCase):
         instance = environment()
         expected = copy.deepcopy(instance.pod_definition())
         instance.plan_auth = None
+        instance.plan_mount = None
         without = instance.pod_definition()
         expected['spec']['volumes'] = [
             volume for volume in expected['spec']['volumes'] if volume['name'] != 'plan-claude'
@@ -235,6 +237,64 @@ class PlanSecretVerificationTest(unittest.TestCase):
         with patch.object(module, 'PLAN_SECRET_WAIT_SECONDS', 0):
             with self.assertRaisesRegex(RuntimeError, 'TRIAL_PLAN_SECRET_MISSING'):
                 self.verify(missing)
+
+
+CODEX_AUTH = {**PLAN_AUTH, 'plans': ['chatgpt-plan']}
+
+
+class ChatgptPlanSecretTest(unittest.TestCase):
+    def test_a_codex_pod_mounts_only_the_auth_json_key(self):
+        spec = environment(CODEX_AUTH).pod_definition()['spec']
+        self.assertEqual(
+            [volume for volume in spec['volumes'] if 'secret' in volume],
+            [
+                {
+                    'name': 'plan-codex',
+                    'secret': {
+                        'secretName': SECRET_NAME,
+                        'defaultMode': 0o400,
+                        'items': [{'key': 'auth.json', 'path': 'auth.json'}],
+                    },
+                }
+            ],
+        )
+        main = next(c for c in spec['containers'] if c['name'] == 'main')
+        self.assertIn(
+            {'name': 'plan-codex', 'mountPath': '/run/malm-plan/codex', 'readOnly': True},
+            main['volumeMounts'],
+        )
+        self.assertNotIn('plan-claude', str(spec))
+
+    def test_a_secret_for_both_plans_passes_and_a_missing_auth_json_fails(self):
+        both = {'oauth-token': 'ZmFrZQ==', 'auth.json': 'e30='}
+        PlanSecretVerificationTest.verify(
+            self, SimpleNamespace(metadata=SimpleNamespace(labels=dict(LABELS)), data=both), CODEX_AUTH
+        )
+        with self.assertRaisesRegex(RuntimeError, 'TRIAL_PLAN_SECRET_INVALID.*auth.json'):
+            PlanSecretVerificationTest.verify(
+                self,
+                SimpleNamespace(
+                    metadata=SimpleNamespace(labels=dict(LABELS)), data={'oauth-token': 'ZmFrZQ=='}
+                ),
+                CODEX_AUTH,
+            )
+
+    def test_a_reference_names_exactly_one_known_plan(self):
+        self.assertEqual(module.plan_mount(PLAN_AUTH, True), ('plan-claude', '/run/malm-plan/claude', 'oauth-token'))
+        self.assertEqual(module.plan_mount(CODEX_AUTH, True), ('plan-codex', '/run/malm-plan/codex', 'auth.json'))
+        for plan_auth, managed in (
+            ({**PLAN_AUTH, 'plans': ['claude-plan', 'chatgpt-plan']}, True),
+            ({**PLAN_AUTH, 'plans': []}, True),
+            ({**PLAN_AUTH, 'plans': ['other-plan']}, True),
+            ({**PLAN_AUTH, 'plans': 'chatgpt-plan'}, True),
+            # A controller's analysis copy holds only the Claude plan token.
+            ({**CODEX_AUTH, 'analysis_id': EXECUTION}, True),
+            ({**PLAN_AUTH, 'execution_id': '../x'}, True),
+            (CODEX_AUTH, False),
+        ):
+            with self.subTest(plan_auth=plan_auth, managed=managed):
+                with self.assertRaisesRegex(ValueError, 'Invalid plan Secret reference.'):
+                    module.plan_mount(plan_auth, managed)
 
 
 if __name__ == '__main__':

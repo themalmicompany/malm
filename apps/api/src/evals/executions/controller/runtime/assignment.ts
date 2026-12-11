@@ -2,12 +2,13 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ObjectStore } from '@malm/object-storage';
 import {
+  agentPlan,
   assignedExecutionSchema,
   controllerComputeWorkspace,
   controllerRuntimeInvocationSchema,
   createTaskEnforcement,
 } from '@malm/eval-contracts';
-import type { ControllerScope, EvalAgent } from '@malm/eval-contracts';
+import type { ControllerScope, EvalAgent, ExecutionPlan } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { computeNamespace, rehearsalModelFixture } from '../config.schema.ts';
 import { controllerChildKubeconfig } from '../control.ts';
@@ -15,6 +16,7 @@ import { copyControllerInputs } from '../preparation/inputs.ts';
 import { reclaimDirectoryFromRuntime } from '../runtime-directory.ts';
 import { saveControllerFact } from '../state.ts';
 import { computeName } from './compute-placement.ts';
+import { executionPlans } from '../work.schema.ts';
 import type { RuntimeMember } from './members.ts';
 
 /** One runtime's shared inputs: its members, the primary attempt and where the runtime lives. */
@@ -46,12 +48,18 @@ const runtimeKubernetes = ({ config, first, scope }: RuntimePlan) => {
     ...(targets.candidate_env.length ? { candidate_env: targets.candidate_env } : {}),
     ...(targets.egress.length ? { egress: targets.egress } : {}),
   };
-  const kubernetes =
-    work.plan_auth === true
-      ? { ...unplanned, plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id } }
+  const plans = executionPlans(work);
+  const withPlans = (placed: ExecutionPlan[]) =>
+    placed.length > 0
+      ? {
+          ...unplanned,
+          plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id, plans: placed },
+        }
       : unplanned;
-  // The plan Secret is mounted only on Claude Code pods; Harbor expects every other pod without it.
-  const placedKubernetes = (agent: EvalAgent) => (agent.kind === 'claude' ? kubernetes : unplanned);
+  const kubernetes = withPlans(plans);
+  // Each plan's credential is mounted only on its own agent's pods; Harbor expects every other pod without it.
+  const placedKubernetes = (agent: EvalAgent) =>
+    withPlans(plans.filter((plan) => plan === agentPlan(agent)));
   return { kubernetes, placedKubernetes };
 };
 

@@ -257,35 +257,34 @@ export const forwardProvider = async (
   }
 };
 
-/** The fixed Anthropic messages host for a Claude plan passthrough. */
-const planProviderOrigin = 'https://api.anthropic.com';
-const planProviderPath = '/v1/messages';
+/** The one fixed host and path each plan passthrough reaches: Claude plan messages, ChatGPT plan Codex responses. */
+const planProviders = {
+  anthropic: { origin: 'https://api.anthropic.com', path: '/v1/messages' },
+  openai: { origin: 'https://chatgpt.com', path: '/backend-api/codex/responses' },
+} as const;
 
 /**
- * Forward a plan call to the one fixed Anthropic host with the caller's own
- * credential. It never adds the operator key and never reads a host or path
- * from the request or configuration.
+ * Forward a plan call to its plan's one fixed host with the caller's own
+ * credential headers. It never adds the operator key and never reads a host or
+ * path from the request or configuration.
  */
 export const forwardPlanProvider = async (
-  authorization: string,
+  provider: keyof typeof planProviders,
+  credential: Record<string, string>,
   body: string,
-  request: { stream: boolean; version: string; beta?: string },
+  request: { stream: boolean },
   signal: AbortSignal,
   accounting?: Accounting,
 ) => {
   try {
-    const response = await createHttpClient(planProviderOrigin)(planProviderPath, {
+    const target = planProviders[provider];
+    const response = await createHttpClient(target.origin)(target.path, {
       method: 'POST',
       signal,
       timeoutMs: null,
       body,
       maxRequestBytes: Buffer.byteLength(body),
-      headers: {
-        'content-type': 'application/json',
-        authorization,
-        'anthropic-version': request.version,
-        ...(request.beta ? { 'anthropic-beta': request.beta } : {}),
-      },
+      headers: { 'content-type': 'application/json', ...credential },
     });
     return await streamResponse(response, request, signal, accounting, true);
   } catch (error) {

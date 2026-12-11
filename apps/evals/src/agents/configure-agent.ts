@@ -6,13 +6,14 @@ import { configureOpenCodeAgent } from './opencode/configure-harbor-agent.ts';
 export const configureEvaluationAgent = (
   agent: EvalAgent,
   index = 0,
-  claudePlanMountPath?: string,
+  /** The in-pod plan credential paths, set only for agents that run on their plan. */
+  planMounts: { claude?: string; codex?: string } = {},
 ) => {
   switch (agent.kind) {
     case 'codex':
-      return configureCodexAgent(agent, index);
+      return configureCodexAgent(agent, index, planMounts.codex);
     case 'claude':
-      return configureClaudeAgent(agent, index, claudePlanMountPath);
+      return configureClaudeAgent(agent, index, planMounts.claude);
     case 'opencode':
       return configureOpenCodeAgent(agent, index);
   }

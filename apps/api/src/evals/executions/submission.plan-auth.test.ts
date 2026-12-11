@@ -14,7 +14,9 @@ const mixed = (agents: EvalAgent[]) => ({
   agents,
   settings: { repetitions: 1, concurrency: 30 },
 });
-const plan = { auth: { method: 'claude-plan' as const } };
+const plan = { auth: { plans: ['claude-plan' as const] } };
+const chatgpt = { auth: { plans: ['chatgpt-plan' as const] } };
+const both = { auth: { plans: ['claude-plan' as const, 'chatgpt-plan' as const] } };
 
 const rejection = (run: () => unknown) => {
   try {
@@ -47,19 +49,59 @@ test('a plan submission is accepted on a local server with a Claude agent', () =
       localPlanSecrets: true,
       config: { agents: claude },
     }),
-  ).toStrictEqual(true);
+  ).toStrictEqual({ claude: true, chatgpt: false });
   expect(
     assertPlanAuthSubmission({
       body: {},
       localPlanSecrets: true,
       config: { agents: claude },
     }),
-  ).toStrictEqual(false);
+  ).toStrictEqual({ claude: false, chatgpt: false });
 });
 
-test('the stored row carries only a plan flag, never a credential', () => {
-  expect(executions.uses_plan_auth.columnType).toStrictEqual('PgBoolean');
-  expect(executions.uses_plan_auth.notNull).toStrictEqual(true);
+test('each plan applies to its own agents: a ChatGPT plan needs a Codex agent', () => {
+  const codex = {
+    kind: 'codex' as const,
+    model: 'gpt-5.6-luna',
+    auth: { kind: 'api-key' as const, key_env: 'OPENAI_API_KEY' },
+  };
+  expect(
+    assertPlanAuthSubmission({
+      body: chatgpt,
+      localPlanSecrets: true,
+      config: { agents: [codex] },
+    }),
+  ).toStrictEqual({ claude: false, chatgpt: true });
+  expect(
+    assertPlanAuthSubmission({
+      body: both,
+      localPlanSecrets: true,
+      config: mixed([agent, codex]),
+    }),
+  ).toStrictEqual({ claude: true, chatgpt: true });
+  for (const body of [chatgpt, both]) {
+    expect(
+      rejection(() =>
+        assertPlanAuthSubmission({ body, localPlanSecrets: true, config: { agents: claude } }),
+      ),
+    ).toStrictEqual('TRIAL_PLAN_UNSUPPORTED');
+  }
+  expect(
+    rejection(() =>
+      assertPlanAuthSubmission({
+        body: chatgpt,
+        localPlanSecrets: false,
+        config: { agents: [codex] },
+      }),
+    ),
+  ).toStrictEqual('TRIAL_PLAN_UNSUPPORTED');
+});
+
+test('the stored row carries only plan flags, never a credential', () => {
+  for (const column of [executions.uses_plan_auth, executions.uses_chatgpt_plan]) {
+    expect(column.columnType).toStrictEqual('PgBoolean');
+    expect(column.notNull).toStrictEqual(true);
+  }
   expect(
     Object.keys(executions).filter((name) => /token|secret|credential/iu.test(name)),
   ).toStrictEqual([]);
@@ -80,7 +122,7 @@ test('plan auth needs a Claude agent but allows others beside it, repeated or no
         localPlanSecrets: true,
         config: mixed(agents),
       }),
-    ).toStrictEqual(true);
+    ).toStrictEqual({ claude: true, chatgpt: false });
   }
   for (const agents of [[codex], [codex, opencode]]) {
     expect(

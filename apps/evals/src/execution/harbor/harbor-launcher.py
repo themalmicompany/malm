@@ -62,10 +62,18 @@ async def main():
                         planned.agent.import_path == 'malm_agents:DirectClaudeCode'
                         and planned.agent.kwargs.get('mounted_oauth_token_path')
                     )
-                    if not plan_agent:
-                        planned.environment = assignment_module.without_plan_secret(planned.environment)
+                    codex_plan_agent = (
+                        planned.agent.import_path == 'malm_agents:PreparedCodex'
+                        and planned.agent.kwargs.get('mounted_auth_json_path')
+                    )
+                    planned.environment = assignment_module.without_plan_secret(
+                        planned.environment,
+                        'claude-plan' if plan_agent else 'chatgpt-plan' if codex_plan_agent else None,
+                    )
                     if plan_agent:
                         planned.agent = agents.plan_agent_binding(planned.agent, binding)
+                    elif codex_plan_agent:
+                        planned.agent = agents.codex_plan_agent_binding(planned.agent, binding)
                     elif planned.agent.import_path not in ('malm_agents:DirectClaudeCode', 'malm_agents:PreparedCodex', 'malm_agents:PreinstalledOpenCode') or not planned.agent.kwargs.get('direct_credential'):
                         raise RuntimeError('Per-trial model forwarding requires a supported API-key agent')
                     else:

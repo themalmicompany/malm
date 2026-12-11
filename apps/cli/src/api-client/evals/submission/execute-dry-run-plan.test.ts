@@ -75,14 +75,31 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-/** `malm eval execute --dry-run` on a local server, with or without the plan added. */
-const dryRun = async (mode: 'json' | 'human', planAdded: boolean, agent: 'claude' | 'codex') => {
-  boundary.run.mockResolvedValue({
-    code: 0,
-    stdout: planAdded ? 'secret/malm-claude-plan\n' : '',
-    stderr: '',
-  });
-  boundary.definition.mockResolvedValue({ config: { agents: [{ kind: agent }] } });
+const agents = {
+  claude: { kind: 'claude', model: 'claude-sonnet-5-5', auth: { kind: 'api-key', key_env: 'K' } },
+  codex: { kind: 'codex', model: 'gpt-5.5', auth: { kind: 'api-key', key_env: 'K' } },
+} as const;
+
+/** `malm eval execute --dry-run` on a local server, with the Claude plan and ChatGPT plan models given. */
+const dryRun = async (
+  mode: 'json' | 'human',
+  agent: 'claude' | 'codex',
+  { planAdded = false, chatgptModels }: { planAdded?: boolean; chatgptModels?: string[] } = {},
+) => {
+  boundary.run.mockImplementation((argv: string[]) =>
+    Promise.resolve({
+      code: 0,
+      stdout: argv.includes('malm-claude-plan')
+        ? planAdded
+          ? 'secret/malm-claude-plan\n'
+          : ''
+        : argv.includes('malm-chatgpt-plan') && chatgptModels
+          ? JSON.stringify(chatgptModels)
+          : '',
+      stderr: '',
+    }),
+  );
+  boundary.definition.mockResolvedValue({ config: { agents: [agents[agent]] } });
   const output: string[] = [];
   const write = vi
     .spyOn(process.stdout, 'write')
@@ -103,8 +120,11 @@ const dryRun = async (mode: 'json' | 'human', planAdded: boolean, agent: 'claude
 };
 
 test('a dry run that would use the plan says AI reviews run on it, in JSON and for humans', async () => {
-  expect(parseJson(await dryRun('json', true, 'claude'))).toHaveProperty('data.reviews', note);
-  expect(await dryRun('human', true, 'claude')).toContain(`Claude plan    ${note}`);
+  expect(parseJson(await dryRun('json', 'claude', { planAdded: true }))).toHaveProperty(
+    'data.reviews',
+    note,
+  );
+  expect(await dryRun('human', 'claude', { planAdded: true })).toContain(`Claude plan    ${note}`);
 });
 
 test('a dry run that would not use the plan says nothing about it', async () => {
@@ -112,7 +132,32 @@ test('a dry run that would not use the plan says nothing about it', async () => 
     [false, 'claude'],
     [true, 'codex'],
   ] as const) {
-    expect(parseJson(await dryRun('json', planAdded, agent))).not.toHaveProperty('data.reviews');
-    expect(await dryRun('human', planAdded, agent)).not.toContain('Claude plan');
+    expect(parseJson(await dryRun('json', agent, { planAdded }))).not.toHaveProperty(
+      'data.reviews',
+    );
+    expect(await dryRun('human', agent, { planAdded })).not.toContain('Claude plan');
   }
+});
+
+test('a dry run refuses an agent model its plan does not accept, before any request', async () => {
+  const refusal = await dryRun('json', 'codex', {
+    chatgptModels: ['gpt-5.6-luna', 'gpt-6-luna'],
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(refusal).toMatchObject({
+    code: 'PLAN_MODEL_UNSUPPORTED',
+    message: 'The ChatGPT plan does not accept gpt-5.5. It accepts: gpt-5.6-luna, gpt-6-luna.',
+    details: { plan: 'chatgpt-plan', models: 'gpt-5.6-luna,gpt-6-luna' },
+  });
+  expect(boundary.request).not.toHaveBeenCalled();
+  // The same model on the plan's list is accepted, and a Claude agent ignores the ChatGPT plan.
+  expect(parseJson(await dryRun('json', 'codex', { chatgptModels: ['gpt-5.5'] }))).toHaveProperty(
+    'data.dry_run',
+    true,
+  );
+  expect(
+    parseJson(await dryRun('json', 'claude', { chatgptModels: ['gpt-6-luna'] })),
+  ).toHaveProperty('data.dry_run', true);
 });

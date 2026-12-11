@@ -102,13 +102,14 @@ describe('malm ai-providers on a running local server', () => {
     expect(await cli(['ai-providers', 'list'])).toStrictEqual({
       schema_version: '2.0.0',
       ok: true,
-      next: 'Add or replace a key or the Claude plan with malm ai-providers add <anthropic|openai|deepseek|claude-plan>.',
+      next: 'Add or replace a key or a plan with malm ai-providers add <anthropic|openai|deepseek|claude-plan|chatgpt-plan>.',
       data: {
         providers: [
           { provider: 'anthropic', state: 'not_configured', models: [] },
           { provider: 'openai', state: 'configured', models: openaiModels },
           { provider: 'deepseek', state: 'not_configured', models: [] },
           { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+          { provider: 'chatgpt-plan', state: 'not_configured', models: [] },
         ],
         review_models: openaiModels,
       },
@@ -122,6 +123,7 @@ describe('malm ai-providers on a running local server', () => {
             { provider: 'openai', state: 'configured', models: openaiModels },
             { provider: 'deepseek', state: 'not_configured', models: [] },
             { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+            { provider: 'chatgpt-plan', state: 'not_configured', models: [] },
           ],
           review_models: openaiModels,
         },
@@ -201,6 +203,7 @@ describe('malm ai-providers on a running local server', () => {
           { provider: 'openai', state: 'not_configured', models: [] },
           { provider: 'deepseek', state: 'not_configured', models: [] },
           { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+          { provider: 'chatgpt-plan', state: 'not_configured', models: [] },
         ],
         review_models: [sonnet, haiku],
       },

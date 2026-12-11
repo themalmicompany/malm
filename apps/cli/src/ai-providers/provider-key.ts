@@ -17,7 +17,7 @@ export const aiProvider = (value: string): AiProvider => {
     throw new CliError({
       code: 'INVALID_ARGUMENTS',
       // The value is never echoed: it may be a key passed in place of the name.
-      message: `The AI provider must be one of: ${[...aiProviders, 'claude-plan'].join(', ')}.`,
+      message: `The AI provider must be one of: ${[...aiProviders, 'claude-plan', 'chatgpt-plan'].join(', ')}.`,
       hint: 'Pass the provider name, such as malm ai-providers add anthropic, not the key.',
       exitCode: 2,
     });

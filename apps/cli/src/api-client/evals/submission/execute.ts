@@ -8,12 +8,12 @@ import { readyLocalServerOrigin } from '../../origin.ts';
 import type { z } from 'zod';
 import { submissionFailure, isReportedAsIs } from './execute-failure.ts';
 import { dryRunOutput, submittedOutput } from './execute-output.ts';
-import { claudePlanSelected, readPlanToken, storePlanSecret } from './execute-plan-secret.ts';
+import { connectedPlans, readPlanCredentials, storePlanSecret } from './execute-plan-secret.ts';
 import {
   createReceipt,
   loadSavedReceipt,
   parseExecuteOptions,
-  previewOnPlan,
+  previewPlans,
   requestPreview,
   selectionFor,
 } from './execute-request.ts';
@@ -60,28 +60,29 @@ const submitEvaluation = async (
   const account = await loadAccount(accountOptions);
   const target = { account, binding: scopeFor(account), id: options.evaluation };
   const selection = selectionFor(options.trial);
-  const claudePlan = await claudePlanSelected(accountOptions, { resume: options.resume, run });
+  const connected = await connectedPlans(accountOptions, { resume: options.resume, run });
   if (options.dryRun) {
+    const plans = await previewPlans(target, connected);
     return dryRunOutput(
       target,
       await requestPreview(target, selection),
-      await previewOnPlan(target, claudePlan),
+      plans.includes('claude-plan'),
     );
   }
   await awaitLocalRuntimeImages(account, options.evaluation, run);
   const saved = options.resume
     ? await loadSavedReceipt(options.resume, target)
-    : await createReceipt(target, { ...options, claudePlan }, selection);
-  const planToken = await readPlanToken(claudePlan, saved.receipt.request);
+    : await createReceipt(target, { ...options, connected }, selection);
+  const credentials = await readPlanCredentials(connected, saved.receipt.request);
   const submission = { ...target, ...saved };
   try {
     const execution = await acceptExecution(submission);
-    if (planToken !== undefined) {
+    if (credentials !== undefined) {
       await storePlanSecret({
         accountOptions,
         submission,
         executionId: execution.id,
-        token: planToken,
+        credentials,
         run,
       });
     }

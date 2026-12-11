@@ -32,7 +32,7 @@ malm --json execution watch --evaluation <evaluation-id> --execution <execution-
 malm --json execution cancel --evaluation <evaluation-id> --execution <execution-id>
 ```
 
-`execution list` returns newest first; `trials` and `attempts` page in ascending order. Repeat with `--cursor <next_cursor>` until it is null. Ctrl-C ends watching and does not cancel work, except for a Claude plan run submitted from this machine, which it cancels. Cancellation is an explicit request; `stopping` and `cancelled` are not proof that processes stopped. Watch refuses a different current request with `action_changed` and exit 3.
+`execution list` returns newest first; `trials` and `attempts` page in ascending order. Repeat with `--cursor <next_cursor>` until it is null. Ctrl-C ends watching and does not cancel work, except for a plan run submitted from this machine, which it cancels. Cancellation is an explicit request; `stopping` and `cancelled` are not proof that processes stopped. Watch refuses a different current request with `action_changed` and exit 3.
 
 ## Results and evidence
 

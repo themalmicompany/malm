@@ -3,6 +3,7 @@ import { printResult, type OutputMode } from '../presentation.ts';
 import { serverProgress } from '../server/commands.ts';
 import { phaseLines } from '../server/phase-progress.ts';
 import { runProcess } from '../server/process.ts';
+import { addChatgptPlan, removeChatgptPlan } from './chatgpt-plan.ts';
 import { addClaudePlan, removeClaudePlan } from './claude-plan.ts';
 import { aiProvider, aiProviders, invalidArguments, providerLabels } from './provider-key.ts';
 import {
@@ -12,7 +13,10 @@ import {
   type AiProviderSelection,
 } from './providers.ts';
 
-const providerArgument = [...aiProviders, 'claude-plan'].join(', ');
+const plans = ['claude-plan', 'chatgpt-plan'] as const;
+type Plan = (typeof plans)[number];
+const planLabels = { 'claude-plan': 'Claude plan', 'chatgpt-plan': 'ChatGPT plan' } as const;
+const providerArgument = [...aiProviders, ...plans].join(', ');
 const gatewayLine = { reloaded: 'Reloaded', unchanged: 'Unchanged' };
 const controllerLine = { installed: 'Installed', present: 'Already installed' };
 
@@ -38,9 +42,37 @@ const registerList = ({ providers, selection, mode }: AiProviderCommandContext) 
           ),
           ['Reviews', result.review_models.join(', ') || 'off, they need an API key'],
         ],
-        next: `Add or replace a key or the Claude plan with malm ai-providers add <${[...aiProviders, 'claude-plan'].join('|')}>.`,
+        next: `Add or replace a key or a plan with malm ai-providers add <${[...aiProviders, ...plans].join('|')}>.`,
       });
     });
+};
+
+const isPlan = (provider: string): provider is Plan => plans.some((plan) => plan === provider);
+
+const addPlan = async (
+  plan: Plan,
+  raw: { fromEnv?: string | true; model: string[] },
+  {
+    selected,
+    source,
+  }: { selected: AiProviderSelection; source: Parameters<typeof addClaudePlan>[1] },
+) => {
+  if (raw.model.length > 0) {
+    throw invalidArguments(
+      `The ${planLabels[plan]} serves its own models, so --model applies only to API key providers.`,
+      `Run malm ai-providers add ${plan} without --model.`,
+    );
+  }
+  if (plan === 'claude-plan') {
+    return addClaudePlan(selected, source);
+  }
+  if (raw.fromEnv !== undefined) {
+    throw invalidArguments(
+      'The ChatGPT plan reads your codex login, so --from-env applies only to keys and the Claude plan.',
+      'Run codex login, then malm ai-providers add chatgpt-plan without --from-env.',
+    );
+  }
+  return addChatgptPlan(selected);
 };
 
 const registerAdd = ({ providers, selection, interactive, mode }: AiProviderCommandContext) => {
@@ -48,11 +80,11 @@ const registerAdd = ({ providers, selection, interactive, mode }: AiProviderComm
     .command('add')
     .argument('<provider>', providerArgument)
     .description(
-      'Add or replace an AI provider API key or the Claude plan token; the value is never printed',
+      'Add or replace an AI provider API key or a plan (the Claude plan token, or the ChatGPT plan of your Codex login); the value is never printed',
     )
     .option(
       '--from-env [variable]',
-      'Read the key from this environment variable (default: <PROVIDER>_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt',
+      'Read the key from this environment variable (default: <PROVIDER>_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt; not for chatgpt-plan, which reads your codex login',
     )
     .option(
       '--model <id>',
@@ -62,24 +94,18 @@ const registerAdd = ({ providers, selection, interactive, mode }: AiProviderComm
     )
     .action(async (rawProvider: string, raw: { fromEnv?: string | true; model: string[] }) => {
       const source = { fromEnv: raw.fromEnv, interactive: interactive() };
-      if (rawProvider === 'claude-plan' && raw.model.length > 0) {
-        throw invalidArguments(
-          'The Claude plan serves its own models, so --model applies only to API key providers.',
-          'Run malm ai-providers add claude-plan without --model.',
-        );
-      }
-      const result =
-        rawProvider === 'claude-plan'
-          ? await addClaudePlan(selection(), source)
-          : await addAiProvider(aiProvider(rawProvider), selection(), {
-              ...source,
-              models: raw.model,
-            });
+      const plan = plans.find((name) => name === rawProvider);
+      const result = plan
+        ? await addPlan(plan, raw, { selected: selection(), source })
+        : await addAiProvider(aiProvider(rawProvider), selection(), {
+            ...source,
+            models: raw.model,
+          });
       printResult(result, mode(), {
         title:
           result.action === 'updated'
             ? `${providerLabels[result.provider]} models updated`
-            : `${result.provider === 'claude-plan' ? 'Claude plan' : `${providerLabels[result.provider]} key`} ${result.action}`,
+            : `${isPlan(result.provider) ? planLabels[result.provider] : `${providerLabels[result.provider]} key`} ${result.action}`,
         next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
         fields: [
           ['Models', result.models.join(', ')],
@@ -95,7 +121,7 @@ const registerRemove = ({ providers, selection, interactive, mode }: AiProviderC
     .command('remove')
     .argument('<provider>', providerArgument)
     .description(
-      'Remove an AI provider API key, or the Claude plan token from the server and this machine',
+      'Remove an AI provider API key, the Claude plan token from the server and this machine, or the ChatGPT plan',
     )
     .option('--yes', 'Skip the confirmation prompt')
     .action(async (rawProvider: string, raw: { yes?: boolean }) => {
@@ -103,11 +129,13 @@ const registerRemove = ({ providers, selection, interactive, mode }: AiProviderC
       const result =
         rawProvider === 'claude-plan'
           ? await removeClaudePlan(selection(), confirmation)
-          : await removeAiProvider(aiProvider(rawProvider), selection(), confirmation);
+          : rawProvider === 'chatgpt-plan'
+            ? await removeChatgptPlan(selection(), confirmation)
+            : await removeAiProvider(aiProvider(rawProvider), selection(), confirmation);
       printResult(result, mode(), {
         title:
-          result.provider === 'claude-plan'
-            ? `Claude plan ${result.removed ? 'removed' : 'was not added'}`
+          result.provider === 'claude-plan' || result.provider === 'chatgpt-plan'
+            ? `${planLabels[result.provider]} ${result.removed ? 'removed' : 'was not added'}`
             : `${providerLabels[result.provider]} ${result.removed ? 'key removed' : 'had no key'}`,
         fields: [['Gateway', gatewayLine[result.gateway]]],
         next: 'Run malm ai-providers list to check which providers remain.',
@@ -123,7 +151,7 @@ export const registerAiProviderCommands = (
   const providers = program
     .command('ai-providers')
     .description(
-      'Manage the AI provider API keys and Claude plan of the local server without running malm server up',
+      'Manage the AI provider API keys and plans of the local server without running malm server up',
     );
   const selection = (): AiProviderSelection => {
     const options = program.opts<{ apiOrigin?: string; allowLoopbackHttp?: boolean }>();

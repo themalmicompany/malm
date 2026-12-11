@@ -6,6 +6,7 @@ import { resolveApiOrigin, type OriginSelection } from '../api-client/origin.ts'
 import type { z } from 'zod';
 import { aiProviderListSchema, releaseValuesSchema } from './ai-providers.schema.ts';
 import { claudePlanModels, claudePlanSecretExists } from './plan-secret.ts';
+import { readChatgptPlanModels } from './chatgpt-plan-models.ts';
 import { keyFor, requirePricedModels, type AddSource } from './served-models.ts';
 import { aiProviders, providerLabels, type AiProvider } from './provider-key.ts';
 import { listActiveExecutions } from '../server/active-executions.ts';
@@ -167,9 +168,10 @@ export const reloadGateway = async (run: Run, config: ModelGatewayConfig) => {
   const values = await readReleaseValues(run);
   const revision = modelConfigRevision(config);
   const served = config.providers.flatMap((route) => route.allowedModels);
-  // A Claude plan's models are served but never reviewed.
+  // A plan's models are served but never reviewed.
   const plan = (await claudePlanSecretExists(run)) ? claudePlanModels : [];
-  const executionModels = [...new Set([...served, ...plan])];
+  const chatgpt = (await readChatgptPlanModels(run)) ?? [];
+  const executionModels = [...new Set([...served, ...plan, ...chatgpt])];
   if (await releaseCurrent(run, values, { revision, executionModels })) {
     return 'unchanged' as const;
   }
@@ -208,11 +210,18 @@ const applyConfig = async (run: Run, stored: ModelGatewayConfig, effective: Mode
   return reloadGateway(run, effective);
 };
 
+const planRow = (provider: 'claude-plan' | 'chatgpt-plan', models: string[] | undefined) => ({
+  provider,
+  state: models ? 'configured' : 'not_configured',
+  models: models ?? [],
+});
+
 /** Each provider's state and the review models, with no guard, so `server status` reads it too. */
 export const readAiProviders = async (run: Run, record: ServerState) => {
   const gateway = record.model_config_secret_created === true;
   const stored = gateway ? await readModelConfigSecret(run, k3dTarget()) : undefined;
   const plan = await claudePlanSecretExists(run);
+  const chatgpt = await readChatgptPlanModels(run);
   return aiProviderListSchema.parse({
     providers: [
       ...aiProviders.map((provider) => {
@@ -223,11 +232,8 @@ export const readAiProviders = async (run: Run, record: ServerState) => {
           models: route?.allowedModels ?? [],
         };
       }),
-      {
-        provider: 'claude-plan',
-        state: plan ? 'configured' : 'not_configured',
-        models: plan ? [...claudePlanModels] : [],
-      },
+      planRow('claude-plan', plan ? [...claudePlanModels] : undefined),
+      planRow('chatgpt-plan', chatgpt),
     ],
     review_models: gateway ? ((await readReleaseValues(run)).api?.reviewModels ?? []) : [],
   });

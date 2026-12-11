@@ -6,6 +6,13 @@ export const secretManifestSchema = z.object({
   data: z.record(z.string(), z.string()),
 });
 
+/** The ChatGPT plan ConfigMap the CLI applies on stdin; `models` is a JSON array. */
+export const configMapManifestSchema = z.object({
+  data: z.object({
+    models: z.string().transform((models) => z.array(z.string()).parse(JSON.parse(models))),
+  }),
+});
+
 /** The options `requestApiJson` gets when execute POSTs a request. */
 export const executionPostSchema = z.object({
   json: z.looseObject({

@@ -13,6 +13,7 @@ import type { loadAccount } from '../../account.ts';
 import { requestApiJson, readApiJson, apiClientError } from '../../client.ts';
 import { readLocalJson, writeLocalJson } from '../../files/local.ts';
 import { readDefinition, evaluationPath, jsonHash, type scopeFor } from '../setup/definition.ts';
+import { evaluationPlans, type ConnectedPlans } from './execute-plan-secret.ts';
 import {
   executeOptionsSchema,
   submissionReceiptSchema,
@@ -76,17 +77,14 @@ export const loadSavedReceipt = async (resume: string, target: Target) => {
   return { receipt, receiptPath };
 };
 
-// The plan covers only Claude Code agents; a request without one stays on API keys.
-const hasClaudeAgent = (evaluation: Awaited<ReturnType<typeof readDefinition>>) =>
-  evaluation.config.agents.some((agent) => agent.kind === 'claude');
+/** The plans a new request for this evaluation would run on; an unaccepted model is refused here. */
+export const previewPlans = async (target: Target, connected: ConnectedPlans) =>
+  evaluationPlans(connected, (await readDefinition(target.account, target.id)).config.agents);
 
-/** Whether a new request for this evaluation would run on the Claude plan. */
-export const previewOnPlan = async (target: Target, claudePlan: boolean) =>
-  claudePlan && hasClaudeAgent(await readDefinition(target.account, target.id));
-
-const sealedRequest = async (target: Target, selection: Selection, claudePlan: boolean) => {
+const sealedRequest = async (target: Target, selection: Selection, connected: ConnectedPlans) => {
   const { account, binding, id } = target;
   const evaluation = await readDefinition(account, id);
+  const plans = evaluationPlans(connected, evaluation.config.agents);
   const inputs = await readApiJson(
     account.origin,
     account.key,
@@ -105,18 +103,16 @@ const sealedRequest = async (target: Target, selection: Selection, claudePlan: b
     expected_revision: evaluation.revision,
     input_sha256: inputs.sha256,
     ...selection,
-    ...(claudePlan && hasClaudeAgent(evaluation)
-      ? { auth: { method: 'claude-plan' as const } }
-      : {}),
+    ...(plans.length > 0 ? { auth: { plans } } : {}),
   });
 };
 
 export const createReceipt = async (
   target: Target,
-  options: ExecuteOptions & { claudePlan: boolean },
+  options: ExecuteOptions & { connected: ConnectedPlans },
   selection: Selection,
 ) => {
-  const request = await sealedRequest(target, selection, options.claudePlan);
+  const request = await sealedRequest(target, selection, options.connected);
   const receipt = submissionReceiptSchema.parse({
     schema_version: 1,
     ...target.binding,

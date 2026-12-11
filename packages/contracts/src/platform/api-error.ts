@@ -249,14 +249,13 @@ export const apiRecoveryHint = (status: number, code?: string): string => {
     case 'MODEL_PROVIDER_CREDIT_EXHAUSTED':
       return 'The provider account has no credit or quota. Add credit or use another key, then run malm server down and malm server up; retrying will not help.';
     case 'PLAN_AUTH_REJECTED':
-      return 'Reconnect the Claude plan with malm plan connect claude --container-token, then retry the attempt.';
     case 'TRIAL_PLAN_SECRET_INVALID':
     case 'TRIAL_PLAN_SECRET_MISSING':
-      return 'Reconnect the Claude plan with malm plan connect claude --container-token, then retry the attempt.';
+      return 'Reconnect the plan with malm ai-providers add claude-plan, or run codex login for the ChatGPT plan, then run the evaluation again.';
     case 'TRIAL_PLAN_SECRET_READ_FAILED':
       return 'Retry the attempt. If it repeats, check that the local Malm server and its cluster are healthy.';
     case 'PLAN_RATE_LIMITED':
-      return 'The Claude plan limit was reached. Wait before retrying; do not switch credentials to bypass it.';
+      return 'The plan usage limit was reached. Wait before retrying; do not switch credentials to bypass it.';
     case undefined:
       break;
     default:

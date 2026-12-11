@@ -63,12 +63,21 @@ const kubernetesEnvironmentObject = z
       .optional(),
     controller_managed: z.boolean().optional(),
     /**
-     * A Claude plan Secret mounted in the trial pod. The Secret name comes from
+     * A plan Secret mounted in the trial pod. The Secret name comes from
      * `analysis_id` for an analyst's own copy, else from `execution_id`; the
-     * credential never enters this object.
+     * credential never enters this object. `plans` names the plans it carries
+     * (a pod mounts only its own agent's); without it, the Claude plan only.
      */
     plan_auth: z
-      .object({ execution_id: z.uuid(), org_id: z.uuid(), analysis_id: z.uuid().optional() })
+      .object({
+        execution_id: z.uuid(),
+        org_id: z.uuid(),
+        analysis_id: z.uuid().optional(),
+        plans: z
+          .array(z.enum(['claude-plan', 'chatgpt-plan']))
+          .min(1)
+          .optional(),
+      })
       .strict()
       .optional(),
     model_gateway: z

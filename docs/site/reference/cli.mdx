@@ -32,26 +32,26 @@ These options apply to every command.
 
 ## `malm ai-providers`
 
-Manage the AI provider API keys and Claude plan of the local server without running malm server up
+Manage the AI provider API keys and plans of the local server without running malm server up
 
 Subcommands: `malm ai-providers add`, `malm ai-providers list`, `malm ai-providers remove`.
 
 ### `malm ai-providers add`
 
-Add or replace an AI provider API key or the Claude plan token; the value is never printed
+Add or replace an AI provider API key or a plan (the Claude plan token, or the ChatGPT plan of your Codex login); the value is never printed
 
 Arguments:
 
-| Argument     | Required | Description                              |
-| ------------ | -------- | ---------------------------------------- |
-| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan |
+| Argument     | Required | Description                                            |
+| ------------ | -------- | ------------------------------------------------------ |
+| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan, chatgpt-plan |
 
 Options:
 
-| Option                  | Required | Description                                                                                                                                             | Default |
-| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `--from-env [variable]` | No       | Read the key from this environment variable (default: &lt;PROVIDER&gt;\_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt |         |
-| `--model <id>`          | No       | Also serve this priced model (API key providers only); repeat for more                                                                                  | `[]`    |
+| Option                  | Required | Description                                                                                                                                                                                                 | Default |
+| ----------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `--from-env [variable]` | No       | Read the key from this environment variable (default: &lt;PROVIDER&gt;\_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN for claude-plan) instead of a hidden prompt; not for chatgpt-plan, which reads your codex login |         |
+| `--model <id>`          | No       | Also serve this priced model (API key providers only); repeat for more                                                                                                                                      | `[]`    |
 
 ### `malm ai-providers list`
 
@@ -61,13 +61,13 @@ No arguments or options.
 
 ### `malm ai-providers remove`
 
-Remove an AI provider API key, or the Claude plan token from the server and this machine
+Remove an AI provider API key, the Claude plan token from the server and this machine, or the ChatGPT plan
 
 Arguments:
 
-| Argument     | Required | Description                              |
-| ------------ | -------- | ---------------------------------------- |
-| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan |
+| Argument     | Required | Description                                            |
+| ------------ | -------- | ------------------------------------------------------ |
+| `<provider>` | Yes      | anthropic, openai, deepseek, claude-plan, chatgpt-plan |
 
 Options:
 

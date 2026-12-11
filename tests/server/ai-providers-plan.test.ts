@@ -1,5 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { parseJson } from '@malm/contracts';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type * as Account from '../../apps/cli/src/api-client/account.ts';
 import type * as Client from '../../apps/cli/src/api-client/client.ts';
@@ -90,7 +91,11 @@ beforeEach(() => {
     id: evaluation,
     org_id: org,
     revision: 1,
-    config: { agents: [{ kind: 'claude' }] },
+    config: {
+      agents: [
+        { kind: 'claude', model: sonnet, auth: { kind: 'api-key', key_env: 'ANTHROPIC_API_KEY' } },
+      ],
+    },
   });
   fake.read.mockResolvedValue({ key: 'inputs', sha256: 'a'.repeat(64), bytes: 1, revision: 1 });
 });
@@ -123,13 +128,14 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   expect(await cli(['ai-providers', 'list'])).toStrictEqual({
     schema_version: '2.0.0',
     ok: true,
-    next: 'Add or replace a key or the Claude plan with malm ai-providers add <anthropic|openai|deepseek|claude-plan>.',
+    next: 'Add or replace a key or a plan with malm ai-providers add <anthropic|openai|deepseek|claude-plan|chatgpt-plan>.',
     data: {
       providers: [
         { provider: 'anthropic', state: 'not_configured', models: [] },
         { provider: 'openai', state: 'not_configured', models: [] },
         { provider: 'deepseek', state: 'not_configured', models: [] },
         { provider: 'claude-plan', state: 'configured', models: [sonnet] },
+        { provider: 'chatgpt-plan', state: 'not_configured', models: [] },
       ],
       review_models: [],
     },
@@ -137,14 +143,14 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
 
   // No Anthropic key: the Claude agent runs on the plan, with its own Secret from stdin.
   expect(await execute()).toMatchObject({ ok: true });
-  expect(bodies[0]?.auth).toStrictEqual({ method: 'claude-plan' });
+  expect(bodies[0]?.auth).toStrictEqual({ plans: ['claude-plan'] });
   expect(state.executionSecrets).toStrictEqual({ [`malm-plan-${firstExecution}`]: token });
 
-  // An Anthropic key wins over the plan.
+  // The plan wins over an Anthropic key added later.
   await cli(['ai-providers', 'add', 'anthropic', '--from-env']);
   expect(await execute()).toMatchObject({ ok: true });
-  expect(bodies[1]?.auth).toBeUndefined();
-  expect(Object.keys(state.executionSecrets)).toHaveLength(1);
+  expect(bodies[1]?.auth).toStrictEqual({ plans: ['claude-plan'] });
+  expect(Object.keys(state.executionSecrets)).toHaveLength(2);
 
   // Removing the key keeps the plan's model served; removing the plan then drops it.
   await cli(['ai-providers', 'remove', 'anthropic', '--yes']);
@@ -165,7 +171,7 @@ test('a Claude plan added on a running server runs Claude agents with no key, th
   // The token reached kubectl only on stdin, and nothing printed it.
   expect(
     inputs.filter((input) => input?.includes(Buffer.from(token).toString('base64'))),
-  ).toHaveLength(2);
+  ).toHaveLength(3);
   expect([...calls.flat(), ...output].join('\n')).not.toContain(token);
 });
 
@@ -196,6 +202,133 @@ test('an eval with no Claude agent runs with the plan added and no token file on
   expect(await execute()).toMatchObject({ ok: true });
   expect(bodies[0]?.auth).toBeUndefined();
   expect(state.executionSecrets).toStrictEqual({});
+});
+
+const refresh = 'host-refresh-token-sentinel';
+
+/** A host Codex ChatGPT login with 240 hours left, under a temporary CODEX_HOME. */
+const writeCodexLogin = async () => {
+  const codexHome = join(process.env['MALM_HOME'] ?? '', 'codex-home');
+  await mkdir(codexHome, { recursive: true });
+  vi.stubEnv('CODEX_HOME', codexHome);
+  const claims = { chatgpt_account_id: 'account-1', chatgpt_plan_type: 'plus' };
+  const access = `e30.${Buffer.from(
+    JSON.stringify({
+      exp: Math.floor(Date.now() / 1000) + 240 * 3600,
+      'https://api.openai.com/auth': claims,
+    }),
+  ).toString('base64url')}.signature`;
+  await writeFile(
+    join(codexHome, 'auth.json'),
+    JSON.stringify({
+      auth_mode: 'chatgpt',
+      tokens: {
+        id_token: 'e30.e30.x',
+        access_token: access,
+        refresh_token: refresh,
+        account_id: 'account-1',
+      },
+    }),
+  );
+  return { access, refresh };
+};
+
+test('chatgpt-plan is added from the Codex login with the account models, listed, then removed', async () => {
+  await seedServer();
+  const { state, calls, inputs } = cluster(fake.run, { plan: false });
+  const { access } = await writeCodexLogin();
+  const models = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      models: [
+        { slug: 'gpt-5.5', visibility: 'list' },
+        { slug: 'internal-model', visibility: 'hide' },
+      ],
+    }),
+  );
+  vi.stubGlobal('fetch', models);
+
+  expect(await cli(['ai-providers', 'add', 'chatgpt-plan'])).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    next: 'Run malm ai-providers list to check every provider, then malm eval list and malm eval execute --evaluation <id> to use them.',
+    data: {
+      provider: 'chatgpt-plan',
+      action: 'added',
+      models: ['gpt-5.5'],
+      gateway: 'reloaded',
+      controller: 'present',
+    },
+  });
+  expect(state.chatgptModels).toStrictEqual(['gpt-5.5']);
+  expect(state.values.api).toStrictEqual({ executionModels: ['gpt-5.5'], reviewModels: [] });
+  const listed: unknown = expect.arrayContaining([
+    { provider: 'chatgpt-plan', state: 'configured', models: ['gpt-5.5'] },
+  ]);
+  expect(await cli(['ai-providers', 'list'])).toMatchObject({ data: { providers: listed } });
+  // --from-env and --model apply only to keys and the Claude plan.
+  expect(await cli(['ai-providers', 'add', 'chatgpt-plan', '--from-env'])).toMatchObject({
+    error: { code: 'INVALID_ARGUMENTS' },
+  });
+
+  expect(await cli(['ai-providers', 'remove', 'chatgpt-plan', '--yes'])).toStrictEqual({
+    schema_version: '2.0.0',
+    ok: true,
+    next: 'Run malm ai-providers list to check which providers remain.',
+    data: { provider: 'chatgpt-plan', removed: true, gateway: 'reloaded' },
+  });
+  expect(state.chatgptModels).toBeUndefined();
+  expect(state.values.api).toStrictEqual({ executionModels: [], reviewModels: [] });
+  // Nothing about the login reached kubectl, stdin or the output.
+  expect([...calls.flat(), ...inputs, ...output].join('\n')).not.toMatch(
+    new RegExp(`${refresh}|${access.replaceAll('.', '\\.')}`, 'u'),
+  );
+});
+
+test('a Codex agent on an added ChatGPT plan sends no token to the API and no refresh token to the cluster', async () => {
+  await seedServer();
+  const { state, calls, inputs } = cluster(fake.run, { plan: false });
+  state.chatgptModels = ['gpt-5.5'];
+  const bodies = acceptRequests();
+  const { access, refresh } = await writeCodexLogin();
+  const codex = (model: string) => ({
+    id: evaluation,
+    org_id: org,
+    revision: 1,
+    config: {
+      agents: [{ kind: 'codex', model, auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' } }],
+    },
+  });
+
+  // A model the account does not list is refused before anything is submitted.
+  fake.definition.mockResolvedValue(codex('gpt-4.1'));
+  expect(await execute()).toMatchObject({
+    ok: false,
+    error: { code: 'PLAN_MODEL_UNSUPPORTED', details: { plan: 'chatgpt-plan', models: 'gpt-5.5' } },
+  });
+  expect(bodies).toStrictEqual([]);
+
+  fake.definition.mockResolvedValue(codex('gpt-5.5'));
+  expect(await execute()).toMatchObject({ ok: true });
+  expect(bodies[0]?.auth).toStrictEqual({ plans: ['chatgpt-plan'] });
+  expect(JSON.stringify(bodies)).not.toContain(access);
+  const secret = `malm-plan-${firstExecution}`;
+  const anyString: unknown = expect.any(String);
+  expect(parseJson(state.executionAuthJson[secret] ?? '{}')).toStrictEqual({
+    auth_mode: 'chatgpt',
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: anyString,
+      access_token: access,
+      refresh_token: '',
+      account_id: 'account-1',
+    },
+    last_refresh: anyString,
+  });
+  expect(state.executionSecrets).toStrictEqual({});
+  expect([...calls.flat(), ...inputs, ...output, JSON.stringify(bodies)].join('\n')).not.toContain(
+    refresh,
+  );
+  expect([...calls.flat(), ...output].join('\n')).not.toContain(access);
 });
 
 test('the old plan commands and the execute flag are gone', async () => {

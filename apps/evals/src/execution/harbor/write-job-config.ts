@@ -23,8 +23,9 @@ import { requireCliRecorderRuntime } from '../../preparation/runtime/cli-recorde
 import { configureEvaluationPlugin } from '../../agents/configure-plugin.ts';
 import type { TrialModelCredential } from '../assigned/assignment.schema.ts';
 import { readTrialSecurityProfile } from '../../runtime/container-security.ts';
-/** The in-container token path a plan trial pod reads; the controller adds the mount. */
+/** The in-container credential paths a plan trial pod reads; the controller adds the mounts. */
 const CLAUDE_PLAN_SECRET_TOKEN_PATH = '/run/malm-plan/claude/oauth-token';
+const CHATGPT_PLAN_SECRET_AUTH_PATH = '/run/malm-plan/codex/auth.json';
 
 /** Environment names that must never reach a Claude plan execution. */
 const CLAUDE_PLAN_BLOCKED_ENV_NAMES = new Set([
@@ -36,6 +37,51 @@ const CLAUDE_PLAN_BLOCKED_ENV_NAMES = new Set([
   'CLAUDE_CODE_USE_BEDROCK',
   'CLAUDE_CODE_USE_VERTEX',
 ]);
+
+/** Environment names that must never reach a ChatGPT plan execution. */
+const CHATGPT_PLAN_BLOCKED_ENV_NAMES = new Set([
+  'OPENAI_API_KEY',
+  'OPENAI_BASE_URL',
+  'CODEX_API_KEY',
+  'CODEX_HOME',
+]);
+
+const planAgents = [
+  {
+    plan: 'claude-plan',
+    kind: 'claude',
+    mount: ['claude', CLAUDE_PLAN_SECRET_TOKEN_PATH],
+    blocked: CLAUDE_PLAN_BLOCKED_ENV_NAMES,
+    refusal:
+      'Claude plan authentication requires an evaluation with at least one Claude Code agent.',
+  },
+  {
+    plan: 'chatgpt-plan',
+    kind: 'codex',
+    mount: ['codex', CHATGPT_PLAN_SECRET_AUTH_PATH],
+    blocked: CHATGPT_PLAN_BLOCKED_ENV_NAMES,
+    refusal: 'ChatGPT plan authentication requires an evaluation with at least one Codex agent.',
+  },
+] as const;
+
+/** The plan credential mounts an execution's agents read and the env names its plans block. */
+const planMounts = (
+  planAuth: { plans?: readonly string[] | undefined } | undefined,
+  agents: readonly { kind: string }[],
+) => {
+  // Without `plans`, plan_auth means the Claude plan.
+  const plans = planAuth ? (planAuth.plans ?? ['claude-plan']) : [];
+  const used = planAgents.filter(({ plan }) => plans.includes(plan));
+  for (const { kind, refusal } of used) {
+    if (!agents.some((agent) => agent.kind === kind)) {
+      throw new Error(refusal);
+    }
+  }
+  return {
+    mounts: Object.fromEntries(used.map(({ mount }) => mount)),
+    blocked: new Set(used.flatMap(({ blocked }) => [...blocked])),
+  };
+};
 
 export const writeJobConfig = async (input: {
   /** Working directory for launchers, task instructions and generated configuration. */
@@ -57,14 +103,7 @@ export const writeJobConfig = async (input: {
   taskDirectories: string[];
   repetitions?: number;
 }): Promise<void> => {
-  const planSecret = input.kubernetes?.plan_auth !== undefined;
-  if (planSecret) {
-    if (!input.config.agents.some((agent) => agent.kind === 'claude')) {
-      throw new Error(
-        'Claude plan authentication requires an evaluation with at least one Claude Code agent.',
-      );
-    }
-  }
+  const plans = planMounts(input.kubernetes?.plan_auth, input.config.agents);
   const profile = input.taskEnforcement
     ? taskEnforcementSchema.parse(input.taskEnforcement)
     : undefined;
@@ -112,11 +151,7 @@ export const writeJobConfig = async (input: {
   }
   await requireCliRecorderRuntime(input.config, input.candidate);
   const agents = input.config.agents.map((agent, index) => {
-    const configured = configureEvaluationAgent(
-      agent,
-      index,
-      planSecret ? CLAUDE_PLAN_SECRET_TOKEN_PATH : undefined,
-    );
+    const configured = configureEvaluationAgent(agent, index, plans.mounts);
     if (input.candidate.kind === 'plugin') {
       configured.agent.kwargs['plugin'] = configureEvaluationPlugin(agent, input.candidate);
       if (agent.kind === 'opencode') {
@@ -153,10 +188,7 @@ export const writeJobConfig = async (input: {
   ]);
   const candidateEnvironment = Object.fromEntries(
     Object.keys(input.config.env ?? {})
-      .filter(
-        (name) =>
-          !credentialNames.has(name) && !(planSecret && CLAUDE_PLAN_BLOCKED_ENV_NAMES.has(name)),
-      )
+      .filter((name) => !credentialNames.has(name) && !plans.blocked.has(name))
       .map((name) => [name, `\${${name}:?}`]),
   );
   for (const { agent } of agents) {

@@ -35,7 +35,20 @@ export const executionSelectionSchema = z
  * of a submission; a local CLI-owned Secret carries it and the controller
  * derives that Secret's name from the execution id.
  */
-export const executionAuthSchema = z.object({ method: z.literal('claude-plan') }).strict();
+export const executionPlanSchema = z.enum(['claude-plan', 'chatgpt-plan']);
+export type ExecutionPlan = z.infer<typeof executionPlanSchema>;
+/** The plan an agent runs on when it is added: Claude Code on a Claude plan, Codex on a ChatGPT plan. */
+export const agentPlan = (agent: { kind: string }): ExecutionPlan | undefined =>
+  agent.kind === 'claude' ? 'claude-plan' : agent.kind === 'codex' ? 'chatgpt-plan' : undefined;
+/** The plans this execution runs on: Claude Code agents on a Claude plan, Codex agents on a ChatGPT plan. */
+export const executionAuthSchema = z
+  .object({
+    plans: z
+      .array(executionPlanSchema)
+      .min(1)
+      .refine((plans) => new Set(plans).size === plans.length, 'Each plan may appear once.'),
+  })
+  .strict();
 export const executionSubmissionSchema = executionSelectionSchema
   .extend({
     evaluation_id: resourceIdSchema,

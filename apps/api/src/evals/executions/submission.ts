@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import type { EvalAgent, executionSubmissionSchema } from '@malm/eval-contracts';
 import {
+  agentPlan,
   resolveReviewAgent,
   planReviewAgent,
   inputManifestSchema,
@@ -30,7 +31,14 @@ type SubmissionBody = z.infer<typeof executionSubmissionSchema>;
 type Definition = z.infer<typeof definitionRowSchema>;
 type InputRef = NonNullable<Definition['input_manifest']>;
 
-/** Accept plan auth only on a local server; it applies to the evaluation's Claude Code agents. */
+const planLabels = {
+  'claude-plan': ['Claude plan', 'Claude Code'],
+  'chatgpt-plan': ['ChatGPT plan', 'Codex'],
+} as const;
+
+export type PlanAuth = { claude: boolean; chatgpt: boolean };
+
+/** Accept plan auth only on a local server; each plan applies to its own agents. */
 export const assertPlanAuthSubmission = ({
   body,
   localPlanSecrets,
@@ -39,26 +47,26 @@ export const assertPlanAuthSubmission = ({
   body: Pick<SubmissionBody, 'auth'>;
   localPlanSecrets: boolean;
   config: { agents: readonly EvalAgent[] };
-}): boolean => {
-  const planAuth = body.auth?.method === 'claude-plan';
-  if (!planAuth) {
-    return false;
-  }
-  if (!localPlanSecrets) {
+}): PlanAuth => {
+  const plans = body.auth?.plans ?? [];
+  if (plans.length > 0 && !localPlanSecrets) {
     throw new ApiError(
       400,
       'TRIAL_PLAN_UNSUPPORTED',
-      'Claude plan authentication is available only on a local Malm server started by malm server up. Connect an API key for Malm Cloud execution.',
+      'Plan authentication is available only on a local Malm server started by malm server up. Connect an API key for Malm Cloud execution.',
     );
   }
-  if (!config.agents.some((agent) => agent.kind === 'claude')) {
-    throw new ApiError(
-      400,
-      'TRIAL_PLAN_UNSUPPORTED',
-      'Claude plan authentication requires an evaluation with at least one Claude Code agent. Other agents keep using their provider API keys.',
-    );
+  for (const plan of plans) {
+    if (!config.agents.some((agent) => agentPlan(agent) === plan)) {
+      const [label, agent] = planLabels[plan];
+      throw new ApiError(
+        400,
+        'TRIAL_PLAN_UNSUPPORTED',
+        `${label} authentication requires an evaluation with at least one ${agent} agent. Other agents keep using their provider API keys.`,
+      );
+    }
   }
-  return true;
+  return { claude: plans.includes('claude-plan'), chatgpt: plans.includes('chatgpt-plan') };
 };
 
 export type SubmissionRequest = {
@@ -189,7 +197,7 @@ type Admission = {
   hash: string;
   definition: Definition;
   ref: InputRef;
-  planAuth: boolean;
+  planAuth: PlanAuth;
   reviewAgents: (ReturnType<typeof resolveReviewAgent> | null)[];
   selection: ReturnType<typeof sealTrialSelection>;
   trials: ReturnType<typeof selectTrials>['trials'];
@@ -240,12 +248,12 @@ const insertAdmission = (request: SubmissionRequest, admission: Admission) => {
     const storedSelection = { manifest: selection, trials };
     // One row per thing: the execution, its accepted request, and its controller state.
     await client.execute(sql`INSERT INTO malm.executions
-      (id, org_id, evaluation_id, config, inputs, selection, status, uses_plan_auth, review_agents,
-       current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
+      (id, org_id, evaluation_id, config, inputs, selection, status, uses_plan_auth,
+       uses_chatgpt_plan, review_agents, current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
       VALUES (${id}::uuid, ${org.id}::uuid, ${evaluationId}::uuid,
         ${JSON.stringify(definition.config)}::jsonb, ${JSON.stringify(ref)}::jsonb,
-        ${JSON.stringify(storedSelection)}::jsonb, 'queued', ${planAuth},
-        ${JSON.stringify(reviewAgents)}::jsonb, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
+        ${JSON.stringify(storedSelection)}::jsonb, 'queued', ${planAuth.claude},
+        ${planAuth.chatgpt}, ${JSON.stringify(reviewAgents)}::jsonb, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
     await client.execute(sql`INSERT INTO malm.execution_requests
       (id, execution_id, org_id, kind, request, resources, request_sha256)
       VALUES (${body.request_id}::uuid, ${id}::uuid, ${org.id}::uuid, 'submit',
@@ -272,7 +280,8 @@ export const submitExecution = async (request: SubmissionRequest) => {
   const { selection, trials } = selectTrials(id, definition.config, body.trials);
   const reviewAgents = definition.config.agents.map(
     (agent) =>
-      (planAuth
+      // Reviews run on the Claude plan only; a ChatGPT plan's agents are reviewed with keys.
+      (planAuth.claude
         ? planReviewAgent(agent)
         : resolveReviewAgent(agent, options?.reviewModels, false)) ?? null,
   );

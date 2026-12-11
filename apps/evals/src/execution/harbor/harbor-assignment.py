@@ -14,12 +14,20 @@ TRIAL_ID = re.compile(r'scenario-\d+-coding-agent-\d+-repeat-\d+')
 ENVIRONMENT_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 
 
-def without_plan_secret(environment):
-    """Only a Claude plan agent's pod mounts the plan Secret; every other agent's pod never sees it."""
-    if 'plan_auth' not in environment.kwargs.get('malm_kubernetes', {}):
+def without_plan_secret(environment, keep=None):
+    """Each plan agent's pod mounts only its own plan credential; every other pod never sees one.
+
+    `keep` names the plan this agent's pod mounts, if any.
+    """
+    runtime = environment.kwargs.get('malm_kubernetes', {})
+    if 'plan_auth' not in runtime:
         return environment
     stripped = environment.model_copy(deep=True)
-    del stripped.kwargs['malm_kubernetes']['plan_auth']
+    plan_auth = stripped.kwargs['malm_kubernetes']['plan_auth']
+    if keep is not None and keep in plan_auth.get('plans', ['claude-plan']):
+        plan_auth['plans'] = [keep]
+    else:
+        del stripped.kwargs['malm_kubernetes']['plan_auth']
     return stripped
 
 

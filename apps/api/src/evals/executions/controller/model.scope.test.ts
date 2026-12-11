@@ -20,11 +20,10 @@ const agent = (kind: 'claude' | 'codex' | 'opencode') => ({
   auth: { kind: 'api-key' as const, key_env: 'KEY' },
 });
 
-test('on a plan execution only the Claude Code attempt carries plan_auth', () => {
+test('on a plan execution only a Claude Code or Codex attempt carries plan_auth', () => {
   expect(controllerModelScope(owner, agent('claude'), true).plan_auth).toStrictEqual(true);
-  for (const kind of ['codex', 'opencode'] as const) {
-    expect(controllerModelScope(owner, agent(kind), true)).not.toHaveProperty('plan_auth');
-  }
+  expect(controllerModelScope(owner, agent('codex'), true).plan_auth).toStrictEqual(true);
+  expect(controllerModelScope(owner, agent('opencode'), true)).not.toHaveProperty('plan_auth');
 });
 
 test('a key-only execution never carries plan_auth', () => {

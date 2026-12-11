@@ -244,14 +244,14 @@ Which agents try the tasks. Each agent runs every scenario. A `kind` and `model`
 | `kind`     | Agent       | Key (`auth.key_env`)                  |
 | ---------- | ----------- | ------------------------------------- |
 | `claude`   | Claude Code | `ANTHROPIC_API_KEY`, or a Claude plan |
-| `codex`    | Codex       | `OPENAI_API_KEY`                      |
+| `codex`    | Codex       | `OPENAI_API_KEY`, or a ChatGPT plan   |
 | `opencode` | OpenCode    | `DEEPSEEK_API_KEY`                    |
 
 Replace `MODEL` in the examples with a model the server serves (`PROVIDER/MODEL` for OpenCode). The preview lists them, and blocks any other with `MODEL_NOT_ALLOWED`.
 
 `auth.key_env` names the model key. Declare the same name in `env`.
 The key itself stays on the server: the private model gateway supplies it.
-You can write the eval before the server has a provider. Before the first run, add one for each agent with `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`. A Claude plan covers Claude Code only. See [Run an eval](/guides/run-an-eval).
+You can write the eval before the server has a provider. Before the first run, add one for each agent with `malm ai-providers add <anthropic|openai|deepseek|claude-plan|chatgpt-plan>`. A Claude plan covers Claude Code only, and a ChatGPT plan covers Codex only. See [Run an eval](/guides/run-an-eval).
 
 Each tab is the `agents` and `env` part of an `eval.json`. The rest of the file stays as in the examples above.
 

@@ -31,7 +31,7 @@ malm ai-providers add anthropic
 malm eval execute --evaluation EVALUATION_ID
 ```
 
-`server up` asks nothing and prints the web UI password once. The dry run reports `AI_PROVIDER_MISSING` until you add a provider with `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`.
+`server up` asks nothing and prints the web UI password once. The dry run reports `AI_PROVIDER_MISSING` until you add a provider with `malm ai-providers add <anthropic|openai|deepseek|claude-plan|chatgpt-plan>`.
 
 ## Learn more
 

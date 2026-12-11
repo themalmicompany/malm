@@ -19,7 +19,38 @@ import { parseJson } from '@malm/contracts';
 import { observeUsage } from './usage.ts';
 import { beginModelCall } from './metering.ts';
 import { withModelAttempt } from './ownership.ts';
+
+/** The caller's own plan credential, forwarded unchanged to its plan's fixed host. */
+export type PlanCredential =
+  | { operation: 'messages'; authorization: string; version: string; beta?: string }
+  | { operation: 'responses'; authorization: string; accountId: string };
 export { ModelError } from './limits.ts';
+
+/** A plan grant reaches only its own plan's route, never another provider or operation. */
+const planRoute = (
+  scope: { plan_auth?: boolean | undefined; provider: string; operation: string },
+  credential: PlanCredential,
+): 'anthropic' | 'openai' => {
+  const routes: Record<string, 'anthropic' | 'openai'> = {
+    'anthropic/messages': 'anthropic',
+    'openai/responses': 'openai',
+  };
+  const route = routes[`${scope.provider}/${scope.operation}`];
+  if (scope.plan_auth !== true || route === undefined || credential.operation !== scope.operation) {
+    throw new ModelError('MODEL_SCOPE_INVALID');
+  }
+  return route;
+};
+
+/** The upstream headers a plan call forwards: the agent's bearer plus its plan's own headers. */
+const planHeaders = (credential: PlanCredential): Record<string, string> =>
+  credential.operation === 'messages'
+    ? {
+        authorization: credential.authorization,
+        'anthropic-version': credential.version,
+        ...(credential.beta ? { 'anthropic-beta': credential.beta } : {}),
+      }
+    : { authorization: credential.authorization, 'chatgpt-account-id': credential.accountId };
 export const createModelGateway = (
   pool: Database,
   input: z.input<typeof modelConfigSchema>,
@@ -179,15 +210,14 @@ export const createModelGateway = (
     }
   };
   /**
-   * Claude plan passthrough: the caller's own bearer token goes to the fixed
-   * Anthropic messages host, and the trial's opaque grant only proves the
-   * execution/trial binding. The operator key is never used; usage is
-   * recorded where the response allows it.
+   * Plan passthrough: the caller's own credential goes to its plan's fixed host
+   * (Claude plan messages, ChatGPT plan Codex responses), and the trial's opaque
+   * grant only proves the execution/trial binding. The operator key is never
+   * used; usage is recorded where the response allows it.
    */
   const forwardPlan = async (
     nonce: string,
-    authorization: string,
-    anthropic: { version: string; beta?: string },
+    credential: PlanCredential,
     source: Readable,
     caller?: AbortSignal,
   ) => {
@@ -199,37 +229,30 @@ export const createModelGateway = (
         throw new ModelError('MODEL_UNAVAILABLE');
       }
       const scope = await resolveControllerModelNonce(controllerPool, nonce);
-      if (
-        scope.plan_auth !== true ||
-        scope.provider !== 'anthropic' ||
-        scope.operation !== 'messages'
-      ) {
-        throw new ModelError('MODEL_SCOPE_INVALID');
-      }
+      const route = planRoute(scope, credential);
       // The normal route's attempt/liveness checks: an org, execution or attempt
       // that stopped authorizes no plan forwarding, and the trial's model route
       // must match the grant.
       await withControllerModelAttempt(controllerPool, scope, async () => {});
       const raw = await readModelBody(source, signal);
       const text = raw.toString('utf8');
-      const request = anthropicRequestSchema.parse(parseJson(text));
+      const request = (
+        credential.operation === 'messages' ? anthropicRequestSchema : responsesRequestSchema
+      ).parse(parseJson(text));
       if (request.model !== scope.model) {
         throw new ModelError('MODEL_BODY_INVALID');
       }
       if (signal.aborted) {
         throw modelFailure(signal);
       }
-      const usage = observeUsage('messages', request.stream);
+      const usage = observeUsage(scope.operation, request.stream);
       finishCall = await beginModelCall(pool, scope);
       const finish = finishCall;
       const response = await forwardPlanProvider(
-        authorization,
+        route,
+        planHeaders(credential),
         text,
-        {
-          stream: request.stream,
-          version: anthropic.version,
-          ...(anthropic.beta ? { beta: anthropic.beta } : {}),
-        },
+        { stream: request.stream },
         signal,
         {
           chunk: usage.chunk,

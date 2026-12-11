@@ -12,7 +12,7 @@ You need:
 - Node.js 22.14+
 - Git
 - Docker with 6 GiB of memory
-- Before your first run: an Anthropic, OpenAI or DeepSeek API key, or a Claude plan
+- Before your first run: an Anthropic, OpenAI or DeepSeek API key, or a Claude or ChatGPT plan
 
 <Note>
   **Linux:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org) or nvm, and run
@@ -146,7 +146,7 @@ The agent installs the CLI, interviews you about your product, writes `eval.json
     malm ai-providers add anthropic
     ```
 
-    It asks for the key at a hidden prompt. Use `openai`, `deepseek` or `claude-plan` for the other agents or a Claude plan. The first `add` installs the trial controller. The images your agents run in then download in the background, and your first eval waits only for the ones it uses.
+    It asks for the key at a hidden prompt. Use `openai` or `deepseek` for the other agents, `claude-plan` for a Claude plan, or `chatgpt-plan` for a ChatGPT plan after `codex login`. The first `add` installs the trial controller. The images your agents run in then download in the background, and your first eval waits only for the ones it uses.
 
   </Step>
   <Step title="Run">

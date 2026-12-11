@@ -176,7 +176,10 @@ const kubectlReply = (argv: string[]): Reply => {
   // The registry PKI checks for the namespace before its apply; answer that
   // lookup honestly and keep the admin line for the exec step. No connection
   // keys Secret exists unless a test seeds one.
-  if (argv.includes('get') && (argv.includes('namespace') || argv.includes('secret'))) {
+  if (
+    argv.includes('get') &&
+    (argv.includes('namespace') || argv.includes('secret') || argv.includes('configmap'))
+  ) {
     return { stdout: '' };
   }
   return { stdout: `${adminLine}\n` };

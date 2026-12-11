@@ -1,0 +1,1 @@
+ALTER TABLE "malm"."executions" ADD COLUMN "uses_chatgpt_plan" boolean DEFAULT false NOT NULL;

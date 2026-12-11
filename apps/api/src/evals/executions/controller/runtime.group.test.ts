@@ -301,7 +301,11 @@ test('a runtime that closes without requesting a launch names the skipped cause'
   expect(host.markTrialUncertain.mock.calls).toStrictEqual([[pool, ordinary]]);
 });
 
-test('a plan execution places the plan Secret only on Claude Code trials', async () => {
+test.each([
+  [{ plan_auth: true }, [['claude-plan'], undefined]],
+  [{ chatgpt_plan: true }, [undefined, ['chatgpt-plan']]],
+  [{ plan_auth: true, chatgpt_plan: true }, [['claude-plan'], ['chatgpt-plan']]],
+])('a plan execution %j mounts each plan only on its own agent trials', async (plans, expected) => {
   const mixed = evalConfigSchema.parse({
     ...frozen,
     agents: [
@@ -318,7 +322,7 @@ test('a plan execution places the plan Secret only on Claude Code trials', async
     trial_id: failed.trial_id.replace('agent-0', `agent-${String(index)}`),
   }));
   host.readControllerWork.mockImplementation((_pool, scope) => {
-    return Promise.resolve({ ...workFor(scope), config: mixed, plan_auth: true });
+    return Promise.resolve({ ...workFor(scope), config: mixed, ...plans });
   });
   host.controllerTargetCredentials.mockImplementation((_config, { scope }) =>
     Promise.resolve({
@@ -380,13 +384,14 @@ test('a plan execution places the plan Secret only on Claude Code trials', async
     stdio: true,
   });
 
+  // Agent 0 is Claude Code and agent 1 is Codex: neither pod sees the other plan's credential.
   expect(
     host.place.mock.calls.map(([input]) => [
       input.scope.trial_id,
-      'plan_auth' in input.environment,
+      input.environment.plan_auth?.plans,
     ]),
   ).toStrictEqual([
-    [members[0]?.trial_id, true],
-    [members[1]?.trial_id, false],
+    [members[0]?.trial_id, expected[0]],
+    [members[1]?.trial_id, expected[1]],
   ]);
 });

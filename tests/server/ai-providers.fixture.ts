@@ -8,7 +8,7 @@ import { helmImage } from '../../apps/cli/src/server/images.ts';
 import { modelConfigManifestSchema } from '../../apps/cli/src/server/model-gateway.fixture.schema.ts';
 import type { ModelGatewayConfig } from '../../apps/cli/src/server/model-gateway.ts';
 import type { runProcess } from '../../apps/cli/src/server/process.ts';
-import { secretManifestSchema } from './ai-providers.fixture.schema.ts';
+import { configMapManifestSchema, secretManifestSchema } from './ai-providers.fixture.schema.ts';
 import {
   dockerIpFormat,
   gatewayRespond,
@@ -34,6 +34,10 @@ type ClusterState = {
   planToken: string | undefined;
   /** Per-execution plan Secrets created in the trial namespace, by name. */
   executionSecrets: Record<string, string>;
+  /** The Codex `auth.json` each per-execution plan Secret carries, by name. */
+  executionAuthJson: Record<string, string>;
+  /** The ChatGPT plan's models in its ConfigMap, if the plan is added. */
+  chatgptModels: string[] | undefined;
   /** The controller's per-analysis copies of the plan token, by name. */
   analysisCopies: string[];
   release: 'deployed' | 'failed';
@@ -101,7 +105,13 @@ const writePlanSecret = (state: ClusterState, argv: string[], input: string) => 
   const manifest = secretManifestSchema.parse(JSON.parse(input));
   const token = Buffer.from(manifest.data['oauth-token'] ?? '', 'base64').toString('utf8');
   if (manifest.metadata.name !== 'malm-claude-plan') {
-    state.executionSecrets[manifest.metadata.name] = token;
+    const authJson = manifest.data['auth.json'];
+    if (authJson !== undefined) {
+      state.executionAuthJson[manifest.metadata.name] = Buffer.from(authJson, 'base64').toString();
+    }
+    if (manifest.data['oauth-token'] !== undefined) {
+      state.executionSecrets[manifest.metadata.name] = token;
+    }
     return {};
   }
   if (argv.includes('create') && state.planToken !== undefined) {
@@ -143,7 +153,7 @@ const modelConfigReply = (state: ClusterState, argv: string[], input: string | u
     : { stdout: Buffer.from(JSON.stringify(state.config)).toString('base64') };
 };
 
-const planReply = (state: ClusterState, argv: string[], input: string | undefined) => {
+const claudePlanReply = (state: ClusterState, argv: string[], input: string | undefined) => {
   if (argv.includes('app.kubernetes.io/managed-by=malm-controller,malm.dev/analysis-id')) {
     state.analysisCopies = [];
     return {};
@@ -156,6 +166,26 @@ const planReply = (state: ClusterState, argv: string[], input: string | undefine
   }
   return undefined;
 };
+
+/** The ChatGPT plan's ConfigMap: applied from stdin, read and deleted by name. */
+const chatgptPlanReply = (state: ClusterState, argv: string[], input: string | undefined) => {
+  if (input?.includes('"kind":"ConfigMap"') === true) {
+    state.chatgptModels = configMapManifestSchema.parse(JSON.parse(input)).data.models;
+    return {};
+  }
+  if (!argv.includes('malm-chatgpt-plan')) {
+    return undefined;
+  }
+  const saved = state.chatgptModels;
+  if (argv.includes('delete')) {
+    state.chatgptModels = undefined;
+    return { stdout: saved ? 'configmap/malm-chatgpt-plan\n' : '' };
+  }
+  return { stdout: saved ? JSON.stringify(saved) : '' };
+};
+
+const planReply = (state: ClusterState, argv: string[], input: string | undefined) =>
+  chatgptPlanReply(state, argv, input) ?? claudePlanReply(state, argv, input);
 
 /**
  * The cluster a running local server leaves. With the controller: a gateway
@@ -181,6 +211,8 @@ export const cluster = (
     secretInputs: [],
     planToken: plan ? 'sk-ant-oat01-fixture-plan' : undefined,
     executionSecrets: {},
+    executionAuthJson: {},
+    chatgptModels: undefined,
     analysisCopies: [],
     release: 'deployed',
     failNextUpgrade: false,

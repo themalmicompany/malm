@@ -17,7 +17,8 @@ export const cliErrorCodes = {
   AI_PROVIDER_MISSING: 'No AI provider credential is set for the models this evaluation needs.',
   AI_PROVIDER_MODEL_UNKNOWN: 'The model is not one the local server prices for that provider.',
   AI_PROVIDER_REMOTE_UNSUPPORTED: 'AI providers can be managed only on the local server.',
-  AI_PROVIDER_SECRET_FAILED: 'A Claude plan Secret could not be checked, saved or removed.',
+  AI_PROVIDER_SECRET_FAILED:
+    'A plan Secret or the plan models could not be checked, saved or removed.',
   AI_PROVIDER_SETUP_FAILED: 'claude setup-token did not finish successfully.',
   AI_PROVIDER_TOKEN_INVALID: 'The Claude setup token is invalid.',
   AI_PROVIDER_TOKEN_MISSING: 'No Claude plan token is saved on this machine.',
@@ -39,6 +40,9 @@ export const cliErrorCodes = {
   ATTEMPT_PAGE_INVALID: 'The attempt page does not match the requested scope or order.',
   CANCELLATION_UNCERTAIN:
     'The API may have recorded cancellation, but the process stop is unverified.',
+  CHATGPT_PLAN_LOGIN_MISSING: 'No ChatGPT login for Codex was found on this machine.',
+  CHATGPT_PLAN_LOGIN_STALE: 'The ChatGPT login on this machine expires too soon for a plan run.',
+  CHATGPT_PLAN_MODELS_FAILED: 'The ChatGPT plan model list could not be read.',
   CLUSTER_CREATE_FAILED: 'The local server k3d cluster could not be created.',
   CLUSTER_DELETE_FAILED: 'The local server cluster could not be deleted.',
   CLUSTER_EXISTS: 'A k3d cluster named malm exists that this CLI did not create.',
@@ -179,6 +183,7 @@ export const cliErrorCodes = {
   ORIGIN_INVALID: 'The API origin is not a valid HTTPS origin.',
   ORIGIN_MISMATCH: 'The saved credential belongs to a different API origin.',
   ORIGIN_REQUIRED: 'No API origin was chosen and no local server is recorded.',
+  PLAN_MODEL_UNSUPPORTED: 'An agent runs on a plan that does not accept its model.',
   PODS_STATUS_FAILED: 'kubectl could not list the local server pods.',
   PODS_STATUS_INVALID: 'kubectl returned local server pod data the CLI cannot read.',
   PORT_IN_USE: 'A port the local server needs is already in use.',
