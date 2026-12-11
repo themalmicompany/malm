@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -72,24 +72,12 @@ export class ChildTransferError extends Error {
   }
 }
 
-/** Keep only what a failed `tar` names: its errno and the path, never file bytes. */
-const transferDiagnosis = (label: string, code: number | null, stderr: string) => {
-  const line = stderr
-    .split('\n')
-    .map((entry) => entry.trim())
-    .find((entry) => entry.length > 0 && transferErrnos.some(([pattern]) => pattern.test(entry)));
-  const errno = line ? transferErrnos.find(([pattern]) => pattern.test(line))?.[1] : undefined;
-  if (!line || !errno) {
-    return {
-      code: 'CHILD_TRANSFER',
-      detail: code === null ? `${label} did not start` : `${label} exited ${String(code)}`,
-    };
-  }
-  // The failing line is a path and an errno, never file bytes. A member name is
-  // arbitrary upload text, so drop control characters before it reaches a message.
+/** The failing line is a path and an errno, never file bytes. */
+const diagnosisDetail = (errno: string, line: string): TransferDiagnosis => {
+  // A member name is arbitrary upload text, so drop control characters before it reaches a message.
   const message = line
     .replace(/^[a-z][a-z0-9-]*:\s*/iu, '')
-    .replace(/\p{Cc}+/gu, ' ')
+    .replaceAll(/\p{Cc}+/gu, ' ')
     .trim()
     .slice(0, diagnosisLineBytes);
   const separator = message.indexOf(': ');
@@ -104,16 +92,93 @@ const transferDiagnosis = (label: string, code: number | null, stderr: string) =
     : { code: errno, detail: errno };
 };
 
+/** Keep only what a failed `tar` names: its errno and the path, never file bytes. */
+const transferDiagnosis = (label: string, code: number | null, stderr: string) => {
+  const line = stderr
+    .split('\n')
+    .map((entry) => entry.trim())
+    .find((entry) => entry.length > 0 && transferErrnos.some(([pattern]) => pattern.test(entry)));
+  const errno = line ? transferErrnos.find(([pattern]) => pattern.test(line))?.[1] : undefined;
+  if (!line || !errno) {
+    return {
+      code: 'CHILD_TRANSFER',
+      detail: code === null ? `${label} did not start` : `${label} exited ${String(code)}`,
+    };
+  }
+  return diagnosisDetail(errno, line);
+};
+
+/** One directory transfer into an exact pod path. */
+export type RuntimeDirectoryTransfer = {
+  pod: ChildPodRef;
+  source: string;
+  target: string;
+  failure: string;
+  mkdirParents?: boolean;
+};
+
+// The target is often the mount root of the pod's own emptyDir, which kubelet
+// creates as root with the pod's group. Extracting the archive's `.` member
+// would restore that root's mode and mtime, which uid 2000 does not own, and
+// `tar` stops with EPERM before extracting anything. Stripping the leading
+// `.` leaves the root untouched; every entry lands under it with the archive's
+// modes, reduced by umask 077.
+const receiverScript = (mkdirParents: boolean) =>
+  'set -eu; test "$MALM_RUNTIME_POD_UID" = "$1"; umask 077; ' +
+  (mkdirParents ? 'mkdir -p -- "$2"' : 'mkdir -- "$2"') +
+  '; tar --no-same-owner --strip-components=1 -xf - -C "$2"; ' +
+  // `tar` must not be the exec session's own process: an exec'd stdin
+  // reader gets its stream cut short and still exits 0 (FOUND-324 proof).
+  `actual="$(find "$2" -type f -printf '%s\\n' | awk '{ total += $1 } END { print total + 0 }')"; ` +
+  `test "$actual" = "$3" || { echo "expected $3 bytes, received $actual" >&2; exit ${String(stagingTruncatedExit)}; }`;
+
+const stderrOf = (stream: Readable | null) => {
+  let text = '';
+  stream?.on('data', (chunk: Buffer) => {
+    if (text.length < diagnosisBytes) {
+      text += chunk.toString('utf8').slice(0, diagnosisBytes - text.length);
+    }
+  });
+  return () => text;
+};
+
+const exitOf = (process: ChildProcess) =>
+  new Promise<number | null>((resolve) => {
+    process.once('error', () => {
+      resolve(null);
+    });
+    process.once('close', resolve);
+  });
+
+/**
+ * The archive reads the controller's own path, so its failure is the cause
+ * worth keeping; the receiver only reports that the stream stopped.
+ */
+const stagingDiagnosis = (
+  codes: { source: number | null; target: number | null },
+  stderr: { archive: () => string; receiver: () => string },
+): TransferDiagnosis =>
+  codes.source !== 0
+    ? transferDiagnosis('archive', codes.source, stderr.archive())
+    : codes.target === stagingTruncatedExit
+      ? {
+          code: 'CHILD_STAGING_TRUNCATED',
+          detail:
+            stderr
+              .receiver()
+              .replaceAll(/\p{Cc}+/gu, ' ')
+              .trim()
+              .slice(0, diagnosisBytes) || 'the staged archive was truncated',
+        }
+      : transferDiagnosis('receiver', codes.target, stderr.receiver());
+
 /** Stream one controller directory into an exact pod path, guarded by its pod UID. */
 export const stageRuntimeDirectory = async (
   config: ChildTransport,
-  pod: ChildPodRef,
-  source: string,
-  target: string,
+  transfer: RuntimeDirectoryTransfer,
   signal: AbortSignal,
-  failure: string,
-  mkdirParents = false,
 ) => {
+  const { pod, source, target, failure } = transfer;
   signal.throwIfAborted();
   const env = controllerChildEnvironment(config);
   const expectedBytes = await regularFileBytes(source, signal);
@@ -122,12 +187,6 @@ export const stageRuntimeDirectory = async (
     signal,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  // The target is often the mount root of the pod's own emptyDir, which kubelet
-  // creates as root with the pod's group. Extracting the archive's `.` member
-  // would restore that root's mode and mtime, which uid 2000 does not own, and
-  // `tar` stops with EPERM before extracting anything. Stripping the leading
-  // `.` leaves the root untouched; every entry lands under it with the archive's
-  // modes, reduced by umask 077.
   const receiver = spawn(
     config.CONTROLLER_KUBECTL,
     [
@@ -142,13 +201,7 @@ export const stageRuntimeDirectory = async (
       '--',
       '/bin/sh',
       '-c',
-      'set -eu; test "$MALM_RUNTIME_POD_UID" = "$1"; umask 077; ' +
-        (mkdirParents ? 'mkdir -p -- "$2"' : 'mkdir -- "$2"') +
-        '; tar --no-same-owner --strip-components=1 -xf - -C "$2"; ' +
-        // `tar` must not be the exec session's own process: an exec'd stdin
-        // reader gets its stream cut short and still exits 0 (FOUND-324 proof).
-        `actual="$(find "$2" -type f -printf '%s\\n' | awk '{ total += $1 } END { print total + 0 }')"; ` +
-        `test "$actual" = "$3" || { echo "expected $3 bytes, received $actual" >&2; exit ${String(stagingTruncatedExit)}; }`,
+      receiverScript(transfer.mkdirParents ?? false),
       'stage',
       pod.pod_uid,
       target,
@@ -160,26 +213,9 @@ export const stageRuntimeDirectory = async (
       stdio: ['pipe', 'ignore', 'pipe'],
     },
   );
-  const stderrOf = (stream: Readable | null) => {
-    let text = '';
-    stream?.on('data', (chunk: Buffer) => {
-      if (text.length < diagnosisBytes) {
-        text += chunk.toString('utf8').slice(0, diagnosisBytes - text.length);
-      }
-    });
-    return () => text;
-  };
-  const archiveStderr = stderrOf(archive.stderr);
-  const receiverStderr = stderrOf(receiver.stderr);
-  const exit = (process: typeof archive | typeof receiver) =>
-    new Promise<number | null>((resolve) => {
-      process.once('error', () => {
-        resolve(null);
-      });
-      process.once('close', resolve);
-    });
-  const sourceExit = exit(archive);
-  const targetExit = exit(receiver);
+  const stderr = { archive: stderrOf(archive.stderr), receiver: stderrOf(receiver.stderr) };
+  const sourceExit = exitOf(archive);
+  const targetExit = exitOf(receiver);
   try {
     let streamed: unknown;
     try {
@@ -188,27 +224,10 @@ export const stageRuntimeDirectory = async (
       // A receiver that exits early closes the pipe; its own errno is more useful.
       streamed = error;
     }
-    const sourceCode = await sourceExit;
-    const targetCode = await targetExit;
-    if (sourceCode !== 0 || targetCode !== 0) {
+    const codes = { source: await sourceExit, target: await targetExit };
+    if (codes.source !== 0 || codes.target !== 0) {
       signal.throwIfAborted();
-      // The archive reads the controller's own path, so its failure is the cause
-      // worth keeping; the receiver only reports that the stream stopped.
-      throw new ChildTransferError(
-        failure,
-        sourceCode !== 0
-          ? transferDiagnosis('archive', sourceCode, archiveStderr())
-          : targetCode === stagingTruncatedExit
-            ? {
-                code: 'CHILD_STAGING_TRUNCATED',
-                detail:
-                  receiverStderr()
-                    .replace(/\p{Cc}+/gu, ' ')
-                    .trim()
-                    .slice(0, diagnosisBytes) || 'the staged archive was truncated',
-              }
-            : transferDiagnosis('receiver', targetCode, receiverStderr()),
-      );
+      throw new ChildTransferError(failure, stagingDiagnosis(codes, stderr));
     }
     if (streamed instanceof Error) {
       throw streamed;
@@ -225,19 +244,20 @@ export const stageRuntimeDirectory = async (
 
 export const stageComputeInputs = async (
   config: ExecutionControllerConfig,
-  allocation: ComputeAllocation,
-  directory: string,
+  { allocation, directory }: { allocation: ComputeAllocation; directory: string },
   signal: AbortSignal,
 ) =>
   stageRuntimeDirectory(
     config,
     {
-      namespace: allocation.namespace,
-      name: allocation.name,
-      pod_uid: allocation.placement.pod_uid,
+      pod: {
+        namespace: allocation.namespace,
+        name: allocation.name,
+        pod_uid: allocation.placement.pod_uid,
+      },
+      source: directory,
+      target: controllerComputeWorkspace + '/inputs',
+      failure: 'Compute input transfer failed; retain the original pod and workspace.',
     },
-    directory,
-    controllerComputeWorkspace + '/inputs',
     signal,
-    'Compute input transfer failed; retain the original pod and workspace.',
   );

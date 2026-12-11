@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { kubernetesChild } from '../sandbox/kubernetes-child.ts';
-import type { createComputeResource } from './compute-access.ts';
+import type { createOwnedResource } from './owned-resource.ts';
 
 /**
  * The mocked host the child-pod tests share: journal facts, kubectl, the sealed stop
@@ -11,7 +11,7 @@ export const host = {
   facts: new Map<string, unknown>(),
   kubectl: vi.fn<(config: unknown, args: string[]) => Promise<{ stdout: string }>>(),
   control: vi.fn<(config: unknown, request: object) => Promise<unknown>>(),
-  create: vi.fn<typeof createComputeResource>(),
+  create: vi.fn<typeof createOwnedResource>(),
   mkdir: vi.fn<(...args: unknown[]) => Promise<void>>(),
   readdir: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
   rename: vi.fn<(...args: unknown[]) => Promise<void>>(),

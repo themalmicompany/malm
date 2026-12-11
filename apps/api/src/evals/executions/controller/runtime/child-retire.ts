@@ -173,7 +173,7 @@ export const stopChildPod = async (config: ExecutionControllerConfig, pod: Child
   }
   await saveControllerFact(join(pod.journal, 'pod-stopped.json'), proof);
   // The grants have no owner reference, so they are released by their journaled UIDs.
-  await releaseChildAccess(config, pod.journal, pod.namespace, pod.name);
+  await releaseChildAccess(config, pod.journal, { namespace: pod.namespace, name: pod.name });
   // The emptyDir dies with its pod; no separate workspace release proof exists.
   return proof;
 };
@@ -228,12 +228,17 @@ export const discardChildPod = async (
     return;
   }
   if (created) {
-    await deleteOwnedResource(config, journal, 'pod', namespace, name, created.uid);
+    await deleteOwnedResource(config, journal, { kind: 'pod', namespace, name, uid: created.uid });
   }
   if (policy) {
-    await deleteOwnedResource(config, journal, 'networkpolicy', namespace, name, policy.uid);
+    await deleteOwnedResource(config, journal, {
+      kind: 'networkpolicy',
+      namespace,
+      name,
+      uid: policy.uid,
+    });
   }
-  await releaseChildAccess(config, journal, namespace, name);
+  await releaseChildAccess(config, journal, { namespace, name });
 };
 
 /**

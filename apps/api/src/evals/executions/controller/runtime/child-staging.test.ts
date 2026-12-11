@@ -79,7 +79,7 @@ beforeEach(async () => {
   host.spawn.mockImplementation((_command, args) => {
     const child = new FakeExport();
     exports.push(child);
-    const path = args[args.length - 2] ?? '';
+    const path = args.at(-2) ?? '';
     setImmediate(() => {
       child.stdout.end(host.outputs?.get(path) ?? host.stdout);
       child.emit('close', host.code);
@@ -229,12 +229,14 @@ test('input staging streams into the exact pod directory with parents', async ()
 
   expect(host.stage).toHaveBeenCalledWith(
     config,
-    { namespace: pod.namespace, name: pod.name, pod_uid: pod.uid },
-    directory,
-    directory,
+    {
+      pod: { namespace: pod.namespace, name: pod.name, pod_uid: pod.uid },
+      source: directory,
+      target: directory,
+      failure: 'Child input staging failed; the pod never received its invocation.',
+      mkdirParents: true,
+    },
     expect.any(AbortSignal),
-    'Child input staging failed; the pod never received its invocation.',
-    true,
   );
 });
 

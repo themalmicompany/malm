@@ -1,8 +1,6 @@
-import { host } from './collect-mocks.fixture.ts';
+/** Shared facts for the controller capture collection tests. */
 import { controllerConfig } from '../config.fixture.ts';
-import { basename, join } from 'node:path';
-import { vi } from 'vitest';
-import { openDatabase } from '../../../../database/connection.ts';
+import { join } from 'node:path';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   computeCaptureDirectory,
@@ -23,7 +21,6 @@ import {
   controllerCaptureRequestedSchema,
   controllerCollectedCaptureSchema,
 } from './capture.schema.ts';
-import { runtimeHost } from '../runtime-host.fixture.ts';
 
 export const artifact = 'a'.repeat(64);
 export const modelSecret = 'fixture-model-password';
@@ -36,15 +33,20 @@ export const scope = controllerScopeSchema.parse({
   controller_id: '40000000-0000-4000-8000-000000000001',
   controller_epoch: 1,
 });
-const podIdentity = {
+export const sibling = controllerScopeSchema.parse({
+  ...scope,
+  trial_id: 'scenario-0-coding-agent-0-repeat-2',
+  request_id: '30000000-0000-4000-8000-000000000002',
+});
+export const podIdentity = {
   namespace: 'malm-trials',
   name: 'trial-' + 'f'.repeat(32),
   uid: 'pod-uid',
   disk_uid: 'disk-uid',
 };
-const observedAt = '2026-12-02T00:00:00.000Z';
-const proof = { identity: podIdentity, node_runtime_absent: true, observed_at: observedAt };
-const resources = {
+export const observedAt = '2026-12-02T00:00:00.000Z';
+export const proof = { identity: podIdentity, node_runtime_absent: true, observed_at: observedAt };
+export const resources = {
   memory_max: '768M',
   swap_max: '0',
   pids_max: '192',
@@ -52,7 +54,7 @@ const resources = {
   memory_peak: '100M',
 };
 
-const workConfig = evalConfigSchema.parse({
+export const workConfig = evalConfigSchema.parse({
   name: 'Fixture evaluation',
   evaluation_id: 'found-246-collect',
   company: {
@@ -87,7 +89,7 @@ const workConfig = evalConfigSchema.parse({
     },
   ],
 });
-const workCandidate = preparedEvalCandidateSchema.parse({
+export const workCandidate = preparedEvalCandidateSchema.parse({
   kind: 'mcp-http',
   name: 'fixture',
   url: 'https://example.invalid/mcp',
@@ -102,14 +104,14 @@ const workCandidate = preparedEvalCandidateSchema.parse({
     working_directory: '/workspace',
   },
 });
-const selected = {
+export const selected = {
   trial_id: scope.trial_id,
   scenario_id: 'scenario-0',
   coding_agent_index: 0,
   repetition: 1,
   attempt: 1,
 };
-const work = {
+export const work = {
   evaluation_id: scope.execution_id,
   input_manifest: inputReferenceSchema.parse({
     key: 'inputs/fixture',
@@ -132,14 +134,14 @@ const work = {
 };
 
 export const configSha = canonicalJson(toJsonValue(workConfig)).hash;
-const preparationSha = canonicalJson(toJsonValue(workCandidate)).hash;
-const inputSha = work.input_manifest.sha256;
-const scopeHash = canonicalJson(toJsonValue(scope)).hash;
-const runtimeUnit = 'malm-kube-' + scopeHash.slice(0, 32);
+export const preparationSha = canonicalJson(toJsonValue(workCandidate)).hash;
+export const inputSha = work.input_manifest.sha256;
+export const scopeHash = canonicalJson(toJsonValue(scope)).hash;
+export const runtimeUnit = 'malm-kube-' + scopeHash.slice(0, 32);
 export const captureUnit = 'malm-capture-' + scopeHash.slice(0, 32);
 export const computeName = 'runtime-' + scopeHash.slice(0, 32);
 
-const configFor = (directory: string) =>
+export const configFor = (directory: string) =>
   controllerConfig({
     CONTROLLER_STATE_DIRECTORY: directory,
     CONTROLLER_DATABASE_URL: 'postgresql://malm_controller:fixture-db-password@127.0.0.1:1/malm',
@@ -148,16 +150,10 @@ const configFor = (directory: string) =>
   });
 
 /** One never-connected pool; the capture work reader is the mocked boundary. */
-export const pool = Object.assign(
-  openDatabase('postgresql://malm_controller:fixture-db-password@127.0.0.1:1/malm'),
-  { execute: () => Promise.resolve({ rows: [] }) },
-);
-
-export let root: string;
-export let config: ReturnType<typeof configFor>;
+export const config = configFor('/state');
 export const attempt = () => controllerAttemptDirectory(config, scope);
 export const attemptPath = (...parts: string[]) => join(attempt(), ...parts);
-const runtimeDirectory = () =>
+export const runtimeDirectory = () =>
   join(
     config.CONTROLLER_STATE_DIRECTORY,
     'runs',
@@ -202,7 +198,7 @@ export const outcomeFor = (status: 'unknown' | 'completed') => ({
   proof,
   directory: join(controllerComputeWorkspace, 'run'),
 });
-const manifestFor = (status: 'unknown' | 'completed') =>
+export const manifestFor = (status: 'unknown' | 'completed') =>
   controllerTrialCheckpointSchema.parse({
     ...scope,
     protocol: 'trial_capture_v1',
@@ -283,22 +279,3 @@ export const collectedFor = (result: ReturnType<typeof resultFor>) =>
     artifact_sha256: artifact,
     result,
   });
-const hydrate = () => {
-  host.readWork.mockResolvedValue(work);
-  host.readOutcome.mockResolvedValue(outcomeFor('completed'));
-  host.readSecrets.mockResolvedValue({ grant: modelSecret, durable: [] });
-  host.runChild.mockRejectedValue(new Error('Unexpected capture child.'));
-  host.download.mockRejectedValue(new Error('Unexpected compute download.'));
-};
-export const resetCollectHost = () => {
-  vi.resetAllMocks();
-  const state = runtimeHost();
-  state.reset();
-  state.onCreate = (path) => {
-    host.writes.push(basename(path.replace(/\.json\..*\.pending$/u, '.json')));
-  };
-  root = '/state';
-  host.writes = [];
-  config = configFor(root);
-  hydrate();
-};

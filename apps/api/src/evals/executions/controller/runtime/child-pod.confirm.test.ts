@@ -34,11 +34,11 @@ vi.mock('../sandbox/kubernetes-child.ts', async () =>
   (await import('./child-pod-host.fixture.ts')).kubernetesChildDouble(),
 );
 vi.mock('../state.ts', async () => (await import('./child-pod-host.fixture.ts')).stateDouble());
-vi.mock('./compute-access.ts', async (importOriginal) => {
+vi.mock('./owned-resource.ts', async (importOriginal) => {
   const { host: double } = await import('./child-pod-host.fixture.ts');
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    createComputeResource: double.create,
+    createOwnedResource: double.create,
   };
 });
 vi.mock('node:fs/promises', async () => {

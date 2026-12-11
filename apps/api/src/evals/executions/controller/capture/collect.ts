@@ -27,30 +27,69 @@ import { readCaptureOutcome } from './outcome.ts';
 import { readControllerCaptureSecrets } from '../model.ts';
 import { computeName } from '../runtime/compute-placement.ts';
 import { computeAllocationSchema, computeCaptureExecSchema } from '../runtime/compute.schema.ts';
+import type { ComputeAllocation } from '../runtime/compute.schema.ts';
 import { downloadComputeCapture } from './compute-download.ts';
 
-/** Offline capture reads saved trial evidence; this entry cannot launch an agent. */
-export const collectControllerCapture = async (
+type CaptureSubject = { pool: Database; scope: ControllerScope };
+type CaptureInvocation = ReturnType<typeof controllerCaptureInvocationSchema.parse>;
+type CaptureCall = { root: string; signal: AbortSignal };
+
+const scopeHash = (scope: ControllerScope) => canonicalJson(toJsonValue(scope)).hash;
+
+const readRetainedCapture = async (
   config: ExecutionControllerConfig,
-  pool: Database,
   scope: ControllerScope,
-  signal: AbortSignal,
+  root: string,
 ) => {
-  const root = controllerAttemptDirectory(config, scope);
   const previous = await optionalControllerFact(
     join(root, 'capture-collected.json'),
     controllerCollectedCaptureSchema,
   );
-  if (previous) {
-    if (
-      canonicalJson(toJsonValue(previous.scope)).hash !== canonicalJson(toJsonValue(scope)).hash ||
+  if (
+    previous &&
+    (scopeHash(previous.scope) !== scopeHash(scope) ||
       previous.artifact_sha256 !== config.CONTROLLER_RUNTIME_SHA256 ||
-      previous.result.directory !== join(root, 'capture', 'sealed')
-    ) {
-      throw new Error('Retained capture belongs to another scope or release.');
-    }
-    return previous.result;
+      previous.result.directory !== join(root, 'capture', 'sealed'))
+  ) {
+    throw new Error('Retained capture belongs to another scope or release.');
   }
+  return previous?.result;
+};
+
+const readComputeAllocation = async (
+  config: ExecutionControllerConfig,
+  scope: ControllerScope,
+  requested: ReturnType<typeof controllerRequestedFactSchema.parse>,
+) => {
+  if (
+    requested.compute_name &&
+    requested.compute_name !== computeName(config, scope, requested.runtime_group)
+  ) {
+    throw new Error('Capture differs from its original compute runtime name.');
+  }
+  if (!requested.compute_name) {
+    throw new Error('Capture requires its original compute runtime placement.');
+  }
+  return readControllerFact(
+    join(config.CONTROLLER_STATE_DIRECTORY, 'compute', requested.compute_name, 'placement.json'),
+    computeAllocationSchema,
+  );
+};
+
+const outcomeConfirmed = (
+  outcome: Awaited<ReturnType<typeof readCaptureOutcome>>,
+  exited: Parameters<typeof runtimeExitConfirms>[0],
+) =>
+  outcome.result.status === 'unknown' ||
+  Boolean(outcome.member_completion_sha256) ||
+  runtimeExitConfirms(exited, outcome.result.status);
+
+/** The capture reads only the runtime whose outcome the controller acknowledged. */
+const readAcknowledgedRuntime = async (
+  config: ExecutionControllerConfig,
+  { pool, scope }: CaptureSubject,
+  root: string,
+) => {
   const outcome = await readCaptureOutcome(config, pool, scope);
   const requested = await readControllerFact(
     join(root, 'runtime-requested.json'),
@@ -65,39 +104,30 @@ export const collectControllerCapture = async (
     scope,
     requested.runtime_group,
   );
-  if (
-    requested.compute_name &&
-    requested.compute_name !== computeName(config, scope, requested.runtime_group)
-  ) {
-    throw new Error('Capture differs from its original compute runtime name.');
-  }
-  if (!requested.compute_name) {
-    throw new Error('Capture requires its original compute runtime placement.');
-  }
-  const compute = await readControllerFact(
-    join(config.CONTROLLER_STATE_DIRECTORY, 'compute', requested.compute_name, 'placement.json'),
-    computeAllocationSchema,
-  );
+  const compute = await readComputeAllocation(config, scope, requested);
   if (
     [outcome.scope, requested.scope, ...(exited ? [exited.scope] : [])].some(
-      (saved) => canonicalJson(toJsonValue(saved)).hash !== canonicalJson(toJsonValue(scope)).hash,
+      (saved) => scopeHash(saved) !== scopeHash(scope),
     ) ||
     requested.artifact_sha256 !== config.CONTROLLER_RUNTIME_SHA256 ||
-    (outcome.result.status !== 'unknown' &&
-      !outcome.member_completion_sha256 &&
-      !runtimeExitConfirms(exited, outcome.result.status)) ||
+    !outcomeConfirmed(outcome, exited) ||
     requested.unit !== runtime.unit ||
     requested.runtime_directory !== runtime.directory ||
     outcome.directory !== join(controllerComputeWorkspace, 'run')
   ) {
     throw new Error('Capture requires the original acknowledged runtime outcome.');
   }
-  const work = await readControllerCaptureWork(pool, scope);
-  const directory = join(root, 'capture-runtime');
-  const unit = 'malm-capture-' + canonicalJson(toJsonValue(scope)).hash.slice(0, 32);
-  const redactions = requested.runtime_group
+  return { outcome, requested, compute };
+};
+
+const readCaptureSecrets = async (
+  config: ExecutionControllerConfig,
+  root: string,
+  group: ControllerScope[] | undefined,
+) => {
+  const redactions = group
     ? await Promise.all(
-        requested.runtime_group.map((member) =>
+        group.map((member) =>
           readControllerCaptureSecrets(config, controllerAttemptDirectory(config, member), member),
         ),
       )
@@ -109,7 +139,22 @@ export const collectControllerCapture = async (
   const ephemeralSecrets = [
     ...new Set(redactions.flatMap(({ grant }) => (grant && !durable.has(grant) ? [grant] : []))),
   ];
-  const invocation = controllerCaptureInvocationSchema.parse({
+  return { secrets, ephemeralSecrets };
+};
+
+const buildCaptureInvocation = async (
+  config: ExecutionControllerConfig,
+  { pool, scope }: CaptureSubject,
+  { root, runtime }: { root: string; runtime: Awaited<ReturnType<typeof readAcknowledgedRuntime>> },
+) => {
+  const { outcome, requested } = runtime;
+  const work = await readControllerCaptureWork(pool, scope);
+  const { secrets, ephemeralSecrets } = await readCaptureSecrets(
+    config,
+    root,
+    requested.runtime_group,
+  );
+  return controllerCaptureInvocationSchema.parse({
     protocol: 'controller_capture_v1',
     collection: {
       directory: outcome.directory,
@@ -136,6 +181,14 @@ export const collectControllerCapture = async (
       ephemeral_secrets: ephemeralSecrets,
     },
   });
+};
+
+/** Returns the saved intent, or undefined when this call recorded it first. */
+const recordCaptureIntent = async (
+  config: ExecutionControllerConfig,
+  { scope, unit, root }: { scope: ControllerScope; unit: string; root: string },
+  invocation: CaptureInvocation,
+) => {
   const intent = controllerCaptureRequestedSchema.parse({
     scope,
     unit,
@@ -155,20 +208,85 @@ export const collectControllerCapture = async (
   if (!existing) {
     await saveControllerFact(join(root, 'capture-requested.json'), intent);
   }
-  const capture = 'capture-' + canonicalJson(toJsonValue(scope)).hash.slice(0, 32);
-  const exec = await optionalControllerFact(
+  return existing;
+};
+
+/** Capture only reads the stopped runtime and atomically publishes its checkpoint. */
+const runCaptureCollector = async (
+  config: ExecutionControllerConfig,
+  input: {
+    unit: string;
+    directory: string;
+    invocation: CaptureInvocation;
+    compute: ComputeAllocation;
+  },
+  { root, signal }: CaptureCall,
+) => {
+  const { unit, directory, invocation, compute } = input;
+  const child = await runBoundedChild(
+    config,
+    { unit, directory, entry: 'trial-capture.js', invocation, computeCapture: compute },
+    signal,
+  );
+  if (child.code !== 0) {
+    const failure = readComputeCollectionFailure(child.stderr);
+    if (failure && failure.phase !== 'publish') {
+      // Before publication, a confirmed collector error leaves no checkpoint to export.
+      await saveControllerFact(join(root, 'compute-collection-failed.json'), failure);
+    }
+    throw new Error(
+      failure
+        ? `Compute capture failed during ${failure.phase} (${failure.code}); retain its source and workspace.`
+        : 'Compute capture failed; retain its source and workspace.',
+    );
+  }
+  const produced = controllerCaptureResultSchema.parse(parseJson(child.stdout.trim()));
+  if (produced.directory !== invocation.collection.spool_directory) {
+    throw new Error('Compute capture returned a different spool.');
+  }
+  return produced.sha256;
+};
+
+const computeCaptureExec = (
+  config: ExecutionControllerConfig,
+  compute: ComputeAllocation,
+  scope: ControllerScope,
+) =>
+  optionalControllerFact(
     join(
       config.CONTROLLER_STATE_DIRECTORY,
       'compute',
       compute.name,
       'captures',
-      capture,
+      'capture-' + scopeHash(scope).slice(0, 32),
       'exec-requested.json',
     ),
     computeCaptureExecSchema,
   );
-  const failurePath = join(root, 'compute-collection-failed.json');
-  const knownFailure = await optionalControllerFact(failurePath, computeCollectionFailureSchema);
+
+/** Offline capture reads saved trial evidence; this entry cannot launch an agent. */
+export const collectControllerCapture = async (
+  config: ExecutionControllerConfig,
+  subject: CaptureSubject,
+  signal: AbortSignal,
+) => {
+  const { scope } = subject;
+  const root = controllerAttemptDirectory(config, scope);
+  const previous = await readRetainedCapture(config, scope, root);
+  if (previous) {
+    return previous;
+  }
+  const runtime = await readAcknowledgedRuntime(config, subject, root);
+  const { compute } = runtime;
+  const invocation = await buildCaptureInvocation(config, subject, { root, runtime });
+  const directory = join(root, 'capture-runtime');
+  const unit = 'malm-capture-' + scopeHash(scope).slice(0, 32);
+  await recordCaptureIntent(config, { scope, unit, root }, invocation);
+  const exec = await computeCaptureExec(config, compute, scope);
+  const knownFailure = await optionalControllerFact(
+    join(root, 'compute-collection-failed.json'),
+    computeCollectionFailureSchema,
+  );
   if (knownFailure) {
     throw new Error(
       `Compute capture failed during ${knownFailure.phase} (${knownFailure.code}); retain its source and workspace.`,
@@ -178,29 +296,12 @@ export const collectControllerCapture = async (
     downloadComputeCapture(config, compute, invocation.collection.identity, root, signal, digest);
   let captured = exec ? await exportCheckpoint() : null;
   if (!captured) {
-    // Capture only reads the stopped runtime and atomically publishes its checkpoint.
-    const child = await runBoundedChild(
+    const digest = await runCaptureCollector(
       config,
-      { unit, directory, entry: 'trial-capture.js', invocation, computeCapture: compute },
-      signal,
+      { unit, directory, invocation, compute },
+      { root, signal },
     );
-    if (child.code !== 0) {
-      const failure = readComputeCollectionFailure(child.stderr);
-      if (failure && failure.phase !== 'publish') {
-        // Before publication, a confirmed collector error leaves no checkpoint to export.
-        await saveControllerFact(failurePath, failure);
-      }
-      throw new Error(
-        failure
-          ? `Compute capture failed during ${failure.phase} (${failure.code}); retain its source and workspace.`
-          : 'Compute capture failed; retain its source and workspace.',
-      );
-    }
-    const produced = controllerCaptureResultSchema.parse(parseJson(child.stdout.trim()));
-    if (produced.directory !== invocation.collection.spool_directory) {
-      throw new Error('Compute capture returned a different spool.');
-    }
-    captured = await exportCheckpoint(produced.sha256);
+    captured = await exportCheckpoint(digest);
     if (!captured) {
       throw new Error('Compute capture reported a checkpoint that could not be found.');
     }

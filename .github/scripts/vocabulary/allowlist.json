@@ -76,7 +76,7 @@
     "judge": 8
   },
   "apps/api/src/evals/executions/controller/capture/collect.fixture.ts": {
-    "coding-agent": 2,
+    "coding-agent": 3,
     "runs-path": 1
   },
   "apps/api/src/evals/executions/controller/capture/collect.test.ts": {
@@ -97,11 +97,11 @@
   "apps/api/src/evals/executions/controller/capture/release.ts": {
     "judge": 1
   },
+  "apps/api/src/evals/executions/controller/control-access.ts": {
+    "judge": 1
+  },
   "apps/api/src/evals/executions/controller/control.test.ts": {
     "coding-agent": 1
-  },
-  "apps/api/src/evals/executions/controller/control.ts": {
-    "judge": 1
   },
   "apps/api/src/evals/executions/controller/credential-gates.test.ts": {
     "coding-agent": 1
