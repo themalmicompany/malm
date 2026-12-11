@@ -19,7 +19,7 @@ test('a trial reserves its pod memory plus the runtime process', () => {
   expect(trialReservationMib).toBe(1792);
 });
 
-const recorded = async (limit: 'memory' | 'disk' | null) => {
+const recorded = async (limit: Parameters<typeof recordCapacityWait>[2]) => {
   const queries: { sql: string; params: unknown[] }[] = [];
   const dialect = new PgDialect();
   const client = {
@@ -39,6 +39,10 @@ test('records the binding limit and per-trial reservation on the execution, and 
   const set = await recorded('memory');
   expect(set.at(-1)?.sql).toContain('UPDATE malm.execution_states SET capacity_wait=');
   expect(set.at(-1)?.params).toContain('{"limit":"memory","per_trial_mib":1792}');
+  // The controller container's own limit binds at one compute trial's controller memory.
+  expect((await recorded('controller_memory')).at(-1)?.params).toContain(
+    '{"limit":"memory","per_trial_mib":96}',
+  );
   expect((await recorded(null)).at(-1)?.params).toStrictEqual([
     null,
     target.org_id,

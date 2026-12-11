@@ -27,7 +27,7 @@ vi.mock('../telemetry.ts', async (importOriginal) => ({
   observeControllerHeadroom: host.observeHeadroom,
 }));
 
-import { controllerBlockingLimit } from './capacity.ts';
+import { type ParentReservation, controllerBlockingLimit } from './capacity.ts';
 
 const MiB = 1024n ** 2n;
 const GiB = 1024n ** 3n;
@@ -44,6 +44,26 @@ const cgroup = (limit: string, current: bigint, stat: string) => {
   host.files.set('/sys/fs/cgroup/memory.current', `${String(current)}\n`);
   host.files.set('/sys/fs/cgroup/memory.stat', stat);
 };
+const report: ParentReservation = {
+  scope: {
+    org_id: '10000000-0000-4000-8000-000000000001',
+    evaluation_id: '10000000-0000-4000-8000-000000000006',
+    execution_id: '10000000-0000-4000-8000-000000000007',
+    request_id: '10000000-0000-4000-8000-000000000008',
+    controller_id: '60000000-0000-4000-8000-000000000001',
+    action_revision: 1,
+  },
+  automatic_trial_id: undefined,
+  phase: 'report',
+  resources: {
+    concurrency: 1,
+    cpu_millis: 500,
+    memory_mib: 768,
+    disk_mib: 128,
+    pids: 192,
+    timeout_seconds: 0,
+  },
+};
 const memoryAvailable = () => host.observeHeadroom.mock.lastCall?.[0].memory_available;
 
 beforeEach(() => {
@@ -56,40 +76,72 @@ afterAll(async () => {
   await pool.$client.end();
 });
 
-test('admits compute trials up to the cgroup limit less its working set', async () => {
-  // A 1 GiB controller on a host with 13 GiB free: 900 MiB used, 118 MiB of it reclaimable cache.
+test('runs finalize, recovery, report and preparation on host memory when cgroup headroom is small', async () => {
+  // A 1 GiB controller on a host with 13 GiB free: 900 MiB used, 118 MiB of it reclaimable
+  // cache, so 242 MiB of cgroup headroom. Runtimes live outside the controller container.
   hostAvailable(13n * GiB);
-  cgroup(String(GiB), 900n * MiB, `anon 1\ninactive_file ${String(118n * MiB)}\nactive_file 2\n`);
+  cgroup(String(GiB), 900n * MiB, `anon 1\ninactive_file ${String(118n * MiB)}\n`);
+  host.held = 3;
 
-  host.held = 1;
-  await expect(
-    controllerBlockingLimit(config, pool, { scopes: [trial(failed)], admission: true }),
-  ).resolves.toBeNull();
-  expect(memoryAvailable()).toBe(242n * MiB);
-
-  host.held = 2;
-  await expect(
-    controllerBlockingLimit(config, pool, {
-      scopes: [trial(failed), trial(ordinary)],
-      admission: true,
-    }),
-  ).resolves.toBe('memory');
+  for (const demand of [
+    { scopes: [trial(failed)], admission: false },
+    { scopes: [], admission: false },
+    { scopes: [], admission: false, actions: [report] },
+    { scopes: [], admission: false, next: { resources: report.resources, phase: 'preparation' } },
+    { scopes: [], admission: true },
+  ] as const) {
+    await expect(controllerBlockingLimit(config, pool, demand)).resolves.toBeNull();
+    expect(memoryAvailable()).toBe(13n * GiB);
+  }
 });
 
-test('uses host memory when the cgroup is unlimited or has more room than the host', async () => {
-  hostAvailable(512n * MiB);
+test('a 1 GiB controller admits its ninth compute trial and holds the tenth', async () => {
+  hostAvailable(13n * GiB);
+  cgroup(String(GiB), 200n * MiB, 'inactive_file 0\n');
+  const tracked = (count: number) => Array.from({ length: count }, () => trial(ordinary));
 
-  cgroup('max', 900n * MiB, 'inactive_file 0\n');
+  host.held = 8;
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: tracked(8), admission: true }),
+  ).resolves.toBeNull();
+  host.held = 9;
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: tracked(9), admission: true }),
+  ).resolves.toBe('controller_memory');
+});
+
+test('holds a compute trial until the live working set leaves room for its processes', async () => {
+  hostAvailable(13n * GiB);
+
+  cgroup(String(GiB), 928n * MiB, 'inactive_file 0\n');
   await expect(
     controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
   ).resolves.toBeNull();
-  expect(memoryAvailable()).toBe(512n * MiB);
 
-  cgroup(String(4n * GiB), 0n, 'inactive_file 0\n');
+  // Reclaimable cache does not count against the working set.
+  cgroup(String(GiB), 1000n * MiB, `inactive_file ${String(72n * MiB)}\n`);
   await expect(
     controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
   ).resolves.toBeNull();
-  expect(memoryAvailable()).toBe(512n * MiB);
+  cgroup(String(GiB), 929n * MiB, 'inactive_file 0\n');
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
+  ).resolves.toBe('controller_memory');
+});
+
+test('skips the controller check when the cgroup is unlimited or absent', async () => {
+  hostAvailable(13n * GiB);
+
+  cgroup('max', 2n * GiB, 'inactive_file 0\n');
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
+  ).resolves.toBeNull();
+
+  host.files.clear();
+  hostAvailable(13n * GiB);
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
+  ).resolves.toBeNull();
 });
 
 test('refuses to admit when a limited cgroup does not report its inactive file cache', async () => {
@@ -99,5 +151,8 @@ test('refuses to admit when a limited cgroup does not report its inactive file c
   await expect(
     controllerBlockingLimit(config, pool, { scopes: [], admission: true }),
   ).rejects.toThrow('Controller memory headroom is unavailable.');
-  expect(host.observeHeadroom).not.toHaveBeenCalled();
+  // Other work never reads the cgroup.
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: false }),
+  ).resolves.toBeNull();
 });
