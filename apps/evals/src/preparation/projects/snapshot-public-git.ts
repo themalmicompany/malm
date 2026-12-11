@@ -114,16 +114,29 @@ export const resolveClaudeMarketplacePlugin = async (
   return parts.join('/');
 };
 
+/** Verify the checkout first, so a wrong tree reports the revision, then select the project folder. */
+export const selectPublicGitProject = async (
+  root: string,
+  revision: string,
+  selected: { marketplace: boolean; selector: string; version: string },
+) => {
+  const { marketplace, selector, version } = selected;
+  await verifyPublicGitCheckout(root, revision);
+  const directory = marketplace
+    ? await resolveClaudeMarketplacePlugin(root, selector, version)
+    : selector;
+  return verifyPublicGitCheckout(root, revision, directory);
+};
+
 const [, , mode, revision = '', ...rest] = process.argv;
 if (import.meta.main) {
-  const root = '/source';
   // `marketplace <revision> <plugin> <version>` or `directory <revision> <directory> [include...]`.
   const [selector = '', ...include] = rest;
-  const directory =
-    mode === 'marketplace'
-      ? await resolveClaudeMarketplacePlugin(root, selector, include[0] ?? '')
-      : selector;
-  const project = await verifyPublicGitCheckout(root, revision, directory);
+  const project = await selectPublicGitProject('/source', revision, {
+    marketplace: mode === 'marketplace',
+    selector,
+    version: include[0] ?? '',
+  });
   const { sha256 } = await snapshotProject(
     project,
     mode === 'marketplace' || !include.length ? undefined : include,

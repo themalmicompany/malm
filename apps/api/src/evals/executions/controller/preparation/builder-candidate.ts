@@ -2,6 +2,8 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import type { JsonInput } from '@malm/contracts';
 import {
   agentPluginFormats,
+  pinnedCommit,
+  pluginSourceKinds,
   type EvalConfig,
   type PluginFormat,
   type preparationBuilderResultSchema,
@@ -79,16 +81,6 @@ const pluginRecorderMatches = (
     ? recorder === undefined
     : recorder?.base_image_id === base.image_id && sameJson(recorder.commands, commands);
 };
-
-const pluginSourceKinds = new Set(['npm', 'git-repository', 'marketplace', 'local']);
-
-/** The commit a Git or marketplace plugin is pinned to. */
-const pinnedCommit = (source: NonNullable<EvalConfig['source']>) =>
-  source.kind === 'git-repository'
-    ? source.revision
-    : source.kind === 'marketplace'
-      ? source.marketplace.revision
-      : undefined;
 
 /** Whether a plugin candidate is the requested source, at its pinned commit, with a digest. */
 const pluginSourceMatches = (

@@ -8,7 +8,7 @@ import { inputPathSchema, inputFileSchema, inputPlanRequestSchema } from '@malm/
 import { CliError, cliErrors } from '../../../errors.ts';
 import { apiClientError } from '../../client.ts';
 
-const secretFile = (value: string) =>
+export const secretFile = (value: string) =>
   value
     .split('/')
     .some((part) =>
@@ -92,7 +92,14 @@ const openInput = async (root: string, path: string) => {
       );
     }
     const { bytes, sha256 } = await hashOpenedInput(file, before);
-    return { file, descriptor: inputFileSchema.parse({ path, bytes, sha256 }) };
+    const executable = (before.mode & 0o111) !== 0;
+    const descriptor = inputFileSchema.parse({
+      path,
+      bytes,
+      sha256,
+      ...(executable ? { executable } : {}),
+    });
+    return { file, descriptor };
   } catch (error) {
     await file.close();
     throw error;

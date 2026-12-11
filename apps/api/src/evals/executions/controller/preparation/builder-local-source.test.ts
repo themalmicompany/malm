@@ -290,7 +290,7 @@ test('a staged plugin folder bundles only the sealed files under its path', asyn
           bytes: localSourceBytes.length,
           sha256: localSourceSha,
         },
-        { path: 'plugin/empty.md', bytes: 0, sha256: empty },
+        { path: 'plugin/empty.md', bytes: 0, sha256: empty, executable: true as const },
       ],
     };
     const folder = await readStagedPluginFolder({
@@ -301,7 +301,7 @@ test('a staged plugin folder bundles only the sealed files under its path', asyn
     expect(parseJson(folder.body.toString('utf8'))).toStrictEqual({
       files: [
         { path: '.claude-plugin/plugin.json', content: localSourceBytes.toString('base64') },
-        { path: 'empty.md', content: '' },
+        { path: 'empty.md', content: '', executable: true },
       ],
     });
     expect(folder.sha256).toBe(createHash('sha256').update(folder.body).digest('hex'));

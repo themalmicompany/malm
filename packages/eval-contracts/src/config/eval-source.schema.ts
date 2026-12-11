@@ -202,3 +202,19 @@ export const evalSourceSchema = z.discriminatedUnion('kind', [
 
 export type EvalSource = z.infer<typeof evalSourceSchema>;
 export type EvalBuild = z.infer<typeof evalBuildSchema>;
+
+/** Source kinds a plugin interface loads from. */
+export const pluginSourceKinds: ReadonlySet<string> = new Set([
+  'npm',
+  'git-repository',
+  'marketplace',
+  'local',
+]);
+
+/** The commit a Git or marketplace plugin is pinned to. */
+export const pinnedCommit = (source: EvalSource) =>
+  source.kind === 'git-repository'
+    ? source.revision
+    : source.kind === 'marketplace'
+      ? source.marketplace.revision
+      : undefined;

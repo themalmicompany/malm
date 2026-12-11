@@ -11,7 +11,12 @@ export const checkpointReferenceSchema = z
   })
   .strict();
 /** Hidden names plugin formats require; other dotfiles stay out of uploads. */
-export const pluginDotNames = new Set(['.claude-plugin', '.codex-plugin', '.mcp.json']);
+export const pluginDotNames = new Set([
+  '.claude-plugin',
+  '.codex-plugin',
+  '.mcp.json',
+  '.lsp.json',
+]);
 export const inputPathSchema = z
   .string()
   .min(1)
@@ -32,6 +37,8 @@ export const inputFileSchema = z
     path: inputPathSchema,
     bytes: z.number().int().nonnegative(),
     sha256: sha256Schema,
+    /** Set when the file had an executable bit, so plugin hooks and binaries keep it. */
+    executable: z.literal(true).optional(),
   })
   .strict();
 export const inputPlanRequestSchema = z

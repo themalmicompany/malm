@@ -110,7 +110,10 @@ export const stagePluginFolder = async (body: Buffer, directory: string) => {
     // inputPathSchema refuses absolute paths, empty and dot segments, so the target stays inside raw.
     const target = join(raw, file.path);
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await writeFile(target, Buffer.from(file.content, 'base64'), { flag: 'wx', mode: 0o644 });
+    await writeFile(target, Buffer.from(file.content, 'base64'), {
+      flag: 'wx',
+      mode: file.executable ? 0o755 : 0o644,
+    });
   }
   const { sha256 } = await snapshotProject(raw, undefined, join(directory, 'files'));
   await rm(raw, { recursive: true, force: true });

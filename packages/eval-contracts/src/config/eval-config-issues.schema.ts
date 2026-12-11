@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pluginSourceKinds } from './eval-source.schema.ts';
 
 const evalConfigRefineInputSchema = z.object({
   agents: z.array(z.object({ auth: z.object({ key_env: z.string() }) })),
@@ -92,7 +93,7 @@ const pluginSourceIssues = (config: RefineInput, context: z.RefinementCtx) => {
   if (target.kind !== 'plugin' || !source) {
     return;
   }
-  if (!['npm', 'git-repository', 'marketplace', 'local'].includes(source.kind)) {
+  if (!pluginSourceKinds.has(source.kind)) {
     context.addIssue({
       code: 'custom',
       path: ['source'],

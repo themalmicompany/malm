@@ -1,5 +1,6 @@
 import { cp } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pluginSourceKinds } from '@malm/eval-contracts';
 import type { PluginFormat, preparationBuilderRequestSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { evaluationRuntimeFile } from '../../../runtime-file.ts';
@@ -141,8 +142,8 @@ export const filePluginRecipe = async (
   };
 };
 
-const fileSourceKinds = new Set(['git-repository', 'marketplace', 'local']);
-const isFileSource = (source: Source): source is FileSource => fileSourceKinds.has(source.kind);
+const isFileSource = (source: Source): source is FileSource =>
+  source.kind !== 'npm' && pluginSourceKinds.has(source.kind);
 
 /** The recipe that installs a plugin from its source; other source kinds never load plugins. */
 export const pluginRecipe = async (

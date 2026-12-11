@@ -2,6 +2,26 @@ import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inputPathSchema, pluginDotNames } from '@malm/eval-contracts';
 import { CliError } from '../../../errors.ts';
+import { secretFile } from './files.ts';
+
+/** Refuse a walked plugin file whose name setup cannot upload, naming the file. */
+const uploadablePath = (path: string) => {
+  if (!inputPathSchema.safeParse(path).success) {
+    throw new CliError({
+      code: 'INPUT_PATH_INVALID',
+      message: `Plugin file ${path} has a name setup cannot upload. Each path segment must start with a letter or digit and use only letters, digits, ".", "_" and "-".`,
+      hint: 'Rename the file or directory, or load the plugin from a git-repository source, then repeat setup.',
+    });
+  }
+  if (secretFile(path)) {
+    throw new CliError({
+      code: 'INPUT_FORBIDDEN',
+      message: `Plugin file ${path} has a credential-like name (auth, login, token, secret, cookie, credential or a key file), and setup never uploads those.`,
+      hint: 'Rename or remove the file, or load the plugin from a git-repository source, then repeat setup.',
+    });
+  }
+  return path;
+};
 
 /**
  * List the files of a plugin folder as input paths. Links are refused so nothing
@@ -47,7 +67,7 @@ export const pluginFolderInputs = async (directory: string, path: string) => {
       if (info.isDirectory()) {
         await walk(child);
       } else {
-        paths.push(child);
+        paths.push(uploadablePath(child));
       }
     }
   };

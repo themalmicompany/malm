@@ -9,6 +9,7 @@ const folder = async () => {
   for (const path of [
     'plugin/.claude-plugin/plugin.json',
     'plugin/.mcp.json',
+    'plugin/.lsp.json',
     'plugin/skills/demo/SKILL.md',
     'plugin/.gitignore',
     'plugin/.git/HEAD',
@@ -25,6 +26,7 @@ test('a plugin folder uploads its plugin files, without dependencies, Git data o
   try {
     expect(await pluginFolderInputs(root, 'plugin')).toStrictEqual([
       'plugin/.claude-plugin/plugin.json',
+      'plugin/.lsp.json',
       'plugin/.mcp.json',
       'plugin/skills/demo/SKILL.md',
     ]);
@@ -61,3 +63,28 @@ test.each(['../plugin', '/tmp', 'plugin/../plugin', 'linked', 'missing'])(
     }
   },
 );
+
+const renameHint =
+  'Rename the file or directory, or load the plugin from a git-repository source, then repeat setup.';
+const removeHint =
+  'Rename or remove the file, or load the plugin from a git-repository source, then repeat setup.';
+
+test.each([
+  ['_lib/a.js', 'INPUT_PATH_INVALID', renameHint],
+  ['my notes.md', 'INPUT_PATH_INVALID', renameHint],
+  ['skills/login/SKILL.md', 'INPUT_FORBIDDEN', removeHint],
+  ['hooks/auth-check.sh', 'INPUT_FORBIDDEN', removeHint],
+])('plugin file %s is refused with %s naming the file', async (file, code, hint) => {
+  const root = await folder();
+  try {
+    await mkdir(join(root, 'plugin', file, '..'), { recursive: true });
+    await writeFile(join(root, 'plugin', file), 'x');
+    const error: unknown = await pluginFolderInputs(root, 'plugin').catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toMatchObject({ code, hint });
+    expect(String(error)).toContain(`Plugin file plugin/${file} `);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

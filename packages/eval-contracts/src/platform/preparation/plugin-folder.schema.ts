@@ -8,7 +8,15 @@ import { inputPathSchema } from '../inputs.schema.ts';
 export const preparationPluginFolderSchema = z
   .object({
     files: z
-      .array(z.object({ path: inputPathSchema, content: z.base64() }).strict())
+      .array(
+        z
+          .object({
+            path: inputPathSchema,
+            content: z.base64(),
+            executable: z.literal(true).optional(),
+          })
+          .strict(),
+      )
       .min(1)
       .max(20000),
   })

@@ -23,7 +23,14 @@ const localSourceFailure = (message: string) =>
 type StagedLocalSource = {
   inputsDirectory: string;
   path: string;
-  manifest: { files: readonly { path: string; bytes: number; sha256: string }[] };
+  manifest: {
+    files: readonly {
+      path: string;
+      bytes: number;
+      sha256: string;
+      executable?: true | undefined;
+    }[];
+  };
 };
 type ManifestEntry = StagedLocalSource['manifest']['files'][number];
 
@@ -212,7 +219,11 @@ export const readStagedPluginFolder = async (
       entry.bytes === 0
         ? Buffer.alloc(0)
         : (await readStagedLocalSource({ ...input, path: entry.path })).body;
-    files.push({ path: entry.path.slice(prefix.length), content: content.toString('base64') });
+    files.push({
+      path: entry.path.slice(prefix.length),
+      content: content.toString('base64'),
+      ...(entry.executable ? { executable: true } : {}),
+    });
   }
   if (!files.length) {
     throw localSourceFailure(

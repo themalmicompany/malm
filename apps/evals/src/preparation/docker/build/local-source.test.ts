@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -167,11 +167,11 @@ test('the builder refuses a local executable that is not an ELF', async () => {
   });
 });
 
-const bundle = (files: { path: string; content: string }[]) =>
+const bundle = (files: { path: string; content: string; executable?: true }[]) =>
   Buffer.from(
     JSON.stringify({
-      files: files.map(({ path, content }) => ({
-        path,
+      files: files.map(({ content, ...file }) => ({
+        ...file,
         content: Buffer.from(content).toString('base64'),
       })),
     }),
@@ -192,6 +192,21 @@ test('a plugin folder bundle is staged through the project snapshot and records 
     expect(await readFile(join(staged, 'sha256'), 'utf8')).toBe(`${sha256}\n`);
     const again = await snapshotProject(join(staged, 'files'), undefined);
     expect(again.sha256).toBe(sha256);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('an executable file in a plugin folder bundle stays executable and is part of the digest', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'malm-folder-exec-'));
+  try {
+    const hook = { path: 'hooks/check.sh', content: '#!/bin/sh\n' };
+    const plain = await stagePluginFolder(bundle([hook]), join(directory, 'plain'));
+    const staged = join(directory, 'staged');
+    const executable = await stagePluginFolder(bundle([{ ...hook, executable: true }]), staged);
+    expect((await stat(join(staged, 'files/hooks/check.sh'))).mode & 0o111).not.toBe(0);
+    expect((await stat(join(directory, 'plain/files/hooks/check.sh'))).mode & 0o111).toBe(0);
+    expect(executable).not.toBe(plain);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

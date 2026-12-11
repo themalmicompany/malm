@@ -1,7 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseJson } from '@malm/contracts';
-import { preparationBuilderResultSchema } from '@malm/eval-contracts';
+import {
+  pinnedCommit,
+  pluginSourceKinds,
+  preparationBuilderResultSchema,
+} from '@malm/eval-contracts';
 import { cliRecorderMetadata } from '../../runtime/cli-recorder.ts';
 import { rustInstallationSchema } from '../../sources/rust/rust-crate.schema.ts';
 import { npmPackageDetailsSchema } from '../../sources/npm/prepare-package-archive.schema.ts';
@@ -64,14 +68,6 @@ const remoteResult = (
   });
 
 type PluginSource = SourceOf<'npm' | 'git-repository' | 'marketplace' | 'local'>;
-
-/** The commit a Git or marketplace plugin is pinned to. */
-const pinnedCommit = (source: PluginSource) =>
-  source.kind === 'git-repository'
-    ? source.revision
-    : source.kind === 'marketplace'
-      ? source.marketplace.revision
-      : undefined;
 
 /** npm and marketplace pin a version; a Git or folder plugin reports its manifest's. */
 const pluginIdentity = (
@@ -265,7 +261,7 @@ const packageResult = async (input: ResultInput, source: BuilderSource, command:
 };
 
 const isPluginSource = (source: BuilderSource): source is PluginSource =>
-  ['npm', 'git-repository', 'marketplace', 'local'].includes(source.kind);
+  pluginSourceKinds.has(source.kind);
 
 /** Verify the probed identity against the request and shape the prepared candidate it describes. */
 export const readBuilderResult = (input: ResultInput) => {

@@ -2,7 +2,11 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { resolveClaudeMarketplacePlugin, verifyPublicGitCheckout } from './snapshot-public-git.ts';
+import {
+  resolveClaudeMarketplacePlugin,
+  selectPublicGitProject,
+  verifyPublicGitCheckout,
+} from './snapshot-public-git.ts';
 
 test('refuses a checkout whose HEAD does not match the pinned revision', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'malm-git-pin-'));
@@ -13,6 +17,23 @@ test('refuses a checkout whose HEAD does not match the pinned revision', async (
     await expect(verifyPublicGitCheckout(directory, 'b'.repeat(40))).rejects.toThrow(
       'does not match the pinned revision',
     );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a marketplace checkout at the wrong commit reports the revision, not the marketplace', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'malm-git-market-pin-'));
+  try {
+    await mkdir(join(directory, '.git'), { recursive: true });
+    await writeFile(join(directory, '.git/HEAD'), `${'a'.repeat(40)}\n`);
+    await expect(
+      selectPublicGitProject(directory, 'b'.repeat(40), {
+        marketplace: true,
+        selector: 'demo',
+        version: '1.0.0',
+      }),
+    ).rejects.toThrow('The Git source checkout does not match the pinned revision.');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

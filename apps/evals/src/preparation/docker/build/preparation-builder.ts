@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { parseJson } from '@malm/contracts';
-import { preparationBuilderRequestSchema } from '@malm/eval-contracts';
+import { pluginSourceKinds, preparationBuilderRequestSchema } from '@malm/eval-contracts';
 import { PreparationPodError } from '../../pod-mode.ts';
 import { readBoundedStdin } from '../../../runtime/bounded-stdin.ts';
 import { evaluationRuntimeFile } from '../../../runtime-file.ts';
@@ -46,8 +46,6 @@ const unsupportedLocalInterface = (request: BuilderRequest) =>
     : request.interface.kind !== 'cli' || !request.record_cli;
 
 /** Refuse interfaces the isolated builder cannot prepare; returns the plugin interface, if any. */
-const pluginSourceKinds = new Set(['npm', 'git-repository', 'marketplace', 'local']);
-
 const requirePluginSource = (request: BuilderRequest) => {
   if (!pluginSourceKinds.has(request.source?.kind ?? '')) {
     throw containersUnavailable(
