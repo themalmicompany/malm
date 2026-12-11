@@ -21,6 +21,46 @@ export type ParentReservation = Pick<
 > & { phase: z.infer<typeof controllerExecutionActionSchema>['phase'] | 'analysis' };
 
 /**
+ * Controller memory one compute-pod trial holds: its `kubectl exec` stream plus a
+ * transient control helper. At the 1 GiB controller OOM in #300, the largest pair
+ * held 65 MiB of anonymous memory; the rest is margin.
+ */
+const computeTrialBytes = 96n * 1024n ** 2n;
+
+const cgroupFile = (name: string) => readFile(`/sys/fs/cgroup/${name}`, 'utf8');
+
+/**
+ * Free memory for this controller: the host's MemAvailable, capped by the container's
+ * cgroup v2 limit less its working set (usage without reclaimable inactive file cache).
+ */
+const controllerMemoryAvailable = async () => {
+  const host = /^MemAvailable:\s+(\d+)\s+kB$/mu.exec(await readFile('/proc/meminfo', 'utf8'))?.[1];
+  if (!host) {
+    throw new Error('Controller memory headroom is unavailable.');
+  }
+  const hostBytes = BigInt(host) * 1024n;
+  // No cgroup v2 memory controller (a host process, or cgroup v1): only the host bounds it.
+  const limit = (
+    await cgroupFile('memory.max').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        return 'max';
+      }
+      throw error;
+    })
+  ).trim();
+  if (limit === 'max') {
+    return hostBytes;
+  }
+  const inactiveFile = /^inactive_file (\d+)$/mu.exec(await cgroupFile('memory.stat'))?.[1];
+  if (!inactiveFile) {
+    throw new Error('Controller memory headroom is unavailable.');
+  }
+  const workingSet = BigInt((await cgroupFile('memory.current')).trim()) - BigInt(inactiveFile);
+  const cgroupBytes = BigInt(limit) - workingSet;
+  return cgroupBytes < hostBytes ? cgroupBytes : hostBytes;
+};
+
+/**
  * Reserve each tracked runtime and action plus a capture lane before admitting another task.
  * Names the binding limit, memory first, or null when there is headroom.
  */
@@ -36,14 +76,11 @@ export const controllerBlockingLimit = async (
   const tracked = [...scopes];
   const preparing = [...preparations];
   const runtimeBytes = BigInt(processLimits.memory_mib) * 1024n ** 2n;
-  const memory = await readFile('/proc/meminfo', 'utf8');
-  const available = /^MemAvailable:\s+(\d+)\s+kB$/mu.exec(memory)?.[1];
-  if (!available) {
-    throw new Error('Controller memory headroom is unavailable.');
-  }
-  // Pod trials are Pods, not host units: every tracked runtime and action keeps its
-  // full reservation until it leaves the tracked set.
-  let reserved = 0n;
+  const available = await controllerMemoryAvailable();
+  // Every tracked runtime and action keeps its full reservation until it leaves the tracked set;
+  // a compute-pod trial (null unit) keeps only its controller-side processes.
+  let reserved =
+    BigInt(tracked.filter(({ runtimeUnit }) => runtimeUnit === null).length) * computeTrialBytes;
   // Grouped trials share one runtime unit and one reservation.
   const pending = new Set(
     tracked.flatMap(({ scope, runtimeUnit }) =>
@@ -75,8 +112,11 @@ export const controllerBlockingLimit = async (
       ? BigInt(nextPreparation.concurrency) * runtimeBytes
       : BigInt(nextPreparation.memory_mib + 256) * 1024n ** 2n
     : 0n;
-  const nextRuntime =
-    nextPreparation || (admission && config.CONTROLLER_COMPUTE_IMAGE) ? 0n : runtimeBytes;
+  const nextRuntime = nextPreparation
+    ? 0n
+    : admission && config.CONTROLLER_COMPUTE_IMAGE
+      ? computeTrialBytes
+      : runtimeBytes;
   const disk = await statfs(config.CONTROLLER_STATE_DIRECTORY, { bigint: true });
   const memoryRequired = reserved + preparationBytes + nextRuntime + recoveryReserve;
   const diskRequired =
@@ -88,12 +128,12 @@ export const controllerBlockingLimit = async (
     ) *
     1024n ** 2n;
   observeControllerHeadroom({
-    memory_available: BigInt(available) * 1024n,
+    memory_available: available,
     memory_reserved: memoryRequired,
     disk_available: disk.bavail * disk.bsize,
     disk_required: diskRequired,
   });
-  return BigInt(available) * 1024n < memoryRequired
+  return available < memoryRequired
     ? 'memory'
     : disk.bavail * disk.bsize < diskRequired
       ? 'disk'

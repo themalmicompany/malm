@@ -263,7 +263,7 @@ test('reserves one runtime per tracked runtime unit', async () => {
     },
   ]);
 });
-test('reserves nothing for a tracked scope with a null runtime unit', async () => {
+test('reserves only the controller processes for a tracked compute-pod trial', async () => {
   memoryAvailable(8 * 1024 * 1024);
 
   await expect(
@@ -272,7 +272,7 @@ test('reserves nothing for a tracked scope with a null runtime unit', async () =
 
   expectObserved({
     memory_available: 8n * GiB,
-    memory_reserved: runtimeBytes,
+    memory_reserved: 96n * MiB + runtimeBytes,
     disk_available: 64n * GiB,
     disk_required: 0n,
   });
@@ -306,12 +306,12 @@ test('reserves one runtime for held trials beyond the tracked scopes under admis
     },
   ]);
 
-  // Admission places the next runtime in its compute pod, so only the held trial is reserved.
+  // Admission places the next runtime in its compute pod, so it reserves only its controller side.
   await expect(controllerHasHeadroom(config, pool, [], true)).resolves.toBe(true);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
       memory_available: 8n * GiB,
-      memory_reserved: runtimeBytes,
+      memory_reserved: runtimeBytes + 96n * MiB,
       disk_available: 64n * GiB,
       disk_required: 0n,
     },
@@ -332,7 +332,7 @@ test('reserves one runtime for held trials beyond the tracked scopes under admis
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
       memory_available: 8n * GiB,
-      memory_reserved: 0n,
+      memory_reserved: 288n * MiB,
       disk_available: 64n * GiB,
       disk_required: 0n,
     },
@@ -468,13 +468,13 @@ test('reserves the next preparation memory by its phase', async () => {
   ]);
 });
 
-test('skips the runtime reserve for an admitted compute runtime', async () => {
+test('reserves only the controller processes for an admitted compute runtime', async () => {
   memoryAvailable(8 * 1024 * 1024);
 
   await expect(controllerHasHeadroom(config, pool, [], true)).resolves.toStrictEqual(true);
   expectObserved({
     memory_available: 8n * GiB,
-    memory_reserved: 0n,
+    memory_reserved: 96n * MiB,
     disk_available: 64n * GiB,
     disk_required: 0n,
   });
