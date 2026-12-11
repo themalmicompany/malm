@@ -84,8 +84,7 @@ test.skipIf(!dbUrl)(
           scopes: ['read'],
           ...(flow === 'client_credentials' ? { client_auth: 'client_secret_post' } : {}),
         },
-        credentials:
-          flow === 'client_credentials' ? { client_secret: 'synthetic-client-secret' } : {},
+        ...(flow === 'client_credentials' ? { value: 'synthetic-client-secret' } : {}),
       });
       const secretId = input.id;
       expect.assert(secretId);
@@ -328,7 +327,6 @@ test.skipIf(!dbUrl)(
       use: 'trial',
       destinations: ['https://api.example.com'],
       auth: { type: 'oauth2', resource, flow: 'authorization_code' },
-      credentials: {},
     });
     const secretId = input.id;
     expect.assert(secretId);

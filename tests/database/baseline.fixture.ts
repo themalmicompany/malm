@@ -67,7 +67,7 @@ const seedStatements = ({ org, base }: { org: string; base: number }) => [
   sql`INSERT INTO malm.organizations (id) VALUES (${org}::uuid)`,
   sql`INSERT INTO malm.secrets (id, org_id, name, kind, use, auth, destinations, encrypted_token, key_id)
       VALUES (${id(base + 1)}::uuid, ${org}::uuid, 'openai', 'static', 'trial',
-        ${'{"type":"static","fields":["value"]}'}::jsonb,
+        ${'{"type":"static"}'}::jsonb,
         ${'["https://api.example.test"]'}::jsonb, 'ciphertext', 'key-v1')`,
   sql`INSERT INTO malm.evaluations (id, org_id, config, created_by_kind, created_by_id)
       VALUES (${id(base + 2)}::uuid, ${org}::uuid, ${configJson}::jsonb, 'api-key', 'key_baseline')`,
@@ -177,7 +177,7 @@ export const useBaselineDatabase = () => {
     await admin.execute(sql`INSERT INTO malm.secrets
       (org_id, name, kind, use, auth, destinations, encrypted_token, key_id, status)
       VALUES (${organizationA.org}::uuid, 'disabled', 'static', 'trial',
-        '{"type":"static","fields":["value"]}'::jsonb,
+        '{"type":"static"}'::jsonb,
         '["https://api.example.test"]'::jsonb, 'ciphertext', 'key-v1', 'disabled')`);
 
     const password = 'baseline-test-only';

@@ -26,7 +26,6 @@ export const executionPreviewSchema = z
             .strictObject({
               name: z.string(),
               revision: z.number().int().positive().nullable(),
-              field: z.string(),
               check_status: z.string(),
             })
             .optional(),

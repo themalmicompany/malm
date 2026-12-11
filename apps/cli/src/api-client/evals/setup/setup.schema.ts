@@ -85,8 +85,7 @@ export const evalLockScopeSchema = z
 /** One pinned secret: the authored reference plus the server-assigned id and revision. */
 export const secretPinSchema = z
   .object({
-    name: evalSecretReferenceSchema.shape.name,
-    field: evalSecretReferenceSchema.shape.field,
+    secret: evalSecretReferenceSchema.shape.secret,
     id: resourceIdSchema,
     revision: z.number().int().positive(),
   })

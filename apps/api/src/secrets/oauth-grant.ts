@@ -41,7 +41,7 @@ const clientAuthentication = (authorization: Authorization, payload: Payload) =>
   if (authorization.client_auth === 'none') {
     return oauth.None();
   }
-  const secret = authorization.client_secret ?? payload.values['client_secret'];
+  const secret = authorization.client_secret ?? payload.value;
   if (!secret) {
     throw denied();
   }

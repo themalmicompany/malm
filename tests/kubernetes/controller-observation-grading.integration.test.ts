@@ -54,9 +54,7 @@ const observedConfig = (declaring = true): EvalConfig => {
           observation: {
             kind: 'linear_mtest_update' as const,
             read_secret: {
-              kind: 'secret',
-              name: 'mtest-linear-read',
-              field: 'read_token',
+              secret: 'mtest-linear-read',
               id: '70000000-0000-4000-8000-000000000001',
               revision: 1,
             },

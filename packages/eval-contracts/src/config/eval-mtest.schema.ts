@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { secretFieldSchema, secretNameSchema, resourceIdSchema } from '@malm/contracts';
+import { secretNameSchema, resourceIdSchema } from '@malm/contracts';
 import { text } from './eval-source.schema.ts';
 import {
   evalRequirementSchema,
@@ -16,9 +16,7 @@ import {
 /** The pinned static organization secret the controller decrypts for its Linear reads. */
 export const evalScenarioObservationReadSecretSchema = z
   .strictObject({
-    kind: z.literal('secret'),
-    name: secretNameSchema,
-    field: secretFieldSchema,
+    secret: secretNameSchema,
     id: resourceIdSchema
       .optional()
       .describe('Secret ID pinned by setup. Set together with revision.'),

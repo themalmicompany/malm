@@ -15,9 +15,8 @@ export const scopeControllerConnections = async (client: Transaction, orgId: str
 };
 
 /**
- * One pinned credential: a stored Connection whose revision, destination and
- * field still match the frozen reference. A secret is a Connection with the
- * single field `value`, so both resources resolve through this one table.
+ * One pinned credential: a stored static trial secret whose revision and
+ * destination still match the frozen reference.
  */
 const connectionLive = ({
   orgId,
@@ -29,7 +28,6 @@ const connectionLive = ({
   EXISTS(SELECT 1 FROM malm.secrets c
     WHERE c.org_id=${orgId} AND c.name=${reference}
       AND c.revision::text=${revision} AND c.status='active' AND c.kind='static' AND c.use='trial'
-      AND (c.auth->'fields') ? 'value'
       AND c.destinations ? (${destination})
       AND NOT ((${observerIds}) ? c.id::text))
 )`;
@@ -49,7 +47,7 @@ export const controllerPreparationCredentialsLive = async (
 ) => {
   const modelKeys = new Set(config.agents.map(evalAgentCredentialEnv));
   const references = Object.entries(config.env ?? {}).flatMap(([name, value]) =>
-    !modelKeys.has(name) && value.kind === 'env' ? [value.from_env] : [],
+    !modelKeys.has(name) && 'from_env' in value ? [value.from_env] : [],
   );
   if (!references.length) {
     return true;
@@ -114,13 +112,12 @@ export const controllerCredentialsLive = async (
       )
       AND NOT EXISTS(
         SELECT 1 FROM jsonb_each(COALESCE(e.config->'env','{}'::jsonb)) b
-        WHERE b.value->>'kind'='secret'
+        WHERE b.value ? 'secret'
         AND NOT EXISTS(
           SELECT 1 FROM malm.secrets c
           WHERE c.org_id=e.org_id AND c.id=(b.value->>'id')::uuid AND c.revision::text=b.value->>'revision'
-            AND c.name=b.value->>'name' AND c.status='active' AND c.use='trial'
-            AND ((c.kind='static' AND (c.auth->'fields') ? (b.value->>'field'))
-              OR (c.kind='oauth2' AND c.check_status='authorized' AND b.value->>'field'='access_token'))
+            AND c.name=b.value->>'secret' AND c.status='active' AND c.use='trial'
+            AND (c.kind='static' OR (c.kind='oauth2' AND c.check_status='authorized'))
             AND NOT (${observerIds} ? c.id::text)
         )
       )

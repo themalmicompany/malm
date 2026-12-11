@@ -4,6 +4,7 @@ import {
   evalAgentSchema,
   envName,
   evalSecretReferenceSchema,
+  plainEnvValueError,
   evalEnvValueSchema,
   evalInterfaceSchema,
   evalScenarioSchema,
@@ -65,9 +66,7 @@ export const authoringEvaluationIdError =
  * not carry them. The stored and request schemas keep them.
  */
 export const authoringSecretReferenceSchema = z.strictObject({
-  kind: evalSecretReferenceSchema.shape.kind,
-  name: evalSecretReferenceSchema.shape.name,
-  field: evalSecretReferenceSchema.shape.field,
+  secret: evalSecretReferenceSchema.shape.secret,
   id: z.never({ error: authoringSecretPinError }).optional(),
   version: z.never({ error: authoringSecretPinError }).optional(),
 });
@@ -75,10 +74,7 @@ export const authoringSecretReferenceSchema = z.strictObject({
 export const evalAuthoringEnvValueSchema = z.union(
   [z.strictObject({ kind: z.literal('env'), from_env: envName }), authoringSecretReferenceSchema],
   {
-    error: (issue) =>
-      typeof issue.input === 'string'
-        ? 'Replace the plain value with an environment reference: { "kind": "env", "from_env": "NAME" } for a host value, or a secret reference { "kind": "secret", "name": "secret-name", "field": "field" }.'
-        : undefined,
+    error: (issue) => (typeof issue.input === 'string' ? plainEnvValueError : undefined),
   },
 );
 

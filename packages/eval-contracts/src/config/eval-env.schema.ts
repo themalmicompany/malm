@@ -1,15 +1,13 @@
 import { z } from 'zod';
-import { secretFieldSchema, secretNameSchema, resourceIdSchema } from '@malm/contracts';
+import { secretNameSchema, resourceIdSchema } from '@malm/contracts';
 import { envName } from './eval-agent.schema.ts';
 
-/** Reference to an organization secret field from an `env` entry. */
+/** Reference to an organization secret from an `env` entry: `{ "secret": "<name>" }`. */
 export const evalSecretReferenceSchema = z
   .strictObject({
-    kind: z.literal('secret'),
-    name: secretNameSchema.describe(
-      'Name of an organization secret that supplies this credential.',
+    secret: secretNameSchema.describe(
+      'Name of an organization trial secret whose value this variable receives.',
     ),
-    field: secretFieldSchema.describe('Credential field on the secret to deliver.'),
     id: resourceIdSchema
       .optional()
       .describe('Secret ID pinned by setup. Set together with revision.'),
@@ -25,13 +23,14 @@ export const evalSecretReferenceSchema = z
     'Secret ID and revision must be pinned together.',
   );
 
-/** One entry in `env`: a host environment reference or an organization secret field. */
+/** Error for a plain string where an `env` entry needs a reference. */
+export const plainEnvValueError =
+  'Replace the plain value with an environment reference: { "kind": "env", "from_env": "NAME" } for a host value, or a secret reference { "secret": "secret-name" }.';
+
+/** One entry in `env`: a host environment reference or an organization secret. */
 export const evalEnvValueSchema = z.union(
   [z.strictObject({ kind: z.literal('env'), from_env: envName }), evalSecretReferenceSchema],
   {
-    error: (issue) =>
-      typeof issue.input === 'string'
-        ? 'Replace the plain value with an environment reference: { "kind": "env", "from_env": "NAME" } for a host value, or a secret reference { "kind": "secret", "name": "secret-name", "field": "field" }.'
-        : undefined,
+    error: (issue) => (typeof issue.input === 'string' ? plainEnvValueError : undefined),
   },
 );

@@ -61,7 +61,7 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
   const scope = scopeFor(id);
   const issuer = 'https://oauth.example.com';
   const evaluation = evaluationFor(
-    { LINEAR_KEY: { kind: 'secret', name: 'linear', field: 'access_token', id, revision: 1 } },
+    { LINEAR_KEY: { secret: 'linear', id, revision: 1 } },
     {
       kind: 'mcp-http',
       server_name: 'linear',
@@ -88,7 +88,6 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
     destinations: ['https://mcp.linear.app'],
     ...cipher.encrypt(
       JSON.stringify({
-        values: {},
         history: [],
         authorization: {
           issuer,
@@ -199,7 +198,6 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
       ...rowWith(3_600_000),
       ...cipher.encrypt(
         JSON.stringify({
-          values: {},
           history: ['old-access'],
           oauth: { access_token: 'rotated-access', expires_at: Date.now() + 3_600_000 },
         }),
@@ -228,7 +226,7 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
   test('an OAuth token is delivered only under the header auth variable', async () => {
     const { database } = storing();
     const other = evaluationFor(
-      { OTHER_KEY: { kind: 'secret', name: 'linear', field: 'access_token', id, revision: 1 } },
+      { OTHER_KEY: { secret: 'linear', id, revision: 1 } },
       evaluation.interface,
     );
     host.loadCipher.mockResolvedValue(cipher);
@@ -245,7 +243,7 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
           signal: new AbortController().signal,
         },
       ),
-    ).rejects.toMatchObject({ code: 'SECRET_FIELD_UNAVAILABLE' });
+    ).rejects.toMatchObject({ code: 'SECRET_VALUE_UNAVAILABLE' });
     await database.$client.end();
   });
 });

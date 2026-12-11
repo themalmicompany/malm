@@ -90,7 +90,7 @@ test.skipIf(!dbUrl)('operator suspend and resume gates the same secret over HTTP
       use: 'trial',
       auth,
       destinations,
-      credentials: { api_key: token },
+      value: token,
     }),
   });
   expect(created.status).toBe(201);
@@ -137,11 +137,9 @@ test.skipIf(!dbUrl)('Kubernetes Secret reads are scoped to active static pins', 
     env: {
       DEEPSEEK_API_KEY: { kind: 'env', from_env: 'DEEPSEEK_API_KEY' },
       EXAMPLE_TOKEN: {
-        kind: 'secret',
-        name: 'controller-static',
+        secret: 'controller-static',
         id: secretId,
         revision: 1,
-        field: 'api_key',
       },
     },
   });
@@ -154,7 +152,7 @@ test.skipIf(!dbUrl)('Kubernetes Secret reads are scoped to active static pins', 
     use: 'trial',
     auth,
     destinations: ['https://1.1.1.1'],
-    ...cipher.encrypt(JSON.stringify({ values: { api_key: token }, history: [] }), {
+    ...cipher.encrypt(JSON.stringify({ value: token, history: [] }), {
       org_id: orgA,
       id: secretId,
       revision: 1,
@@ -177,7 +175,7 @@ test.skipIf(!dbUrl)('Kubernetes Secret reads are scoped to active static pins', 
   const [saved] = await read(orgA);
   expect.assert(saved);
   expect(credentialsPayloadSchema.parse(JSON.parse(cipher.decrypt(saved)))).toStrictEqual({
-    values: { api_key: token },
+    value: token,
     history: [],
   });
   await expect(read(orgB)).rejects.toMatchObject({ code: 'SECRET_CHANGED' });
@@ -243,6 +241,50 @@ test.skipIf(!dbUrl)('Kubernetes Secret reads are scoped to active static pins', 
 });
 
 test.skipIf(!dbUrl)(
+  'the API requires one value and allows destinations only on trial secrets',
+  async () => {
+    const { db, servers } = fixture();
+    const create = (name: string, use: string, origins: string[]) =>
+      servers.publicApi.inject({
+        method: 'POST',
+        url: `/v1/orgs/${orgA}/secrets`,
+        headers: { authorization: 'Bearer malm_synthetic-a' },
+        payload: { id: uuid(), name, use, auth, destinations: origins, value: token },
+      });
+    for (const use of ['model', 'sandbox']) {
+      const refused = await create(`refused-${use}`, use, destinations);
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toMatchObject({
+        error: {
+          code: 'SECRET_DESTINATION_INVALID',
+          message: `A ${use} secret takes no destinations; only trial secrets are sent to destination origins.`,
+          hint: 'Add the secret again without --destination.',
+        },
+      });
+      expect((await create(`allowed-${use}`, use, [])).statusCode).toBe(201);
+    }
+    const trial = await create('refused-trial', 'trial', []);
+    expect(trial.statusCode).toBe(400);
+    expect(trial.json()).toMatchObject({ error: { code: 'SECRET_DESTINATION_INVALID' } });
+    const valueless = await servers.publicApi.inject({
+      method: 'POST',
+      url: `/v1/orgs/${orgA}/secrets`,
+      headers: { authorization: 'Bearer malm_synthetic-a' },
+      payload: { id: uuid(), name: 'refused-valueless', use: 'trial', auth, destinations },
+    });
+    expect(valueless.statusCode).toBe(400);
+    expect(valueless.json()).toMatchObject({
+      error: { code: 'SECRET_VALUE_INVALID', message: 'Supply the secret value.' },
+    });
+    expect(
+      (await db.select({ name: secrets.name }).from(secrets).where(eq(secrets.org_id, orgA)))
+        .map(({ name }) => name)
+        .filter((name) => name.startsWith('refused-')),
+    ).toStrictEqual([]);
+  },
+);
+
+test.skipIf(!dbUrl)(
   'real PostgreSQL RLS, API save/replay, versioning, check failure and historical redaction',
   async () => {
     const { db, runtime, servers } = fixture();
@@ -253,7 +295,7 @@ test.skipIf(!dbUrl)(
       use: 'trial',
       auth,
       destinations,
-      credentials: { api_key: token },
+      value: token,
     };
     const created = await servers.publicApi.inject({
       method: 'POST',
@@ -269,7 +311,6 @@ test.skipIf(!dbUrl)(
       use: 'trial',
       auth,
       destinations,
-      fields: ['api_key'],
       revision: 1,
       status: 'active',
       check_status: 'not_checked',
@@ -308,7 +349,7 @@ test.skipIf(!dbUrl)(
       headers,
       payload: {
         expected_revision: 1,
-        credentials: { api_key: 'synthetic-replacement' },
+        value: 'synthetic-replacement',
       },
     });
     expect(changed.statusCode).toBe(200);
@@ -330,7 +371,7 @@ test.skipIf(!dbUrl)(
     const cipher = secretCipher({ active: 'test', keys: { test: 'ab'.repeat(32) } });
     expect(
       rows.map((row) => credentialsPayloadSchema.parse(JSON.parse(cipher.decrypt(row)))),
-    ).toStrictEqual([{ values: { api_key: 'synthetic-replacement' }, history: [] }]);
+    ).toStrictEqual([{ value: 'synthetic-replacement', history: [] }]);
     const serialized = JSON.stringify({
       created: secretMetadataSchema.parse(created.json()),
       changed: secretMetadataSchema.parse(changed.json()),
@@ -385,8 +426,6 @@ test.skipIf(!dbUrl)(
         'trial',
         '--destination',
         ...destinations,
-        '--field',
-        'api_key',
         '--secret-stdin',
       ];
       const saved = await cli(args, token);

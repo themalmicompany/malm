@@ -6,7 +6,7 @@ import {
   secretListSchema,
   secretNameSchema,
   secretScopeSchema,
-  secretAuthSchema,
+  type secretAuthSchema,
   toJsonValue,
   type SecretUse,
 } from '@malm/contracts';
@@ -16,7 +16,7 @@ import { accountArguments } from '../account.ts';
 import { requestApiJson, ApiHttpError } from '../client.ts';
 import { jsonHash } from '../evals/setup/definition.ts';
 import { writeLocalJson } from '../files/local.ts';
-import { readSecretValues } from './values.ts';
+import { readSecretValue } from './values.ts';
 import {
   assertReceiptAccount,
   pendingReceipt,
@@ -29,7 +29,7 @@ import {
 export type SecretAccount = Awaited<ReturnType<typeof loadAccount>>;
 export type SecretAuth = z.infer<typeof secretAuthSchema>;
 type Receipt = z.infer<typeof receiptSchema>;
-/** One add, replace or delete of a named secret and where its credentials come from. */
+/** One add, replace or delete of a named secret and where its value comes from. */
 type SaveSecretRequest = {
   name: string;
   action: SaveAction;
@@ -37,9 +37,7 @@ type SaveSecretRequest = {
   /** Required by `add`; `replace` and `delete` keep the stored use. */
   use?: SecretUse;
   destinations?: string[];
-  fields?: string[];
   auth?: SecretAuth;
-  valuesStdin?: boolean;
   secretStdin?: boolean;
   fromEnv?: string;
 };
@@ -82,22 +80,7 @@ const sameScope = (
 ) =>
   jsonHash(left.auth) === jsonHash(right.auth) &&
   jsonHash(left.destinations) === jsonHash(right.destinations);
-const addedAuth = (request: SaveSecretRequest) =>
-  request.auth ??
-  secretAuthSchema.parse({
-    type: 'static',
-    // Without --field, a static Secret holds the single `value` field eval.json references.
-    fields: request.fromEnv === undefined && request.fields?.length ? request.fields : ['value'],
-  });
-const assertFromEnvTarget = (fromEnv: string | undefined, auth: SecretAuth) => {
-  if (fromEnv !== undefined && (auth.type !== 'static' || auth.fields.length !== 1)) {
-    throw new CliError({
-      code: 'SECRET_INPUT_INVALID',
-      message: '--from-env requires a static secret with exactly one field.',
-      hint: 'Use --values-stdin with a JSON object for multiple fields, or --oauth-config for OAuth.',
-    });
-  }
-};
+const staticAuth: SecretAuth = { type: 'static' };
 const resolveAuth = (request: SaveSecretRequest, current: SecretMetadata | undefined) => {
   if (request.action !== 'add' && !current) {
     throw new CliError({
@@ -106,7 +89,7 @@ const resolveAuth = (request: SaveSecretRequest, current: SecretMetadata | undef
       hint: 'Run secrets list with the intended profile, API origin and organization.',
     });
   }
-  const auth = request.action === 'add' ? addedAuth(request) : current?.auth;
+  const auth = request.action === 'add' ? (request.auth ?? staticAuth) : current?.auth;
   if (!auth) {
     throw new CliError({
       code: 'SECRET_NOT_FOUND',
@@ -114,7 +97,6 @@ const resolveAuth = (request: SaveSecretRequest, current: SecretMetadata | undef
       hint: 'Run secrets list with the intended profile, API origin and organization.',
     });
   }
-  assertFromEnvTarget(request.fromEnv, auth);
   return auth;
 };
 const resolveScope = (
@@ -133,29 +115,20 @@ const resolveScope = (
     throw new CliError({
       code: 'SECRET_SCOPE_MISMATCH',
       message:
-        'The name belongs to a different use, credential fields or destinations; no secret was sent.',
-      hint: 'Select the correct secret or create another name with the intended use, fields and destinations.',
+        'The name belongs to a different use, credential kind or destinations; no secret was sent.',
+      hint: 'Select the correct secret or create another name with the intended use, kind and destinations.',
     });
   }
   return scope;
 };
-const credentialFields = (auth: SecretAuth) =>
-  auth.type === 'static' ? auth.fields : auth.client_auth === 'none' ? [] : ['client_secret'];
-const readCredentials = (request: SaveSecretRequest, auth: SecretAuth) =>
-  request.action === 'delete'
-    ? undefined
-    : readSecretValues(credentialFields(auth), {
-        stdin: request.valuesStdin === true || request.secretStdin === true,
-        human: request.human,
-        raw: request.secretStdin === true,
-        fromEnv: request.fromEnv,
-      });
+/** A static secret's value, or an OAuth client secret when the client authenticates. */
+const readValue = (request: SaveSecretRequest, auth: SecretAuth) =>
+  readSecretValue(
+    request.action !== 'delete' && (auth.type === 'static' || auth.client_auth !== 'none'),
+    { stdin: request.secretStdin === true, human: request.human, fromEnv: request.fromEnv },
+  );
 const requestMethods = { add: 'POST', replace: 'PUT', delete: 'DELETE' } as const;
-const operationRequest = (
-  operation: Operation,
-  pending: Receipt,
-  credentials: Record<string, string> | undefined,
-) => ({
+const operationRequest = (operation: Operation, pending: Receipt, value: string | undefined) => ({
   method: requestMethods[operation.action],
   statuses: operation.action === 'add' ? [201] : [200],
   json: toJsonValue(
@@ -166,18 +139,15 @@ const operationRequest = (
           use: operation.use,
           auth: operation.auth,
           ...operation.scope,
-          credentials,
+          value,
         }
-      : {
-          expected_revision: pending.expected_revision,
-          ...(credentials ? { credentials } : {}),
-        },
+      : { expected_revision: pending.expected_revision, value },
   ),
 });
 const sendOperation = async (
   account: SecretAccount,
   operation: Operation & { path: string; pending: Receipt },
-  credentials: Record<string, string> | undefined,
+  value: string | undefined,
 ) => {
   const { path, pending } = operation;
   try {
@@ -186,7 +156,7 @@ const sendOperation = async (
       account.key,
       secretPath(account, operation.action === 'add' ? '' : `/${pending.id}`),
       secretMetadataSchema,
-      operationRequest(operation, pending, credentials),
+      operationRequest(operation, pending, value),
     );
     await writeLocalJson(path, toJsonValue({ ...pending, completed: true }));
     return result;
@@ -229,11 +199,11 @@ export const saveSecret = async (account: SecretAccount, request: SaveSecretRequ
   if (!sameScope(pending, { auth, destinations: scope.destinations })) {
     throw new CliError({
       code: 'SECRET_RECEIPT_CONFLICT',
-      message: 'Retry requires the original secret fields and destinations.',
+      message: 'Retry requires the original secret kind and destinations.',
       hint: 'Inspect the nonsecret .malm/secrets receipt and current metadata before starting another change.',
     });
   }
   await writeLocalJson(receipt.path, toJsonValue(pending));
-  const credentials = await readCredentials(request, auth);
-  return sendOperation(account, { ...operation, path: receipt.path, pending }, credentials);
+  const value = await readValue(request, auth);
+  return sendOperation(account, { ...operation, path: receipt.path, pending }, value);
 };

@@ -46,9 +46,9 @@ const createSecretWithCliToken = async (token: string, organizationId: string) =
       id: uuid(),
       name: 'admin-gate-probe',
       use: 'trial',
-      auth: { type: 'static', fields: ['api_key'] },
+      auth: { type: 'static' },
       destinations: ['https://api.example.test'],
-      credentials: { api_key: 'unused' },
+      value: 'unused',
     }),
   });
   return { status: response.status, body: await response.json() };

@@ -103,15 +103,11 @@ export const platformErrorCodes = {
     meaning: 'The secret or operation already exists with different data.',
   },
   SECRET_CONSENT_EXPIRED: { status: 409, meaning: 'The secret consent session expired.' },
-  SECRET_EXISTS: { status: 409, meaning: 'A secret with this name already exists.' },
-  SECRET_FIELDS_INVALID: {
+  SECRET_DESTINATION_INVALID: {
     status: 400,
-    meaning: 'The supplied credential fields do not match the secret declaration.',
+    meaning: 'Only trial secrets have destination origins, and they need at least one.',
   },
-  SECRET_FIELD_UNAVAILABLE: {
-    status: 409,
-    meaning: 'The pinned secret has no valid value for its field.',
-  },
+  SECRET_EXISTS: { status: 409, meaning: 'A secret with this name already exists.' },
   SECRET_HISTORY_FULL: {
     status: 409,
     meaning: 'The credential version reached its retained-token allowance.',
@@ -174,6 +170,14 @@ export const platformErrorCodes = {
   SECRET_USE_NOT_ALLOWED: {
     status: 409,
     meaning: 'eval.json references a secret whose use is not trial.',
+  },
+  SECRET_VALUE_INVALID: {
+    status: 400,
+    meaning: 'The secret value is missing, or was supplied for an OAuth secret that takes none.',
+  },
+  SECRET_VALUE_UNAVAILABLE: {
+    status: 409,
+    meaning: 'The pinned secret has no valid value.',
   },
   SECRET_VERSION_UNAVAILABLE: {
     status: 409,

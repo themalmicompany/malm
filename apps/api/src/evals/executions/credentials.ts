@@ -38,7 +38,7 @@ const secretCredential = (
   row: SecretRow | undefined,
   matches: boolean,
 ) => ({
-  reference: reference.name,
+  reference: reference.secret,
   source: 'customer_secret' as const,
   configured: matches,
   enabled: secretEnabled(row, matches),
@@ -48,9 +48,8 @@ const secretCredential = (
   live_access: 'not_checked' as const,
   delivery: 'not_checked' as const,
   secret: {
-    name: reference.name,
+    name: reference.secret,
     revision: reference.revision ?? null,
-    field: reference.field,
     check_status: row?.check_status ?? 'not_checked',
   },
 });
@@ -65,7 +64,7 @@ export const secretCredentials = async (client: Transaction, config: EvalConfig)
     if (matches && row?.auth.type !== 'static' && config.interface.kind !== 'mcp-http') {
       unsupported.push({
         code: 'EXECUTION_PROFILE_UNAVAILABLE',
-        message: `Secret ${reference.name} uses OAuth. Use a static Secret, or an OAuth Secret for an HTTP MCP server.`,
+        message: `Secret ${reference.secret} uses OAuth. Use a static Secret, or an OAuth Secret for an HTTP MCP server.`,
       });
     }
     connected.push(secretCredential(reference, row, matches));
@@ -78,13 +77,13 @@ export const environmentCredentials = (config: EvalConfig) => {
     config.agents.map((agent) => {
       const key = evalAgentCredentialEnv(agent);
       const reference = config.env?.[key];
-      return reference !== undefined && reference.kind === 'env' ? reference.from_env : key;
+      return reference !== undefined && 'from_env' in reference ? reference.from_env : key;
     }),
   );
   const references = [
     ...new Set(
       Object.values(config.env ?? {}).flatMap((value) =>
-        value.kind === 'env' ? [value.from_env] : [],
+        'from_env' in value ? [value.from_env] : [],
       ),
     ),
   ].sort();

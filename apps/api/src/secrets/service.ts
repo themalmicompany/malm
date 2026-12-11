@@ -34,7 +34,6 @@ export const secretMetadata = (row: typeof secrets.$inferSelect) =>
     use: row.use,
     auth: row.auth,
     destinations: row.destinations,
-    fields: row.auth.type === 'static' ? row.auth.fields : ['access_token'],
     revision: row.revision,
     status: row.status === 'active' ? 'active' : 'disabled',
     check_status: publicCheckStatus[row.check_status] ?? 'not_checked',
@@ -78,13 +77,8 @@ const requireSpace = async (db: Transaction, orgId: string) => {
     );
   }
 };
-const sameCredentialValues = (
-  cipher: SecretCipher,
-  row: typeof secrets.$inferSelect,
-  values: Record<string, string>,
-) =>
-  canonicalJson(toJsonValue(readCredentialsPayload(cipher, row).values)).hash ===
-  canonicalJson(toJsonValue(values)).hash;
+const sameValue = (cipher: SecretCipher, row: typeof secrets.$inferSelect, value?: string) =>
+  readCredentialsPayload(cipher, row).value === value;
 
 type SecretCreate = {
   orgId: string;
@@ -95,7 +89,27 @@ type SecretChange = {
   orgId: string;
   id: string;
   input: z.infer<typeof secretChangeSchema> | z.infer<typeof secretReplaceSchema>;
+  /** `PUT` replaces the value, which an OAuth secret without client secret omits; `DELETE` disables. */
+  replacing: boolean;
   cipher: SecretCipher;
+};
+/** Only a trial secret is sent to destinations, and it needs at least one. */
+const requireDestinations = (input: SecretCreate['input']) => {
+  if ((input.use === 'trial') !== input.destinations.length > 0) {
+    throw new ApiError(
+      400,
+      'SECRET_DESTINATION_INVALID',
+      input.use === 'trial'
+        ? 'A trial secret needs at least one approved destination origin.'
+        : `A ${input.use} secret takes no destinations; only trial secrets are sent to destination origins.`,
+      {
+        hint:
+          input.use === 'trial'
+            ? 'Add the secret again with --destination <https-origin> for each origin the value may be sent to.'
+            : 'Add the secret again without --destination.',
+      },
+    );
+  }
 };
 const requireResourceInScope = (input: SecretCreate['input']) => {
   if (
@@ -118,11 +132,12 @@ const sameCreate = (existing: typeof secrets.$inferSelect, create: SecretCreate)
     canonicalJson(toJsonValue(create.input.auth)).hash &&
   canonicalJson(toJsonValue(existing.destinations)).hash ===
     canonicalJson(toJsonValue(create.input.destinations)).hash &&
-  sameCredentialValues(create.cipher, existing, create.input.credentials);
+  sameValue(create.cipher, existing, create.input.value);
 
 export const createSecret = async (db: Transaction, create: SecretCreate) => {
   const { orgId, input, cipher } = create;
-  validateCredentials(input.auth, input.credentials);
+  validateValue(input.auth, input.value);
+  requireDestinations(input);
   requireResourceInScope(input);
   const id = input.id ?? newId();
   const [existing] = await db
@@ -155,7 +170,7 @@ export const createSecret = async (db: Transaction, create: SecretCreate) => {
       destinations: input.destinations,
       org_id: orgId,
       revision: 1,
-      ...cipher.encrypt(JSON.stringify({ values: input.credentials, history: [] }), {
+      ...cipher.encrypt(JSON.stringify({ value: input.value, history: [] }), {
         org_id: orgId,
         id,
         revision: 1,
@@ -169,13 +184,27 @@ export const createSecret = async (db: Transaction, create: SecretCreate) => {
 };
 
 /**
- * Replace a secret's credentials or disable it at exactly the revision the
- * caller read. Credentials are replaced in place: the single row keeps its id
+ * Replace a secret's value or disable it at exactly the revision the
+ * caller read. The value is replaced in place: the single row keeps its id
  * and name, so every pinned reference must be synchronized again.
  */
-export const changeSecret = async (db: Transaction, { orgId, id, input, cipher }: SecretChange) => {
+/** A replace's checked value, encrypted for the next revision; a delete writes none. */
+const replacedValue = (
+  { orgId, id, input, replacing, cipher }: SecretChange,
+  current: typeof secrets.$inferSelect,
+  revision: number,
+) => {
+  if (!replacing) {
+    return {};
+  }
+  const value = 'value' in input ? input.value : undefined;
+  validateValue(current.auth, value);
+  return cipher.encrypt(JSON.stringify({ value, history: [] }), { org_id: orgId, id, revision });
+};
+
+export const changeSecret = async (db: Transaction, change: SecretChange) => {
+  const { orgId, id, input, replacing } = change;
   const current = await readSecret(db, orgId, id);
-  const replacing = 'credentials' in input;
   if (!replacing && current.status === 'disabled') {
     // Deleting an already disabled secret is a no-op retry.
     return secretMetadata(current);
@@ -183,22 +212,13 @@ export const changeSecret = async (db: Transaction, { orgId, id, input, cipher }
   if (current.revision !== input.expected_revision) {
     throw conflict();
   }
-  if (replacing) {
-    validateCredentials(current.auth, input.credentials);
-  }
   const revision = current.revision + 1;
   const [row] = await db
     .update(secrets)
     .set({
       revision,
       status: replacing ? 'active' : 'disabled',
-      ...(replacing
-        ? cipher.encrypt(JSON.stringify({ values: input.credentials, history: [] }), {
-            org_id: orgId,
-            id,
-            revision,
-          })
-        : {}),
+      ...replacedValue(change, current, revision),
       check_status: 'not-checked',
       checked_at: null,
       updated_at: new Date(),
@@ -213,20 +233,16 @@ export const changeSecret = async (db: Transaction, { orgId, id, input, cipher }
   return secretMetadata(row);
 };
 
-const validateCredentials = (
-  auth: (typeof secrets.$inferSelect)['auth'],
-  values: Record<string, string>,
-) => {
-  const expected =
-    auth.type === 'static' ? auth.fields : auth.client_auth === 'none' ? [] : ['client_secret'];
-  if (
-    new Set(expected).size !== expected.length ||
-    JSON.stringify(Object.keys(values).sort()) !== JSON.stringify([...expected].sort())
-  ) {
+/** A static secret holds one value; an OAuth secret holds only its client secret, when it has one. */
+const validateValue = (auth: (typeof secrets.$inferSelect)['auth'], value: string | undefined) => {
+  const required = auth.type === 'static' || auth.client_auth !== 'none';
+  if (required !== (value !== undefined)) {
     throw new ApiError(
       400,
-      'SECRET_FIELDS_INVALID',
-      'Supply exactly the declared credential fields. OAuth client secrets remain on the product server.',
+      'SECRET_VALUE_INVALID',
+      required
+        ? 'Supply the secret value.'
+        : 'This OAuth secret takes no value. OAuth client secrets remain on the product server.',
     );
   }
 };

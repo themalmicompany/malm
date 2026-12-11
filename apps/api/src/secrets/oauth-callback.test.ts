@@ -26,7 +26,6 @@ const cipher = secretCipher({ active: 'fixture', keys: { fixture: '11'.repeat(32
 
 const fixture = (options?: { race?: 'state' | 'replacement' | 'database'; tenantOrg?: string }) => {
   const payload = {
-    values: {},
     history: [],
     authorization: {
       issuer,

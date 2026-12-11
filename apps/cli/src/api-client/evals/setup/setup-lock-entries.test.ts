@@ -23,7 +23,7 @@ import { id, lockEntry, objectFixture, storedDefinition } from './setup-lock.fix
 
 const observationFixture = {
   kind: 'linear_mtest_update',
-  read_secret: { kind: 'secret', name: 'linear-read', field: 'api_token' },
+  read_secret: { secret: 'linear-read' },
   allocations: [
     { agent_index: 0, repetition: 1, issue_id: '20000000-0000-4000-8000-000000000002' },
   ],
@@ -83,8 +83,7 @@ afterEach(async () => {
 
 test('a secret pin applies only while the authored secret and field still match', () => {
   const pin = {
-    name: 'linear-read',
-    field: 'api_token',
+    secret: 'linear-read',
     id: '20000000-0000-4000-8000-000000000010',
     revision: 3,
   };
@@ -94,7 +93,7 @@ test('a secret pin applies only while the authored secret and field still match'
     ...evaluationStarter,
     env: {
       ...evaluationStarter.env,
-      LINEAR_TOKEN: { kind: 'secret', name: 'linear-read', field: 'api_token' },
+      LINEAR_TOKEN: { secret: 'linear-read' },
     },
   });
   const authored = evalConfigDraftSchema.parse({
@@ -108,16 +107,12 @@ test('a secret pin applies only while the authored secret and field still match'
   const [pinnedScenario] = pinned.scenarios;
   expect.assert(pinnedScenario);
   expect(pinned.env?.['LINEAR_TOKEN']).toStrictEqual({
-    kind: 'secret',
-    name: 'linear-read',
-    field: 'api_token',
+    secret: 'linear-read',
     id: pin.id,
     revision: pin.revision,
   });
   expect(pinnedScenario.observation?.read_secret).toStrictEqual({
-    kind: 'secret',
-    name: 'linear-read',
-    field: 'api_token',
+    secret: 'linear-read',
     id: pin.id,
     revision: pin.revision,
   });
@@ -128,14 +123,14 @@ test('a secret pin applies only while the authored secret and field still match'
       ...authored,
       env: {
         ...authored.env,
-        LINEAR_TOKEN: { kind: 'secret', name: 'linear-write', field: 'api_token' },
+        LINEAR_TOKEN: { secret: 'linear-write' },
       },
       scenarios: [
         {
           ...pinnedScenario,
           observation: {
             ...pinnedScenario.observation,
-            read_secret: { kind: 'secret', name: 'linear-read', field: 'other_field' },
+            read_secret: { secret: 'linear-other' },
           },
         },
       ],
@@ -145,14 +140,10 @@ test('a secret pin applies only while the authored secret and field still match'
   const [renamedScenario] = renamed.scenarios;
   expect.assert(renamedScenario);
   expect(renamed.env?.['LINEAR_TOKEN']).toStrictEqual({
-    kind: 'secret',
-    name: 'linear-write',
-    field: 'api_token',
+    secret: 'linear-write',
   });
   expect(renamedScenario.observation?.read_secret).toStrictEqual({
-    kind: 'secret',
-    name: 'linear-read',
-    field: 'other_field',
+    secret: 'linear-other',
   });
 });
 
@@ -237,12 +228,11 @@ test('setup ignores lock entries for another origin, organization or config file
 test('an update merges the stored secret pin into the request body', async () => {
   const path = join(directory, 'eval.json');
   const pin = {
-    name: 'linear-read',
-    field: 'api_token',
+    secret: 'linear-read',
     id: '20000000-0000-4000-8000-000000000010',
     revision: 3,
   };
-  const pinnedReference = { kind: 'secret', ...pin };
+  const pinnedReference = { ...pin };
   const previousConfig = {
     ...(await objectFixture(path)),
     env: {
@@ -267,7 +257,7 @@ test('an update merges the stored secret pin into the request body', async () =>
     ...(await objectFixture(path)),
     env: {
       DEEPSEEK_API_KEY: { kind: 'env', from_env: 'DEEPSEEK_API_KEY' },
-      LINEAR_TOKEN: { kind: 'secret', name: 'linear-read', field: 'api_token' },
+      LINEAR_TOKEN: { secret: 'linear-read' },
     },
     settings: { repetitions: 1, concurrency: 2 },
   };

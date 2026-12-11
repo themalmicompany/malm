@@ -121,7 +121,7 @@ test('a payload that fails the schema never echoes its values', () => {
   // the strict schema reject the payload AND leak the marker if the raw Zod
   // error were ever rethrown instead of the fixed message.
   const plaintext = JSON.stringify({
-    values: { token: MARKER },
+    value: MARKER,
     history: [],
     [MARKER]: MARKER,
   });

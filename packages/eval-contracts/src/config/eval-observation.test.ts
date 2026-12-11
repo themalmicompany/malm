@@ -11,9 +11,7 @@ import { config } from './eval-config.fixture.ts';
 
 const mtestIssue = '08b9022e-c2a9-4777-9673-02fd3179ca57';
 const readSecret = {
-  kind: 'secret' as const,
-  name: 'mtest-linear-read',
-  field: 'read_token',
+  secret: 'mtest-linear-read',
   id: '70000000-0000-4000-8000-000000000001',
   revision: 1,
 };
@@ -98,9 +96,7 @@ test('the internal MTEST configuration keeps the frozen observation block', () =
       read_secret: {
         type: 'object',
         properties: {
-          kind: { type: 'string', const: 'secret' },
-          name: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$' },
-          field: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]{0,63}$' },
+          secret: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$' },
           id: {
             description: 'Secret ID pinned by setup. Set together with revision.',
             type: 'string',
@@ -115,7 +111,7 @@ test('the internal MTEST configuration keeps the frozen observation block', () =
             maximum: 9007199254740991,
           },
         },
-        required: ['kind', 'name', 'field'],
+        required: ['secret'],
         additionalProperties: false,
         description:
           'Pinned static Secret holding the read-only Linear API token. `malm eval setup` synchronizes it like an environment reference; credential files are not supported.',
@@ -179,9 +175,7 @@ test('an observation requires a pinned static read_secret without a file', () =>
       observation: {
         ...observation,
         read_secret: {
-          kind: 'secret',
-          name: readSecret.name,
-          field: readSecret.field,
+          secret: readSecret.secret,
           id: readSecret.id,
         },
       },

@@ -29,7 +29,6 @@ test.skipIf(!dbUrl)(
   'secret readiness requires authorized secrets; disable forbids new use',
   async () => {
     const { servers, runtime, origin } = fixture();
-    const fileSecret = '{"opaque":"synthetic-private-file"}';
     const secretId = '00000000-0000-4000-8000-000000000001',
       secondId = '00000000-0000-4000-8000-000000000002',
       evaluation = uuid();
@@ -42,9 +41,9 @@ test.skipIf(!dbUrl)(
         id: secretId,
         name: 'example-worker',
         use: 'trial',
-        auth: { type: 'static', fields: ['api_key', 'config_file'] },
+        auth,
         destinations,
-        credentials: { api_key: token, config_file: fileSecret },
+        value: token,
       },
     });
     expect(create.statusCode).toBe(201);
@@ -60,7 +59,7 @@ test.skipIf(!dbUrl)(
             use: 'trial',
             auth,
             destinations,
-            credentials: { api_key: 'synthetic-other-secret' },
+            value: 'synthetic-other-secret',
           },
         })
       ).statusCode,
@@ -82,37 +81,27 @@ test.skipIf(!dbUrl)(
       env: {
         MODEL_KEY: { kind: 'env', from_env: 'MODEL_KEY' },
         OTHER_KEY: {
-          kind: 'secret',
-          name: 'another-target',
+          secret: 'another-target',
           id: secondId,
           revision: 1,
-          field: 'api_key',
         },
         CLIENT_CONFIG: {
-          kind: 'secret',
-          name: 'example-worker',
+          secret: 'example-worker',
           id: secretId,
           revision: 1,
-          field: 'config_file',
         },
         EXAMPLE_TOKEN: {
-          kind: 'secret',
-          name: 'example-worker',
+          secret: 'example-worker',
           id: secretId,
           revision: 1,
-          field: 'api_key',
         },
       },
       settings: { repetitions: 1, concurrency: 1 },
     });
     const target = config.env?.['EXAMPLE_TOKEN'];
-    expect.assert(target?.kind === 'secret');
+    expect.assert(target && 'secret' in target);
     expect.assert(config.env);
-    config.env['EXAMPLE_TOKEN'] = {
-      kind: 'secret',
-      name: target.name,
-      field: target.field,
-    };
+    config.env['EXAMPLE_TOKEN'] = { secret: target.secret };
     expect(
       await attachSetupSecrets(
         config,
@@ -182,8 +171,8 @@ test.skipIf(!dbUrl)(
             name: 'mtest-linear-reader',
             use: 'trial',
             destinations: ['https://api.linear.app'],
-            auth: { type: 'static', fields: ['read_token'] },
-            credentials: { read_token: 'synthetic-observation-token' },
+            auth: { type: 'static' },
+            value: 'synthetic-observation-token',
           }),
           cipher,
         });
@@ -212,18 +201,14 @@ test.skipIf(!dbUrl)(
             ),
           });
         const ready = declaring({
-          kind: 'secret',
-          name: observer.name,
-          field: 'read_token',
+          secret: observer.name,
           id: observer.id,
           revision: observer.revision,
         });
         expect((await executionCredentialReadiness(tx, ready)).blockers).toStrictEqual([]);
 
         const unpinned = declaring({
-          kind: 'secret',
-          name: observer.name,
-          field: 'read_token',
+          secret: observer.name,
         });
         expect((await executionCredentialReadiness(tx, unpinned)).blockers).toStrictEqual([
           {
@@ -238,9 +223,7 @@ test.skipIf(!dbUrl)(
           env: {
             ...ready.env,
             OBSERVER_TOKEN: {
-              kind: 'secret',
-              name: observer.name,
-              field: 'read_token',
+              secret: observer.name,
               id: observer.id,
               revision: observer.revision,
             },
@@ -266,7 +249,7 @@ test.skipIf(!dbUrl)(
   },
 );
 
-test.skipIf(!dbUrl)('generic named fields, file bindings and destination checks', async () => {
+test.skipIf(!dbUrl)('one value for several variables, and destination checks', async () => {
   const { runtime } = fixture();
   await inOrganization(
     runtime,
@@ -277,15 +260,10 @@ test.skipIf(!dbUrl)('generic named fields, file bindings and destination checks'
         name: 'generic-file',
         use: 'trial',
         destinations,
-        auth: { type: 'static', fields: ['username', 'password', 'config_json'] },
-        credentials: {
-          username: 'synthetic-user',
-          password: 'synthetic-password',
-          config_json: '{"key":"synthetic-file"}\n',
-        },
+        auth: { type: 'static' },
+        value: '{"key":"synthetic-file"}\n',
       });
       const saved = await createSecret(tx, { orgId: orgA, input, cipher });
-      expect(saved.fields).toStrictEqual(['username', 'password', 'config_json']);
       const config = hostedEvalConfigSchema.parse({
         ...fixtureConfig,
         interface: { kind: 'cli', command: 'example' },
@@ -293,36 +271,18 @@ test.skipIf(!dbUrl)('generic named fields, file bindings and destination checks'
         env: {
           ...fixtureConfig.env,
           USER_NAME: {
-            kind: 'secret',
-            name: saved.name,
-            field: 'username',
+            secret: saved.name,
             id: saved.id,
             revision: 1,
           },
           CLIENT_CONFIG: {
-            kind: 'secret',
-            name: saved.name,
-            field: 'config_json',
+            secret: saved.name,
             id: saved.id,
             revision: 1,
           },
         },
       });
       expect((await executionCredentialReadiness(tx, config)).blockers).toStrictEqual([]);
-      const wrongField = hostedEvalConfigSchema.parse({
-        ...config,
-        env: {
-          ...fixtureConfig.env,
-          SECRET: {
-            kind: 'secret',
-            name: saved.name,
-            field: 'missing',
-            id: saved.id,
-            revision: 1,
-          },
-        },
-      });
-      expect((await executionCredentialReadiness(tx, wrongField)).blockers).toHaveLength(1);
       const wrongOrigin = hostedEvalConfigSchema.parse({
         ...config,
         source: undefined,
@@ -349,7 +309,14 @@ test.skipIf(!dbUrl)(
         method: 'POST',
         url: `/v1/orgs/${org}/secrets`,
         headers: { authorization: `Bearer malm_synthetic-${org === orgA ? 'a' : 'b'}` },
-        payload: { id: uuid(), name, use, auth, destinations, credentials: { api_key: token } },
+        payload: {
+          id: uuid(),
+          name,
+          use,
+          auth,
+          destinations: use === 'trial' ? destinations : [],
+          value: token,
+        },
       });
       expect(created.statusCode).toBe(201);
       return secretMetadataSchema.parse(created.json());
@@ -364,11 +331,9 @@ test.skipIf(!dbUrl)(
         env: {
           ...fixtureConfig.env,
           EXAMPLE_TOKEN: {
-            kind: 'secret',
             id: pinned.id,
-            name: pinned.name,
+            secret: pinned.name,
             revision: 1,
-            field: 'api_key',
           },
         },
       });

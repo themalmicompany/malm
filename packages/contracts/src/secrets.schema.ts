@@ -15,14 +15,6 @@ export const isReservedEnvironmentName = (name: string): boolean =>
   /DATABASE|S3_|HCLOUD|KUBECONFIG/u.test(name) ||
   /^TRIAL_MODEL_KEY(?:_|$)/u.test(name) ||
   name === 'MALM_REVIEWER_NONCE';
-/**
- * Credential field name. Rejects `__proto__`, `prototype` and `constructor` so
- * values can be stored as plain object keys.
- */
-export const secretFieldSchema = z
-  .string()
-  .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u)
-  .refine((value) => !['constructor', 'prototype', '__proto__'].includes(value));
 /** Maximum length of a single credential value: 16 KiB, in UTF-16 code units. */
 export const secretValueLengthLimit = 16 * 1024;
 export const secretValueSchema = z
@@ -30,15 +22,6 @@ export const secretValueSchema = z
   .min(1)
   .max(secretValueLengthLimit)
   .refine((value) => !value.includes('\0'));
-/** Static credential values keyed by field, capped at 16 fields and 64 KiB encoded. */
-export const secretValuesSchema = z
-  .record(secretFieldSchema, secretValueSchema)
-  .refine(
-    (value) =>
-      Object.keys(value).length <= 16 &&
-      new TextEncoder().encode(JSON.stringify(value)).byteLength <= 65536,
-    'At most 16 credential fields and 64 KiB are supported.',
-  );
 /** Exact HTTPS origin with no credentials; one allowed secret destination. */
 export const secretOriginSchema = z.url().refine((value) => {
   const url = new URL(value);
@@ -49,10 +32,7 @@ export const secretHttpsUrlSchema = z.url().refine((value) => {
   const url = new URL(value);
   return url.protocol === 'https:' && !url.username && !url.password && !url.hash;
 }, 'Choose an HTTPS URL without credentials or a fragment.');
-const staticSecretAuthSchema = z.strictObject({
-  type: z.literal('static'),
-  fields: z.array(secretFieldSchema).min(1).max(16),
-});
+const staticSecretAuthSchema = z.strictObject({ type: z.literal('static') });
 const oauthSecretAuthSchema = z.strictObject({
   type: z.literal('oauth2'),
   issuer: secretHttpsUrlSchema.optional(),
@@ -71,7 +51,7 @@ const unsupportedOAuthClient = (auth: OAuthSecretAuth) =>
   (auth.client_id && !auth.issuer) ||
   (!auth.client_id && (auth.flow !== 'authorization_code' || auth.client_auth !== 'none'));
 /**
- * Static fields or OAuth 2.0. Without `client_id`, OAuth must use
+ * One static value or OAuth 2.0. Without `client_id`, OAuth must use
  * `authorization_code`, `client_auth: 'none'` and an `issuer` or `resource`; a
  * `client_id` requires `issuer`.
  */
@@ -89,9 +69,12 @@ export const secretAuthSchema = z
       });
     }
   });
-/** Origins the secret's credentials may be sent to. */
+/**
+ * Origins a secret's value may be sent to. Only `trial` secrets have them, and
+ * they need at least one; `model` and `sandbox` secrets have none.
+ */
 export const secretScopeSchema = z.strictObject({
-  destinations: z.array(secretOriginSchema).min(1).max(16),
+  destinations: z.array(secretOriginSchema).max(16),
 });
 /**
  * Credential file path under `/home/malm` or `/workspace/.credentials`, with no
@@ -132,27 +115,30 @@ export const secretMetadataSchema = secretScopeSchema.extend({
   name: secretNameSchema,
   use: secretUseSchema,
   auth: secretAuthSchema,
-  fields: z.array(secretFieldSchema).max(16),
   revision: z.number().int().positive(),
   status: z.enum(['active', 'disabled']),
   check_status: secretCheckSchema,
   checked_at: z.iso.datetime().nullable(),
 });
-/** Create-secret request body; credentials are encrypted and never returned. */
+/**
+ * Create-secret request body. `value` is the secret's one value: required for a
+ * static secret, and the OAuth client secret when the client authenticates. It
+ * is encrypted and never returned.
+ */
 export const secretCreateSchema = secretScopeSchema.extend({
   id: resourceIdSchema.optional(),
   name: secretNameSchema,
   use: secretUseSchema,
   auth: secretAuthSchema,
-  credentials: secretValuesSchema,
+  value: secretValueSchema.optional(),
 });
 /** Revision guard for replacing credentials or deleting an existing secret. */
 export const secretChangeSchema = z.strictObject({
   expected_revision: z.number().int().positive(),
 });
-/** New credentials for a secret, with the `secretChangeSchema` revision guard. */
+/** A secret's new value, with the `secretChangeSchema` revision guard. */
 export const secretReplaceSchema = secretChangeSchema.extend({
-  credentials: secretValuesSchema,
+  value: secretValueSchema.optional(),
 });
 /** Secret list response, sorted by name; the API caps it at 64 items. */
 export const secretListSchema = z.strictObject({

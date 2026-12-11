@@ -41,7 +41,7 @@ test('authenticated HTTP MCP image preparation requires no customer credential o
       ...config,
       env: {
         ...config.env,
-        TARGET_KEY: { kind: 'secret', name: 'customer', field: 'api_key' },
+        TARGET_KEY: { secret: 'customer' },
       },
       interface: {
         kind: 'mcp-http',
@@ -120,7 +120,7 @@ test('connected npm stdio preparation defers discovery until credentials can rea
       source: { kind: 'npm', package: 'example-mcp', version: '1.0.0' },
       env: {
         ...config.env,
-        TARGET_KEY: { kind: 'secret', name: 'customer', field: 'api_key' },
+        TARGET_KEY: { secret: 'customer' },
       },
       interface: {
         kind: 'mcp-stdio',

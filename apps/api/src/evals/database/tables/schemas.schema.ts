@@ -19,7 +19,7 @@ export type OrganizationStatus = z.infer<typeof organizationStatusSchema>;
  * The element type of `secrets.destinations`: one exact HTTPS origin the
  * credential may be sent to, reusing the API's own origin schema.
  */
-export const secretDestinationsSchema = z.array(secretOriginSchema).min(1).max(16);
+export const secretDestinationsSchema = z.array(secretOriginSchema).max(16);
 export const secretKindSchema = z.enum(['static', 'oauth2']);
 export type SecretKind = z.infer<typeof secretKindSchema>;
 export const secretStatusSchema = z.enum(['active', 'disabled', 'retired']);

@@ -207,10 +207,12 @@ export const cliErrorCodes = {
     'The requested local server runtime is not supported; malm server up runs only on Docker with k3d.',
   SAVED_OPTIONS_INVALID: 'The saved-action options are invalid.',
   SAVED_SELECTION_INVALID: 'The selected trials are not valid for the frozen checkpoint.',
+  SECRET_DESTINATION_INVALID:
+    'Only trial secrets have destination origins, and they need at least one.',
   SECRET_DISABLED: 'The selected secret is disabled.',
   SECRET_EXISTS: 'A secret with this name already exists.',
   SECRET_INPUT_INVALID: 'The secret credential input is invalid.',
-  SECRET_INPUT_REQUIRED: 'The declared secret credential fields were not supplied.',
+  SECRET_INPUT_REQUIRED: 'The secret value was not supplied.',
   SECRET_INPUT_TOO_LARGE: 'The secret credential input exceeds 64 KiB.',
   SECRET_KEYS_INVALID:
     'The secret keys Secret does not hold a key file the local server API can read.',
@@ -221,7 +223,7 @@ export const cliErrorCodes = {
   SECRET_RECEIPT_CONFLICT: 'The saved secret receipt does not match the current secret.',
   SECRET_RECEIPT_SCOPE: 'The secret receipt belongs to another API, profile or organization.',
   SECRET_SAVE_UNCERTAIN: 'The secret save was not confirmed.',
-  SECRET_SCOPE_MISMATCH: 'The secret does not authorize the selected field or destination.',
+  SECRET_SCOPE_MISMATCH: 'The secret does not authorize the selected destination.',
   SECRET_STDIN_REQUIRED:
     'Secret credentials must come from an approved stdin pipe or hidden prompt.',
   SERVER_CLUSTER_OUTDATED: 'The local cluster is missing a required node pool.',

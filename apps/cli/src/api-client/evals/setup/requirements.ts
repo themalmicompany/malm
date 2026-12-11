@@ -8,8 +8,7 @@ type RequirementContext = {
 };
 
 type Reference = {
-  name: string;
-  field: string;
+  secret: string;
   id?: string | undefined;
   revision?: number | undefined;
 };
@@ -23,11 +22,10 @@ const requirement = (
     destination: () => string;
   },
 ) => ({
-  name: ref.name,
+  name: ref.secret,
   environment_variable: binding.environmentVariable,
   pinned_revision: ref.revision ?? null,
-  check_status: context.secretChecks[ref.name] ?? 'not_checked',
-  field: ref.field,
+  check_status: context.secretChecks[ref.secret] ?? 'not_checked',
   delivery: binding.delivery,
   ...(ref.id
     ? {}
@@ -38,9 +36,9 @@ const requirement = (
             ...context.continuationOptions,
             'secrets',
             'add',
-            ref.name,
-            '--field',
-            ref.field,
+            ref.secret,
+            '--use',
+            'trial',
             '--destination',
             binding.destination(),
             '--secret-stdin',
@@ -52,7 +50,7 @@ const requirement = (
 const environmentRequirements = (context: RequirementContext) => {
   const { pinned } = context;
   return Object.entries(pinned.env ?? {}).flatMap(([name, ref]) =>
-    ref.kind === 'secret'
+    'secret' in ref
       ? [
           requirement(ref, context, {
             environmentVariable: name,
@@ -70,7 +68,7 @@ const environmentRequirements = (context: RequirementContext) => {
 /** The secret setup reports when the pinned config references any secret. */
 export const secretRequirements = (context: RequirementContext) => {
   const { pinned } = context;
-  return Object.values(pinned.env ?? {}).some((ref) => ref.kind === 'secret') ||
+  return Object.values(pinned.env ?? {}).some((ref) => 'secret' in ref) ||
     observationSecretReference(pinned).length > 0
     ? {
         secret_requirements: [

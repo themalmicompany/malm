@@ -105,8 +105,7 @@ const referencedValues = (secrets: SecretCipher, row: SecretRow, record: Executi
   const payload = readCredentialsPayload(secrets, row);
   for (const ref of secretReferences(record.config)) {
     if (ref.id === row.id) {
-      const value =
-        row.auth.type === 'oauth2' ? payload.oauth?.access_token : payload.values[ref.field];
+      const value = row.auth.type === 'oauth2' ? payload.oauth?.access_token : payload.value;
       if (!value) {
         throw unavailable();
       }

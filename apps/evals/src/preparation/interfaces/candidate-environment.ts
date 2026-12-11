@@ -9,7 +9,7 @@ export const candidateEnvironmentNames = (config: EvalConfig) => {
   return Object.keys(config.env ?? {}).filter(
     (name) =>
       !modelCredentialNames.has(name) &&
-      !(config.env?.[name] !== undefined && config.env[name].kind === 'secret'),
+      !(config.env?.[name] !== undefined && 'secret' in config.env[name]),
   );
 };
 

@@ -43,26 +43,20 @@ const issueFor = (index: number) =>
   '08b9022e-c2a9-4777-9673-02fd3179' + (0xca57 + index).toString(16);
 const readerSecretId = '83000000-0000-4000-8000-000000000001';
 export const readerSecret = {
-  kind: 'secret',
-  name: 'mtest-linear-reader',
-  field: 'read_token',
+  secret: 'mtest-linear-reader',
   id: readerSecretId,
   revision: 1,
 };
 const otherOrg = '82000000-0000-4000-8000-000000000009';
 const otherReaderSecretId = '83000000-0000-4000-8000-000000000002';
 export const otherReaderSecret = {
-  kind: 'secret',
-  name: 'other-linear-reader',
-  field: 'read_token',
+  secret: 'other-linear-reader',
   id: otherReaderSecretId,
   revision: 1,
 };
 export const rotationSecretId = '83000000-0000-4000-8000-000000000003';
 export const rotationSecret = {
-  kind: 'secret',
-  name: 'rotating-linear-reader',
-  field: 'read_token',
+  secret: 'rotating-linear-reader',
   id: rotationSecretId,
   revision: 1,
 };
@@ -175,24 +169,26 @@ export const useObservationSuite = () => {
     suite.controller = openDatabase(target.toString());
     connections.push(suite.controller);
     await enrollOrganization(suite.admin, org);
-    const encrypted = cipher.encrypt(
-      JSON.stringify({ values: { read_token: readerToken }, history: [] }),
-      { org_id: org, id: readerSecretId, revision: 1 },
-    );
+    const encrypted = cipher.encrypt(JSON.stringify({ value: readerToken, history: [] }), {
+      org_id: org,
+      id: readerSecretId,
+      revision: 1,
+    });
     await suite.admin.execute(
-      sql`INSERT INTO malm.secrets(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerSecretId},1,${readerSecret.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
+      sql`INSERT INTO malm.secrets(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${org},${readerSecretId},1,${readerSecret.secret},'trial','static',${JSON.stringify({ type: 'static' })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${encrypted.encrypted_token},${encrypted.key_id})`,
     );
     await enrollOrganization(suite.admin, otherOrg);
     for (const [other, owner] of [
       [otherReaderSecret, otherOrg],
       [rotationSecret, org],
     ] as const) {
-      const sealed = cipher.encrypt(
-        JSON.stringify({ values: { read_token: readerToken }, history: [] }),
-        { org_id: owner, id: other.id, revision: other.revision },
-      );
+      const sealed = cipher.encrypt(JSON.stringify({ value: readerToken, history: [] }), {
+        org_id: owner,
+        id: other.id,
+        revision: other.revision,
+      });
       await suite.admin.execute(
-        sql`INSERT INTO malm.secrets(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.name},'trial','static',${JSON.stringify({ type: 'static', fields: ['read_token'] })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
+        sql`INSERT INTO malm.secrets(org_id,id,revision,name,use,kind,auth,destinations,status,encrypted_token,key_id) VALUES (${owner},${other.id},${other.revision},${other.secret},'trial','static',${JSON.stringify({ type: 'static' })}::jsonb,${JSON.stringify(['https://api.linear.app'])}::jsonb,'active',${sealed.encrypted_token},${sealed.key_id})`,
       );
     }
     await suite.admin.execute(

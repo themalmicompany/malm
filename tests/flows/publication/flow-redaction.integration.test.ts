@@ -111,7 +111,7 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     const secretId = randomUUID();
     const secretName = `frozen-${secretId.slice(0, 8)}`;
     const value = `secret-value-${randomUUID()}`;
-    const sealed = flow.cipher.encrypt(JSON.stringify({ values: { value }, history: [] }), {
+    const sealed = flow.cipher.encrypt(JSON.stringify({ value: value, history: [] }), {
       org_id: flow.orgA,
       id: secretId,
       revision: 1,
@@ -121,7 +121,7 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     await flow.admin.execute(sql`INSERT INTO malm.secrets
       (id, org_id, name, use, kind, auth, destinations, encrypted_token, key_id)
       VALUES (${secretId}, ${flow.orgA}::uuid, ${secretName}, 'trial', 'static',
-        '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
+        '{"type":"static"}'::jsonb, '["https://example.invalid"]'::jsonb,
         ${sealed.encrypted_token}, ${sealed.key_id})`);
     const report = await seedReportExecution(evaluationId, evaluationConfig, {
       secret: { id: secretId, name: secretName, revision: 1, value },
@@ -153,14 +153,15 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     const secretName = `unreadable-${secretId.slice(0, 8)}`;
     // The stored payload lacks the field the frozen reference names. Its history
     // still holds the fingerprinted value, so only the missing field refuses it.
-    const sealed = flow.cipher.encrypt(
-      JSON.stringify({ values: {}, history: ['unused-frozen-value'] }),
-      { org_id: flow.orgA, id: secretId, revision: 1 },
-    );
+    const sealed = flow.cipher.encrypt(JSON.stringify({ history: ['unused-frozen-value'] }), {
+      org_id: flow.orgA,
+      id: secretId,
+      revision: 1,
+    });
     await flow.admin.execute(sql`INSERT INTO malm.secrets
       (id, org_id, name, use, kind, auth, destinations, encrypted_token, key_id)
       VALUES (${secretId}, ${flow.orgA}::uuid, ${secretName}, 'trial', 'static',
-        '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
+        '{"type":"static"}'::jsonb, '["https://example.invalid"]'::jsonb,
         ${sealed.encrypted_token}, ${sealed.key_id})`);
     const report = await seedReportExecution(evaluationId, evaluationConfig, {
       secret: {

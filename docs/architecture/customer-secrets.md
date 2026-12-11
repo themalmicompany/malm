@@ -7,12 +7,16 @@ the schemas are in `packages/contracts/src/secrets.schema.ts`.
 
 ## Kinds
 
-- `static`: named fields, at most 16 fields and 64 KiB.
-- `oauth2`: `authorization_code`, `device_code` or `client_credentials`. With no
-  `client_id`, the API discovers the MCP server's OAuth settings.
+A secret holds one value of at most 16 KiB.
 
-Every secret lists `destinations`: up to 16 exact HTTPS origins its values
-may be sent to.
+- `static`: the value is the credential.
+- `oauth2`: `authorization_code`, `device_code` or `client_credentials`. With no
+  `client_id`, the API discovers the MCP server's OAuth settings. The value is
+  the OAuth client secret, when the client authenticates; the tokens the
+  sign-in returns are stored with it and never shown.
+
+A `trial` secret lists `destinations`: up to 16 exact HTTPS origins its value
+may be sent to. `model` and `sandbox` secrets have none.
 
 ## API and CLI
 
@@ -37,7 +41,7 @@ redacted from reports and publications.
 
 ## Use in a trial
 
-1. An `eval.json` `env` entry names a field: `{ "kind": "secret", "name": "…", "field": "…" }`.
+1. An `eval.json` `env` entry names a secret: `{ "secret": "…" }`.
    `malm eval setup` pins the secret's `id` and `revision`.
 2. When the trial starts, the controller reads that exact revision in the
    organization's scope and decrypts it with its own key file.

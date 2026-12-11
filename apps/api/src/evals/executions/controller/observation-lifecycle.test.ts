@@ -127,9 +127,7 @@ test('an observer secret shared with an env reference is unavailable', async () 
     env: {
       ...declared.env,
       OBSERVER_TOKEN: {
-        kind: 'secret',
-        name: connectionName,
-        field: 'read_token',
+        secret: connectionName,
         id: connectionId,
         revision: 1,
       },

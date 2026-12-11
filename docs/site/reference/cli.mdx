@@ -491,7 +491,7 @@ Subcommands: `malm secrets add`, `malm secrets authorize`, `malm secrets delete`
 
 ### `malm secrets add`
 
-Save encrypted named fields; never put values in arguments
+Save one encrypted value; never put the value in arguments
 
 Arguments:
 
@@ -501,15 +501,13 @@ Arguments:
 
 Options:
 
-| Option                       | Required | Description                                                | Default |
-| ---------------------------- | -------- | ---------------------------------------------------------- | ------- |
-| `--use <use>`                | Yes      | Who receives the value: trial, model or sandbox            |         |
-| `--destination <origins...>` | Yes      | Approved HTTPS origins                                     |         |
-| `--field <names...>`         | No       | Named credential fields for a static secret                |         |
-| `--from-env <VAR>`           | No       | Read a single `value` field from this environment variable |         |
-| `--oauth-config <path>`      | No       | Nonsecret standard OAuth client configuration JSON         |         |
-| `--values-stdin`             | No       | Read a credential JSON object from an approved pipe        |         |
-| `--secret-stdin`             | No       | Read one raw credential value from an approved pipe        |         |
+| Option                       | Required | Description                                        | Default |
+| ---------------------------- | -------- | -------------------------------------------------- | ------- |
+| `--use <use>`                | Yes      | Who receives the value: trial, model or sandbox    |         |
+| `--destination <origins...>` | No       | Approved HTTPS origins; trial secrets only         |         |
+| `--oauth-config <path>`      | No       | Nonsecret standard OAuth client configuration JSON |         |
+| `--from-env <VAR>`           | No       | Read the value from this environment variable      |         |
+| `--secret-stdin`             | No       | Read the value from an approved pipe               |         |
 
 ### `malm secrets authorize`
 
@@ -539,13 +537,13 @@ Arguments:
 
 ### `malm secrets list`
 
-Show names, uses, credential field names, scopes and authorization status
+Show names, uses, destinations and authorization status
 
 No arguments or options.
 
 ### `malm secrets replace`
 
-Save encrypted named fields; never put values in arguments
+Save one encrypted value; never put the value in arguments
 
 Arguments:
 
@@ -555,11 +553,10 @@ Arguments:
 
 Options:
 
-| Option             | Required | Description                                                | Default |
-| ------------------ | -------- | ---------------------------------------------------------- | ------- |
-| `--from-env <VAR>` | No       | Read a single `value` field from this environment variable |         |
-| `--values-stdin`   | No       | Read a credential JSON object from an approved pipe        |         |
-| `--secret-stdin`   | No       | Read one raw credential value from an approved pipe        |         |
+| Option             | Required | Description                                   | Default |
+| ------------------ | -------- | --------------------------------------------- | ------- |
+| `--from-env <VAR>` | No       | Read the value from this environment variable |         |
+| `--secret-stdin`   | No       | Read the value from an approved pipe          |         |
 
 ## `malm server`
 

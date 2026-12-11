@@ -265,7 +265,7 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
           sql`INSERT INTO malm.secrets (org_id, name, kind, use, auth, destinations,
                 encrypted_token, key_id)
               VALUES (${organizationB.org}::uuid, 'cross-org', 'static', 'trial',
-                ${'{"type":"static","fields":["value"]}'}::jsonb,
+                ${'{"type":"static"}'}::jsonb,
                 ${'["https://api.example.test"]'}::jsonb, 'ciphertext', 'key-v1')`,
         );
       })

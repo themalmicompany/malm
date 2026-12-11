@@ -313,19 +313,13 @@
           {
             "type": "object",
             "properties": {
-              "kind": { "type": "string", "const": "secret" },
-              "name": {
+              "secret": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{0,63}$",
-                "description": "Name of an organization secret that supplies this credential."
-              },
-              "field": {
-                "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
-                "description": "Credential field on the secret to deliver."
+                "description": "Name of an organization trial secret whose value this variable receives."
               }
             },
-            "required": ["kind", "name", "field"],
+            "required": ["secret"],
             "additionalProperties": false
           }
         ]
