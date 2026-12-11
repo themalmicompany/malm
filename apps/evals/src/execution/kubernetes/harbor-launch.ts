@@ -43,7 +43,7 @@ const killGroup = (pid: number | undefined) => {
  * a final `{"exit": code}`. A Unix socket cannot tell a half-close from a
  * dropped client, so any end of the client's side kills the run's process group.
  */
-const serveRun = (socket: Socket, command: HarborLaunchCommand, runs: Set<number>) => {
+const serveConnection = (socket: Socket, command: HarborLaunchCommand, runs: Set<number>) => {
   const child = spawn(command.file, command.args, {
     env: runEnvironment(),
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -111,7 +111,7 @@ export const listenHarborLaunch = async (
   // The shared emptyDir outlives a sidecar restart, and so does its old socket.
   await rm(socketPath, { force: true });
   const server = createServer((socket) => {
-    serveRun(socket, command, runs);
+    serveConnection(socket, command, runs);
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
