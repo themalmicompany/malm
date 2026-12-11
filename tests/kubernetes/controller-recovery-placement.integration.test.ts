@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-import { beforeAll, describe, expect, test, vi } from 'vitest';
-=======
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
->>>>>>> origin/codex/gh-300-retained-bound
+import { beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 // Registers the host mocks, so it loads before any controller module.
 import { host } from './controller-capture.host.fixture.ts';
 import type * as ComputeLifecycle from '../../apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts';
