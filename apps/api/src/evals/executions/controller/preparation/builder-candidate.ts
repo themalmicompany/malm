@@ -80,16 +80,35 @@ const pluginRecorderMatches = (
     : recorder?.base_image_id === base.image_id && sameJson(recorder.commands, commands);
 };
 
+const pluginSourceKinds = new Set(['npm', 'git-repository', 'marketplace', 'local']);
+
+/** The commit a Git or marketplace plugin is pinned to. */
+const pinnedCommit = (source: NonNullable<EvalConfig['source']>) =>
+  source.kind === 'git-repository'
+    ? source.revision
+    : source.kind === 'marketplace'
+      ? source.marketplace.revision
+      : undefined;
+
+/** Whether a plugin candidate is the requested source, at its pinned commit, with a digest. */
+const pluginSourceMatches = (
+  candidate: PluginCandidate,
+  source: NonNullable<EvalConfig['source']>,
+) =>
+  sameJson(candidate.source, source) &&
+  // A folder plugin's identity is its snapshot digest, not the streamed bundle's.
+  identityMatchesSource(candidate.identity, source, undefined) &&
+  candidate.identity.commit === pinnedCommit(source) &&
+  candidate.identity.sha256 !== undefined;
+
 const pluginMatches = (candidate: Candidate, target: PluginTarget, expected: ExpectedCandidate) => {
   const { source } = expected;
-  if (source?.kind !== 'npm' || candidate.kind !== 'plugin') {
+  if (!source || !pluginSourceKinds.has(source.kind) || candidate.kind !== 'plugin') {
     return false;
   }
   return (
     pluginLayoutMatches(candidate, target) &&
-    sameJson(candidate.source, source) &&
-    candidate.identity.version === source.version &&
-    candidate.identity.sha256 !== undefined &&
+    pluginSourceMatches(candidate, source) &&
     pluginRecorderMatches(candidate.runtime.cli_recorder, target, expected.base)
   );
 };
@@ -131,8 +150,10 @@ export const requirePluginRequest = (
   agents: { kind: keyof typeof agentPluginFormats }[],
   format: PluginFormat | undefined,
 ) => {
-  if (source?.kind !== 'npm') {
-    throw new Error('The dedicated builder loads a plugin only from a pinned npm package.');
+  if (!pluginSourceKinds.has(source?.kind ?? '')) {
+    throw new Error(
+      'The dedicated builder loads a plugin from a pinned npm package, a public Git commit, a Claude Code marketplace commit or an uploaded folder.',
+    );
   }
   for (const agent of agents) {
     if (format !== undefined && !agentPluginFormats[agent.kind].includes(format)) {

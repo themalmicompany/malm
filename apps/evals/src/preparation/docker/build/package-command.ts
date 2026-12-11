@@ -177,7 +177,7 @@ writeFileSync(output, JSON.stringify({ name: metaName, version: metaVersion }), 
 `;
 
 /**
- * Summarize an installed npm plugin package as data: its verified `{name, version}`
+ * Summarize an installed plugin as data: an npm package's verified `{name, version}`
  * plus every path under the plugin root (the top-level `node_modules` excluded),
  * with the text of small `.json` files. The builder rebuilds that tree in a scratch
  * directory and runs the ordinary plugin inspection on it. Links are refused, as
@@ -193,9 +193,12 @@ ${withinHelper}
 ${readDataHelper}
 ${resolveInHelper}
 const base = within(root);
-const manifest = JSON.parse(readData(base + '/package.json').toString('utf8'));
-if (manifest.name !== name || manifest.version !== version) {
-  throw new Error('plugin package identity differs from the requested distribution');
+// An empty name skips the npm identity check: Git, marketplace and folder plugins are pinned by their snapshot digest.
+if (name) {
+  const manifest = JSON.parse(readData(base + '/package.json').toString('utf8'));
+  if (manifest.name !== name || manifest.version !== version) {
+    throw new Error('plugin package identity differs from the requested distribution');
+  }
 }
 const entries = [];
 const walk = (directory, prefix) => {
@@ -217,5 +220,5 @@ const walk = (directory, prefix) => {
   }
 };
 walk(base, '');
-writeFileSync(output, JSON.stringify({ name, version, entries }), { flag: 'wx', mode: 0o600 });
+writeFileSync(output, JSON.stringify(name ? { name, version, entries } : { entries }), { flag: 'wx', mode: 0o600 });
 `;

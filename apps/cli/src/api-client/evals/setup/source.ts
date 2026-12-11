@@ -7,6 +7,7 @@ import { apiClientError } from '../../client.ts';
 import { readLocalJson } from '../../files/local.ts';
 import { setupOptionsSchema, inputInventorySchema } from './setup.schema.ts';
 import { evalLockPath, evalPendingPath } from './lock.ts';
+import { pluginFolderInputs } from './plugin-folder.ts';
 
 export type SetupOptions = z.infer<typeof setupOptionsSchema>;
 export type SetupConfig = z.infer<typeof evaluationSetupConfigSchema>;
@@ -58,10 +59,19 @@ export const readSetupSource = async (options: SetupOptions) => {
 };
 
 /** The relative paths setup uploads: declared inputs plus a local source. */
-export const inputPaths = (declaredInputs: string[], config: SetupConfig) =>
+/** Declared inputs plus the local source: one executable, or every file of a plugin folder. */
+export const inputPaths = async (
+  directory: string,
+  declaredInputs: string[],
+  config: SetupConfig,
+) =>
   [
     ...new Set([
       ...declaredInputs,
-      ...(config.source?.kind === 'local' ? [config.source.path] : []),
+      ...(config.source?.kind !== 'local'
+        ? []
+        : config.interface.kind === 'plugin'
+          ? await pluginFolderInputs(directory, config.source.path)
+          : [config.source.path]),
     ]),
   ].sort();

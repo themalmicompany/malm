@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { verifyPublicGitCheckout } from './snapshot-public-git.ts';
+import { resolveClaudeMarketplacePlugin, verifyPublicGitCheckout } from './snapshot-public-git.ts';
 
 test('refuses a checkout whose HEAD does not match the pinned revision', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'malm-git-pin-'));
@@ -45,5 +45,125 @@ test('resolves the selected directory for a matching checkout', async () => {
     );
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+const marketplace = async (
+  entries: unknown,
+  files: Record<string, string> = {},
+  metadata?: object,
+) => {
+  const directory = await mkdtemp(join(tmpdir(), 'malm-market-'));
+  await mkdir(join(directory, '.claude-plugin'), { recursive: true });
+  await writeFile(
+    join(directory, '.claude-plugin/marketplace.json'),
+    JSON.stringify({ name: 'market', ...(metadata ? { metadata } : {}), plugins: entries }),
+  );
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(join(directory, path, '..'), { recursive: true });
+    await writeFile(join(directory, path), content);
+  }
+  return directory;
+};
+
+test('a marketplace plugin resolves to its folder at the pinned version', async () => {
+  const directory = await marketplace(
+    [{ name: 'demo', source: './plugins/demo', version: '1.0.0' }],
+    { 'plugins/demo/.claude-plugin/plugin.json': JSON.stringify({ name: 'demo' }) },
+  );
+  try {
+    await expect(resolveClaudeMarketplacePlugin(directory, 'demo', '1.0.0')).resolves.toBe(
+      'plugins/demo',
+    );
+    await expect(resolveClaudeMarketplacePlugin(directory, 'demo', '1.0.1')).rejects.toThrow(
+      'is version 1.0.0 at this commit, not 1.0.1',
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a marketplace plugin manifest version wins over the entry and pluginRoot prefixes a bare source', async () => {
+  const directory = await marketplace(
+    [{ name: 'demo', source: 'demo', version: '1.0.0' }],
+    {
+      'plugins/demo/.claude-plugin/plugin.json': JSON.stringify({ name: 'demo', version: '2.0.0' }),
+    },
+    { pluginRoot: './plugins' },
+  );
+  try {
+    await expect(resolveClaudeMarketplacePlugin(directory, 'demo', '2.0.0')).resolves.toBe(
+      'plugins/demo',
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ['parent traversal', '../outside'],
+  ['nested traversal', './plugins/../../outside'],
+  ['absolute path', '/etc'],
+  ['backslash', '.\\plugins'],
+])('a marketplace plugin with %s is refused', async (_name, source) => {
+  const directory = await marketplace([{ name: 'demo', source, version: '1.0.0' }]);
+  try {
+    await expect(resolveClaudeMarketplacePlugin(directory, 'demo', '1.0.0')).rejects.toThrow(
+      'must be a folder inside the marketplace repository',
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a marketplace plugin from another repository, a missing or duplicated entry is refused', async () => {
+  const directory = await marketplace([
+    { name: 'remote', source: { source: 'github', repo: 'example/remote' }, version: '1.0.0' },
+    { name: 'twice', source: './a', version: '1.0.0' },
+    { name: 'twice', source: './b', version: '1.0.0' },
+  ]);
+  try {
+    await expect(resolveClaudeMarketplacePlugin(directory, 'remote', '1.0.0')).rejects.toThrow(
+      'loads from outside the marketplace repository',
+    );
+    await expect(resolveClaudeMarketplacePlugin(directory, 'twice', '1.0.0')).rejects.toThrow(
+      'exactly once',
+    );
+    await expect(resolveClaudeMarketplacePlugin(directory, 'absent', '1.0.0')).rejects.toThrow(
+      'exactly once',
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a marketplace file or plugin manifest behind a symlink is refused', async () => {
+  const outside = await mkdtemp(join(tmpdir(), 'malm-outside-'));
+  const directory = await mkdtemp(join(tmpdir(), 'malm-market-link-'));
+  try {
+    await mkdir(join(outside, '.claude-plugin'), { recursive: true });
+    await writeFile(
+      join(outside, '.claude-plugin/marketplace.json'),
+      JSON.stringify({ plugins: [{ name: 'demo', source: './', version: '1.0.0' }] }),
+    );
+    await symlink(join(outside, '.claude-plugin'), join(directory, '.claude-plugin'));
+    await expect(resolveClaudeMarketplacePlugin(directory, 'demo', '1.0.0')).rejects.toThrow(
+      'is a symlink',
+    );
+    const linked = await marketplace([
+      { name: 'demo', source: './plugins/demo', version: '1.0.0' },
+    ]);
+    try {
+      await mkdir(join(linked, 'plugins'), { recursive: true });
+      await symlink(outside, join(linked, 'plugins/demo'));
+      await expect(resolveClaudeMarketplacePlugin(linked, 'demo', '1.0.0')).rejects.toThrow(
+        'is a symlink',
+      );
+    } finally {
+      await rm(linked, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
   }
 });

@@ -178,7 +178,7 @@ test('a plugin with no requested format matches the format the builder detected'
   expect(candidateMatchesRequest(pluginOutput({ format: 'codex' }), expected)).toBe(true);
 });
 
-test('a plugin loads only from npm, into agents that support its format', () => {
+test('a plugin loads from npm, Git, a marketplace or a folder, into agents that support its format', () => {
   const npm = { kind: 'npm' };
   const agents = (...kinds: ('claude' | 'codex' | 'opencode')[]) => kinds.map((kind) => ({ kind }));
   expect(() => {
@@ -194,8 +194,54 @@ test('a plugin loads only from npm, into agents that support its format', () => 
     requirePluginRequest(npm, agents('opencode'), 'codex');
   }).toThrow('opencode cannot natively load codex plugins');
   expect(() => {
-    requirePluginRequest({ kind: 'git-repository' }, agents('codex'), 'codex');
-  }).toThrow('loads a plugin only from a pinned npm package');
+    for (const kind of ['git-repository', 'marketplace', 'local']) {
+      requirePluginRequest({ kind }, agents('claude'), 'claude');
+    }
+  }).not.toThrow();
+  expect(() => {
+    requirePluginRequest({ kind: 'download' }, agents('codex'), 'codex');
+  }).toThrow('loads a plugin from a pinned npm package, a public Git commit');
+});
+
+test('a Git or marketplace plugin candidate matches only its pinned commit', () => {
+  const revision = 'a'.repeat(40);
+  const git = {
+    kind: 'git-repository' as const,
+    url: 'https://github.com/example/plugin.git',
+    revision,
+  };
+  const marketplace = {
+    kind: 'marketplace' as const,
+    marketplace: {
+      kind: 'claude' as const,
+      url: 'https://github.com/example/market.git',
+      revision,
+    },
+    plugin: 'demo-plugin',
+    version: '1.2.3',
+  };
+  const identity = {
+    name: 'demo-plugin',
+    version: '1.2.3',
+    sha256: 'c'.repeat(64),
+    commit: revision,
+  };
+  for (const source of [git, marketplace]) {
+    const expected = { ...pluginExpected, source };
+    expect(candidateMatchesRequest(pluginOutput({ source, identity }), expected)).toBe(true);
+    expect(
+      candidateMatchesRequest(
+        pluginOutput({ source, identity: { ...identity, commit: 'b'.repeat(40) } }),
+        expected,
+      ),
+    ).toBe(false);
+  }
+  expect(
+    candidateMatchesRequest(
+      pluginOutput({ source: marketplace, identity: { ...identity, version: '1.2.4' } }),
+      { ...pluginExpected, source: marketplace },
+    ),
+  ).toBe(false);
 });
 
 test('a plugin candidate matches only the package, root and recorder that were requested', () => {

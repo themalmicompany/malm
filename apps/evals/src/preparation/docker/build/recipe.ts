@@ -51,7 +51,8 @@ export const CANDIDATE_BASE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/us
 /** The installed Python candidate's PATH: its venv bin precedes the base PATH. */
 export const PYTHON_CANDIDATE_PATH = `/opt/malm/candidate-python/bin:${CANDIDATE_BASE_PATH}`;
 
-type BuilderSource = NonNullable<BuilderRequest['source']>;
+/** Marketplace sources load plugins only (`plugin-recipe.ts`), never commands. */
+type BuilderSource = Exclude<NonNullable<BuilderRequest['source']>, { kind: 'marketplace' }>;
 type SourceOf<Kind extends BuilderSource['kind']> = Extract<BuilderSource, { kind: Kind }>;
 
 /** What a candidate recipe is built from. */
@@ -80,9 +81,10 @@ const gitRecipe = async (
   const snapshot = JSON.stringify([
     'node',
     '/snapshot-public-git.mjs',
+    'directory',
     source.revision,
     source.directory ?? '',
-    ...source.include,
+    ...(source.include ?? []),
   ]);
   const binary = ['go', 'rust', 'binary'].includes(source.build.kind)
     ? compiledPathOf(command)

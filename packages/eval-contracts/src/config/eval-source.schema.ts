@@ -5,8 +5,9 @@ import { sha256Schema } from '../platform/inputs.schema.ts';
 export const text = z.string().min(1);
 export const executableName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u);
 const remoteUrl = z.url().refine((value) => {
-  const url = new URL(value);
-  return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
+  // Refinements still run after z.url() fails, so an unparsable value must not throw.
+  const url = URL.parse(value);
+  return url?.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
 }, 'Use an HTTPS URL without embedded credentials, query or fragment.');
 const relativePath = text.refine(
   (value) =>
@@ -131,7 +132,7 @@ export const localSourceSchema = z
   .object({
     kind: z.literal('local'),
     path: text.describe(
-      'A raw 64-bit Linux ELF executable for the server platform, as a path relative to eval.json. Scripts, archives and macOS binaries are rejected.',
+      'Path relative to eval.json. For a CLI, a raw 64-bit Linux ELF executable for the server platform; scripts, archives and macOS binaries are rejected. For a plugin, the plugin folder; setup uploads its files.',
     ),
   })
   .strict();
@@ -144,17 +145,47 @@ export const downloadSourceSchema = z
     ),
   })
   .strict();
-/** Self-hosted Git source; hosted setup excludes it from the published authoring schema. */
-const gitRepositorySourceSchema = z
+const gitCommit = z
+  .string()
+  .regex(/^[a-f0-9]{40}$/u, 'Use a full 40-character Git commit ID, not a branch or tag.');
+/** Public Git source. Hosted setup accepts it only for plugins, without build. */
+export const gitRepositorySourceSchema = z
   .object({
     kind: z.literal('git-repository'),
-    url: remoteUrl,
-    revision: z
-      .string()
-      .regex(/^[a-f0-9]{40}$/u, 'Use a full 40-character Git commit ID, not a branch or tag.'),
-    directory: relativePath.optional(),
-    include: projectIncludes,
+    url: remoteUrl.describe('Public HTTPS Git clone URL. Private repositories are not supported.'),
+    revision: gitCommit.describe('Full 40-character commit ID. Branches and tags are refused.'),
+    directory: relativePath
+      .optional()
+      .describe('Folder inside the repository. Defaults to the repository root.'),
+    include: projectIncludes
+      .optional()
+      .describe(
+        'Files and directories under directory to use. A plugin defaults to the whole directory; a build requires it.',
+      ),
     build: evalBuildSchema.optional(),
+  })
+  .strict();
+const claudeMarketplaceSchema = z
+  .object({
+    kind: z.literal('claude'),
+    url: remoteUrl.describe(
+      'Public HTTPS Git clone URL of a repository with .claude-plugin/marketplace.json.',
+    ),
+    revision: gitCommit.describe(
+      'Full 40-character commit ID of the marketplace. Branches and tags are refused.',
+    ),
+  })
+  .strict();
+export const marketplaceSourceSchema = z
+  .object({
+    kind: z.literal('marketplace'),
+    marketplace: z
+      .discriminatedUnion('kind', [claudeMarketplaceSchema])
+      .describe('The marketplace that lists the plugin. Claude Code marketplaces are supported.'),
+    plugin: executableName.describe('Plugin name as the marketplace lists it.'),
+    version: exactRelease.describe(
+      'Exact plugin version the marketplace lists. Preparation fails on a mismatch.',
+    ),
   })
   .strict();
 
@@ -166,6 +197,7 @@ export const evalSourceSchema = z.discriminatedUnion('kind', [
   localSourceSchema,
   downloadSourceSchema,
   gitRepositorySourceSchema,
+  marketplaceSourceSchema,
 ]);
 
 export type EvalSource = z.infer<typeof evalSourceSchema>;

@@ -104,7 +104,7 @@ const configureEvaluation = async (
   const source = await readSetupSource(options);
   const files = await openInputs(
     source.directory,
-    inputPaths(source.declaredInputs, source.config),
+    await inputPaths(source.directory, source.declaredInputs, source.config),
   );
   const context: SetupContext = {
     options,

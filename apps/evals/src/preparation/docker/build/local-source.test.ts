@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { link, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { readBuilderLocalSource } from './local-source.ts';
+import { snapshotProject } from '../../projects/snapshot-project.ts';
+import { readBuilderLocalSource, stagePluginFolder } from './local-source.ts';
 
 const signal = () => new AbortController().signal;
 
@@ -164,4 +165,51 @@ test('the builder refuses a local executable that is not an ELF', async () => {
       code: 'PREPARATION_LOCAL_SOURCE_INVALID',
     });
   });
+});
+
+const bundle = (files: { path: string; content: string }[]) =>
+  Buffer.from(
+    JSON.stringify({
+      files: files.map(({ path, content }) => ({
+        path,
+        content: Buffer.from(content).toString('base64'),
+      })),
+    }),
+  );
+
+test('a plugin folder bundle is staged through the project snapshot and records its digest', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'malm-folder-'));
+  try {
+    const staged = join(directory, 'staged');
+    const sha256 = await stagePluginFolder(
+      bundle([
+        { path: '.claude-plugin/plugin.json', content: '{"name":"demo"}' },
+        { path: 'skills/demo/SKILL.md', content: '# Demo' },
+      ]),
+      staged,
+    );
+    expect(await readFile(join(staged, 'files/skills/demo/SKILL.md'), 'utf8')).toBe('# Demo');
+    expect(await readFile(join(staged, 'sha256'), 'utf8')).toBe(`${sha256}\n`);
+    const again = await snapshotProject(join(staged, 'files'), undefined);
+    expect(again.sha256).toBe(sha256);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ['parent traversal', '../escape.txt'],
+  ['absolute path', '/etc/escape.txt'],
+  ['dot segment', 'a/./b.txt'],
+  ['hidden file', '.npmrc'],
+])('a plugin folder bundle with a %s is refused', async (_name, path) => {
+  const directory = await mkdtemp(join(tmpdir(), 'malm-folder-bad-'));
+  try {
+    await expect(
+      stagePluginFolder(bundle([{ path, content: 'x' }]), join(directory, 'staged')),
+    ).rejects.toThrow();
+    await expect(readFile(join(directory, 'escape.txt'))).rejects.toThrow();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

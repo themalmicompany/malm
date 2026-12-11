@@ -42,6 +42,8 @@ test.each([
   { name: 'ignored directory', files: ['node_modules/x.js'], ok: false },
   { name: 'credential file', files: ['dir/auth.json'], ok: false },
   { name: 'duplicate', files: ['a.txt', 'a.txt'], ok: false },
+  { name: 'plugin manifests', files: ['p/.claude-plugin/plugin.json', 'p/.mcp.json'], ok: true },
+  { name: 'other hidden file', files: ['p/.npmrc'], ok: false },
 ])('--input-manifest inventory: $name', ({ files, ok }) => {
   expect(inputInventorySchema.safeParse({ files }).success).toBe(ok);
 });

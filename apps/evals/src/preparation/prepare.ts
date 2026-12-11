@@ -39,6 +39,11 @@ type SourceInput = {
   protectedAddresses: readonly string[];
 };
 
+const builderOnlyPlugin = () =>
+  new Error(
+    'Marketplace and folder plugins are prepared by the isolated builder. Run the eval on a server with the preparation builder.',
+  );
+
 const sourcePreparers: Record<
   NonNullable<EvalConfig['source']>['kind'],
   (input: SourceInput) => Promise<PreparedEvalCandidate>
@@ -49,7 +54,11 @@ const sourcePreparers: Record<
     prepareGoPackage({ config, preparationDirectory, environment }),
   cargo: ({ config, preparationDirectory, environment }) =>
     prepareRustCrate({ config, preparationDirectory, environment }),
-  local: (input) => prepareNativeExecutable(input),
+  local: (input) =>
+    input.config.interface.kind === 'plugin'
+      ? Promise.reject(builderOnlyPlugin())
+      : prepareNativeExecutable(input),
+  marketplace: () => Promise.reject(builderOnlyPlugin()),
   download: (input) => prepareNativeExecutable(input),
   pypi: ({ config, preparationDirectory, environment }) =>
     preparePythonPackage({ config, preparationDirectory, environment }),

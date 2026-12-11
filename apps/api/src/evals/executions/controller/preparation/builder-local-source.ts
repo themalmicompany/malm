@@ -8,6 +8,7 @@ import {
   inputManifestSchema,
   inputReferenceSchema,
   preparationLocalSourceBytesLimit,
+  preparationPluginFolderSchema,
 } from '@malm/eval-contracts';
 import type { EvalConfig } from '@malm/eval-contracts';
 import type { z } from 'zod';
@@ -197,10 +198,44 @@ export const bindSealedInputManifest = (input: SealedManifestBinding): void => {
  * Read the uploaded local executable only after binding the staged input
  * manifest to the execution's sealed reference and scope.
  */
+/**
+ * Read an uploaded plugin folder: every sealed input under `path/`, each verified like
+ * a local executable, bundled for the builder with paths relative to the folder.
+ */
+export const readStagedPluginFolder = async (
+  input: StagedLocalSource,
+): Promise<{ sha256: string; bytes: number; body: Buffer }> => {
+  const prefix = `${input.path}/`;
+  const files = [];
+  for (const entry of input.manifest.files.filter((file) => file.path.startsWith(prefix))) {
+    const content =
+      entry.bytes === 0
+        ? Buffer.alloc(0)
+        : (await readStagedLocalSource({ ...input, path: entry.path })).body;
+    files.push({ path: entry.path.slice(prefix.length), content: content.toString('base64') });
+  }
+  if (!files.length) {
+    throw localSourceFailure(
+      `The plugin folder "${input.path}" has no uploaded files. Run malm eval setup again so source.path is uploaded.`,
+    );
+  }
+  const body = Buffer.from(JSON.stringify(preparationPluginFolderSchema.parse({ files })));
+  if (body.length > preparationLocalSourceBytesLimit) {
+    throw new ChildPodError(
+      'PREPARATION_LOCAL_SOURCE_TOO_LARGE',
+      `The plugin folder "${input.path}" exceeds the ${String(
+        preparationLocalSourceBytesLimit / 1024 ** 2,
+      )} MiB limit. Remove build output or dependencies from the folder and retry setup.`,
+    );
+  }
+  return { sha256: createHash('sha256').update(body).digest('hex'), bytes: body.length, body };
+};
+
 export const readLocalSource = async (
   input: {
     scope: Parameters<typeof controllerExecutionRoot>[0];
     inputManifest: InputReference;
+    evalConfig: EvalConfig;
   },
   source: Extract<NonNullable<EvalConfig['source']>, { kind: 'local' }>,
 ) => {
@@ -224,9 +259,8 @@ export const readLocalSource = async (
     path: source.path,
     scope: input.scope,
   });
-  return readStagedLocalSource({
-    inputsDirectory,
-    path: source.path,
-    manifest,
-  });
+  // A plugin's local source is a folder of uploaded files, not one executable.
+  return input.evalConfig.interface.kind === 'plugin'
+    ? readStagedPluginFolder({ inputsDirectory, path: source.path, manifest })
+    : readStagedLocalSource({ inputsDirectory, path: source.path, manifest });
 };

@@ -63,28 +63,55 @@ const remoteResult = (
     ...(auth ? { auth } : {}),
   });
 
-const pluginResult = async (
-  input: ResultInput,
-  plugin: PluginInterface,
-  source: SourceOf<'npm'>,
+type PluginSource = SourceOf<'npm' | 'git-repository' | 'marketplace' | 'local'>;
+
+/** The commit a Git or marketplace plugin is pinned to. */
+const pinnedCommit = (source: PluginSource) =>
+  source.kind === 'git-repository'
+    ? source.revision
+    : source.kind === 'marketplace'
+      ? source.marketplace.revision
+      : undefined;
+
+/** npm and marketplace pin a version; a Git or folder plugin reports its manifest's. */
+const pluginIdentity = (
+  source: PluginSource,
+  inspected: { identity: { name: string; version?: string | undefined } },
+  sha256: string,
 ) => {
+  const version =
+    source.kind === 'npm' || source.kind === 'marketplace'
+      ? source.version
+      : inspected.identity.version;
+  const commit = pinnedCommit(source);
+  return {
+    name: inspected.identity.name,
+    ...(version ? { version } : {}),
+    sha256,
+    ...(commit ? { commit } : {}),
+    // Recorded with the digest so the report says where the loaded plugin came from.
+    source,
+  };
+};
+
+const pluginResult = async (input: ResultInput, plugin: PluginInterface, source: PluginSource) => {
   const { build, recorded, recorderScript, request } = input;
   const tree = pluginTreeSchema.parse(parseJson(await probe(build, 'file-0')));
-  const hash = (await probe(build, 'file-1')).split(' ')[0];
+  // npm records `<sha256>  candidate.tgz`; a file plugin records its snapshot digest.
+  const hash = (await probe(build, 'file-1')).trim().split(' ')[0];
   if (
-    tree.name !== source.package ||
-    tree.version !== source.version ||
+    (source.kind === 'npm' && (tree.name !== source.package || tree.version !== source.version)) ||
     !hash ||
     !/^[a-f0-9]{64}$/u.test(hash)
   ) {
-    throw new Error('The offline solve did not verify the selected npm plugin identity.');
+    throw new Error('The offline solve did not verify the selected plugin identity.');
   }
   const inspected = await inspectPluginTree(tree, plugin);
   return parseResult(input, {
     kind: 'plugin',
     source,
     ...inspected,
-    identity: { ...inspected.identity, version: tree.version, sha256: hash },
+    identity: pluginIdentity(source, inspected, hash),
     root: PLUGIN_ROOT,
     runtime: {
       ...candidateRuntime(input),
@@ -237,13 +264,16 @@ const packageResult = async (input: ResultInput, source: BuilderSource, command:
   );
 };
 
+const isPluginSource = (source: BuilderSource): source is PluginSource =>
+  ['npm', 'git-repository', 'marketplace', 'local'].includes(source.kind);
+
 /** Verify the probed identity against the request and shape the prepared candidate it describes. */
 export const readBuilderResult = (input: ResultInput) => {
   const { interface: face, source } = input.request;
   if (face.kind === 'mcp-http') {
     return remoteResult(input, face);
   }
-  if (face.kind === 'plugin' && source?.kind === 'npm') {
+  if (face.kind === 'plugin' && source && isPluginSource(source)) {
     return pluginResult(input, face, source);
   }
   if (!source || !input.command) {

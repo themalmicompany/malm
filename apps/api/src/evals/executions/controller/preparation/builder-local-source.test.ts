@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { parseJson } from '@malm/contracts';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,11 @@ vi.mock('node:fs/promises', async (importOriginal) =>
   (await import('./builder-host.fixture.ts')).filesDouble(await importOriginal()),
 );
 
-import { bindSealedInputManifest, readStagedLocalSource } from './builder-local-source.ts';
+import {
+  bindSealedInputManifest,
+  readStagedLocalSource,
+  readStagedPluginFolder,
+} from './builder-local-source.ts';
 
 const sha256Hex = (content: string) => createHash('sha256').update(content).digest('hex');
 
@@ -267,4 +272,43 @@ test('the sealed local manifest is bound to the reference, its bytes and the sco
     name: 'ChildPodError',
     code: 'PREPARATION_LOCAL_SOURCE_INVALID',
   });
+});
+
+test('a staged plugin folder bundles only the sealed files under its path', async () => {
+  const { root, inputs } = await stagedLocalInputs();
+  try {
+    await mkdir(join(inputs, 'plugin/.claude-plugin'), { recursive: true });
+    await writeFile(join(inputs, 'plugin/.claude-plugin/plugin.json'), localSourceBytes);
+    await writeFile(join(inputs, 'plugin/empty.md'), '');
+    await writeFile(join(inputs, 'other'), localSourceBytes);
+    const empty = createHash('sha256').update('').digest('hex');
+    const manifest = {
+      files: [
+        { path: 'other', bytes: localSourceBytes.length, sha256: localSourceSha },
+        {
+          path: 'plugin/.claude-plugin/plugin.json',
+          bytes: localSourceBytes.length,
+          sha256: localSourceSha,
+        },
+        { path: 'plugin/empty.md', bytes: 0, sha256: empty },
+      ],
+    };
+    const folder = await readStagedPluginFolder({
+      inputsDirectory: inputs,
+      path: 'plugin',
+      manifest,
+    });
+    expect(parseJson(folder.body.toString('utf8'))).toStrictEqual({
+      files: [
+        { path: '.claude-plugin/plugin.json', content: localSourceBytes.toString('base64') },
+        { path: 'empty.md', content: '' },
+      ],
+    });
+    expect(folder.sha256).toBe(createHash('sha256').update(folder.body).digest('hex'));
+    await expect(
+      readStagedPluginFolder({ inputsDirectory: inputs, path: 'missing', manifest }),
+    ).rejects.toThrow('has no uploaded files');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

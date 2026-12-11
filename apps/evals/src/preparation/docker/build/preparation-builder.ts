@@ -46,16 +46,24 @@ const unsupportedLocalInterface = (request: BuilderRequest) =>
     : request.interface.kind !== 'cli' || !request.record_cli;
 
 /** Refuse interfaces the isolated builder cannot prepare; returns the plugin interface, if any. */
+const pluginSourceKinds = new Set(['npm', 'git-repository', 'marketplace', 'local']);
+
+const requirePluginSource = (request: BuilderRequest) => {
+  if (!pluginSourceKinds.has(request.source?.kind ?? '')) {
+    throw containersUnavailable(
+      'Isolated builder preparation loads a plugin from a pinned npm package, a public Git commit, a Claude Code marketplace commit or an uploaded folder.',
+    );
+  }
+};
+
 const validateRequest = (request: BuilderRequest) => {
   const plugin = request.interface.kind === 'plugin' ? request.interface : undefined;
-  if (plugin && request.source?.kind !== 'npm') {
-    throw containersUnavailable(
-      'Isolated builder preparation loads a plugin only from a pinned npm package.',
-    );
+  if (plugin) {
+    requirePluginSource(request);
   }
   if (request.interface.kind !== 'mcp-http' && !plugin && unsupportedLocalInterface(request)) {
     throw containersUnavailable(
-      'Isolated builder preparation currently requires a CLI interface with command recording, a stdio MCP server from an npm or Python package, an npm plugin, or a remote HTTP MCP server.',
+      'Isolated builder preparation currently requires a CLI interface with command recording, a stdio MCP server from an npm or Python package, a plugin, or a remote HTTP MCP server.',
     );
   }
   return plugin;

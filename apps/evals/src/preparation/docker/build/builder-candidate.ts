@@ -10,9 +10,9 @@ import { evaluationRuntimeFile } from '../../../runtime-file.ts';
 import { cliRecorderInstructions } from '../../runtime/cli-recorder.ts';
 import { DiskAllowanceError, runPreparationBuild } from './probe-build.ts';
 import { recipeFor, type Recipe } from './recipe.ts';
-import { npmPluginRecipe } from './plugin-recipe.ts';
+import { PLUGIN_FOLDER, pluginRecipe } from './plugin-recipe.ts';
 import { fetchBuilderDownloadSource } from './download-source.ts';
-import { readBuilderLocalSource } from './local-source.ts';
+import { readBuilderLocalSource, stagePluginFolder } from './local-source.ts';
 import { MALM_TOOLS_STAGE, recorderTooling } from './malm-tools.ts';
 import { outputRoot, type PreparationBuild } from './builder-artifacts.ts';
 
@@ -28,7 +28,10 @@ export type StagedSource = {
 
 const localSourceFile = 'local-source';
 
-/** Copy a verified local or downloaded executable into the build context; other sources stage nothing. */
+/**
+ * Copy a verified local or downloaded executable into the build context, or stage an
+ * uploaded plugin folder; other sources stage nothing.
+ */
 export const stageSource = async (
   request: BuilderRequest,
   context: string,
@@ -42,12 +45,17 @@ export const stageSource = async (
         'The builder request is missing the verified local executable checksum and size.',
       );
     }
+    const plugin = request.interface.kind === 'plugin';
     const local = await readBuilderLocalSource({
       sourcePath: preparationLocalSourcePath,
       expected: request.local_source,
-      platform: base.platform,
+      platform: plugin ? undefined : base.platform,
       signal,
     });
+    if (plugin) {
+      await stagePluginFolder(local.body, join(context, PLUGIN_FOLDER));
+      return {};
+    }
     await writeFile(join(context, localSourceFile), local.body, { mode: 0o600, flag: 'wx' });
     return {
       file: localSourceFile,
@@ -79,8 +87,11 @@ export const chooseRecipe = async ({
   staged: StagedSource;
 }): Promise<Recipe> => {
   const { source } = request;
-  if (plugin && source?.kind === 'npm') {
-    return npmPluginRecipe(source, plugin.format);
+  if (plugin && source) {
+    return pluginRecipe(source, plugin.format, context);
+  }
+  if (source?.kind === 'marketplace') {
+    throw new Error('Marketplace sources load plugins, not commands.');
   }
   if (!source || !command) {
     return { sourceRecipe: 'FROM malm-base AS installed' };

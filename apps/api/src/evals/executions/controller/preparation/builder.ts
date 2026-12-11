@@ -80,7 +80,7 @@ const requireBuilderRequest = (evalConfig: EvalConfig, source: EvalConfig['sourc
   if (!BUILDER_INTERFACE_KINDS.includes(target.kind)) {
     throw new ChildPodError(
       'PREPARATION_INTERFACE_UNSUPPORTED',
-      'This server prepares remote HTTP MCP evals, stdio MCP evals from an npm or Python package, plugins from an npm package, and CLI evals.',
+      'This server prepares remote HTTP MCP evals, stdio MCP evals from an npm or Python package, plugins, and CLI evals.',
     );
   }
   if (target.kind === 'plugin') {
@@ -93,7 +93,7 @@ const requireBuilderRequest = (evalConfig: EvalConfig, source: EvalConfig['sourc
       ))
   ) {
     throw new Error(
-      'The dedicated builder requires a remote HTTP MCP server, a pinned npm plugin, an npm or Python stdio MCP package, a public npm, Python, Go or Rust CLI source, an uploaded local Linux executable or a checksummed HTTPS download.',
+      'The dedicated builder requires a remote HTTP MCP server, a plugin, an npm or Python stdio MCP package, a public npm, Python, Go or Rust CLI source, an uploaded local Linux executable or a checksummed HTTPS download.',
     );
   }
 };

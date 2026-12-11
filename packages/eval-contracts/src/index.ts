@@ -69,6 +69,7 @@ export * from './platform/preparation/resources.schema.ts';
 export * from './platform/preparation/launch.schema.ts';
 export * from './platform/preparation/containers.schema.ts';
 export * from './platform/preparation/builder.schema.ts';
+export * from './platform/preparation/plugin-folder.schema.ts';
 export * from './platform/preparation/stop.schema.ts';
 export * from './platform/preparation/init-stop.schema.ts';
 export * from './platform/preparation/before-owner/stop.schema.ts';

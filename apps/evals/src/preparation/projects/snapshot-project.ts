@@ -138,8 +138,15 @@ const assertIncludePath = (path: string) => {
   }
 };
 
-/** Read only explicitly selected files. The same byte stream is hashed and copied. */
-export const snapshotProject = async (root: string, include: string[], destination?: string) => {
+/**
+ * Read only explicitly selected files, or every non-excluded file when `include` is
+ * omitted. The same byte stream is hashed and copied.
+ */
+export const snapshotProject = async (
+  root: string,
+  include: string[] | undefined,
+  destination?: string,
+) => {
   const project = await realpath(root).catch(() => {
     throw new Error(
       `Project directory ${root} cannot be read. Check source.path relative to eval.json and directory permissions, then retry setup.`,
@@ -149,9 +156,9 @@ export const snapshotProject = async (root: string, include: string[], destinati
     await assertDestinationOutside(project, destination);
   }
   const snapshot: Snapshot = { project, destination, files: new Map(), skipped: new Set() };
-  for (const path of include) {
+  for (const path of include ?? (await readdir(project)).sort()) {
     assertIncludePath(path);
-    await visit(snapshot, path, true);
+    await visit(snapshot, path, include !== undefined);
   }
   if (!snapshot.files.size) {
     throw new Error(

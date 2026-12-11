@@ -1,7 +1,13 @@
 import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { open, type FileHandle } from 'node:fs/promises';
-import { preparationLocalSourceBytesLimit } from '@malm/eval-contracts';
+import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { parseJson } from '@malm/contracts';
+import {
+  preparationLocalSourceBytesLimit,
+  preparationPluginFolderSchema,
+} from '@malm/eval-contracts';
+import { snapshotProject } from '../../projects/snapshot-project.ts';
 import { PreparationPodError } from '../../pod-mode.ts';
 import { inspectLinuxExecutable } from '../../sources/native-executable/inspect-linux-executable.ts';
 
@@ -73,7 +79,8 @@ export const readBuilderLocalSource = async ({
 }: {
   sourcePath: string;
   expected: ExpectedLocalSource;
-  platform: 'linux/arm64' | 'linux/amd64';
+  /** Omitted for a plugin folder bundle, which is data rather than an executable. */
+  platform: 'linux/arm64' | 'linux/amd64' | undefined;
   signal: AbortSignal;
 }): Promise<{ body: Buffer; interpreter?: string }> => {
   signal.throwIfAborted();
@@ -85,8 +92,28 @@ export const readBuilderLocalSource = async ({
   }
   const file = await openLocalSource(sourcePath);
   try {
-    return inspectExecutable(await readVerifiedBody(file, expected), platform);
+    const body = await readVerifiedBody(file, expected);
+    return platform ? inspectExecutable(body, platform) : { body };
   } finally {
     await file.close();
   }
+};
+
+/**
+ * Write a controller-streamed plugin folder bundle into `directory/files` through the
+ * same snapshot a Git plugin uses, and record its digest at `directory/sha256`.
+ */
+export const stagePluginFolder = async (body: Buffer, directory: string) => {
+  const bundle = preparationPluginFolderSchema.parse(parseJson(body.toString('utf8')));
+  const raw = join(directory, 'raw');
+  for (const file of bundle.files) {
+    // inputPathSchema refuses absolute paths, empty and dot segments, so the target stays inside raw.
+    const target = join(raw, file.path);
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await writeFile(target, Buffer.from(file.content, 'base64'), { flag: 'wx', mode: 0o644 });
+  }
+  const { sha256 } = await snapshotProject(raw, undefined, join(directory, 'files'));
+  await rm(raw, { recursive: true, force: true });
+  await writeFile(join(directory, 'sha256'), sha256 + '\n', { flag: 'wx', mode: 0o644 });
+  return sha256;
 };

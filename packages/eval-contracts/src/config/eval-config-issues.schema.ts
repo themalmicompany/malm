@@ -5,7 +5,9 @@ const evalConfigRefineInputSchema = z.object({
   env: z.record(z.string(), z.object({ kind: z.string() })).optional(),
   settings: z.object({ repetitions: z.number() }),
   interface: z.object({ kind: z.string(), commands: z.array(z.string()).optional() }),
-  source: z.object({ kind: z.string(), build: z.unknown().optional() }).optional(),
+  source: z
+    .object({ kind: z.string(), build: z.unknown().optional(), include: z.unknown().optional() })
+    .optional(),
   scenarios: z.array(
     z.object({
       id: z.string(),
@@ -38,7 +40,7 @@ const missingSourceMessage = (kind: RefineInput['interface']['kind']) => {
     return 'CLI evaluations require source: declare the CLI package or executable.';
   }
   if (kind === 'plugin') {
-    return 'Plugin evaluations require source: declare a pinned npm package.';
+    return 'Plugin evaluations require source: declare a pinned npm package, Git commit, marketplace plugin or local folder.';
   }
   return 'Stdio MCP requires a source so Malm can install its server in the evaluation runtime.';
 };
@@ -62,16 +64,40 @@ const sourceIssues = (config: RefineInput, context: z.RefinementCtx) => {
   }
 };
 
+const gitBuildIssues = ({ source }: RefineInput, context: z.RefinementCtx) => {
+  if (source?.kind === 'git-repository' && source.build && !source.include) {
+    context.addIssue({
+      code: 'custom',
+      path: ['source', 'include'],
+      message: 'Add source.include to list the project files the build uses.',
+    });
+  }
+};
+
+const marketplaceIssues = (
+  { interface: target, source }: RefineInput,
+  context: z.RefinementCtx,
+) => {
+  if (target.kind !== 'plugin' && source?.kind === 'marketplace') {
+    context.addIssue({
+      code: 'custom',
+      path: ['source', 'kind'],
+      message: 'Marketplace sources load plugins: set interface.kind to plugin.',
+    });
+  }
+};
+
 const pluginSourceIssues = (config: RefineInput, context: z.RefinementCtx) => {
   const { interface: target, source } = config;
   if (target.kind !== 'plugin' || !source) {
     return;
   }
-  if (!['npm', 'git-repository'].includes(source.kind)) {
+  if (!['npm', 'git-repository', 'marketplace', 'local'].includes(source.kind)) {
     context.addIssue({
       code: 'custom',
       path: ['source'],
-      message: 'Change source.kind to git-repository or npm for a plugin interface.',
+      message:
+        'Change source.kind to npm, git-repository, marketplace or local for a plugin interface.',
     });
   }
   if (source.kind === 'git-repository' && source.build) {
@@ -144,6 +170,8 @@ export const evalConfigIssues = (rawConfig: unknown, context: z.RefinementCtx) =
   for (const issues of [
     trialCountIssues,
     sourceIssues,
+    gitBuildIssues,
+    marketplaceIssues,
     pluginSourceIssues,
     agentEnvIssues,
     scenarioIssues,
