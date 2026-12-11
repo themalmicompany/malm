@@ -15,6 +15,7 @@ import stat
 import tarfile
 import tempfile
 import time
+import uuid
 from threading import Event
 from contextlib import closing
 from functools import partial
@@ -40,7 +41,7 @@ PLAN_SECRET_MANAGED_BY = "malm-cli"
 # pod's memory when a stranded execution never stages.
 REVIEWER_STAGING_TIMEOUT_SECONDS = 1800
 # Offline controller children (report, grading, analysis preparation, recovering
-# judge and analysis) and the inspector: each runs on the child node pool whose
+# review and analysis) and the inspector: each runs on the child node pool whose
 # kubelet enforces exactly this pod pid limit.
 CHILD_PROFILES = {
     "offline": {"pids": 192, "memory": "768Mi"},
@@ -55,6 +56,11 @@ CHILD_ENTRIES = (
     "linear-inspector.js",
 )
 CHILD_INVOCATION = "/tmp/malm-invocation.json"
+# A child directory is mounted over this path in the pod: never over the image's own files.
+CHILD_IMAGE_ROOTS = (
+    "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc",
+    "/root", "/run", "/sbin", "/sys", "/usr", "/var/run",
+)
 CHILD_OUTPUT_LIMIT = 16 * 1024**2
 CHILD_PLACEMENT_SECONDS = 120
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -1109,7 +1115,10 @@ class KubernetesEnvironment(BaseEnvironment):
         stdin_file=None,
         stdout_file=None,
     ):
-        if container != "main" and not (self.reviewer and container == "workspace"):
+        if self.child:
+            # The child's one container keeps the controller's name for it.
+            container = "runtime"
+        elif container != "main" and not (self.reviewer and container == "workspace"):
             raise ValueError(
                 "Only the reviewer staging init container is available before execution."
             )
@@ -1398,7 +1407,7 @@ class KubernetesEnvironment(BaseEnvironment):
             )
 
     # Offline controller children: report, grading, analysis preparation,
-    # recovering judge and analysis, and the inspector. The controller journals
+    # recovering review and analysis, and the inspector. The controller journals
     # the intent before `place_child`, proves the node pid limit before
     # `invoke_child`, and stops an invoked child by UID with its stop proof.
 
@@ -1422,8 +1431,11 @@ class KubernetesEnvironment(BaseEnvironment):
             not isinstance(directory, str)
             or not directory.startswith("/")
             or posixpath.normpath(directory) != directory
-            or directory == "/"
-            or directory == "/tmp"
+            or directory in ("/", "/tmp")
+            or any(
+                directory == root or directory.startswith(root + "/")
+                for root in CHILD_IMAGE_ROOTS
+            )
         ):
             raise ValueError("A child pod requires its absolute private directory.")
         if not isinstance(child["intent_id"], str) or not re.fullmatch(
@@ -1505,7 +1517,7 @@ class KubernetesEnvironment(BaseEnvironment):
                 },
                 "containers": [
                     {
-                        "name": "main",
+                        "name": "runtime",
                         "image": self.image,
                         "command": ["/usr/bin/tini", "-g", "--", "/usr/bin/sleep", "infinity"],
                         "resources": {"requests": metrics, "limits": metrics},
@@ -1608,9 +1620,18 @@ class KubernetesEnvironment(BaseEnvironment):
             ),
             "metadata.deletionTimestamp": pod.metadata.deletion_timestamp is None,
             "spec.containers": len(containers) == 1
+            and containers[0].name == "runtime"
             and containers[0].image == self.image,
             "spec.nodeSelector": (pod.spec.node_selector or {}).get("malm.io/child-pids")
             == expected["nodeSelector"]["malm.io/child-pids"],
+            "spec.tolerations": any(
+                t.key == "malm.io/child-pids"
+                and t.operator == "Equal"
+                and t.value == expected["nodeSelector"]["malm.io/child-pids"]
+                and t.effect == "NoSchedule"
+                for t in pod.spec.tolerations or []
+            ),
+            "spec.serviceAccountName": pod.spec.service_account_name == "default",
             "spec.automountServiceAccountToken": pod.spec.automount_service_account_token
             is False,
             "spec.volumes": {volume.name for volume in volumes} == {"workspace", "scratch"}
@@ -1799,9 +1820,14 @@ class KubernetesEnvironment(BaseEnvironment):
 
     def invoke_child(self, entry, invocation_file):
         """Upload the invocation as a file, then run the sealed entry once with it as input."""
-        if entry not in CHILD_ENTRIES:
-            raise ValueError("Unsupported child entry.")
+        inspector = self.child["profile"] == "inspector"
+        if entry not in CHILD_ENTRIES or (entry == "linear-inspector.js") != inspector:
+            raise ValueError("Unsupported child entry for this pod profile.")
         uid = shlex.quote(self.uid)
+        if not os.path.realpath(invocation_file).startswith(
+            os.path.realpath(self.child["directory"]) + "/"
+        ):
+            raise ValueError("The invocation must be a file in the child's own directory.")
         fd = os.open(invocation_file, os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, "rb") as body:
             size = os.fstat(body.fileno()).st_size
@@ -1822,19 +1848,26 @@ class KubernetesEnvironment(BaseEnvironment):
         )
         return {"code": result.return_code, "stdout": result.stdout, "stderr": result.stderr}
 
-    def export_child(self, path, max_bytes, optional, target):
-        """Stream one declared output into a new controller file within its byte bound."""
+    def export_child(self, path, max_bytes, optional):
+        """Stream one declared output into the unit directory within its byte bound.
+
+        Bytes land in a pending file that is renamed only after the count is proven,
+        so an interrupted export never leaves a partial output at its final name.
+        """
         if (
             not isinstance(path, str)
             or not path
             or path.startswith("/")
             or "\0" in path
-            or ".." in path.split("/")
+            or any(part in ("", ".", "..") for part in path.split("/"))
         ):
             raise ValueError("Child output path escapes its private directory.")
         if type(max_bytes) is not int or max_bytes < 0 or type(optional) is not bool:
             raise ValueError("Child output requires its byte bound.")
-        if not isinstance(target, str) or not target.startswith(self.child["directory"] + "/"):
+        root = Path(os.path.realpath(self.child["directory"]))
+        target = root / path
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if Path(os.path.realpath(target.parent)) != target.parent:
             raise ValueError("Child output escapes its private directory.")
         command = shlex.join(
             [
@@ -1848,7 +1881,8 @@ class KubernetesEnvironment(BaseEnvironment):
                 "optional" if optional else "required",
             ]
         )
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        pending = target.with_name(f".{target.name}.{uuid.uuid4()}.pending")
+        fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(fd, "wb") as body:
                 sink = ChildOutputSink(body, max_bytes, optional)
@@ -1856,9 +1890,8 @@ class KubernetesEnvironment(BaseEnvironment):
                 exported = sink.result(result.return_code)
                 body.flush()
                 os.fsync(body.fileno())
-        except BaseException:
-            Path(target).unlink(missing_ok=True)
-            raise
-        if exported["state"] == "missing":
-            Path(target).unlink()
+            if exported["state"] == "present":
+                pending.replace(target)
+        finally:
+            pending.unlink(missing_ok=True)
         return exported

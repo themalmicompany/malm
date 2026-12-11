@@ -118,7 +118,11 @@ class FakeCluster:
             metadata=meta("pod-uid", body["metadata"]["labels"]),
             spec=SimpleNamespace(
                 node_name="child-node",
-                containers=[SimpleNamespace(image=spec["containers"][0]["image"])],
+                containers=[
+                    SimpleNamespace(name=spec["containers"][0]["name"], image=spec["containers"][0]["image"])
+                ],
+                tolerations=[SimpleNamespace(**t) for t in spec["tolerations"]],
+                service_account_name=spec["serviceAccountName"],
                 volumes=[SimpleNamespace(name=v["name"], empty_dir={}) for v in spec["volumes"]],
                 node_selector=spec["nodeSelector"],
                 automount_service_account_token=spec["automountServiceAccountToken"],
@@ -204,7 +208,7 @@ class ChildProfileSpecTest(unittest.TestCase):
                     },
                     "containers": [
                         {
-                            "name": "main",
+                            "name": "runtime",
                             "image": IMAGE,
                             "command": ["/usr/bin/tini", "-g", "--", "/usr/bin/sleep", "infinity"],
                             "resources": {"requests": metrics, "limits": metrics},
@@ -282,6 +286,8 @@ class ChildProfileSpecTest(unittest.TestCase):
             ("offline", {"intent_id": "not-a-uuid"}),
             ("offline", {"image": "registry.example/malm:latest"}),
             ("offline", {"namespace": "default"}),
+            ("offline", {"directory": "/opt/malm/eval/dist"}),
+            ("offline", {"directory": "/usr/local/bin"}),
         ]
         for profile, pod in refusals:
             with self.subTest(profile=profile, pod=pod), self.assertRaises(ValueError):
@@ -393,6 +399,88 @@ class ChildPlacementTest(unittest.TestCase):
         )
 
 
+class ChildOwnershipTest(unittest.TestCase):
+    def test_a_replacement_with_another_uid_is_never_execed(self):
+        env = environment()
+        cluster = FakeCluster(env)
+        cluster.create_namespaced_pod("malm-compute", env.child_pod_definition())
+        env.uid = str(uuid.uuid4())
+        with self.assertRaisesRegex(RuntimeError, "CHILD_POD_IDENTITY_CHANGED.*metadata.uid"):
+            run_wired(env, cluster, lambda: env._child_owned(cluster))
+
+    def test_observe_reports_a_foreign_pod_without_adopting_it(self):
+        env = environment()
+        cluster = FakeCluster(env)
+        cluster.create_namespaced_pod("malm-compute", {
+            **env.child_pod_definition(),
+            "metadata": {"labels": {"malm.io/runtime-intent": str(uuid.uuid4())}},
+        })
+        self.assertEqual(
+            run_wired(env, cluster, env.observe_child),
+            {"pod": {"uid": "pod-uid", "owned": False}, "policy": None},
+        )
+
+    def test_a_replacement_answering_the_precondition_is_left_alone(self):
+        env = environment()
+        cluster = FakeCluster(env)
+        cluster.create_namespaced_pod("malm-compute", env.child_pod_definition())
+        replacement = SimpleNamespace(**vars(cluster.pod))
+        replacement.metadata = meta("replacement-uid", {})
+
+        def conflict(name, namespace, body=None, _request_timeout=None):
+            cluster.calls.append(("delete", "pod", body.preconditions.uid))
+            cluster.pod = replacement
+            raise ApiException(status=409)
+
+        cluster.delete_namespaced_pod = conflict
+        self.assertEqual(
+            run_wired(env, cluster, env.discard_child), {"pod_uid": "pod-uid", "foreign_uids": []}
+        )
+        self.assertIs(cluster.pod, replacement)
+
+
+class ChildExecTest(unittest.TestCase):
+    def commands(self, action, env):
+        seen = []
+
+        def execute(command, stdin="", limit=None, stdin_file=None, stdout_file=None, **_):
+            seen.append(command)
+            return ExecResult(stdout="ready", stderr="", return_code=0)
+
+        with patch.object(env, "_execute", execute):
+            action()
+        return seen
+
+    def test_every_stage_and_invoke_command_checks_the_pod_uid_inside_the_pod(self):
+        with TemporaryDirectory() as directory:
+            env = environment(directory=directory)
+            env.uid = str(uuid.uuid4())
+            Path(directory, "input.json").write_text("{}")
+            invocation = Path(directory, "invocation.json")
+            invocation.write_text("{}")
+            commands = self.commands(env.stage_child, env) + self.commands(
+                lambda: env.invoke_child("controller-report.js", str(invocation)), env
+            )
+        self.assertEqual(len(commands), 3)
+        for command in commands:
+            self.assertIn(f'"$MALM_RUNTIME_POD_UID" = {env.uid}', command)
+
+    def test_invoke_refuses_an_invocation_outside_the_child_directory(self):
+        with TemporaryDirectory() as directory, TemporaryDirectory() as elsewhere:
+            env = environment(directory=directory)
+            env.uid = str(uuid.uuid4())
+            Path(elsewhere, "token").write_text("secret")
+            with self.assertRaisesRegex(ValueError, "child's own directory"):
+                env.invoke_child("controller-report.js", elsewhere + "/token")
+
+    def test_each_entry_runs_only_in_its_own_profile(self):
+        offline, inspector = environment(), environment("inspector")
+        for env, entry in ((offline, "linear-inspector.js"), (inspector, "controller-report.js")):
+            env.uid = str(uuid.uuid4())
+            with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, "Unsupported child entry"):
+                env.invoke_child(entry, "/dev/null")
+
+
 class ChildExportTest(unittest.TestCase):
     def sink(self, chunks, max_bytes=8, optional=False, code=0):
         body = io.BytesIO()
@@ -438,11 +526,10 @@ class ChildExportTest(unittest.TestCase):
     def test_an_absent_optional_output_is_reported_missing(self):
         self.assertEqual(self.sink([b"missing\n"], optional=True), ({"state": "missing"}, b""))
 
-    def test_export_streams_into_a_new_file_and_removes_a_refused_one(self):
+    def test_export_publishes_only_a_proven_output_inside_the_directory(self):
         with TemporaryDirectory() as directory:
             env = environment(directory=directory)
             env.uid = str(uuid.uuid4())
-            target = directory + "/out.json"
 
             def execute(command, stdout_file=None, limit=None):
                 self.assertIn(env.uid, command)
@@ -450,17 +537,24 @@ class ChildExportTest(unittest.TestCase):
                 return ExecResult(stdout="", stderr="", return_code=0)
 
             with patch.object(env, "_execute", execute):
-                exported = env.export_child("out.json", 8, False, target)
+                exported = env.export_child("nested/out.json", 8, False)
             self.assertEqual(exported["bytes"], 3)
-            self.assertEqual(Path(target).read_bytes(), b"abc")
+            self.assertEqual(Path(directory, "nested/out.json").read_bytes(), b"abc")
             with patch.object(env, "_execute", execute), self.assertRaises(RuntimeError):
-                env.export_child("big.json", 2, False, directory + "/big.json")
-            self.assertFalse(Path(directory, "big.json").exists())
-            for path in ("../x", "/etc/passwd", ""):
+                env.export_child("big.json", 2, False)
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["nested"])
+            for path in ("../x", "a/../../x", "/etc/passwd", "", "a//b", "./x"):
                 with self.subTest(path=path), self.assertRaises(ValueError):
-                    env.export_child(path, 8, False, directory + "/x")
-            with self.assertRaises(ValueError):
-                env.export_child("x", 8, False, "/elsewhere/x")
+                    env.export_child(path, 8, False)
+
+    def test_export_refuses_a_symlinked_parent(self):
+        with TemporaryDirectory() as directory, TemporaryDirectory() as elsewhere:
+            env = environment(directory=directory)
+            env.uid = str(uuid.uuid4())
+            Path(directory, "link").symlink_to(elsewhere)
+            with self.assertRaisesRegex(ValueError, "escapes"):
+                env.export_child("link/out.json", 8, False)
+            self.assertEqual(list(Path(elsewhere).iterdir()), [])
 
 
 class ChildHelperRequestTest(unittest.TestCase):
@@ -483,6 +577,16 @@ class ChildHelperRequestTest(unittest.TestCase):
         env.uid = str(uuid.uuid4())
         with self.assertRaisesRegex(ValueError, "Unsupported child entry"):
             env.invoke_child("../../bin/sh", "/dev/null")
+
+    def test_export_takes_no_caller_target(self):
+        request = {
+            **pod_request(),
+            "operation": "export",
+            "uid": str(uuid.uuid4()),
+            "output": {"path": "x", "max_bytes": 1, "optional": False, "target": "/tmp/x"},
+        }
+        with self.assertRaisesRegex(ValueError, "declared path"):
+            control.operate(request)
 
 
 if __name__ == "__main__":

@@ -400,16 +400,9 @@ def operate_child_pod(request):
         if operation == "stage":
             return environment.stage_child()
         if operation == "invoke":
-            if not Path(request["invocation_file"]).is_absolute():
-                raise ValueError("Child invocation requires its absolute controller file.")
             return environment.invoke_child(request["entry"], request["invocation_file"])
         output = request["output"]
-        if not isinstance(output, dict) or set(output) != {
-            "path",
-            "max_bytes",
-            "optional",
-            "target",
-        }:
+        if not isinstance(output, dict) or set(output) != {"path", "max_bytes", "optional"}:
             raise ValueError("Child output requires its declared path, bound and target.")
         return environment.export_child(**output)
 
