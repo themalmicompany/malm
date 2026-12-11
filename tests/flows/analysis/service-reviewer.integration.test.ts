@@ -236,20 +236,16 @@ describe.skipIf(!dbUrl)(
             },
           ],
         },
-        undefined,
-        model,
+        { controllerPool: model },
       );
       const payload = JSON.stringify({
         model: 'model-a',
         input: 'Analyze saved evidence',
         max_output_tokens: 32,
       });
-      const response = await gateway.forward(
-        nonce,
-        Readable.from([Buffer.from(payload)]),
-        undefined,
-        'responses',
-      );
+      const response = await gateway.forward(nonce, Readable.from([Buffer.from(payload)]), {
+        operation: 'responses',
+      });
       let body = '';
       for await (const chunk of response.body) {
         body += String(chunk);
@@ -261,8 +257,7 @@ describe.skipIf(!dbUrl)(
       const pendingResponse = await gateway.forward(
         nonce,
         Readable.from([Buffer.from(payload.replace('evidence', 'other evidence'))]),
-        undefined,
-        'responses',
+        { operation: 'responses' },
       );
       await finished(pendingResponse.body.resume());
       const cancellation = await fixture.tenant(async (client) =>
@@ -273,8 +268,7 @@ describe.skipIf(!dbUrl)(
         gateway.forward(
           nonce,
           Readable.from([Buffer.from(payload.replace('evidence', 'new evidence'))]),
-          undefined,
-          'responses',
+          { operation: 'responses' },
         ),
       ).rejects.toMatchObject({ code: 'MODEL_SCOPE_INVALID' });
       const proof = {

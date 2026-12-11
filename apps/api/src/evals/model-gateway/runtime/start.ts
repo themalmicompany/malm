@@ -5,11 +5,14 @@ import type { createOperationTelemetry } from '../../../observability/operations
 import { syncPrices, type PriceSyncMode } from '../prices.ts';
 export const startModelRuntime = async (
   pool: Database,
-  filename?: string,
-  observations?: ReturnType<typeof createOperationTelemetry>,
-  controllerPool?: Database,
-  priceSync: PriceSyncMode = 'online',
+  options: {
+    filename?: string | undefined;
+    observations?: ReturnType<typeof createOperationTelemetry> | undefined;
+    controllerPool?: Database | undefined;
+    priceSync?: PriceSyncMode | undefined;
+  } = {},
 ) => {
+  const { filename, observations, controllerPool, priceSync = 'online' } = options;
   const config = await readModelRuntimeConfig(filename);
   if (!config) {
     return null;
@@ -18,7 +21,7 @@ export const startModelRuntime = async (
     if (controllerPool) {
       await assertRestrictedRole(controllerPool, 'malm_gateway');
     }
-    const gateway = createModelGateway(pool, config, observations, controllerPool);
+    const gateway = createModelGateway(pool, config, { observations, controllerPool });
     let syncing: Promise<void> | undefined;
     const sync = () => {
       syncing ??= syncPrices(pool, { mode: priceSync })

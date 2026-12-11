@@ -210,7 +210,9 @@ test.skipIf(!dbUrl).each([
         inputSha: reference.sha256,
       });
 
-      const attempts = await pendingControllerAttempts(controller, controllerId, execution);
+      const attempts = await pendingControllerAttempts(controller, controllerId, {
+        executionId: execution,
+      });
       expect(attempts).toHaveLength(1);
       const [pending] = attempts;
       expect.assert(pending);

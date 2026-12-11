@@ -7,6 +7,7 @@ import { ModelError } from './limits.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 
 const anyFunction: unknown = expect.any(Function);
+const anySignal: unknown = expect.any(AbortSignal);
 const host = vi.hoisted(() => ({
   resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
@@ -75,8 +76,7 @@ const gateway = createModelGateway(
       },
     ],
   },
-  undefined,
-  pool,
+  { controllerPool: pool },
 );
 
 const refusal = async (promise: Promise<unknown>): Promise<ModelError> => {
@@ -98,12 +98,10 @@ afterAll(async () => {
 test('a normal API-key grant is refused on the plan route', async () => {
   host.resolve.mockResolvedValue(scope(false));
   const error = await refusal(
-    gateway.forwardPlan(
-      nonce,
-      claudeCredential,
-      Readable.from([Buffer.from('{}')]),
-      new AbortController().signal,
-    ),
+    gateway.forwardPlan(nonce, Readable.from([Buffer.from('{}')]), {
+      credential: claudeCredential,
+      signal: new AbortController().signal,
+    }),
   );
   expect(error.code).toStrictEqual('MODEL_SCOPE_INVALID');
   expect(host.attempt).not.toHaveBeenCalled();
@@ -140,7 +138,10 @@ test('the attempt check runs before the body is read and before any upstream cal
       );
     },
   });
-  await gateway.forwardPlan(nonce, claudeCredential, source, new AbortController().signal);
+  await gateway.forwardPlan(nonce, source, {
+    credential: claudeCredential,
+    signal: new AbortController().signal,
+  });
   expect(order).toStrictEqual(['check', 'body', 'upstream']);
   expect(host.attempt).toHaveBeenCalledTimes(1);
   expect(host.plan).toHaveBeenCalledTimes(1);
@@ -149,12 +150,10 @@ test('the attempt check runs before the body is read and before any upstream cal
 test('a plan grant is refused on the ordinary grant route', async () => {
   host.resolve.mockResolvedValue(scope(true));
   const error = await refusal(
-    gateway.forward(
-      nonce,
-      Readable.from([Buffer.from('{}')]),
-      new AbortController().signal,
-      'messages',
-    ),
+    gateway.forward(nonce, Readable.from([Buffer.from('{}')]), {
+      signal: new AbortController().signal,
+      operation: 'messages',
+    }),
   );
   expect(error.code).toStrictEqual('MODEL_SCOPE_INVALID');
   expect(host.attempt).not.toHaveBeenCalled();
@@ -165,12 +164,10 @@ test('a cancelled or finished execution refuses its plan grant before forwarding
   host.resolve.mockResolvedValue(plan);
   host.attempt.mockRejectedValueOnce(new ModelError('MODEL_SCOPE_INVALID'));
   const error = await refusal(
-    gateway.forwardPlan(
-      nonce,
-      claudeCredential,
-      Readable.from([Buffer.from('{"model":"claude-sonnet-5-5"}')]),
-      new AbortController().signal,
-    ),
+    gateway.forwardPlan(nonce, Readable.from([Buffer.from('{"model":"claude-sonnet-5-5"}')]), {
+      credential: claudeCredential,
+      signal: new AbortController().signal,
+    }),
   );
   expect(error.code).toStrictEqual('MODEL_SCOPE_INVALID');
   expect(host.attempt).toHaveBeenCalledTimes(1);
@@ -187,17 +184,22 @@ test('a ChatGPT plan grant forwards its caller bearer and account to the ChatGPT
     body: Readable.from([Buffer.from('{}')]),
   });
   const body = '{"model":"gpt-5.6-luna","input":[]}';
-  await gateway.forwardPlan(
-    nonce,
-    chatgptCredential,
-    Readable.from([Buffer.from(body)]),
-    new AbortController().signal,
-  );
-  expect(host.plan.mock.calls.at(-1)?.slice(0, 4)).toStrictEqual([
+  await gateway.forwardPlan(nonce, Readable.from([Buffer.from(body)]), {
+    credential: chatgptCredential,
+    signal: new AbortController().signal,
+  });
+  expect(host.plan.mock.calls.at(-1)).toStrictEqual([
     'openai',
-    { authorization: 'Bearer fake-chatgpt-bearer', 'chatgpt-account-id': 'account-1' },
-    body,
-    { stream: false, accounting: { chunk: anyFunction, finish: anyFunction } },
+    {
+      credential: {
+        authorization: 'Bearer fake-chatgpt-bearer',
+        'chatgpt-account-id': 'account-1',
+      },
+      body,
+      stream: false,
+      signal: anySignal,
+      accounting: { chunk: anyFunction, finish: anyFunction },
+    },
   ]);
 });
 
@@ -211,23 +213,19 @@ test('a plan grant never reaches another plan, operation or model', async () => 
   ] as const) {
     host.resolve.mockResolvedValue(grant);
     const error = await refusal(
-      gateway.forwardPlan(
-        nonce,
-        credential,
-        Readable.from([Buffer.from('{"model":"gpt-5.6-luna"}')]),
-        new AbortController().signal,
-      ),
+      gateway.forwardPlan(nonce, Readable.from([Buffer.from('{"model":"gpt-5.6-luna"}')]), {
+        credential: credential,
+        signal: new AbortController().signal,
+      }),
     );
     expect(error.code).toStrictEqual('MODEL_SCOPE_INVALID');
   }
   host.resolve.mockResolvedValue(scope(true, chatgptRoute));
   const model = await refusal(
-    gateway.forwardPlan(
-      nonce,
-      chatgptCredential,
-      Readable.from([Buffer.from('{"model":"gpt-5.5"}')]),
-      new AbortController().signal,
-    ),
+    gateway.forwardPlan(nonce, Readable.from([Buffer.from('{"model":"gpt-5.5"}')]), {
+      credential: chatgptCredential,
+      signal: new AbortController().signal,
+    }),
   );
   expect(model.code).toStrictEqual('MODEL_BODY_INVALID');
   expect(host.plan).not.toHaveBeenCalled();

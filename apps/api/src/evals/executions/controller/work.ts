@@ -14,38 +14,55 @@ import { withControllerAttempt } from './ownership.ts';
 import { scopeControllerConnections } from './credential-gates.ts';
 import { controllerWorkRowSchema } from './work.schema.ts';
 
+type SelectionRow = Pick<
+  z.infer<typeof controllerWorkRowSchema>,
+  'config' | 'selection' | 'selection_manifest' | 'work_request'
+>;
+type AttemptScope = Pick<ControllerScope, 'execution_id' | 'trial_id' | 'attempt'>;
+
+const sameAttempt = (scope: AttemptScope) => (trial: { trial_id: string; attempt: number }) =>
+  trial.trial_id === scope.trial_id && trial.attempt === scope.attempt;
+
+const listedTrial = (row: SelectionRow, scope: AttemptScope) => {
+  const selected = row.selection.find(sameAttempt(scope));
+  if (!selected) {
+    throw new Error('Owned attempt differs from the frozen selection.');
+  }
+  return selected;
+};
+
+const actionAllowsAttempt = (
+  request: SelectionRow['work_request'],
+  scope: AttemptScope,
+  allocated: object | undefined,
+) =>
+  (request.action === 'execute' && scope.attempt === 1) ||
+  (request.action === 'rerun' && allocated !== undefined);
+
+const manifestAllowsTrial = (
+  config: SelectionRow['config'],
+  manifest: NonNullable<SelectionRow['selection_manifest']>,
+  ordinal: number | undefined,
+) =>
+  ordinal !== undefined &&
+  manifest.config_sha256 === canonicalJson(toJsonValue(config)).hash &&
+  manifest.matrix_size === trialMatrixSize(config) &&
+  (!manifest.ordinals || manifest.ordinals.includes(ordinal));
+
 /** Resolve exactly one selected attempt without expanding the execution matrix. */
-export const selectedControllerTrial = (
-  row: Pick<
-    z.infer<typeof controllerWorkRowSchema>,
-    'config' | 'selection' | 'selection_manifest' | 'work_request'
-  >,
-  scope: Pick<ControllerScope, 'execution_id' | 'trial_id' | 'attempt'>,
-) => {
+export const selectedControllerTrial = (row: SelectionRow, scope: AttemptScope) => {
   const manifest = row.selection_manifest;
   if (!manifest) {
-    const selected = row.selection.find(
-      (trial) => trial.trial_id === scope.trial_id && trial.attempt === scope.attempt,
-    );
-    if (!selected) {
-      throw new Error('Owned attempt differs from the frozen selection.');
-    }
-    return selected;
+    return listedTrial(row, scope);
   }
   const ordinal = trialOrdinal(row.config, scope.trial_id);
   const allocated =
     row.work_request.action === 'rerun'
-      ? row.work_request.rerun_trials.find(
-          (trial) => trial.trial_id === scope.trial_id && trial.attempt === scope.attempt,
-        )
+      ? row.work_request.rerun_trials.find(sameAttempt(scope))
       : undefined;
   if (
-    (row.work_request.action !== 'execute' && row.work_request.action !== 'rerun') ||
-    (row.work_request.action === 'rerun' ? !allocated : scope.attempt !== 1) ||
-    ordinal === undefined ||
-    manifest.config_sha256 !== canonicalJson(toJsonValue(row.config)).hash ||
-    manifest.matrix_size !== trialMatrixSize(row.config) ||
-    (manifest.ordinals && !manifest.ordinals.includes(ordinal))
+    !actionAllowsAttempt(row.work_request, scope, allocated) ||
+    !manifestAllowsTrial(row.config, manifest, ordinal)
   ) {
     throw new Error('Owned attempt differs from the sealed selection.');
   }
@@ -74,8 +91,7 @@ export const selectedControllerTrial = (
 export const pendingControllerAttempts = async (
   pool: Database,
   controllerId: string,
-  executionId?: string,
-  perExecution = 1,
+  { executionId, perExecution = 1 }: { executionId?: string; perExecution?: number } = {},
 ) => {
   const candidates =
     await pool.execute(sql`SELECT * FROM malm.pending_controller_attempt_executions(
@@ -175,16 +191,23 @@ export const readReleasedControllerWork = async (pool: Database, value: Controll
   });
 };
 
+const recoveryCursor = (after?: AttemptScope) => ({
+  execution_id: after?.execution_id ?? null,
+  trial_id: after?.trial_id ?? null,
+  attempt: after?.attempt ?? null,
+});
+
 /** Observe retained work and unfinished release receipts; never return them as new tasks. */
 export const pendingControllerRecoveries = async (
   pool: Database,
   controllerId: string,
-  after?: Pick<ControllerScope, 'execution_id' | 'trial_id' | 'attempt'>,
+  after?: AttemptScope,
 ) => {
+  const cursor = recoveryCursor(after);
   const candidates =
     await pool.execute(sql`SELECT * FROM malm.pending_controller_recovery_executions(
-    ${controllerId}::uuid, ${after?.execution_id ?? null}::uuid, ${after?.trial_id ?? null}::text,
-    ${after?.attempt ?? null}::integer, 32)`);
+    ${controllerId}::uuid, ${cursor.execution_id}::uuid, ${cursor.trial_id}::text,
+    ${cursor.attempt}::integer, 32)`);
   const scopes: z.infer<typeof controllerScopeSchema>[] = [];
   for (const candidate of candidates.rows) {
     if (scopes.length >= 32) {
@@ -198,8 +221,8 @@ export const pendingControllerRecoveries = async (
         FROM malm.attempts WHERE org_id=${orgId}::uuid AND execution_id=${executionId}::uuid
           AND controller_id=${controllerId}::uuid
           AND (released_at IS NULL OR capture->>'release_receipt_pending'='true')
-          AND (${after?.execution_id ?? null}::uuid IS NULL OR
-            (execution_id,trial_id,attempt)>(${after?.execution_id ?? null}::uuid,${after?.trial_id ?? null}::text,${after?.attempt ?? null}::int))
+          AND (${cursor.execution_id}::uuid IS NULL OR
+            (execution_id,trial_id,attempt)>(${cursor.execution_id}::uuid,${cursor.trial_id}::text,${cursor.attempt}::int))
         ORDER BY execution_id,trial_id,attempt LIMIT ${32 - scopes.length}`);
     });
     scopes.push(...controllerScopeSchema.array().parse(rows.rows));

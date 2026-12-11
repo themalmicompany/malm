@@ -16,6 +16,31 @@ import type { ControllerAgentActivity, TrialRecord } from '@malm/eval-contracts'
 const recordedPlan = (planAuth: { plans: readonly string[] }) =>
   planAuth.plans.includes('chatgpt-plan') ? 'chatgpt-plan' : 'claude-plan';
 
+type AssignedInput = z.infer<typeof assignedExecutionSchema>;
+
+const assertAssignedWork = (input: AssignedInput) => {
+  if (input.model_credentials && !input.task_enforcement) {
+    throw new Error('Hosted model forwarding requires a bounded task enforcement profile.');
+  }
+  if (!isAbsolute(input.directory) || !isAbsolute(input.input_directory)) {
+    throw new Error('Assigned work requires absolute, supervisor-owned workspace paths.');
+  }
+  if (!/^sha256:[a-f0-9]{64}$/u.test(input.candidate.runtime.image_id)) {
+    throw new Error('Assigned runtime requires a pinned image identity.');
+  }
+};
+
+const assignedConcurrency = (input: AssignedInput, effective: number | undefined) => {
+  const concurrency = executionConcurrency(
+    input.config.settings.concurrency,
+    input.task_enforcement?.effective_concurrency ?? effective,
+  );
+  if (input.task_enforcement && effective !== undefined && effective !== concurrency) {
+    throw new Error('Assigned concurrency differs from its task enforcement profile.');
+  }
+  return concurrency;
+};
+
 export const executeAssignedEvaluation = async (
   work: AssignedExecution,
   options: {
@@ -30,28 +55,10 @@ export const executeAssignedEvaluation = async (
 ) => {
   const input = assignedExecutionSchema.parse(work);
   const { preallocatedDirectory, ...executionOptions } = options;
-  if (input.model_credentials && !input.task_enforcement) {
-    throw new Error('Hosted model forwarding requires a bounded task enforcement profile.');
-  }
-  if (!isAbsolute(input.directory) || !isAbsolute(input.input_directory)) {
-    throw new Error('Assigned work requires absolute, supervisor-owned workspace paths.');
-  }
-  if (!/^sha256:[a-f0-9]{64}$/u.test(input.candidate.runtime.image_id)) {
-    throw new Error('Assigned runtime requires a pinned image identity.');
-  }
+  assertAssignedWork(input);
   const expected = { execution_id: input.execution_id, config: input.config };
   const selected = assignedAttempts(expected, input.attempts);
-  const concurrency = executionConcurrency(
-    input.config.settings.concurrency,
-    input.task_enforcement?.effective_concurrency ?? options.effectiveConcurrency,
-  );
-  if (
-    input.task_enforcement &&
-    options.effectiveConcurrency !== undefined &&
-    options.effectiveConcurrency !== concurrency
-  ) {
-    throw new Error('Assigned concurrency differs from its task enforcement profile.');
-  }
+  const concurrency = assignedConcurrency(input, options.effectiveConcurrency);
   await requireCliRecorderRuntime(input.config, input.candidate);
   const execution = await createEvalRun({
     config: input.config,

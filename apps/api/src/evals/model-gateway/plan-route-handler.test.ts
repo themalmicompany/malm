@@ -14,6 +14,7 @@ import { controllerModelScopeSchema } from './gateway.schema.ts';
 import { ModelError } from './limits.ts';
 
 const anyFunction: unknown = expect.any(Function);
+const anySignal: unknown = expect.any(AbortSignal);
 const host = vi.hoisted(() => ({
   resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
@@ -21,10 +22,12 @@ const host = vi.hoisted(() => ({
   plan: vi.fn<
     (
       provider: string,
-      credential: Record<string, string>,
-      body: string,
-      request: { stream: boolean },
-      signal: AbortSignal,
+      request: {
+        credential: Record<string, string>;
+        body: string;
+        stream: boolean;
+        signal: AbortSignal;
+      },
     ) => Promise<{ status: number; contentType: string; body: Readable }>
   >(),
   forward: vi.fn<() => Promise<never>>(),
@@ -82,8 +85,7 @@ const gateway = createModelGateway(
       },
     ],
   },
-  undefined,
-  pool,
+  { controllerPool: pool },
 );
 
 let directory: string;
@@ -275,17 +277,20 @@ test('the handler forwards the caller header and trial grant unchanged on the pl
   expect(host.plan).toHaveBeenCalledTimes(1);
   const call = host.plan.mock.calls[0];
   expect(host.resolve.mock.calls[0]?.[1]).toStrictEqual(grant);
-  expect(call?.slice(0, 4)).toStrictEqual([
+  expect(call).toStrictEqual([
     'anthropic',
     {
-      authorization: bearer,
-      'anthropic-version': '2023-06-01',
-      'anthropic-beta': 'oauth-2025-04-20',
+      credential: {
+        authorization: bearer,
+        'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'oauth-2025-04-20',
+      },
+      body,
+      stream: false,
+      signal: anySignal,
+      accounting: { chunk: anyFunction, finish: anyFunction },
     },
-    body,
-    { stream: false, accounting: { chunk: anyFunction, finish: anyFunction } },
   ]);
-  expect(call?.[4]).toBeInstanceOf(AbortSignal);
   // The stored call row is built only from the grant scope, never the header.
   expect(host.begin.mock.calls[0]?.[1]).toStrictEqual(scope);
   expect(JSON.stringify(host.begin.mock.calls)).not.toContain(bearer);
@@ -324,11 +329,15 @@ test('the handler forwards a Codex ChatGPT plan call with its account on the res
   );
   expect(response.status).toStrictEqual(200);
   expect(host.forward).not.toHaveBeenCalled();
-  expect(host.plan.mock.calls[0]?.slice(0, 4)).toStrictEqual([
+  expect(host.plan.mock.calls[0]).toStrictEqual([
     'openai',
-    { authorization: bearer, 'chatgpt-account-id': 'account-1' },
-    responses,
-    { stream: true, accounting: { chunk: anyFunction, finish: anyFunction } },
+    {
+      credential: { authorization: bearer, 'chatgpt-account-id': 'account-1' },
+      body: responses,
+      stream: true,
+      signal: anySignal,
+      accounting: { chunk: anyFunction, finish: anyFunction },
+    },
   ]);
   expect(output.join('')).not.toContain(bearer);
 });

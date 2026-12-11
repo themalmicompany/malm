@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { planRouteRefusal } from './server.ts';
+import { planRouteRefusal } from './plan-route.ts';
 
 test('the plan route is refused with a stable code while the local setting is off', () => {
   expect(

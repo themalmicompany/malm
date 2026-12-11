@@ -252,8 +252,7 @@ export const useModelGateway = () => {
           },
         ],
       },
-      undefined,
-      model,
+      { controllerPool: model },
     );
     api = await buildModelGatewayServer({
       tls: { key: await readFile(join(directory, 'key.pem')), cert: ca },

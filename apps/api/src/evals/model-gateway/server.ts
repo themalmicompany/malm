@@ -5,10 +5,10 @@ import { sql } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import { assertRestrictedRole, type Database } from '../../database/connection.ts';
 import { ApiError, apiErrorResponse } from '@malm/contracts';
-import type { ApiErrorCode } from '@malm/contracts';
 import { httpStatusSchema } from '../../request-handling/request.schema.ts';
 import { ModelError } from './gateway.ts';
-import type { createModelGateway, PlanCredential } from './gateway.ts';
+import type { createModelGateway } from './gateway.ts';
+import { header, planCaller, planCredential } from './plan-route.ts';
 import { modelOperationPath } from '@malm/eval-contracts';
 import type { modelOperationSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
@@ -27,80 +27,87 @@ const modelErrorStatus: Partial<Record<ModelError['code'], number>> = {
   PLAN_RATE_LIMITED: 429,
 };
 
-/**
- * The plan route gate. A request with an `x-malm-model-grant` header is a plan
- * passthrough; it is refused with a stable code unless local plan Secrets are
- * on and it presents the agent's own bearer: Claude Code's on messages, Codex's
- * with its ChatGPT account on responses. A request without the header is the
- * ordinary grant route and returns `undefined`.
- */
-export const planRouteRefusal = (
-  localPlanSecrets: boolean,
-  operation: string | undefined,
-  call: {
-    grant: string | undefined;
-    authorization: string | undefined;
-    accountId?: string | undefined;
-  },
-): { status: number; code: ApiErrorCode; message: string } | undefined => {
-  if (call.grant === undefined) {
-    return undefined;
-  }
-  if (!localPlanSecrets) {
-    return {
-      status: 400,
-      code: 'TRIAL_PLAN_UNSUPPORTED',
-      message: 'Plan forwarding is disabled; start the local server with malm server up.',
-    };
-  }
-  if (operation !== 'messages' && operation !== 'responses') {
-    return {
-      status: 400,
-      code: 'TRIAL_PLAN_UNSUPPORTED',
-      message: 'Plan forwarding supports only the messages and responses operations.',
-    };
-  }
-  return planCredentialRefusal(operation, call);
+/** HTTP status for a gateway failure: stable codes keep theirs, anything unknown is a transient 503. */
+const failureStatus = (error: unknown) => {
+  const parsedStatus = httpStatusSchema.safeParse(error);
+  const nativeStatus = parsedStatus.success ? parsedStatus.data.statusCode : 0;
+  return error instanceof ApiError
+    ? error.status
+    : error instanceof ModelError
+      ? (modelErrorStatus[error.code] ?? 503)
+      : error instanceof ZodError
+        ? 400
+        : [400, 413, 415, 429].includes(nativeStatus)
+          ? nativeStatus
+          : 503;
 };
 
-const planCredentialRefusal = (
-  operation: 'messages' | 'responses',
-  {
-    authorization,
-    accountId,
-  }: { authorization: string | undefined; accountId?: string | undefined },
-) => {
-  if (!authorization?.startsWith('Bearer ') || authorization.length <= 'Bearer '.length) {
-    return {
-      status: 401,
-      code: 'MODEL_GRANT_INVALID',
-      message: 'A plan bearer credential is required.',
-    } as const;
-  }
-  if (operation === 'responses' && !accountId) {
-    return {
-      status: 401,
-      code: 'MODEL_GRANT_INVALID',
-      message: 'A ChatGPT plan call requires its ChatGPT account header.',
-    } as const;
-  }
-  return undefined;
+/** The stable code for a gateway failure with this status. */
+const failureCode = (error: unknown, status: number) =>
+  error instanceof ApiError || error instanceof ModelError
+    ? error.code
+    : status === 400
+      ? 'INVALID_REQUEST'
+      : status === 413
+        ? 'PAYLOAD_TOO_LARGE'
+        : status === 415
+          ? 'UNSUPPORTED_MEDIA_TYPE'
+          : status === 429
+            ? 'RATE_LIMITED'
+            : 'SERVICE_UNAVAILABLE';
+
+/** Who a call is: a plan call when it carries `x-malm-model-grant`, else a grant-bearing call. */
+const callerGrant = (
+  request: FastifyRequest,
+  gate: { operation: z.infer<typeof modelOperationSchema>; localPlanSecrets: boolean },
+): { plan: ReturnType<typeof planCaller> } | { grant: string } => {
+  const planGrant = header(request.headers['x-malm-model-grant']);
+  return planGrant !== undefined
+    ? { plan: planCaller(request, planGrant, gate) }
+    : {
+        grant: ordinaryGrant(request.headers.authorization, header(request.headers['x-api-key'])),
+      };
 };
 
-/** The upstream credential a plan call forwards: the agent's bearer plus its plan's own headers. */
-const planCredential = (
-  operation: string,
-  call: {
-    authorization: string;
-    accountId: string | undefined;
-    anthropic: { version: string; beta?: string };
-  },
-): PlanCredential =>
-  operation === 'responses'
-    ? { operation, authorization: call.authorization, accountId: call.accountId ?? '' }
-    : { operation: 'messages', authorization: call.authorization, ...call.anthropic };
+/** The grant an ordinary call presents as its bearer, refused when another scheme is used. */
+const bearerGrant = (authorization: string | undefined) => {
+  if (authorization && !authorization.startsWith('Bearer ')) {
+    throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
+  }
+  return authorization?.slice(7);
+};
 
-export const buildModelGatewayServer = async (options: {
+/** An ordinary call's grant: the bearer or x-api-key, and both must agree when both are sent. */
+const ordinaryGrant = (authorization: string | undefined, apiKey: string | undefined) => {
+  const bearer = bearerGrant(authorization);
+  const grant = bearer ?? apiKey;
+  if (grant === undefined || (apiKey && bearer && apiKey !== bearer)) {
+    throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
+  }
+  return grant;
+};
+
+/** Abort the upstream call when the caller goes away before the reply finished. */
+const callerAbort = (request: FastifyRequest, reply: FastifyReply) => {
+  const controller = new AbortController();
+  request.raw.once('aborted', () => {
+    controller.abort();
+  });
+  reply.raw.once('close', () => {
+    if (!reply.raw.writableFinished) {
+      controller.abort();
+    }
+  });
+  return controller.signal;
+};
+
+const anthropicHeaders = (request: FastifyRequest) => {
+  const beta = header(request.headers['anthropic-beta']);
+  const version = header(request.headers['anthropic-version']) ?? '2023-06-01';
+  return beta ? { version, beta } : { version };
+};
+
+type GatewayServerOptions = {
   gateway: ReturnType<typeof createModelGateway>;
   tls: { key: Buffer; cert: Buffer };
   /** The main service pool; readiness always proves it answers. */
@@ -111,7 +118,41 @@ export const buildModelGatewayServer = async (options: {
   localPlanSecrets?: boolean;
   logger?: boolean;
   telemetry?: Parameters<typeof observeModelGatewayRequests>[1];
-}) => {
+};
+
+/** One model operation's route handler: authenticate the caller, then stream the upstream reply. */
+const modelRoute =
+  (options: GatewayServerOptions, operation: z.infer<typeof modelOperationSchema>) =>
+  async (request: FastifyRequest, reply: FastifyReply) => {
+    const caller = callerGrant(request, {
+      operation,
+      localPlanSecrets: options.localPlanSecrets === true,
+    });
+    if (!(request.body instanceof Readable)) {
+      throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
+    }
+    const signal = callerAbort(request, reply);
+    const payload = Readable.from(request.body.iterator({ destroyOnReturn: false }), {
+      objectMode: false,
+    });
+    try {
+      const anthropic = anthropicHeaders(request);
+      const response =
+        'plan' in caller
+          ? await options.gateway.forwardPlan(caller.plan.nonce, payload, {
+              credential: planCredential(operation, { ...caller.plan, anthropic }),
+              signal,
+            })
+          : await options.gateway.forward(caller.grant, payload, { signal, operation, anthropic });
+      return await reply.code(response.status).type(response.contentType).send(response.body);
+    } catch (error) {
+      // Closing a caller-owned request stream before replying loses the HTTP error.
+      reply.header('Connection', 'close');
+      throw error;
+    }
+  };
+
+export const buildModelGatewayServer = async (options: GatewayServerOptions) => {
   const api = Fastify({
     https: { ...options.tls, minVersion: 'TLSv1.2' },
     bodyLimit: Number.MAX_SAFE_INTEGER,
@@ -122,30 +163,8 @@ export const buildModelGatewayServer = async (options: {
   });
   const observations = observeModelGatewayRequests(api, options.telemetry);
   api.setErrorHandler((error, request, reply) => {
-    const parsedStatus = httpStatusSchema.safeParse(error);
-    const nativeStatus = parsedStatus.success ? parsedStatus.data.statusCode : 0;
-    const status =
-      error instanceof ApiError
-        ? error.status
-        : error instanceof ModelError
-          ? (modelErrorStatus[error.code] ?? 503)
-          : error instanceof ZodError
-            ? 400
-            : [400, 413, 415, 429].includes(nativeStatus)
-              ? nativeStatus
-              : 503;
-    const code =
-      error instanceof ApiError || error instanceof ModelError
-        ? error.code
-        : status === 400
-          ? 'INVALID_REQUEST'
-          : status === 413
-            ? 'PAYLOAD_TOO_LARGE'
-            : status === 415
-              ? 'UNSUPPORTED_MEDIA_TYPE'
-              : status === 429
-                ? 'RATE_LIMITED'
-                : 'SERVICE_UNAVAILABLE';
+    const status = failureStatus(error);
+    const code = failureCode(error, status);
     request.log.info({
       event: 'model_gateway_request_rejected',
       code,
@@ -186,82 +205,8 @@ export const buildModelGatewayServer = async (options: {
     model.addContentTypeParser('application/json', (_request, payload, done) => {
       done(null, payload);
     });
-    const header = (value: string | string[] | undefined): string | undefined =>
-      typeof value === 'string' ? value : undefined;
-    const forward =
-      (operation: z.infer<typeof modelOperationSchema>) =>
-      async (request: FastifyRequest, reply: FastifyReply) => {
-        const planGrant = header(request.headers['x-malm-model-grant']);
-        const authorization = request.headers.authorization;
-        const accountId = header(request.headers['chatgpt-account-id']);
-        let callerAuthorization: string | undefined;
-        let grant: string | undefined;
-        if (planGrant !== undefined) {
-          // A plan call carries the agent's own bearer and the grant separately;
-          // it never uses x-api-key or the operator key.
-          const call = { grant: planGrant, authorization, accountId };
-          const refusal = planRouteRefusal(options.localPlanSecrets === true, operation, call);
-          if (refusal) {
-            throw new ApiError(refusal.status, refusal.code, refusal.message);
-          }
-          // Forward the caller's header value unchanged; the slice above is
-          // only the presence check.
-          callerAuthorization = authorization;
-        } else {
-          if (authorization && !authorization.startsWith('Bearer ')) {
-            throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
-          }
-          const bearer = authorization?.slice(7);
-          const apiKey = header(request.headers['x-api-key']);
-          grant = bearer ?? apiKey;
-          if (typeof grant !== 'string' || (apiKey && bearer && apiKey !== bearer)) {
-            throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
-          }
-        }
-        if (!(request.body instanceof Readable)) {
-          throw new ApiError(401, 'MODEL_GRANT_INVALID', 'A limited model grant is required.');
-        }
-        const controller = new AbortController();
-        const { signal } = controller;
-        request.raw.once('aborted', () => {
-          controller.abort();
-        });
-        reply.raw.once('close', () => {
-          if (!reply.raw.writableFinished) {
-            controller.abort();
-          }
-        });
-        const payload = Readable.from(request.body.iterator({ destroyOnReturn: false }), {
-          objectMode: false,
-        });
-        try {
-          const beta = header(request.headers['anthropic-beta']);
-          const version = header(request.headers['anthropic-version']) ?? '2023-06-01';
-          const anthropic = beta ? { version, beta } : { version };
-          const response =
-            planGrant !== undefined && callerAuthorization !== undefined
-              ? await options.gateway.forwardPlan(
-                  planGrant,
-                  planCredential(operation, {
-                    authorization: callerAuthorization,
-                    accountId,
-                    anthropic,
-                  }),
-                  payload,
-                  controller.signal,
-                )
-              : await options.gateway.forward(grant ?? '', payload, signal, operation, anthropic);
-          return await reply.code(response.status).type(response.contentType).send(response.body);
-        } catch (error) {
-          // Closing a caller-owned request stream before replying loses the HTTP error.
-          reply.header('Connection', 'close');
-          throw error;
-        }
-      };
     for (const operation of ['messages', 'responses', 'chat-completions'] as const) {
-      model.post(modelOperationPath(operation), (request, reply) =>
-        forward(operation)(request, reply),
-      );
+      model.post(modelOperationPath(operation), modelRoute(options, operation));
     }
     done();
   });

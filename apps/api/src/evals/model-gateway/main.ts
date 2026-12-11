@@ -41,13 +41,12 @@ const start = async () => {
     return closing;
   };
   try {
-    model = await startModelRuntime(
-      pool,
-      config.MODEL_GATEWAY_CONFIG_FILE,
-      telemetry.operations,
-      modelPool,
-      config.MODEL_PRICE_SYNC,
-    );
+    model = await startModelRuntime(pool, {
+      filename: config.MODEL_GATEWAY_CONFIG_FILE,
+      observations: telemetry.operations,
+      controllerPool: modelPool,
+      priceSync: config.MODEL_PRICE_SYNC,
+    });
     if (!model) {
       throw new Error('Private model gateway configuration is missing.');
     }

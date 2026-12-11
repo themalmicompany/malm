@@ -1,29 +1,23 @@
 import { taskEnforcementSchema } from './task-admission/resources/profile.schema.ts';
 import { z } from 'zod';
-import {
-  actorSchema,
-  resourceIdSchema,
-  traceparentSchema,
-  canonicalJson,
-  toJsonValue,
-} from '@malm/contracts';
+import { resourceIdSchema, canonicalJson, toJsonValue } from '@malm/contracts';
 import { trialSelectionManifestSchema } from './selection/manifest.schema.ts';
 import { trialSelectionBatch } from './selection/manifest.ts';
 import { trialMatrixSize } from '../execution/enumerate-trials.ts';
 import { hostedEvalConfigSchema } from './evaluation.schema.ts';
-import {
-  inputReferenceSchema,
-  sha256Schema,
-  checkpointReferenceSchema,
-  inputPathSchema,
-} from './inputs.schema.ts';
-
-import { gradeSchema } from '../results/grade.schema.ts';
+import { inputReferenceSchema, sha256Schema } from './inputs.schema.ts';
 import { trialRecordSchema } from '../execution/trial-record.schema.ts';
 import {
-  controllerFailureCauseSchema,
-  controllerTrialFailureSchema,
-} from './controller/failure.schema.ts';
+  executionStatusSchema,
+  executionTrialProgressSchema,
+  kubernetesExecutionStatusSchema,
+} from './execution-status.schema.ts';
+import { trialSelectionSchema } from './trial-selection.schema.ts';
+import { workRequestSchema } from './work-request.schema.ts';
+
+export * from './execution-status.schema.ts';
+export * from './trial-selection.schema.ts';
+export * from './work-request.schema.ts';
 
 export const executionSelectionSchema = z
   .object({
@@ -58,15 +52,6 @@ export const executionSubmissionSchema = executionSelectionSchema
     auth: executionAuthSchema.optional(),
   })
   .strict();
-export const trialSelectionSchema = z
-  .object({
-    trial_id: z.string(),
-    scenario_id: z.string(),
-    coding_agent_index: z.number().int().nonnegative(),
-    repetition: z.number().int().positive(),
-    attempt: z.number().int().positive(),
-  })
-  .strict();
 export const executionGradeRequestSchema = z
   .object({
     request_id: resourceIdSchema,
@@ -91,297 +76,6 @@ export const executionRenderRequestSchema = executionGradeRequestSchema.extend({
       'Select each saved trial only once.',
     ),
 });
-export const executionStatusSchema = z.enum([
-  'queued',
-  'preparing',
-  'running',
-  'finalizing',
-  'completed',
-  'failed',
-  'stopping',
-  'cancelled',
-  'unknown',
-]);
-const executionWaitCodes = ['observation_missing', 'awaiting_capture', 'awaiting_release'] as const;
-export const executionWaitSchema = z
-  .object({
-    code: z.enum(executionWaitCodes),
-    message: z.string().min(1).max(240),
-    trials: z.number().int().positive(),
-  })
-  .strict();
-const kubernetesExecutionWaitSchema = executionWaitSchema.extend({
-  code: z.enum([
-    ...executionWaitCodes,
-    'awaiting_receipt',
-    'awaiting_reviewer_cleanup',
-    'machine_capacity',
-  ] as const),
-});
-/** Why the controller holds queued trials: the binding resource and one trial's reservation. */
-export const executionCapacityWaitSchema = z
-  .object({
-    limit: z.enum(['memory', 'disk']),
-    per_trial_mib: z.number().int().positive(),
-  })
-  .strict();
-const executionCount = z.number().int().nonnegative();
-const countTotal = (counts: readonly number[]) => counts.reduce((sum, value) => sum + value, 0);
-export const kubernetesExecutionStageSchema = z.enum([
-  'queued',
-  'preparing',
-  'requested',
-  'running',
-  'stopping',
-  'finalizing',
-  'completed',
-  'failed',
-  'cancelled',
-  'unknown',
-]);
-export const kubernetesExecutionStatusSchema = z
-  .object({
-    observed_at: z.iso.datetime().nullable(),
-    stage: kubernetesExecutionStageSchema,
-    total: executionCount,
-    wait: kubernetesExecutionWaitSchema.nullable(),
-    /** The recorded launch cause of each failed or incomplete trial, in selection order. */
-    trial_failures: z.array(controllerTrialFailureSchema).max(256).default([]),
-    /** Why preparation failed before any trial could start; null when it did not. */
-    preparation_failure: controllerFailureCauseSchema.nullable().default(null),
-    /** Why the controller ended the whole execution as failed; null when it did not. */
-    execution_failure: controllerFailureCauseSchema.nullable().default(null),
-    trials: z
-      .object({
-        queued: executionCount,
-        preparing: executionCount,
-        requested: executionCount,
-        running: executionCount,
-        stopping: executionCount,
-        finalizing: executionCount,
-        completed: executionCount,
-        failed: executionCount,
-        cancelled: executionCount,
-        unknown: executionCount,
-      })
-      .strict(),
-    automatic_reviews: z
-      .object({
-        total: executionCount,
-        queued: executionCount,
-        requested: executionCount,
-        verified: executionCount,
-        failed: executionCount,
-        cancelled: executionCount,
-        unknown: executionCount,
-      })
-      .strict(),
-    verdicts: z
-      .object({
-        passed: executionCount,
-        failed: executionCount,
-        incomplete: executionCount,
-      })
-      .strict(),
-    capture: z
-      .object({
-        complete: executionCount,
-        pending: executionCount,
-        unavailable: executionCount,
-      })
-      .strict(),
-    stop: z
-      .object({
-        verified: executionCount,
-        not_started: executionCount,
-        unverified: executionCount,
-      })
-      .strict(),
-    release: z
-      .object({
-        verified: executionCount,
-        pending_receipt: executionCount,
-        not_started: executionCount,
-        unreleased: executionCount,
-        unverified: executionCount,
-      })
-      .strict(),
-    review_release: z
-      .object({
-        verified: executionCount,
-        pending: executionCount,
-        not_started: executionCount,
-      })
-      .strict()
-      .default({ verified: 0, pending: 0, not_started: 0 }),
-    report: z
-      .object({
-        ready: z.boolean(),
-        status: z.enum(['completed', 'failed', 'cancelled', 'unknown']).nullable(),
-      })
-      .strict(),
-    timings: z
-      .object({
-        requested_at: z.iso.datetime().nullable(),
-        started_at: z.iso.datetime().nullable(),
-        stopped_at: z.iso.datetime().nullable(),
-        captured_at: z.iso.datetime().nullable(),
-        released_at: z.iso.datetime().nullable(),
-        review_requested_at: z.iso.datetime().nullable().default(null),
-        review_started_at: z.iso.datetime().nullable().default(null),
-        review_committed_at: z.iso.datetime().nullable().default(null),
-      })
-      .strict(),
-  })
-  .strict()
-  .superRefine((status, context) => {
-    if (
-      countTotal(Object.values(status.trials)) !== status.total ||
-      countTotal(Object.values(status.capture)) !== status.total ||
-      countTotal(Object.values(status.stop)) !== status.total ||
-      countTotal(Object.values(status.release)) !== status.total ||
-      countTotal(Object.values(status.review_release)) > status.total ||
-      countTotal(Object.values(status.verdicts)) !== status.total ||
-      countTotal([
-        status.automatic_reviews.queued,
-        status.automatic_reviews.requested,
-        status.automatic_reviews.verified,
-        status.automatic_reviews.failed,
-        status.automatic_reviews.cancelled,
-        status.automatic_reviews.unknown,
-      ]) !== status.automatic_reviews.total ||
-      status.automatic_reviews.total > status.total
-    ) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Execution status counts must account for the selected attempts.',
-      });
-    }
-  });
-export const executionTrialProgressSchema = z
-  .object({
-    total: z.number().int().nonnegative(),
-    queued: z.number().int().nonnegative(),
-    preparing: z.number().int().nonnegative(),
-    running: z.number().int().nonnegative(),
-    finalizing: z.number().int().nonnegative(),
-    stopping: z.number().int().nonnegative(),
-    completed: z.number().int().nonnegative(),
-    failed: z.number().int().nonnegative(),
-    cancelled: z.number().int().nonnegative(),
-    unknown: z.number().int().nonnegative(),
-    retained: z.number().int().nonnegative(),
-    requested_concurrency: z.number().int().positive().optional(),
-    effective_concurrency: z.number().int().positive().optional(),
-    admitted_pending: z.number().int().nonnegative().optional(),
-    materialized: z.number().int().nonnegative().optional(),
-    wait: executionWaitSchema.optional(),
-    admission_blocker: z
-      .object({ code: z.string(), message: z.string() })
-      .strict()
-      .nullable()
-      .optional(),
-  })
-  .strict()
-  .refine(
-    (counts) =>
-      counts.retained <= counts.total &&
-      (counts.materialized === undefined || counts.materialized <= counts.total) &&
-      (counts.admitted_pending === undefined || counts.admitted_pending <= counts.retained) &&
-      (counts.wait === undefined || counts.wait.trials <= counts.retained) &&
-      executionStatusSchema.options.reduce((sum, status) => sum + counts[status], 0) ===
-        counts.total,
-    'Trial counts must account for the complete selection.',
-  );
-const workRequestBaseSchema = z
-  .object({
-    request_id: resourceIdSchema,
-    request_hash: sha256Schema,
-    action_revision: z.number().int().positive(),
-    state: z.enum(['queued', 'assigned', 'started', 'finished', 'failed', 'cancelled']),
-    requested_by: actorSchema,
-    requested_at: z.iso.datetime(),
-    traceparent: traceparentSchema.optional(),
-  })
-  .strict();
-export const executeWorkRequestSchema = workRequestBaseSchema
-  .extend({ action: z.literal('execute') })
-  .strict();
-export const gradeWorkRequestSchema = workRequestBaseSchema
-  .extend({
-    action: z.literal('grade'),
-    baseline: z
-      .object({ manifest_sha256: sha256Schema, checkpoint: checkpointReferenceSchema })
-      .strict(),
-    grading_revisions: z
-      .array(
-        trialRecordSchema
-          .pick({ trial_id: true, attempt: true })
-          .extend({
-            grade_id: gradeSchema.shape.grade_id,
-            created_at: gradeSchema.shape.created_at,
-          })
-          .strict(),
-      )
-      .min(1)
-
-      .refine(
-        (trials) =>
-          new Set(trials.map((trial) => trial.trial_id)).size === trials.length &&
-          new Set(trials.map((trial) => trial.grade_id)).size === trials.length,
-        'Grading requires unique trials and grade revisions.',
-      ),
-  })
-  .strict();
-export const renderWorkRequestSchema = gradeWorkRequestSchema
-  .extend({
-    action: z.literal('render'),
-    grading_revisions: z.array(gradeWorkRequestSchema.shape.grading_revisions.element).max(0),
-  })
-  .strict();
-export const judgeWorkRequestSchema = gradeWorkRequestSchema
-  .extend({
-    action: z.literal('judge'),
-    grading_revisions: z
-      .array(
-        gradeWorkRequestSchema.shape.grading_revisions.element
-          .extend({
-            source_state: z.object({ path: inputPathSchema, sha256: sha256Schema }).strict(),
-          })
-          .strict(),
-      )
-      .min(1)
-
-      .refine(
-        (trials) =>
-          new Set(trials.map((trial) => trial.trial_id)).size === trials.length &&
-          new Set(trials.map((trial) => trial.grade_id)).size === trials.length,
-        'Judging requires unique trials and grade revisions.',
-      ),
-  })
-  .strict();
-export const rerunWorkRequestSchema = workRequestBaseSchema
-  .extend({
-    action: z.literal('rerun'),
-    baseline: gradeWorkRequestSchema.shape.baseline,
-    rerun_trials: z
-      .array(trialSelectionSchema.extend({ attempt: z.number().int().min(2).max(2147483647) }))
-      .min(1)
-
-      .refine(
-        (trials) => new Set(trials.map((trial) => trial.trial_id)).size === trials.length,
-        'Select each rerun trial only once.',
-      ),
-  })
-  .strict();
-
-export const workRequestSchema = z.discriminatedUnion('action', [
-  executeWorkRequestSchema,
-  gradeWorkRequestSchema,
-  renderWorkRequestSchema,
-  judgeWorkRequestSchema,
-  rerunWorkRequestSchema,
-]);
 export const executionResourcesSchema = z
   .object({
     concurrency: z.number().int().positive(),
@@ -427,7 +121,7 @@ export const executionObservationSchema = z
       .nullable(),
   })
   .strict();
-export const executionSchema = z
+const executionShapeSchema = z
   .object({
     id: resourceIdSchema,
     progress: executionTrialProgressSchema.optional(),
@@ -448,72 +142,76 @@ export const executionSchema = z
     updated_at: z.iso.datetime(),
     observation: executionObservationSchema.optional(),
   })
-  .strict()
-  .superRefine((execution, context) => {
-    const manifest = execution.selection_manifest;
-    const progress = execution.progress;
-    if (
-      progress &&
-      (progress.total !== (manifest?.count ?? execution.selected_trials.length) ||
-        (progress.requested_concurrency !== undefined &&
-          progress.requested_concurrency !== execution.config_snapshot.settings.concurrency) ||
-        (progress.effective_concurrency !== undefined &&
-          progress.effective_concurrency >
-            Math.min(
-              execution.config_snapshot.settings.concurrency,
-              execution.resources.concurrency,
-            )))
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['progress'],
-        message: 'Progress differs from the accepted selection or concurrency allowance.',
-      });
-    }
-    if (!manifest) {
-      if (!execution.selected_trials.length) {
-        context.addIssue({
-          code: 'custom',
-          path: ['selected_trials'],
-          message: 'Execution requires a frozen selection.',
-        });
-      }
-      return;
-    }
-    if (
-      manifest.config_sha256 !== canonicalJson(toJsonValue(execution.config_snapshot)).hash ||
-      manifest.matrix_size !== trialMatrixSize(execution.config_snapshot)
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['selection_manifest'],
-        message: 'Selection differs from the frozen configuration.',
-      });
-      return;
-    }
-    const expected =
-      manifest.count > 64
-        ? []
-        : trialSelectionBatch(execution.id, execution.config_snapshot, manifest, 0, 64).map(
-            ({ trial_id, scenario_id, coding_agent_index, repetition, attempt }) => ({
-              trial_id,
-              scenario_id,
-              coding_agent_index,
-              repetition,
-              attempt,
-            }),
-          );
-    if (
-      canonicalJson(toJsonValue(expected)).hash !==
-      canonicalJson(toJsonValue(execution.selected_trials)).hash
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['selection_manifest'],
+  .strict();
+type ExecutionShape = z.infer<typeof executionShapeSchema>;
+const progressDiffers = ({
+  progress,
+  selection_manifest,
+  selected_trials,
+  config_snapshot,
+  resources,
+}: ExecutionShape) =>
+  progress !== undefined &&
+  (progress.total !== (selection_manifest?.count ?? selected_trials.length) ||
+    (progress.requested_concurrency !== undefined &&
+      progress.requested_concurrency !== config_snapshot.settings.concurrency) ||
+    (progress.effective_concurrency !== undefined &&
+      progress.effective_concurrency >
+        Math.min(config_snapshot.settings.concurrency, resources.concurrency)));
+const frozenTrials = (
+  execution: ExecutionShape,
+  manifest: NonNullable<ExecutionShape['selection_manifest']>,
+) =>
+  manifest.count > 64
+    ? []
+    : trialSelectionBatch(execution.id, execution.config_snapshot, manifest, 0, 64).map(
+        ({ trial_id, scenario_id, coding_agent_index, repetition, attempt }) => ({
+          trial_id,
+          scenario_id,
+          coding_agent_index,
+          repetition,
+          attempt,
+        }),
+      );
+const selectionIssue = (
+  execution: ExecutionShape,
+): { path: string; message: string } | undefined => {
+  const manifest = execution.selection_manifest;
+  if (!manifest) {
+    return execution.selected_trials.length
+      ? undefined
+      : { path: 'selected_trials', message: 'Execution requires a frozen selection.' };
+  }
+  if (
+    manifest.config_sha256 !== canonicalJson(toJsonValue(execution.config_snapshot)).hash ||
+    manifest.matrix_size !== trialMatrixSize(execution.config_snapshot)
+  ) {
+    return {
+      path: 'selection_manifest',
+      message: 'Selection differs from the frozen configuration.',
+    };
+  }
+  return canonicalJson(toJsonValue(frozenTrials(execution, manifest))).hash !==
+    canonicalJson(toJsonValue(execution.selected_trials)).hash
+    ? {
+        path: 'selection_manifest',
         message: 'Execution selection differs from its frozen configuration.',
-      });
-    }
-  });
+      }
+    : undefined;
+};
+export const executionSchema = executionShapeSchema.superRefine((execution, context) => {
+  if (progressDiffers(execution)) {
+    context.addIssue({
+      code: 'custom',
+      path: ['progress'],
+      message: 'Progress differs from the accepted selection or concurrency allowance.',
+    });
+  }
+  const issue = selectionIssue(execution);
+  if (issue) {
+    context.addIssue({ code: 'custom', path: [issue.path], message: issue.message });
+  }
+});
 export const executionPreviewSchema = z
   .object({
     revision: z.number().int().positive(),

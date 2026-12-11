@@ -210,14 +210,16 @@ test.each([false, true])(
           providerKey: 'synthetic',
           allowedModels: ['flash'],
         },
-        '{}',
-        { stream: true },
-        controller.signal,
         {
-          chunk: observer.chunk,
-          finish: (complete) => {
-            reports.push(observer.finish(complete));
-            return Promise.resolve();
+          body: '{}',
+          stream: true,
+          signal: controller.signal,
+          accounting: {
+            chunk: observer.chunk,
+            finish: (complete) => {
+              reports.push(observer.finish(complete));
+              return Promise.resolve();
+            },
           },
         },
       );

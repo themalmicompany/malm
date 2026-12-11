@@ -119,8 +119,7 @@ beforeAll(async () => {
         },
       ],
     },
-    undefined,
-    pool,
+    { controllerPool: pool },
   );
   api = await buildModelGatewayServer({
     gateway,
