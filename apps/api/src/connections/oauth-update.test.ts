@@ -59,6 +59,7 @@ const fixture = (race?: 'state' | 'replacement' | 'database') => {
             id,
             org.id,
             'fixture',
+            'trial',
             1,
             'oauth2',
             auth,

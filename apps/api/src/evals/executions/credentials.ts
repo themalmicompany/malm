@@ -17,6 +17,7 @@ const connectionRow = async (client: Transaction, reference: ConnectionReference
             status: connections.status,
             check_status: connections.check_status,
             name: connections.name,
+            use: connections.use,
             auth: connections.auth,
             destinations: connections.destinations,
           })

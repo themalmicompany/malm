@@ -7,29 +7,29 @@ type ConnectionValueInput = {
   stdin: boolean;
   human: boolean;
   raw: boolean;
-  valueEnv?: string | undefined;
+  fromEnv?: string | undefined;
 };
 
-const readEnvironmentValue = (fields: string[], valueEnv: string) => {
+const readEnvironmentValue = (fields: string[], fromEnv: string) => {
   if (fields.length !== 1) {
     throw new CliError({
       code: 'CONNECTION_INPUT_INVALID',
-      message: '--value-env requires exactly one credential field.',
+      message: '--from-env requires exactly one credential field.',
       hint: 'Use --values-stdin with a JSON object for multiple fields.',
     });
   }
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(valueEnv)) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(fromEnv)) {
     throw new CliError({
       code: 'CONNECTION_INPUT_INVALID',
-      message: '--value-env must name an environment variable.',
-      hint: 'Pass the variable name, never the value, for example --value-env EXAMPLE_TOKEN.',
+      message: '--from-env must name an environment variable.',
+      hint: 'Pass the variable name, never the value, for example --from-env EXAMPLE_TOKEN.',
     });
   }
-  const source = process.env[valueEnv];
+  const source = process.env[fromEnv];
   if (source === undefined) {
     throw new CliError({
       code: 'CONNECTION_INPUT_REQUIRED',
-      message: `The environment variable ${valueEnv} is not set.`,
+      message: `The environment variable ${fromEnv} is not set.`,
       hint: 'Export it in the current shell or supply the value through an approved stdin pipe.',
     });
   }
@@ -131,8 +131,8 @@ export const readConnectionValues = async (
   if (!fields.length) {
     return {};
   }
-  if (input.valueEnv !== undefined) {
-    return readEnvironmentValue(fields, input.valueEnv);
+  if (input.fromEnv !== undefined) {
+    return readEnvironmentValue(fields, input.fromEnv);
   }
   if (input.raw && fields.length !== 1) {
     throw new CliError({

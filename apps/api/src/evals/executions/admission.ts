@@ -190,6 +190,7 @@ const observationConnectionBlockers = async (client: Transaction, config: EvalCo
     const [row] = await client
       .select({
         name: connections.name,
+        use: connections.use,
         status: connections.status,
         auth: connections.auth,
         destinations: connections.destinations,
@@ -284,5 +285,5 @@ const credentialBlockers = (
       message:
         item.source === 'customer_connection'
           ? `Connection ${item.reference} is missing, changed, disabled or unauthorized. Select and authorize the intended connection with malm eval setup; no execution was submitted.`
-          : `Required reference ${item.reference} is not a Connection. Add it as a Connection with malm connections add, or use a Connection reference.`,
+          : `Required reference ${item.reference} is not a Connection. Add it as a Connection with malm connections add --use trial, or use a Connection reference.`,
     }));

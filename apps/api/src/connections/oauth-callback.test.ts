@@ -48,6 +48,7 @@ const fixture = (options?: { race?: 'state' | 'replacement' | 'database'; tenant
     id,
     org_id: org.id,
     name: 'fixture',
+    use: 'trial',
     revision: 1,
     kind: 'oauth2',
     auth: connectionAuthSchema.parse({

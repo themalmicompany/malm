@@ -148,6 +148,7 @@ const createSetupConnection = async ({ config, account }: SetupContext, name: st
   const connection = await saveConnection(account, {
     name,
     action: 'add',
+    use: 'trial',
     destinations,
     fields,
     auth,

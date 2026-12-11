@@ -73,6 +73,7 @@ test.skipIf(!dbUrl)(
       const input = connectionCreateSchema.parse({
         id: uuid(),
         name: 'oauth-' + flow.replaceAll('_', '-'),
+        use: 'trial',
         destinations,
         auth: {
           type: 'oauth2',
@@ -321,6 +322,7 @@ test.skipIf(!dbUrl)(
     const input = connectionCreateSchema.parse({
       id: uuid(),
       name: 'automatic-mcp',
+      use: 'trial',
       destinations: ['https://api.example.com'],
       auth: { type: 'oauth2', resource, flow: 'authorization_code' },
       credentials: {},

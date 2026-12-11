@@ -16,11 +16,29 @@ export const connectionReferences = (config: EvalConfigDraft) =>
     value.kind === 'connection' ? [evalConnectionReferenceSchema.parse(value)] : [],
   );
 const linearOrigin = new URL(MTEST_LINEAR_ENDPOINT).origin;
+/** eval.json may reference only `trial` connections; every delivery path checks this. */
+const trialUse = (row: Pick<typeof connections.$inferSelect, 'use'>) => row.use === 'trial';
+/** Refuses a pinned row that exists but is not a `trial` connection, naming it and its use. */
+const requireTrialUse = (
+  row: Pick<typeof connections.$inferSelect, 'name' | 'use'> | undefined,
+) => {
+  if (row && !trialUse(row)) {
+    throw new ApiError(
+      409,
+      'CONNECTION_USE_NOT_ALLOWED',
+      `Connection ${row.name} has use ${row.use}. eval.json may reference only trial connections.`,
+      {
+        hint: 'Add a trial connection with malm connections add --use trial, reference it in eval.json, then rerun eval setup.',
+      },
+    );
+  }
+};
 export const observationConnectionMatches = (
-  row: Pick<typeof connections.$inferSelect, 'auth' | 'destinations' | 'name' | 'status'>,
+  row: Pick<typeof connections.$inferSelect, 'auth' | 'destinations' | 'name' | 'status' | 'use'>,
   ref: ReturnType<typeof observationConnectionReference>[number],
   config: EvalConfigDraft,
 ) =>
+  trialUse(row) &&
   row.name === ref.name &&
   row.auth.type === 'static' &&
   row.auth.fields.includes(ref.field) &&
@@ -51,10 +69,11 @@ const mcpInterfaceRejects = (
   );
 };
 export const connectionMatches = (
-  row: Pick<ConnectionRow, 'auth' | 'destinations' | 'name'>,
+  row: Pick<ConnectionRow, 'auth' | 'destinations' | 'name' | 'use'>,
   ref: ConnectionReference,
   config: EvalConfigDraft,
 ) =>
+  trialUse(row) &&
   row.name === ref.name &&
   connectionFields(row).includes(ref.field) &&
   !mcpInterfaceRejects(row, config);
@@ -87,6 +106,7 @@ const assertExecutionConnection = (
   ref: ConnectionReference,
   read: ExecutionConnectionRead,
 ) => {
+  requireTrialUse(row);
   if (
     !row ||
     !connectionMatches(row, ref, read.config) ||
@@ -166,6 +186,7 @@ const validateEnvironmentPins = async (db: Transaction, orgId: string, config: E
       continue;
     }
     const row = await selectPinnedConnection(db, orgId, { id: ref.id, revision: ref.revision });
+    requireTrialUse(row);
     if (!row || !connectionMatches(row, ref, config)) {
       throw new ApiError(
         404,
@@ -181,6 +202,7 @@ const validateObserverPins = async (db: Transaction, orgId: string, config: Eval
       continue;
     }
     const row = await selectPinnedConnection(db, orgId, { id: ref.id, revision: ref.revision });
+    requireTrialUse(row);
     if (!row || !observationConnectionMatches(row, ref, config)) {
       throw new ApiError(
         404,

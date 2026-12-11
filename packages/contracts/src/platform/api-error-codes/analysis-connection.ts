@@ -157,6 +157,10 @@ export const analysisConnectionErrorCodes = {
     status: 503,
     meaning: 'Customer connections are not configured on this API.',
   },
+  CONNECTION_USE_NOT_ALLOWED: {
+    status: 409,
+    meaning: 'eval.json references a connection whose use is not trial.',
+  },
   CONNECTION_VERSION_UNAVAILABLE: {
     status: 409,
     meaning: 'The approved connection revision is unavailable.',
