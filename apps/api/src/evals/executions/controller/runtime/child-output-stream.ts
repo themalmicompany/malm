@@ -70,12 +70,6 @@ const writeAll = async (file: FileHandle, data: Buffer) => {
   }
 };
 
-/**
- * Stream one declared output into its pending file while counting bytes and hashing.
- * The controller never buffers the child's bytes, so a declared size cannot allocate
- * memory: `maxBytes` is the controller's own cap for this output kind and a stream
- * that exceeds it, or disagrees with its declared bytes or SHA-256, is retained.
- */
 type OutputStream = {
   declared: number | 'missing' | undefined;
   observed: number;
