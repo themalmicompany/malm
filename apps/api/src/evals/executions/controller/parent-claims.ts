@@ -27,15 +27,12 @@ export const availableSavedReviewers = async (
   while (available < upper) {
     const concurrency = Math.ceil((available + upper) / 2);
     if (
-      await controllerHasHeadroom(
-        config,
-        pool,
-        scopes.values(),
-        false,
-        parentActions.values(),
-        { ...resources, concurrency },
-        'saved',
-      )
+      await controllerHasHeadroom(config, pool, {
+        scopes: scopes.values(),
+        admission: false,
+        actions: parentActions.values(),
+        next: { resources: { ...resources, concurrency }, phase: 'saved' },
+      })
     ) {
       available = concurrency;
     } else {
@@ -49,15 +46,12 @@ export const availableSavedReviewers = async (
 const automaticReviewCandidates = async (loop: ControllerLoop) => {
   const { config, pool, scopes, parentActions, parentJobs, retryAfter } = loop;
   if (
-    !(await controllerHasHeadroom(
-      config,
-      pool,
-      scopes.values(),
-      false,
-      parentActions.values(),
-      automaticJudgeResources,
-      'saved',
-    ))
+    !(await controllerHasHeadroom(config, pool, {
+      scopes: scopes.values(),
+      admission: false,
+      actions: parentActions.values(),
+      next: { resources: automaticJudgeResources, phase: 'saved' },
+    }))
   ) {
     return [];
   }
@@ -99,7 +93,13 @@ const claimAutomaticReview = async (loop: ControllerLoop, admitting: boolean) =>
 const claimPendingReport = async (loop: ControllerLoop) => {
   const { config, pool, scopes, parentActions, parentJobs, retryAfter, report } = loop;
   let parent;
-  if (await controllerHasHeadroom(config, pool, scopes.values(), false, parentActions.values())) {
+  if (
+    await controllerHasHeadroom(config, pool, {
+      scopes: scopes.values(),
+      admission: false,
+      actions: parentActions.values(),
+    })
+  ) {
     for (const pending of await pendingControllerReports(pool, config.CONTROLLER_ID)) {
       const key = 'parent:' + pending.execution_id;
       if (parentJobs.has(key) || retryAfter.has(key)) {
@@ -150,14 +150,12 @@ const claimPendingPreparation = async (loop: ControllerLoop) => {
   const { config, pool, scopes, parentActions, parentJobs } = loop;
   let parent;
   if (
-    await controllerHasHeadroom(
-      config,
-      pool,
-      scopes.values(),
-      true,
-      parentActions.values(),
-      controllerPreparationResources,
-    )
+    await controllerHasHeadroom(config, pool, {
+      scopes: scopes.values(),
+      admission: true,
+      actions: parentActions.values(),
+      next: { resources: controllerPreparationResources, phase: 'preparation' },
+    })
   ) {
     for (const pending of await pendingControllerPreparations(pool, config.CONTROLLER_ID)) {
       if (parentJobs.has('parent:' + pending.execution_id)) {
