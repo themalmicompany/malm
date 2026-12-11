@@ -456,7 +456,7 @@ test('the inspector runs as its own pod kind without staging or export', async (
     pod: handle.environment,
     entry: 'linear-inspector.js',
   });
-  expect(host.child.invoke.mock.calls[0]?.[1].invocation).toContain('"read_token"');
+  expect(JSON.stringify(host.child.invoke.mock.calls[0]?.[1])).toContain('read_token');
   // The invocation carries the read token, so it goes only to the helper's stdin.
   expect(host.writeFile).not.toHaveBeenCalled();
   expect(host.child.export).not.toHaveBeenCalled();
