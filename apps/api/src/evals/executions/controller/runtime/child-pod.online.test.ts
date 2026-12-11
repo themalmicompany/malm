@@ -168,14 +168,7 @@ test('an online child creates its own scoped identity and policy before the pod'
     },
   });
   const pod = body('pod');
-  expect(pod?.['spec']).toStrictEqual(
-    childPodSpec({
-      image,
-      name,
-      directory,
-      profile: 'online',
-    }),
-  );
+  expect(pod?.['spec']).toStrictEqual(childPodSpec({ image, name, directory }));
   expect(host.facts.get(join(journal, 'access.json'))).toStrictEqual({
     intent_id: currentIntent(),
     reviewer_pod: reviewer,
@@ -370,7 +363,7 @@ const leftoverGrant = (kind: GrantKind) => {
 };
 
 test('recovery discards leftover ServiceAccount, Role, bindings and cluster grants', async () => {
-  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId));
+  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId, 'online'));
   const accessKinds = [
     ['serviceaccount', accessUids.serviceaccount],
     ['role', accessUids.role],

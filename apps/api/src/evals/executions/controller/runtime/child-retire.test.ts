@@ -32,6 +32,9 @@ vi.mock('../control.ts', async (importOriginal) => {
     kubernetesControl: double.control,
   };
 });
+vi.mock('../sandbox/kubernetes-child.ts', async () =>
+  (await import('./child-pod-host.fixture.ts')).kubernetesChildDouble(),
+);
 vi.mock('../state.ts', async () => (await import('./child-pod-host.fixture.ts')).stateDouble());
 vi.mock('./compute-access.ts', async (importOriginal) => {
   const { host: double } = await import('./child-pod-host.fixture.ts');

@@ -159,16 +159,28 @@ const requestIdentity = (request: object) => {
 export const prepare = (signal: AbortSignal = new AbortController().signal) =>
   prepareChildPod(config, { unit, entry: 'controller-report.js', directory, diskMiB: 128 }, signal);
 
-export const prepareIntent = (intent: string) => ({
+/** A report child's intent; an online reviewer's objects are created over kubectl instead. */
+export const prepareIntent = (intent: string, profile: 'offline' | 'online' = 'offline') => ({
   protocol: 'controller_child_pod_v1',
   unit,
-  entry: 'controller-report.js',
+  entry: profile === 'online' ? 'controller-analysis.js' : 'controller-report.js',
   namespace,
   name,
   intent_id: intent,
   image,
   disk_mib: 128,
   artifact_sha256: artifact,
+  ...(profile === 'offline' ? { environment: { profile, directory } } : {}),
+});
+
+/** The environment's scope for the report child, as its intent records it. */
+export const environmentPod = (intent: string) => ({
+  namespace,
+  name,
+  intent_id: intent,
+  image,
+  profile: 'offline' as const,
+  directory,
 });
 
 export const childStopProof = (prepared: Awaited<ReturnType<typeof prepare>>) => ({
@@ -253,6 +265,21 @@ export const resetChildPodHost = () => {
   ]);
   host.rename.mockResolvedValue(undefined);
   host.create.mockImplementation(createDouble);
+  host.child.place.mockResolvedValue({
+    namespace,
+    name,
+    uid: podUid,
+    policy_uid: policyUid,
+    node_name: 'node-a',
+    node_uid: nodeUid,
+    observed_pod_pids_limit: 192,
+  });
+  host.child.discard.mockResolvedValue({
+    pod_uid: podUid,
+    policy_uid: policyUid,
+    foreign_uids: [],
+  });
+  host.child.stage.mockResolvedValue({ staged_bytes: 0 });
   host.kubectl.mockImplementation(kubectlDouble);
   host.control.mockImplementation((_config, request) => {
     const identity = requestIdentity(request);

@@ -17,10 +17,15 @@ import {
   childPolicyEgress,
   labels,
 } from './child-pod-manifests.ts';
-import { childEntryPids, childEntryProfile } from './child-pod-names.ts';
+import { childEntryPids, childEntryProfile, childEnvironmentPod } from './child-pod-names.ts';
 import type { ChildEntry, ChildPod, ChildPodProfile } from './child-pod-names.ts';
-import { observeChildPlacement, verifyChildNodePids } from './child-pod-placement.ts';
+import {
+  checkChildNodePids,
+  observeChildPlacement,
+  verifyChildNodePids,
+} from './child-pod-placement.ts';
 import { archiveChildAttempt, discardChildPod, stopChildPod } from './child-retire.ts';
+import { childIntentEnvironment, placeEnvironmentChild } from './child-environment.ts';
 import {
   childIntentSchema,
   childJournal,
@@ -61,9 +66,9 @@ type ChildTarget = {
 /** Journal a new attempt's intent; an earlier attempt is stopped, proven and archived first. */
 const recordChildIntent = async (
   config: ExecutionControllerConfig,
-  target: Omit<ChildTarget, 'intent_id' | 'profile' | 'pids' | 'signal'>,
+  target: Omit<ChildTarget, 'intent_id' | 'pids' | 'signal'>,
 ) => {
-  const { request, unit, space, name, journal, image } = target;
+  const { request, profile, unit, space, name, journal, image } = target;
   const existing = await optionalControllerFact(join(journal, 'intent.json'), childIntentSchema);
   if (existing) {
     if (
@@ -86,21 +91,20 @@ const recordChildIntent = async (
     await archiveChildAttempt(journal, existing.intent_id);
   }
   const intent_id = randomUUID();
-  await saveControllerFact(
-    join(journal, 'intent.json'),
-    childIntentSchema.parse({
-      protocol: 'controller_child_pod_v1',
-      unit,
-      entry: request.entry,
-      namespace: space,
-      name,
-      intent_id,
-      image,
-      disk_mib: request.diskMiB,
-      artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
-    }),
-  );
-  return intent_id;
+  const intent = childIntentSchema.parse({
+    protocol: 'controller_child_pod_v1',
+    unit,
+    entry: request.entry,
+    namespace: space,
+    name,
+    intent_id,
+    image,
+    disk_mib: request.diskMiB,
+    artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
+    ...childIntentEnvironment(profile, request),
+  });
+  await saveControllerFact(join(journal, 'intent.json'), intent);
+  return intent;
 };
 
 const childPolicyOpen = (
@@ -116,21 +120,14 @@ const childPolicyOpen = (
 
 /** Create the child's policy and read it back by UID before any pod exists. */
 const createChildPolicy = async (config: ExecutionControllerConfig, target: ChildTarget) => {
-  const { request, profile, space, name, journal, intent_id } = target;
+  const { request, space, name, journal, intent_id } = target;
   const identity = { namespace: space, name, intent_id };
   const policyUid = await createComputeResource(
     config,
     journal,
     'networkpolicy',
     identity,
-    childNetworkPolicy({
-      namespace: space,
-      name,
-      intent: intent_id,
-      profile,
-      ...(request.address ? { address: request.address } : {}),
-      ...(profile === 'online' ? { egress: request.egress } : {}),
-    }),
+    childNetworkPolicy({ namespace: space, name, intent: intent_id, egress: request.egress }),
     target.signal,
   );
   const observedPolicy = parseJson(
@@ -145,7 +142,7 @@ const createChildPolicy = async (config: ExecutionControllerConfig, target: Chil
     );
   }
   const policy = childPolicyObservationSchema.parse(observedPolicy);
-  if (childPolicyOpen(policy, name, childPolicyEgress(profile, request))) {
+  if (childPolicyOpen(policy, name, childPolicyEgress(request.egress))) {
     throw new ChildPodError(
       'CHILD_POD_POLICY_OPEN',
       'Child network policy does not bound traffic for its exact pod.',
@@ -164,7 +161,7 @@ const placeChildPod = async (
   config: ExecutionControllerConfig,
   target: ChildTarget,
 ): Promise<ChildPod> => {
-  const { request, profile, pids, space, name, journal, intent_id, image, signal } = target;
+  const { request, pids, space, name, journal, intent_id, image, signal } = target;
   const policyUid = await createChildPolicy(config, target);
   if (request.reviewer) {
     await createChildAccess(
@@ -189,12 +186,7 @@ const placeChildPod = async (
       apiVersion: 'v1',
       kind: 'Pod',
       metadata: { namespace: space, name, labels: labels(name, intent_id) },
-      spec: childPodSpec({
-        image,
-        name,
-        directory: request.directory,
-        profile,
-      }),
+      spec: childPodSpec({ image, name, directory: request.directory }),
     },
     signal,
   );
@@ -205,7 +197,6 @@ const placeChildPod = async (
     intent: intent_id,
     image,
     pids,
-    profile,
     journal,
     signal,
   });
@@ -225,13 +216,24 @@ const placeChildPod = async (
   };
 };
 
-/** Prove the placed node's pid policy, then journal the verified placement. */
-const recordChildPlacement = async (config: ExecutionControllerConfig, handle: ChildPod) => {
-  const pidsProof = await verifyChildNodePids(config, {
+/**
+ * Prove the placed node's pid policy, then journal the verified placement. The environment
+ * reports the kubelet's limit with its placement; an online pod's node is read here.
+ */
+const recordChildPlacement = async (
+  config: ExecutionControllerConfig,
+  handle: ChildPod,
+  observed?: number | null,
+) => {
+  const pidsInput = {
     node: { name: handle.node_name, uid: handle.node_uid },
     journal: handle.journal,
     expected: handle.pod_pids_limit,
-  });
+  };
+  const pidsProof =
+    observed === undefined
+      ? await verifyChildNodePids(config, pidsInput)
+      : await checkChildNodePids({ ...pidsInput, observed });
   await saveControllerFact(join(handle.journal, 'node-pids.json'), pidsProof);
   await saveControllerFact(
     join(handle.journal, 'placement.json'),
@@ -280,9 +282,10 @@ const cleanupChildPod = async (
 
 /**
  * Create the policy for this kind, then the pod, verify its node pid policy, and
- * stage nothing yet. An online kind first creates its own ServiceAccount, Role
- * and RoleBinding, reads them back and journals their UIDs. The caller stops the
- * pod in `finally`; a failed stop retains it.
+ * stage nothing yet. Offline and inspector kinds are placed by Malm's Kubernetes
+ * environment. An online kind first creates its own ServiceAccount, Role and
+ * RoleBinding, reads them back and journals their UIDs. The caller stops the pod
+ * in `finally`; a failed stop retains it.
  */
 export const prepareChildPod = async (
   config: ExecutionControllerConfig,
@@ -305,13 +308,17 @@ export const prepareChildPod = async (
   const journal = childJournal(config, unit);
   signal.throwIfAborted();
   await mkdir(journal, { recursive: true, mode: 0o700 });
-  const names = { request, unit, space, name, journal, image };
-  const intent_id = await recordChildIntent(config, names);
-  const target = { ...names, profile, pids, intent_id, signal };
+  const names = { request, profile, unit, space, name, journal, image };
+  const intent = await recordChildIntent(config, names);
+  const target = { ...names, pids, intent_id: intent.intent_id, signal };
+  const environment = childEnvironmentPod(intent);
   let handle: ChildPod | undefined;
   try {
-    handle = await placeChildPod(config, target);
-    await recordChildPlacement(config, handle);
+    const placed = environment
+      ? await placeEnvironmentChild(config, { ...target, pod: environment })
+      : { handle: await placeChildPod(config, target), observed: undefined };
+    handle = placed.handle;
+    await recordChildPlacement(config, handle, placed.observed);
     return handle;
   } catch (error) {
     await cleanupChildPod(config, target, { error, handle });

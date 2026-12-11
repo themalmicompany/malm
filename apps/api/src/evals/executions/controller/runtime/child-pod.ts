@@ -26,12 +26,7 @@ import { releasePreparationBuilder } from './preparation-builder-pod.ts';
 export { ChildPodError } from './child-access.ts';
 export { prepareChildPod } from './child-create.ts';
 export { childHostProof } from './child-host-proof.ts';
-export {
-  childNetworkPolicy,
-  childPodServiceAccount,
-  childPodSpec,
-  inspectorEgressRule,
-} from './child-pod-manifests.ts';
+export { childNetworkPolicy, childPodSpec } from './child-pod-manifests.ts';
 export {
   childEntryPids,
   childEntryProfile,

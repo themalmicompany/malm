@@ -8,9 +8,11 @@ import {
   controllerKubernetesKubeconfig,
   kubernetesControl,
 } from '../control.ts';
+import { kubernetesChild } from '../sandbox/kubernetes-child.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { ChildPodError, deleteOwnedResource, releaseChildAccess } from './child-access.ts';
 import type { ChildResourceKind } from './child-access.ts';
+import { childEnvironmentPod } from './child-pod-names.ts';
 import type { ChildPod, ChildPodStop } from './child-pod-names.ts';
 import { computeCreatedResourceSchema } from './compute.schema.ts';
 import {
@@ -184,7 +186,21 @@ export const childJournalExists = async (config: ExecutionControllerConfig, unit
     ),
   );
 
-/** Delete a pod that never received its invocation, without node evidence. */
+/** Discard through the environment, by intent label, when it placed this unit's child. */
+const discardEnvironmentChild = async (config: ExecutionControllerConfig, journal: string) => {
+  const intent = await optionalControllerFact(join(journal, 'intent.json'), childIntentSchema);
+  const environment = intent && childEnvironmentPod(intent);
+  if (environment) {
+    await kubernetesChild.discard(config, { pod: environment, journal });
+  }
+  return Boolean(environment);
+};
+
+/**
+ * Delete a pod that never received its invocation, without node evidence. A pod the
+ * environment placed is found by its intent label, so a create whose reply was lost is
+ * still removed; a foreign object at the name is never touched.
+ */
 export const discardChildPod = async (
   config: ExecutionControllerConfig,
   pod: Pick<ChildPod, 'journal' | 'namespace' | 'name'>,
@@ -208,6 +224,9 @@ export const discardChildPod = async (
       policyUid: policy?.uid,
     }),
   );
+  if (await discardEnvironmentChild(config, journal)) {
+    return;
+  }
   if (created) {
     await deleteOwnedResource(config, journal, 'pod', namespace, name, created.uid);
   }
