@@ -22,8 +22,8 @@ import { optionalControllerFact, readControllerFact, saveControllerFact } from '
 import { computeCollectionFailureSchema } from './capture.schema.ts';
 
 /**
- * A capture ends failed only after this many failures spread over this long, so a short
- * object-store or API outage never costs a completed trial its evidence.
+ * A capture or recovery ends failed only after this many failures spread over this long, so a
+ * short object-store or API outage never costs a trial its evidence or resources.
  */
 const captureFailureLimit = 5;
 const captureFailureWindowMs = 30 * 60_000;
@@ -38,7 +38,11 @@ const captureFailureIsDeterministic = async (root: string, error: unknown) =>
     ),
   );
 
-const captureFailureCause = (config: ExecutionControllerConfig, error: unknown) => {
+const trialFailureCause = (
+  config: ExecutionControllerConfig,
+  error: unknown,
+  { code, failed }: { code: string; failed: string },
+) => {
   // A ZodError message is a JSON array, so its first line is only `[`.
   const reason =
     error instanceof ZodError
@@ -49,8 +53,8 @@ const captureFailureCause = (config: ExecutionControllerConfig, error: unknown) 
       : ((error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '');
   const safe = redactSecrets(reason, controllerSecretValues(config)).slice(0, 300);
   return controllerFailureCauseSchema.parse({
-    code: 'TRIAL_CAPTURE_FAILED',
-    message: `The trial's evidence could not be captured: ${safe || 'unknown cause'}`,
+    code,
+    message: `${failed}: ${safe || 'unknown cause'}`,
     next: 'Rerun this trial with malm execution rerun --trial.',
   });
 };
@@ -65,16 +69,17 @@ const cancelRequested = async (pool: Database, scope: ControllerScope) =>
   });
 
 /**
- * Ends the attempt `failed`, or `cancelled` under a cancel request, with no checkpoint. It reads
- * the capture column raw: a deterministic failure is often a capture row the schema now rejects.
+ * Ends the attempt `failed`, or `cancelled` under a cancel request, with no checkpoint, whether
+ * or not its task started. It reads the capture column raw: a deterministic failure is often a
+ * capture row the schema now rejects.
  */
-const failTrialCapture = (pool: Database, scope: ControllerScope, cause: ControllerFailureCause) =>
+const failTrial = (pool: Database, scope: ControllerScope, cause: ControllerFailureCause) =>
   pool.transaction(async (client) => {
     await scopeControllerConnections(client, scope.org_id);
     await client.execute(
       sql`SELECT 1 FROM malm.executions WHERE org_id=${scope.org_id}::uuid AND id=${scope.execution_id}::uuid FOR UPDATE`,
     );
-    const key = sql`org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND request_id=${scope.request_id}::uuid AND controller_id=${scope.controller_id}::uuid AND controller_epoch=${scope.controller_epoch} AND released_at IS NULL AND may_have_started`;
+    const key = sql`org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND request_id=${scope.request_id}::uuid AND controller_id=${scope.controller_id}::uuid AND controller_epoch=${scope.controller_epoch} AND released_at IS NULL`;
     const held = (
       await client.execute(
         sql`SELECT COALESCE((capture->>'reserved_bytes')::bigint,0) AS bytes,COALESCE((capture->>'reserved_operations')::bigint,0) AS operations FROM malm.attempts WHERE ${key} FOR UPDATE`,
@@ -142,9 +147,12 @@ type CaptureLoop = Pick<
 const endFailedCapture = async (loop: CaptureLoop, scope: ControllerScope, error: unknown) => {
   const { config, pool } = loop;
   await loop.report(error, scope);
-  const cause = captureFailureCause(config, error);
+  const cause = trialFailureCause(config, error, {
+    code: 'TRIAL_CAPTURE_FAILED',
+    failed: "The trial's evidence could not be captured",
+  });
   const compute = await recordFailedCompute(config, { scope, cause });
-  await failTrialCapture(pool, scope, cause);
+  await failTrial(pool, scope, cause);
   if (compute) {
     // shortcut: a group release that fails here is retried only by another member's release;
     // a lone member's workspace then stays for an operator. Upgrade if that shows up in runs.
@@ -164,18 +172,18 @@ const spendCaptureFailure = (loop: CaptureLoop, key: string) => {
 };
 
 /**
- * Runs one capture. A failure is retried until the budget is spent, at once for a deterministic
- * failure or a cancelled run; then the trial ends instead of holding the run forever. Returns
- * false when the trial was ended.
+ * Runs one capture or recovery. A failure is retried until the budget is spent, at once for a
+ * deterministic failure or a cancelled run; then `end` ends the trial instead of holding the run
+ * forever. Returns false when the trial was ended.
  */
-export const boundCaptureFailures = async (
+const boundTrialFailures = async (
   loop: CaptureLoop,
   scope: ControllerScope,
-  capture: () => Promise<unknown>,
+  { run, end }: { run: () => Promise<unknown>; end: (error: unknown) => Promise<void> },
 ) => {
   const key = controllerAttemptDirectory(loop.config, scope);
   try {
-    await capture();
+    await run();
     loop.captureFailures.delete(key);
     return true;
   } catch (error) {
@@ -189,8 +197,44 @@ export const boundCaptureFailures = async (
     if (!ends) {
       throw error;
     }
-    await endFailedCapture(loop, scope, error);
+    await end(error);
     loop.captureFailures.delete(key);
     return false;
   }
+};
+
+export const boundCaptureFailures = (
+  loop: CaptureLoop,
+  scope: ControllerScope,
+  capture: () => Promise<unknown>,
+) =>
+  boundTrialFailures(loop, scope, {
+    run: capture,
+    end: (error) => endFailedCapture(loop, scope, error),
+  });
+
+/**
+ * Ends a trial whose recovery keeps failing with `TRIAL_RECOVERY_FAILED`. Whatever the recovery
+ * could not prove stays in place for the operator, named by the diagnostic receipt.
+ */
+export const boundRecoveryFailures = async (
+  loop: CaptureLoop,
+  scope: ControllerScope,
+  recover: () => Promise<string>,
+) => {
+  let outcome = 'trial-recovery-failed';
+  await boundTrialFailures(loop, scope, {
+    run: async () => {
+      outcome = await recover();
+    },
+    end: async (error) => {
+      await loop.report(error, scope);
+      const cause = trialFailureCause(loop.config, error, {
+        code: 'TRIAL_RECOVERY_FAILED',
+        failed: 'The controller could not recover the trial',
+      });
+      await failTrial(loop.pool, scope, cause);
+    },
+  });
+  return outcome;
 };

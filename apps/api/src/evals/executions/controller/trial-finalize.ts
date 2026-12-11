@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { errorCode } from '@malm/os-compat';
-import { boundCaptureFailures } from './capture/failure.ts';
+import { boundCaptureFailures, boundRecoveryFailures } from './capture/failure.ts';
 import { captureControllerAttempt } from './capture/main.ts';
 import { releaseControllerCapture, resumeControllerRelease } from './capture/release.ts';
 import { startControllerJob } from './jobs.ts';
@@ -24,7 +24,7 @@ const finalizeControllerAttempt = async (loop: ControllerLoop, scope: Controller
     Promise.resolve(row.task_may_have_started),
   );
   if (!started) {
-    await recoverControllerAttempt(config, pool, scope);
+    await boundRecoveryFailures(loop, scope, () => recoverControllerAttempt(config, pool, scope));
     return;
   }
   const directory = controllerAttemptDirectory(config, scope);
@@ -99,7 +99,9 @@ export const resumePendingRecoveries = async (loop: ControllerLoop) => {
         );
         const outcome = released
           ? 'release-acknowledged'
-          : await recoverControllerAttempt(config, pool, scope);
+          : await boundRecoveryFailures(loop, scope, () =>
+              recoverControllerAttempt(config, pool, scope),
+            );
         console.log(
           JSON.stringify({
             event: 'controller_capture_pending',
