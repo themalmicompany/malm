@@ -1,6 +1,7 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 // Registers the host mocks, so it loads before any controller module.
 import { host } from './controller-capture.host.fixture.ts';
+import type * as ComputeLifecycle from '../../apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts';
 import { join } from 'node:path';
 import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
@@ -15,7 +16,6 @@ import {
 } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { claimTrialAttempt } from '../../apps/api/src/evals/executions/controller/ownership.ts';
-import { controllerKubectl } from '../../apps/api/src/evals/executions/controller/control.ts';
 import { resumePendingRecoveries } from '../../apps/api/src/evals/executions/controller/trial-finalize.ts';
 import type { ControllerLoop } from '../../apps/api/src/evals/executions/controller/loop-state.ts';
 import {
@@ -32,8 +32,10 @@ import {
   readControllerReportSummary,
 } from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 import { controllerAttemptDirectory } from '../../apps/api/src/evals/executions/controller/runtime.ts';
+import { ControllerOperationError } from '../../apps/api/src/evals/executions/controller/diagnostics.ts';
 import { controllerRuntimeLocation } from '../../apps/api/src/evals/executions/controller/runtime/paths.ts';
 import { computeName } from '../../apps/api/src/evals/executions/controller/runtime/compute-placement.ts';
+import { computeAllocationSchema } from '../../apps/api/src/evals/executions/controller/runtime/compute.schema.ts';
 import { candidate as preparedCandidate } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
@@ -45,11 +47,88 @@ import {
   resources,
 } from './controller-capture.constants.fixture.ts';
 
+const observePlacement = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<unknown>>());
+vi.mock(
+  '../../apps/api/src/evals/executions/controller/runtime/compute-placement.ts',
+  async (original) => ({
+    ...(await original<object>()),
+    observeComputePlacement: observePlacement,
+  }),
+);
+
 describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () => {
   const { suite } = useCaptureSuite();
 
-  /** Two claimed, unstarted trials; the second has a placement intent and no placement. */
-  const seedUnplaced = async () => {
+  /**
+   * Journals the members' compute pod and disk as created but never placed, and returns the
+   * placement the pod reaches once scheduled.
+   */
+  const journalUnplaced = (
+    stuck: ControllerScope,
+    members: ControllerScope[],
+    runtimeGroup?: ControllerScope[],
+  ) => {
+    const { config } = suite;
+    const grouped = runtimeGroup ? { runtime_group: runtimeGroup } : {};
+    const name = computeName(config, stuck, runtimeGroup);
+    for (const member of members) {
+      const runtime = controllerRuntimeLocation(
+        config.CONTROLLER_STATE_DIRECTORY,
+        member,
+        runtimeGroup,
+      );
+      host.facts.set(
+        join(controllerAttemptDirectory(config, member), 'runtime-requested.json'),
+        JSON.stringify({
+          scope: member,
+          unit: runtime.unit,
+          artifact_sha256: artifact,
+          runtime_directory: runtime.directory,
+          placement_protocol: 'journal_before_create_v1',
+          compute_name: name,
+          ...grouped,
+        }),
+      );
+    }
+    const compute = join(config.CONTROLLER_STATE_DIRECTORY, 'compute', name);
+    const identity = { namespace: 'malm-trials', name, intent_id: randomUUID() };
+    host.facts.set(
+      join(compute, 'placement-intent.json'),
+      JSON.stringify({
+        ...identity,
+        scope: stuck,
+        ...grouped,
+        image: config.CONTROLLER_COMPUTE_IMAGE,
+        disk_mib: 1024,
+        artifact_sha256: artifact,
+      }),
+    );
+    const [podUid, claimUid] = [randomUUID(), randomUUID()];
+    host.facts.set(join(compute, 'pod-created.json'), JSON.stringify({ ...identity, uid: podUid }));
+    host.facts.set(
+      join(compute, 'pvc-created.json'),
+      JSON.stringify({ ...identity, uid: claimUid }),
+    );
+    return computeAllocationSchema.parse({
+      ...identity,
+      image: config.CONTROLLER_COMPUTE_IMAGE,
+      placement: {
+        pod_uid: podUid,
+        claim_uid: claimUid,
+        volume_uid: randomUUID(),
+        volume_name: 'pv-fixture',
+        node_name: 'node-a',
+        node_uid: randomUUID(),
+        artifact_sha256: artifact,
+      },
+    });
+  };
+
+  /**
+   * Two claimed, unstarted trials; the second, or with `group` both sharing one pod, has a
+   * placement intent and no placement. `placed` is the placement its pod reaches once scheduled.
+   */
+  const seedUnplaced = async ({ group = false } = {}) => {
     const { admin, controller, config } = suite;
     const execution = randomUUID();
     const request = randomUUID();
@@ -95,39 +174,39 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
     const [launched, stuck] = scopes;
     expect.assert(launched && stuck);
     // The stuck trial's launch created its compute pod and disk, then stopped waiting for them.
-    const name = computeName(config, stuck);
-    const runtime = controllerRuntimeLocation(config.CONTROLLER_STATE_DIRECTORY, stuck);
-    host.facts.set(
-      join(controllerAttemptDirectory(config, stuck), 'runtime-requested.json'),
-      JSON.stringify({
-        scope: stuck,
-        unit: runtime.unit,
-        artifact_sha256: artifact,
-        runtime_directory: runtime.directory,
-        placement_protocol: 'journal_before_create_v1',
-        compute_name: name,
-      }),
-    );
-    const compute = join(config.CONTROLLER_STATE_DIRECTORY, 'compute', name);
-    const identity = { namespace: 'malm-trials', name, intent_id: randomUUID() };
-    host.facts.set(
-      join(compute, 'placement-intent.json'),
-      JSON.stringify({
-        ...identity,
-        scope: stuck,
-        image: config.CONTROLLER_COMPUTE_IMAGE,
-        disk_mib: 1024,
-        artifact_sha256: artifact,
-      }),
-    );
-    for (const kind of ['pod', 'pvc']) {
-      host.facts.set(
-        join(compute, `${kind}-created.json`),
-        JSON.stringify({ ...identity, uid: randomUUID() }),
-      );
-    }
-    return { launched, stuck };
+    const placed = group ? journalUnplaced(stuck, scopes, scopes) : journalUnplaced(stuck, [stuck]);
+    return { launched, stuck, placed };
   };
+
+  /** Stops and releases with real proofs, through the real group release. */
+  const useRealCompute = async () => {
+    const lifecycle = await vi.importActual<typeof ComputeLifecycle>(
+      '../../apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts',
+    );
+    host.releaseCompute.mockImplementation(lifecycle.releaseSettledComputeGroup);
+    host.kubernetesControl.mockImplementation((_config, request) =>
+      Promise.resolve(
+        request['operation'] === 'release'
+          ? {
+              identity: request['identity'],
+              acknowledgement_sha256: request['acknowledgement_sha256'],
+              workspace_absent: true,
+              observed_at: new Date().toISOString(),
+            }
+          : {
+              identity: request['identity'],
+              node_runtime_absent: true,
+              observed_at: new Date().toISOString(),
+            },
+      ),
+    );
+  };
+
+  const operations = () =>
+    host.kubernetesControl.mock.calls.map(([, request]) => request['operation']);
+
+  const failedCompute = (scope: ControllerScope) =>
+    host.facts.get(join(controllerAttemptDirectory(suite.config, scope), 'capture-failed.json'));
 
   const recoveryLoop = (): ControllerLoop => ({
     config: suite.config,
@@ -250,7 +329,7 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
     'the unplaced trial ends $status with its cause and the run settles through its report',
     async ({ cancel, status }) => {
       // The pod was deleted by hand, so its placement can never be observed.
-      vi.mocked(controllerKubectl).mockRejectedValue(
+      observePlacement.mockRejectedValue(
         new Error('Error from server (NotFound): pods "runtime" not found'),
       );
       const { launched, stuck } = await seedUnplaced();
@@ -290,4 +369,75 @@ describe.skipIf(!dbUrl)('a trial whose compute pod was never placed (#300)', () 
       expect(await executionStatus(stuck.execution_id)).toBe(status);
     },
   );
+
+  test('a group member that ends unplaced lets its sibling release the pod once it is placed', async () => {
+    await useRealCompute();
+    // The shared pod is still pending.
+    observePlacement.mockResolvedValue(null);
+    const { launched: first, stuck: second, placed } = await seedUnplaced({ group: true });
+    const loop = recoveryLoop();
+    loop.captureFailures.set(controllerAttemptDirectory(suite.config, first), {
+      count: 4,
+      since: Date.now() - 31 * 60_000,
+    });
+    await recover(loop, 4);
+    expect(await attemptRow(first)).toMatchObject({ status: 'failed', released: true });
+    expect(await attemptRow(second)).toMatchObject({ released: false });
+    expect(failedCompute(first)).toBeDefined();
+
+    // The pod is scheduled later; the sibling adopts, stops and releases it.
+    observePlacement.mockResolvedValue(placed);
+    await recover(loop, 4);
+    expect(await attemptRow(second)).toMatchObject({ released: true });
+    expect(operations()).toStrictEqual(['stop', 'release']);
+    // No task started, so the run settles without a report.
+    expect(await executionStatus(second.execution_id)).toBe('failed');
+  });
+
+  test('a started trial whose recovery fails on a cancelled run keeps retrying', async () => {
+    observePlacement.mockRejectedValue(
+      new Error('Error from server (NotFound): pods "runtime" not found'),
+    );
+    const { stuck } = await seedUnplaced();
+    // Leave no pending recovery for the next case's controller passes.
+    onTestFinished(async () => {
+      await suite.admin.execute(
+        sql`UPDATE malm.attempts SET released_at=clock_timestamp() WHERE execution_id=${stuck.execution_id}`,
+      );
+    });
+    await suite.admin.execute(
+      sql`UPDATE malm.attempts SET may_have_started=true WHERE execution_id=${stuck.execution_id} AND trial_id=${stuck.trial_id}`,
+    );
+    await suite.admin.execute(
+      sql`UPDATE malm.executions SET cancel_requested_at=clock_timestamp(),status='stopping' WHERE id=${stuck.execution_id}`,
+    );
+    const loop = recoveryLoop();
+    const report = vi.fn<ControllerLoop['report']>(() => Promise.resolve());
+    loop.report = report;
+    await recover(loop, 4);
+
+    expect(await attemptRow(stuck)).toMatchObject({ released: false });
+    expect(failedCompute(stuck)).toBeUndefined();
+    expect(
+      report.mock.calls
+        .filter(([, scope]) => scope?.trial_id === stuck.trial_id)
+        .map(([error]) => (error instanceof ControllerOperationError ? error.code : null)),
+    ).toContain('COMPUTE_PLACEMENT_INCOMPLETE');
+  });
+
+  test('a cancelled run retries a transient recovery failure and still releases the pod', async () => {
+    await useRealCompute();
+    const { stuck, placed } = await seedUnplaced();
+    observePlacement.mockResolvedValue(placed);
+    host.kubernetesControl.mockRejectedValueOnce(new Error('connection reset by peer'));
+    await suite.admin.execute(
+      sql`UPDATE malm.executions SET cancel_requested_at=clock_timestamp(),status='stopping' WHERE id=${stuck.execution_id}`,
+    );
+    await recover(recoveryLoop(), 4);
+
+    const row = await attemptRow(stuck);
+    expect(row).toMatchObject({ released: true });
+    expect(row?.['failure']).not.toMatchObject({ cause: { code: 'TRIAL_RECOVERY_FAILED' } });
+    expect(operations()).toStrictEqual(['stop', 'stop', 'release']);
+  });
 });

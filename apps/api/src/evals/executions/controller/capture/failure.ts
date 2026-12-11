@@ -11,14 +11,14 @@ import type { Database } from '../../../../database/connection.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerRequestedFactSchema } from '../config.schema.ts';
 import { scopeControllerConnections } from '../credential-gates.ts';
-import { controllerSecretValues } from '../diagnostics.ts';
+import { ControllerOperationError, controllerSecretValues } from '../diagnostics.ts';
 import { ensureControllerExecutionState } from '../execution-state.ts';
 import type { ControllerLoop } from '../loop-state.ts';
 import { retainedControllerRuntime } from '../release.ts';
 import { controllerAttemptDirectory } from '../runtime.ts';
 import { releaseSettledComputeGroup } from '../runtime/compute-lifecycle.ts';
 import { computeAllocationSchema, computeCaptureFailedSchema } from '../runtime/compute.schema.ts';
-import { optionalControllerFact, readControllerFact, saveControllerFact } from '../state.ts';
+import { optionalControllerFact, saveControllerFact } from '../state.ts';
 import { computeCollectionFailureSchema } from './capture.schema.ts';
 
 /**
@@ -69,17 +69,21 @@ const cancelRequested = async (pool: Database, scope: ControllerScope) =>
   });
 
 /**
- * Ends the attempt `failed`, or `cancelled` under a cancel request, with no checkpoint, whether
- * or not its task started. It reads the capture column raw: a deterministic failure is often a
- * capture row the schema now rejects.
+ * Ends the attempt `failed`, or `cancelled` under a cancel request, with no checkpoint. A capture
+ * ends only a started task and a recovery only an unstarted one. It reads the capture column raw:
+ * a deterministic failure is often a capture row the schema now rejects.
  */
-const failTrial = (pool: Database, scope: ControllerScope, cause: ControllerFailureCause) =>
+const failTrial = (
+  pool: Database,
+  scope: ControllerScope,
+  { cause, started }: { cause: ControllerFailureCause; started: boolean },
+) =>
   pool.transaction(async (client) => {
     await scopeControllerConnections(client, scope.org_id);
     await client.execute(
       sql`SELECT 1 FROM malm.executions WHERE org_id=${scope.org_id}::uuid AND id=${scope.execution_id}::uuid FOR UPDATE`,
     );
-    const key = sql`org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND request_id=${scope.request_id}::uuid AND controller_id=${scope.controller_id}::uuid AND controller_epoch=${scope.controller_epoch} AND released_at IS NULL`;
+    const key = sql`org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND request_id=${scope.request_id}::uuid AND controller_id=${scope.controller_id}::uuid AND controller_epoch=${scope.controller_epoch} AND released_at IS NULL AND may_have_started=${started}`;
     const held = (
       await client.execute(
         sql`SELECT COALESCE((capture->>'reserved_bytes')::bigint,0) AS bytes,COALESCE((capture->>'reserved_operations')::bigint,0) AS operations FROM malm.attempts WHERE ${key} FOR UPDATE`,
@@ -131,11 +135,12 @@ const recordFailedCompute = async (
   if (!(await optionalControllerFact(path, computeCaptureFailedSchema))) {
     await saveControllerFact(path, { ...failed, compute_name: runtime.compute_name });
   }
-  const allocation = await readControllerFact(
+  // An unstarted member may end before its pod was placed; a sibling then adopts and releases it.
+  const allocation = await optionalControllerFact(
     join(config.CONTROLLER_STATE_DIRECTORY, 'compute', runtime.compute_name, 'placement.json'),
     computeAllocationSchema,
   );
-  return { allocation, group: runtime.runtime_group ?? [failed.scope], root };
+  return allocation && { allocation, group: runtime.runtime_group ?? [failed.scope], root };
 };
 
 type CaptureLoop = Pick<
@@ -143,16 +148,21 @@ type CaptureLoop = Pick<
   'config' | 'pool' | 'shutdown' | 'captureFailures' | 'report'
 >;
 
-/** Ends the trial with `TRIAL_CAPTURE_FAILED` and its cause, then frees its compute. */
-const endFailedCapture = async (loop: CaptureLoop, scope: ControllerScope, error: unknown) => {
+/** Ends the trial with its failure code and cause, then frees its share of the compute group. */
+const endFailedTrial = async (
+  loop: CaptureLoop,
+  scope: ControllerScope,
+  {
+    error,
+    started,
+    ...failure
+  }: { error: unknown; code: string; failed: string; started: boolean },
+) => {
   const { config, pool } = loop;
   await loop.report(error, scope);
-  const cause = trialFailureCause(config, error, {
-    code: 'TRIAL_CAPTURE_FAILED',
-    failed: "The trial's evidence could not be captured",
-  });
+  const cause = trialFailureCause(config, error, failure);
   const compute = await recordFailedCompute(config, { scope, cause });
-  await failTrial(pool, scope, cause);
+  await failTrial(pool, scope, { cause, started });
   if (compute) {
     // shortcut: a group release that fails here is retried only by another member's release;
     // a lone member's workspace then stays for an operator. Upgrade if that shows up in runs.
@@ -173,13 +183,21 @@ const spendCaptureFailure = (loop: CaptureLoop, key: string) => {
 
 /**
  * Runs one capture or recovery. A failure is retried until the budget is spent, at once for a
- * deterministic failure or a cancelled run; then `end` ends the trial instead of holding the run
- * forever. Returns false when the trial was ended.
+ * deterministic failure or, on a cancelled run, one `cancelEnds` accepts; then `end` ends the
+ * trial instead of holding the run forever. Returns false when the trial was ended.
  */
 const boundTrialFailures = async (
   loop: CaptureLoop,
   scope: ControllerScope,
-  { run, end }: { run: () => Promise<unknown>; end: (error: unknown) => Promise<void> },
+  {
+    run,
+    end,
+    cancelEnds,
+  }: {
+    run: () => Promise<unknown>;
+    end: (error: unknown) => Promise<void>;
+    cancelEnds: (error: unknown) => boolean;
+  },
 ) => {
   const key = controllerAttemptDirectory(loop.config, scope);
   try {
@@ -193,7 +211,7 @@ const boundTrialFailures = async (
     const ends =
       spendCaptureFailure(loop, key) ||
       (await captureFailureIsDeterministic(key, error)) ||
-      (await cancelRequested(loop.pool, scope));
+      (cancelEnds(error) && (await cancelRequested(loop.pool, scope)));
     if (!ends) {
       throw error;
     }
@@ -210,12 +228,21 @@ export const boundCaptureFailures = (
 ) =>
   boundTrialFailures(loop, scope, {
     run: capture,
-    end: (error) => endFailedCapture(loop, scope, error),
+    end: (error) =>
+      endFailedTrial(loop, scope, {
+        error,
+        code: 'TRIAL_CAPTURE_FAILED',
+        failed: "The trial's evidence could not be captured",
+        started: true,
+      }),
+    cancelEnds: () => true,
   });
 
 /**
- * Ends a trial whose recovery keeps failing with `TRIAL_RECOVERY_FAILED`. Whatever the recovery
- * could not prove stays in place for the operator, named by the diagnostic receipt.
+ * Ends an unstarted trial whose recovery keeps failing with `TRIAL_RECOVERY_FAILED`. A cancelled
+ * run ends it at once only when its pod was never placed; another failure gets the normal budget,
+ * since a retry may still stop and release its resources. Whatever the recovery could not prove
+ * stays in place for the operator, named by the diagnostic receipt.
  */
 export const boundRecoveryFailures = async (
   loop: CaptureLoop,
@@ -227,14 +254,15 @@ export const boundRecoveryFailures = async (
     run: async () => {
       outcome = await recover();
     },
-    end: async (error) => {
-      await loop.report(error, scope);
-      const cause = trialFailureCause(loop.config, error, {
+    end: (error) =>
+      endFailedTrial(loop, scope, {
+        error,
         code: 'TRIAL_RECOVERY_FAILED',
         failed: 'The controller could not recover the trial',
-      });
-      await failTrial(loop.pool, scope, cause);
-    },
+        started: false,
+      }),
+    cancelEnds: (error) =>
+      error instanceof ControllerOperationError && error.code === 'COMPUTE_PLACEMENT_INCOMPLETE',
   });
   return outcome;
 };

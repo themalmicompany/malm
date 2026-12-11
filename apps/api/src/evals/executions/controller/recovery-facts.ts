@@ -4,6 +4,7 @@ import type { Database } from '../../../database/connection.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { withControllerAttempt } from './ownership.ts';
+import { ControllerOperationError } from './diagnostics.ts';
 import { controllerAttemptDirectory } from './runtime.ts';
 import {
   controllerLaunchFactSchema,
@@ -75,8 +76,12 @@ const recordedComputeRoot = (
   return computeRoot;
 };
 
-const incompletePlacement =
-  'Compute placement is incomplete and its pod is not placed; retain its original pod and workspace.';
+const incompletePlacement = (cause?: unknown) =>
+  new ControllerOperationError(
+    'COMPUTE_PLACEMENT_INCOMPLETE',
+    'Compute placement is incomplete and its pod is not placed; retain its original pod and workspace.',
+    { cause },
+  );
 
 /**
  * Adopts a compute pod placed after its launch stopped waiting. No task ran in it: an exec
@@ -101,11 +106,11 @@ const adoptComputePlacement = async (config: ExecutionControllerConfig, computeR
           podUid: pod.uid,
           claimUid: claim.uid,
         }).catch((error: unknown) => {
-          throw new Error(incompletePlacement, { cause: error });
+          throw incompletePlacement(error);
         })
       : null;
   if (!allocation) {
-    throw new Error(incompletePlacement);
+    throw incompletePlacement();
   }
   await saveControllerFact(join(computeRoot, 'placement.json'), allocation);
   return allocation;
