@@ -13,9 +13,8 @@ import { sleep } from './suite.ts';
 /** The local server's own container, where the CLI's kubeconfig lives. */
 const serverContainer = 'k3d-malm-server-0';
 const trialsNamespace = 'malm-trials';
-const sandboxSelector = 'malm-runtime';
 export const trialSandboxSelector = 'malm-runtime=trial';
-export const leftoverSandboxSelector = 'malm-runtime in (trial,reviewer)';
+export const leftoverSandboxSelector = 'malm-runtime in (trial,reviewer,child)';
 
 export const keyDigest = (key: string): string =>
   createHash('sha256').update(key, 'utf8').digest('hex');
@@ -34,10 +33,7 @@ const kubectl = async (cwd: string, args: readonly string[]) => {
   return outcome.stdout.trim();
 };
 
-export const listSandboxes = async (
-  cwd: string,
-  selector: string = sandboxSelector,
-): Promise<readonly string[]> => {
+export const listSandboxes = async (cwd: string, selector: string): Promise<readonly string[]> => {
   const output = await kubectl(cwd, [
     'get',
     'pods',
@@ -57,24 +53,35 @@ export type KeyProbe =
 
 /**
  * Hash every process environment value in one sandbox and report a match.
- * `sha256sum` ships with the trial runtime image; a missing tool is an error,
- * never a silent "absent".
+ * `sha256sum` ships with the trial runtime image; `shasum` covers a local
+ * macOS shell in the tests. A missing tool is an error, never a silent "absent".
+ * Globbing stays on for the file list and off only while env values are split,
+ * so a value containing `*` is not expanded into a filename.
  */
-const probeScript = `set -f
-digest=$1
-command -v sha256sum >/dev/null 2>&1 || { echo no-sha256sum; exit 3; }
-for env_file in /proc/[0-9]*/environ; do
+export const keyProbeScript = `digest=$1
+root=\${2:-/proc}
+command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || { echo no-sha256; exit 3; }
+hash_value() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | cut -d' ' -f1
+  else
+    shasum -a 256 | cut -d' ' -f1
+  fi
+}
+for env_file in "$root"/[0-9]*/environ; do
   [ -r "$env_file" ] || continue
+  set -f
   for entry in $(tr '\\0' '\\n' < "$env_file" 2>/dev/null); do
     case "$entry" in
       *=*) value=\${entry#*=} ;;
       *) continue ;;
     esac
-    if [ "$(printf '%s' "$value" | sha256sum | cut -d' ' -f1)" = "$digest" ]; then
+    if [ "$(printf '%s' "$value" | hash_value)" = "$digest" ]; then
       echo found
       exit 0
     fi
   done
+  set +f
 done
 echo clear`;
 
@@ -98,7 +105,7 @@ export const probeModelKey = async (
       '--',
       'sh',
       '-c',
-      probeScript,
+      keyProbeScript,
       'malm-probe',
       digest,
     ],

@@ -22,8 +22,8 @@ builds a k3d cluster and must never run in CI.
   receipt for the trial, its inventory must include `result.json`, the task
   trajectory and CLI invocation records, and every listed file must be on disk
   at its recorded size.
-- **Nothing left running.** No trial or reviewer sandbox pods may remain in the
-  trials namespace.
+- **Nothing left running.** No trial, reviewer or child sandbox pod (anything
+  carrying the `malm-runtime` label) may remain in the trials namespace.
 
 The model-key expectation is per sandbox, never a constant in the check. Step 8
 of #144 delivers the key into the trial pod; when that lands, change the
@@ -78,9 +78,9 @@ holding the evidence, the command logs and the table, plus the next step. Exit
 codes: `0` every check passed, `1` a check failed, `2` usage, an unsupported
 sandbox or a missing key. Plan mode is exempt from the missing-key check.
 
-The suite also tears down on Ctrl-C, kills the child command in flight, and a
-second Ctrl-C exits immediately. A hard kill can leave the `malm` k3d cluster
-behind; remove it before the next run.
+The suite also tears down on Ctrl-C: it stops starting new checks, aborts the
+child command in flight, and a second Ctrl-C exits immediately. A hard kill can
+leave the `malm` k3d cluster behind; remove it before the next run.
 
 ## Time and model cost
 
@@ -95,7 +95,7 @@ These are estimates, not measured runs:
 
 ## Adding a sandbox
 
-After step 4 lets the server select a provider sandbox, run
-`malm sandboxes use <provider> --secret <name>` before the checks, add the
-sandbox to `sandboxes` in `suite.ts` with its provider key name and model-key
-expectation, and mark it supported. The checks themselves stay the same.
+Step 4 adds a server-side sandbox setting. When it lands: select the provider
+before the checks, add the sandbox to `sandboxes` in `suite.ts` with its
+provider key name and model-key expectation, and mark it supported. The checks
+themselves stay the same.

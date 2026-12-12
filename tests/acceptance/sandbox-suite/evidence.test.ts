@@ -4,13 +4,14 @@ import { dirname, join } from 'node:path';
 
 import { expect, test } from 'vitest';
 
+import { harborEvidenceLayout } from '../../../apps/evals/src/evidence/harbor/evidence-layout.ts';
 import { inspectDownloadedEvidence, inventoryProblems } from './evidence.ts';
 
 const trialRoot = 'trials/scenario-0-agent-0-repeat-0/attempts/1/evidence/harbor';
 const trialName = 'scenario-0-agent-0-repeat-0__a1';
-const resultPath = `${trialRoot}/${trialName}/result.json`;
-const trajectoryPath = `${trialRoot}/${trialName}/steps/task/agent/trajectory.json`;
-const invocationPath = `${trialRoot}/${trialName}/steps/task/agent/cli-invocations/1.json`;
+const resultPath = `${trialRoot}/${trialName}/${harborEvidenceLayout.result}`;
+const trajectoryPath = `${trialRoot}/${trialName}/${harborEvidenceLayout.taskTrajectory}`;
+const invocationPath = `${trialRoot}/${trialName}/${harborEvidenceLayout.taskAgentDirectory}/cli-invocations/1.json`;
 
 const completeInventory = () => [
   { path: resultPath, bytes: 2 },

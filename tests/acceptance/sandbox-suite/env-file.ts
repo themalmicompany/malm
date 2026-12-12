@@ -75,7 +75,9 @@ export const resolveSuiteKeys = async (
   const fromFile = await readEnvFile(join(repoRoot, '.env'), suiteKeyNames);
   const keys: SuiteKeys = {};
   for (const name of suiteKeyNames) {
-    const value = environment[name] ?? fromFile[name];
+    const fromEnvironment = environment[name];
+    const value =
+      fromEnvironment === undefined || fromEnvironment === '' ? fromFile[name] : fromEnvironment;
     if (value !== undefined && value !== '') {
       keys[name] = value;
     }

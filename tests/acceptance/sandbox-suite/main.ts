@@ -17,14 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { executeChecks, prepareEvals, type Row } from './checks.ts';
 import { resolveSuiteKeys, type SuiteKeys } from './env-file.ts';
 import { loadSuiteEvals } from './evals.ts';
-import {
-  addModelProvider,
-  killActiveProcesses,
-  readApiKey,
-  startServer,
-  stopServer,
-  type MalmLoop,
-} from './malm.ts';
+import { addModelProvider, readApiKey, startServer, stopServer, type MalmLoop } from './malm.ts';
 import { keyDigest } from './sandbox-probe.ts';
 import {
   modelKeyEnv,
@@ -101,7 +94,7 @@ const readModelKey = (keys: SuiteKeys): string => {
 const nextStep = (runDirectory: string, failed: boolean): string =>
   failed
     ? `Next: read the command logs in ${join(runDirectory, 'logs')} and the evidence in ${join(runDirectory, 'evidence')}, fix the named check, then rerun.`
-    : `Next: keep the run directory or remove it with rm -rf ${runDirectory}.`;
+    : 'Next: keep the run directory for reference, or remove it when done.';
 
 const runSuite = async (request: SuiteRequest): Promise<number> => {
   const { options, sandbox, checks, modelKey } = request;
@@ -109,7 +102,7 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
   const runDirectory = await createSuiteDirectory(options.output);
   const home = await mkdtemp(join(tmpdir(), 'malm-sandbox-suite-home-'));
   await chmod(home, 0o700);
-  const baseLoop: MalmLoop = {
+  const teardownLoop: MalmLoop = {
     binary: suiteBinary(),
     home,
     apiKey: '',
@@ -117,10 +110,13 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
     runDirectory,
     timeoutMs: options.timeoutSeconds * 1000,
   };
+  // An interrupt aborts every child, and the check loop stops starting new work.
+  const abort = new AbortController();
+  const baseLoop: MalmLoop = { ...teardownLoop, signal: abort.signal };
   let cleaned: Promise<void> | null = null;
   const clean = () =>
     (cleaned ??= (async () => {
-      await stopServer(baseLoop).catch(() => undefined);
+      await stopServer(teardownLoop).catch(() => undefined);
       await rm(home, { recursive: true, force: true });
     })());
   let interrupts = 0;
@@ -129,7 +125,7 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
     if (interrupts > 1) {
       process.exit(code);
     }
-    killActiveProcesses();
+    abort.abort();
     writeOut('Stopping the local server; press Ctrl-C again to exit immediately.');
     void clean().finally(() => process.exit(code));
   };
@@ -151,6 +147,7 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
       evals,
       runDirectory,
       modelKeyDigest: keyDigest(modelKey),
+      signal: abort.signal,
       notify: writeOut,
     });
     printRows(rows);
@@ -165,6 +162,11 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
     writeOut(`SANDBOX SUITE FAILED (${String(failed)} of ${String(rows.length)} checks)`);
     writeOut(nextStep(runDirectory, true));
     return 1;
+  } catch (error) {
+    if (!abort.signal.aborted) {
+      throw error;
+    }
+    return 130;
   } finally {
     await clean();
   }

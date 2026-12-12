@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { parseJson } from '@malm/contracts';
 
+import { harborEvidenceLayout } from '../../../apps/evals/src/evidence/harbor/evidence-layout.ts';
 import { evidenceReceiptSchema } from './suite.schema.ts';
 
 type Receipt = ReturnType<typeof evidenceReceiptSchema.parse>;
@@ -19,17 +20,21 @@ type DownloadedTrial = {
   readonly receipt: Receipt;
 };
 
+const resultSuffix = `/${harborEvidenceLayout.result}`;
+const trajectorySuffix = `/${harborEvidenceLayout.taskTrajectory}`;
+const invocationSegment = `/${harborEvidenceLayout.taskAgentDirectory}/cli-invocations/`;
+
 export const inventoryProblems = (
   files: readonly { readonly path: string; readonly bytes: number }[],
 ): readonly string[] => {
   const problems: string[] = [];
-  if (!files.some((file) => file.path.endsWith('/result.json'))) {
+  if (!files.some((file) => file.path.endsWith(resultSuffix))) {
     problems.push('no result.json');
   }
-  if (!files.some((file) => file.path.endsWith('/steps/task/agent/trajectory.json'))) {
+  if (!files.some((file) => file.path.endsWith(trajectorySuffix))) {
     problems.push('no task trajectory');
   }
-  if (!files.some((file) => file.path.includes('/steps/task/agent/cli-invocations/'))) {
+  if (!files.some((file) => file.path.includes(invocationSegment))) {
     problems.push('no CLI invocation records');
   }
   return problems;

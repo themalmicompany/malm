@@ -9,6 +9,7 @@ import { parseEnvFile, resolveSuiteKeys } from './env-file.ts';
 import { baseEnvironment } from './malm.ts';
 import { checkSuiteEval, loadSuiteEvals, suiteEvals } from './evals.ts';
 import {
+  describeResultsExit,
   emptyObservation,
   isTerminalStatus,
   modelKeyEnv,
@@ -283,6 +284,15 @@ describe('checks', () => {
   });
 });
 
+test('a failed results read keeps the CLI failure detail', () => {
+  expect(describeResultsExit(0)).toBe('checks passed (exit 0)');
+  expect(describeResultsExit(2)).toBe('checks failed (exit 2)');
+  expect(describeResultsExit(3)).toBe('incomplete (exit 3)');
+  expect(describeResultsExit(1, 'EXECUTION_UNAVAILABLE: try again')).toBe(
+    'EXECUTION_UNAVAILABLE: try again',
+  );
+});
+
 test('completed, failed, cancelled and unknown executions are terminal', () => {
   expect(['completed', 'failed', 'cancelled', 'unknown'].every(isTerminalStatus)).toBe(true);
   expect(['queued', 'preparing', 'running', 'stopping'].some(isTerminalStatus)).toBe(false);
@@ -335,6 +345,9 @@ describe('the repo .env', () => {
       expect(
         await resolveSuiteKeys(directory, { ANTHROPIC_API_KEY_DUC: 'from-environment' }),
       ).toStrictEqual({ ANTHROPIC_API_KEY_DUC: 'from-environment' });
+      expect(await resolveSuiteKeys(directory, { ANTHROPIC_API_KEY_DUC: '' })).toStrictEqual({
+        ANTHROPIC_API_KEY_DUC: 'from-file',
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

@@ -57,6 +57,7 @@ export type SuiteContext = {
   readonly evals: readonly PreparedEval[];
   readonly runDirectory: string;
   readonly modelKeyDigest: string;
+  readonly signal: AbortSignal;
   readonly notify: (message: string) => void;
 };
 
@@ -115,6 +116,24 @@ const startTrial = async (loop: MalmLoop, prepared: PreparedEval): Promise<Trial
   return { evaluation, execution };
 };
 
+/** Any failure after a trial starts must stop its paid work, not just report it. */
+const withTrial = async <T>(
+  loop: MalmLoop,
+  trial: TrialIds,
+  action: () => Promise<T>,
+): Promise<T> => {
+  try {
+    return await action();
+  } catch (error) {
+    try {
+      await cancelExecution(loop, trial);
+    } catch {
+      // The execution may already be terminal, or the interrupt already stopped it.
+    }
+    throw error;
+  }
+};
+
 type ProbeMerge = {
   readonly found: boolean | null;
   readonly problem: string | null;
@@ -166,29 +185,24 @@ const watchWithProbe = async (
     const probe = await probeNewSandboxes(loop, request);
     if (probe.found === true) {
       keyFound = true;
+      keyProblem = null;
     } else if (probe.found === false) {
       keyFound ??= false;
+      keyProblem = null;
+    } else {
+      keyProblem ??= probe.problem;
     }
-    keyProblem ??= probe.problem;
     await sleep(pollIntervalMs);
     status = await executionStatus(loop, trial);
   }
   if (!isTerminalStatus(status)) {
-    await stopAfterTimeout(loop, trial);
+    throw timeoutError(loop);
   }
   return { status, keyFound, keyProblem };
 };
 
-const stopAfterTimeout = async (loop: MalmLoop, trial: TrialIds): Promise<never> => {
-  try {
-    await cancelExecution(loop, trial);
-  } catch {
-    // Best effort: the suite still stops waiting and reports the timeout.
-  }
-  throw new Error(
-    `The execution did not reach a final state within ${String(loop.timeoutMs / 1000)}s; cancellation was requested.`,
-  );
-};
+const timeoutError = (loop: MalmLoop): Error =>
+  new Error(`The execution did not reach a final state within ${String(loop.timeoutMs / 1000)}s.`);
 
 const waitForTerminal = async (loop: MalmLoop, trial: TrialIds): Promise<string> => {
   const deadline = Date.now() + loop.timeoutMs;
@@ -198,7 +212,7 @@ const waitForTerminal = async (loop: MalmLoop, trial: TrialIds): Promise<string>
     status = await executionStatus(loop, trial);
   }
   if (!isTerminalStatus(status)) {
-    await stopAfterTimeout(loop, trial);
+    throw timeoutError(loop);
   }
   return status;
 };
@@ -211,7 +225,7 @@ const waitForRunning = async (loop: MalmLoop, trial: TrialIds): Promise<string> 
     status = await executionStatus(loop, trial);
   }
   if (status !== 'running' && !isTerminalStatus(status)) {
-    await stopAfterTimeout(loop, trial);
+    throw timeoutError(loop);
   }
   return status;
 };
@@ -220,6 +234,7 @@ type PassingOutcome = {
   readonly trial: TrialIds;
   readonly status: string;
   readonly resultsExit: number;
+  readonly resultsFailure: string | null;
   readonly keyFound: boolean | null;
   readonly keyProblem: string | null;
 };
@@ -229,14 +244,21 @@ const passingTrial = async (run: SuiteContext, prepared: PreparedEval): Promise<
   // Record existing sandboxes before the execution exists, so the trial's own pod is always new.
   const initial = new Set(await listSandboxes(run.loop.repoRoot, trialSandboxSelector));
   const trial = { evaluation, execution: await executeEvaluation(run.loop, evaluation) };
-  const watched = await watchWithProbe(run.loop, trial, {
-    initial,
-    digest: run.modelKeyDigest,
-    selector: trialSandboxSelector,
+  return await withTrial(run.loop, trial, async () => {
+    const watched = await watchWithProbe(run.loop, trial, {
+      initial,
+      digest: run.modelKeyDigest,
+      selector: trialSandboxSelector,
+    });
+    await waitForSettled(run.loop, trial);
+    const results = await resultsCheck(run.loop, trial);
+    return {
+      trial,
+      ...watched,
+      resultsExit: results.code,
+      resultsFailure: results.failure,
+    };
   });
-  await waitForSettled(run.loop, trial);
-  const resultsExit = await resultsCheck(run.loop, trial);
-  return { trial, ...watched, resultsExit };
 };
 
 const describeError = (error: unknown) =>
@@ -271,12 +293,15 @@ const rowsForPassing = async (
     toRow(run, {
       check: checkOf(run, 'passing'),
       observed: { ...emptyObservation(), status: outcome.status, resultsExit: outcome.resultsExit },
-      actual: describeResultsExit(outcome.resultsExit),
+      actual: describeResultsExit(outcome.resultsExit, outcome.resultsFailure),
     }),
     toRow(run, {
       check: checkOf(run, 'model-key'),
       observed: { ...emptyObservation(), modelKeyFound: outcome.keyFound },
-      actual: outcome.keyProblem ?? describeKey(outcome.keyFound),
+      actual:
+        outcome.keyFound === null
+          ? (outcome.keyProblem ?? describeKey(null))
+          : describeKey(outcome.keyFound),
     }),
     toRow(run, {
       check: checkOf(run, 'evidence'),
@@ -292,16 +317,18 @@ const rowsForResults = async (
   prepared: PreparedEval,
 ): Promise<readonly Row[]> => {
   const trial = await startTrial(run.loop, prepared);
-  const status = await waitForTerminal(run.loop, trial);
-  await waitForSettled(run.loop, trial);
-  const resultsExit = await resultsCheck(run.loop, trial);
-  return [
-    toRow(run, {
-      check: checkOf(run, id),
-      observed: { ...emptyObservation(), status, resultsExit },
-      actual: describeResultsExit(resultsExit),
-    }),
-  ];
+  return await withTrial(run.loop, trial, async () => {
+    const status = await waitForTerminal(run.loop, trial);
+    await waitForSettled(run.loop, trial);
+    const results = await resultsCheck(run.loop, trial);
+    return [
+      toRow(run, {
+        check: checkOf(run, id),
+        observed: { ...emptyObservation(), status, resultsExit: results.code },
+        actual: describeResultsExit(results.code, results.failure),
+      }),
+    ];
+  });
 };
 
 const rowsForCancel = async (
@@ -309,27 +336,29 @@ const rowsForCancel = async (
   prepared: PreparedEval,
 ): Promise<readonly Row[]> => {
   const trial = await startTrial(run.loop, prepared);
-  const running = await waitForRunning(run.loop, trial);
-  if (running !== 'running') {
+  return await withTrial(run.loop, trial, async () => {
+    const running = await waitForRunning(run.loop, trial);
+    if (running !== 'running') {
+      return [
+        toRow(run, {
+          check: checkOf(run, 'cancel'),
+          observed: { ...emptyObservation(), status: running },
+          actual: `never reached running (${describeStatus(running)})`,
+        }),
+      ];
+    }
+    await cancelExecution(run.loop, trial);
+    await waitForTerminal(run.loop, trial);
+    await waitForSettled(run.loop, trial);
+    const status = await executionStatus(run.loop, trial);
     return [
       toRow(run, {
         check: checkOf(run, 'cancel'),
-        observed: { ...emptyObservation(), status: running },
-        actual: `never reached running (${describeStatus(running)})`,
+        observed: { ...emptyObservation(), status },
+        actual: describeStatus(status),
       }),
     ];
-  }
-  await cancelExecution(run.loop, trial);
-  await waitForTerminal(run.loop, trial);
-  await waitForSettled(run.loop, trial);
-  const status = await executionStatus(run.loop, trial);
-  return [
-    toRow(run, {
-      check: checkOf(run, 'cancel'),
-      observed: { ...emptyObservation(), status },
-      actual: describeStatus(status),
-    }),
-  ];
+  });
 };
 
 const rowsForLeftovers = async (run: SuiteContext): Promise<readonly Row[]> => {
@@ -349,8 +378,14 @@ const attempt = async (
   action: () => Promise<readonly Row[]>,
 ): Promise<readonly Row[]> => {
   try {
+    if (run.signal.aborted) {
+      throw new Error('Interrupted.');
+    }
     return await action();
   } catch (error) {
+    if (run.signal.aborted) {
+      throw error;
+    }
     const actual = error instanceof Error ? error.message : 'failed';
     return ids.map((id) =>
       toRow(run, { check: checkOf(run, id), observed: emptyObservation(), actual }),

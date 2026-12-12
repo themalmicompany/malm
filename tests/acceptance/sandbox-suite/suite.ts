@@ -246,7 +246,7 @@ export const suiteChecks = (sandbox: Sandbox): readonly SuiteCheck[] => [
     id: 'leftovers',
     label: 'nothing left running',
     evalName: null,
-    expected: 'no trial or reviewer sandboxes',
+    expected: 'no trial, reviewer or child sandboxes',
   },
 ];
 
@@ -297,7 +297,7 @@ const verdicts: Record<SuiteCheckId, (observed: Observation, sandbox: Sandbox) =
 export const verdictFor = (check: SuiteCheck, observed: Observation, sandbox: Sandbox): Verdict =>
   verdicts[check.id](observed, sandbox);
 
-export const describeResultsExit = (exit: number | null): string => {
+export const describeResultsExit = (exit: number | null, failure: string | null = null): string => {
   if (exit === null) {
     return 'not run';
   }
@@ -310,7 +310,7 @@ export const describeResultsExit = (exit: number | null): string => {
   if (exit === 3) {
     return 'incomplete (exit 3)';
   }
-  return `exit ${String(exit)}`;
+  return failure ?? `exit ${String(exit)}`;
 };
 
 export const describeStatus = (status: string | null): string => status ?? 'not observed';

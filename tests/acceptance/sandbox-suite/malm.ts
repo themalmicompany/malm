@@ -3,7 +3,7 @@
  * logged to the run directory. Secrets reach a child only through its
  * environment and are never written to a log or an argument.
  */
-import { execFile, type ChildProcess } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
@@ -25,6 +25,7 @@ export type MalmLoop = {
   readonly repoRoot: string;
   readonly runDirectory: string;
   readonly timeoutMs: number;
+  readonly signal?: AbortSignal;
 };
 
 export type TrialIds = {
@@ -36,26 +37,24 @@ export type CommandOutcome = {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
+  /** Why the binary could not start, such as ENOENT for a wrong MALM_BIN. */
+  readonly spawnError: string | null;
 };
 
 type CommandOptions = {
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
   readonly timeoutMs?: number;
-};
-
-/** Children still running, so an interrupt can stop them before teardown. */
-const activeChildren = new Set<ChildProcess>();
-
-export const killActiveProcesses = (): void => {
-  for (const child of activeChildren) {
-    child.kill('SIGKILL');
-  }
+  readonly signal?: AbortSignal;
 };
 
 export const runProcess = (file: string, args: readonly string[], options: CommandOptions) =>
   new Promise<CommandOutcome>((resolve) => {
-    const child = execFile(
+    if (options.signal?.aborted === true) {
+      resolve({ code: 130, stdout: '', stderr: '', spawnError: 'interrupted' });
+      return;
+    }
+    execFile(
       file,
       [...args],
       {
@@ -64,16 +63,18 @@ export const runProcess = (file: string, args: readonly string[], options: Comma
         encoding: 'utf8',
         timeout: options.timeoutMs ?? 0,
         maxBuffer: 64 * 1024 * 1024,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
       },
       (error, stdout, stderr) => {
-        const code = error === null ? 0 : typeof error.code === 'number' ? error.code : 1;
-        resolve({ code, stdout, stderr });
+        if (error === null) {
+          resolve({ code: 0, stdout, stderr, spawnError: null });
+          return;
+        }
+        const code = typeof error.code === 'number' ? error.code : 1;
+        const spawnError = typeof error.code === 'number' ? null : error.message;
+        resolve({ code, stdout, stderr, spawnError });
       },
     );
-    activeChildren.add(child);
-    child.once('exit', () => {
-      activeChildren.delete(child);
-    });
   });
 
 /** A copy of this process's environment with every suite key removed. */
@@ -97,23 +98,25 @@ export const baseEnvironment = (
 const logName = (label: string) => label.replaceAll(/[^a-z0-9-]/gu, '-');
 let commandCount = 0;
 
-const recordOutcome = async (
-  directory: string,
-  label: string,
-  outcome: CommandOutcome,
-): Promise<CommandOutcome> => {
+type OutcomeLog = {
+  readonly label: string;
+  readonly outcome: CommandOutcome;
+  readonly includeStderr?: boolean;
+};
+
+const recordOutcome = async (directory: string, log: OutcomeLog): Promise<CommandOutcome> => {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const body = [
-    `# ${label}`,
-    `exit: ${String(outcome.code)}`,
+    `# ${log.label}`,
+    `exit: ${String(log.outcome.code)}`,
+    ...(log.outcome.spawnError === null ? [] : ['## spawn error', log.outcome.spawnError]),
     '## stdout',
-    outcome.stdout,
-    '## stderr',
-    outcome.stderr,
+    log.outcome.stdout,
+    ...(log.includeStderr === false ? [] : ['## stderr', log.outcome.stderr]),
     '',
   ].join('\n');
-  await writeFile(join(directory, `${logName(label)}.log`), body, { mode: 0o600 });
-  return outcome;
+  await writeFile(join(directory, `${logName(log.label)}.log`), body, { mode: 0o600 });
+  return log.outcome;
 };
 
 export type MalmRequest = {
@@ -123,6 +126,7 @@ export type MalmRequest = {
   readonly useApiKey: boolean;
   readonly environment?: NodeJS.ProcessEnv;
   readonly timeoutMs?: number;
+  readonly logStderr?: boolean;
 };
 
 const logsOf = (loop: MalmLoop) => join(loop.runDirectory, 'logs');
@@ -136,16 +140,20 @@ const malmCommand = async (loop: MalmLoop, request: MalmRequest): Promise<Comman
     cwd: request.cwd,
     environment,
     ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
+    ...(loop.signal === undefined ? {} : { signal: loop.signal }),
   });
   commandCount += 1;
-  return recordOutcome(
-    logsOf(loop),
-    `${request.label}-${String(commandCount).padStart(3, '0')}`,
+  return recordOutcome(logsOf(loop), {
+    label: `${request.label}-${String(commandCount).padStart(3, '0')}`,
     outcome,
-  );
+    ...(request.logStderr === undefined ? {} : { includeStderr: request.logStderr }),
+  });
 };
 
 const describeFailure = (outcome: CommandOutcome): string => {
+  if (outcome.spawnError !== null) {
+    return outcome.spawnError;
+  }
   try {
     const parsed = failureEnvelopeSchema.safeParse(parseJson(outcome.stdout));
     if (parsed.success) {
@@ -190,6 +198,8 @@ export const startServer = async (loop: MalmLoop): Promise<void> => {
     args: ['--json', 'server', 'up'],
     cwd: loop.repoRoot,
     useApiKey: false,
+    // The one-time admin password goes to stderr; keep it out of the retained logs.
+    logStderr: false,
   });
   if (outcome.code !== 0) {
     throw new Error(`malm server up failed (${describeFailure(outcome)}). See the run logs.`);
@@ -197,14 +207,13 @@ export const startServer = async (loop: MalmLoop): Promise<void> => {
 };
 
 export const stopServer = async (loop: MalmLoop): Promise<void> => {
-  await recordOutcome(
-    logsOf(loop),
-    'server-down',
-    await runProcess(loop.binary, ['server', 'down'], {
+  await recordOutcome(logsOf(loop), {
+    label: 'server-down',
+    outcome: await runProcess(loop.binary, ['server', 'down'], {
       cwd: loop.repoRoot,
       environment: baseEnvironment(loop.home),
     }),
-  );
+  });
 };
 
 export const addModelProvider = async (loop: MalmLoop, key: string): Promise<void> => {
@@ -289,15 +298,21 @@ export const waitForSettled = async (loop: MalmLoop, trial: TrialIds): Promise<v
   });
 };
 
-/** The `--check` exit code: 0 every check passed, 2 a check failed, 3 incomplete. */
-export const resultsCheck = async (loop: MalmLoop, trial: TrialIds): Promise<number> => {
+export type ResultsOutcome = {
+  /** 0 every check passed, 2 a check failed, 3 incomplete; anything else is a failed call. */
+  readonly code: number;
+  readonly failure: string | null;
+};
+
+export const resultsCheck = async (loop: MalmLoop, trial: TrialIds): Promise<ResultsOutcome> => {
   const outcome = await malmCommand(loop, {
     label: 'execution-results',
     args: [...accountArguments(), 'execution', 'results', ...executionArguments(trial), '--check'],
     cwd: loop.repoRoot,
     useApiKey: true,
   });
-  return outcome.code;
+  const expected = outcome.code === 0 || outcome.code === 2 || outcome.code === 3;
+  return { code: outcome.code, failure: expected ? null : describeFailure(outcome) };
 };
 
 export const downloadEvidence = async (

@@ -18,7 +18,6 @@ export type SuiteEvalPick = {
   readonly name: string;
   readonly agentKind: 'claude';
   readonly interfaceKind: 'cli' | 'mcp-stdio';
-  readonly expectedResultsExit: 0 | 2;
 };
 
 export const suiteEvals: readonly SuiteEvalPick[] = [
@@ -27,27 +26,23 @@ export const suiteEvals: readonly SuiteEvalPick[] = [
     name: 'claude-cli-npm',
     agentKind: 'claude',
     interfaceKind: 'cli',
-    expectedResultsExit: 0,
   },
   {
     check: 'failing',
     name: 'claude-fail-call-limit',
     agentKind: 'claude',
     interfaceKind: 'cli',
-    expectedResultsExit: 2,
   },
   {
     check: 'mcp',
     name: 'claude-mcp-stdio-npm',
     agentKind: 'claude',
     interfaceKind: 'mcp-stdio',
-    expectedResultsExit: 0,
   },
 ];
 
 export type LoadedEval = {
   readonly pick: SuiteEvalPick;
-  readonly source: string;
   readonly text: string;
   readonly config: SuiteEvalConfig;
 };
@@ -88,7 +83,7 @@ const loadSuiteEval = async (canaryDirectory: string, pick: SuiteEvalPick): Prom
   const text = await readFile(source, 'utf8');
   const config = evaluationSetupConfigSchema.parse(parseJson(text));
   checkSuiteEval(pick, config);
-  return { pick, source, text, config };
+  return { pick, text, config };
 };
 
 export const loadSuiteEvals = async (canaryDirectory: string): Promise<readonly LoadedEval[]> => {
