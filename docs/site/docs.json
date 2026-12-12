@@ -235,7 +235,12 @@
           {
             "group": "Commands and files",
             "expanded": true,
-            "pages": ["reference/cli", "reference/eval-json", "reference/error-codes"]
+            "pages": [
+              "reference/cli",
+              "reference/eval-json",
+              "reference/error-codes",
+              "reference/sandboxes"
+            ]
           },
           {
             "group": "Help",
