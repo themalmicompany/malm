@@ -12,15 +12,11 @@ const list = (plan: boolean, reviewModels: string[]) => ({
   review_models: reviewModels,
 });
 
-test('a plan-only server reviews on the plan', () => {
-  expect(reviewsLine(list(true, []))).toBe('on the Claude plan');
+test('any agent credential enables reviews on each trial agent', () => {
+  expect(reviewsLine(list(true, []))).toBe("on each trial's own agent and credential");
+  expect(reviewsLine(list(false, ['gpt-5']))).toBe("on each trial's own agent and credential");
 });
 
-test('a plan and an API key list both', () => {
-  expect(reviewsLine(list(true, ['gpt-5']))).toBe('on the Claude plan, gpt-5');
-});
-
-test('API key only lists its models; nothing connected is off', () => {
-  expect(reviewsLine(list(false, ['gpt-5']))).toBe('on gpt-5');
-  expect(reviewsLine(list(false, []))).toBe('off, they need an API key or the Claude plan');
+test('nothing connected leaves reviews off', () => {
+  expect(reviewsLine(list(false, []))).toBe('off, they need an API key or a plan');
 });
