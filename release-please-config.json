@@ -37,6 +37,11 @@
           "type": "json",
           "path": "plugins/malm/.codex-plugin/plugin.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "tests/acceptance/malm-on-malm/eval.json",
+          "jsonpath": "$.source.version"
         }
       ]
     }

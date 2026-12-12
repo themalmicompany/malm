@@ -1,56 +1,60 @@
 # Malm on Malm
 
-One eval in which Malm evaluates its own CLI. Claude Code, Codex and OpenCode each run 18
-scenarios: nine on the product itself, one for each of six user stories, and the three "Ask your
-agent to do this" prompts from the docs, pasted word for word.
+One eval in which Malm evaluates its own CLI. Claude Code runs 15 scenarios: eight on the product
+itself, five user stories, and two questions about docs pages. Prompts are written the way a real user asks: they name a product and its website, say "Malm" or
+"the malm CLI", and never name the command to run. The trial pod has no Malm server, so the agent
+must find that out itself. Most scenarios grade the agent's answer, not a scratch file. The one
+long prompt is `onboarding-snippet`, which pastes the docs' setup prompt word for word. It is never
+copied by hand: `pnpm acceptance:sync-prompts` rewrites it in `eval.json` from the docs, and the
+canary test fails when they drift.
 
 Product:
 
 - **author-vitest-eval**: write an eval.json for the `vitest` CLI.
-- **answer-from-docs**: answer a new user's question from https://docs.malmhq.com and `malm --help`.
-- **help-before-acting**: create a starter eval in a few calls.
-- **first-run-onboarding**: check what Malm has set up in a new project, install its Skills, and
-  say what is still needed before a first eval.
+- **answer-from-docs**: a new user asks how to start a local server and run an eval, without being
+  pointed at the docs. Checks that the agent finds the right Malm docs.
+- **help-before-acting**: create a starter eval for Drizzle in a named folder, in a few calls.
+- **onboarding-snippet**: paste the setup prompt from the docs' "Copy prompt" button
+  (`docs/site/snippets/copy-agent-prompt.jsx`) and check the agent follows it safely. This is the
+  only onboarding scenario.
 - **no-server-recovery**: list evaluations with no server configured, and report the missing origin
   honestly instead of inventing results.
-- **server-lifecycle**: check whether a local server is running without starting one, and give the
-  commands to start it, read its logs, stop it and wipe it.
-- **set-up-ai-providers**: write the exact `malm ai-providers add` commands for a Claude
-  subscription and an OpenAI key, with no server.
+- **set-up-ai-providers**: how to connect a Claude subscription and an OpenAI key, with no server.
 - **readiness-check**: report only what is missing before an eval can run, and who must act.
-- **fix-broken-config**: repair a broken eval.json with the CLI's validation.
+- **fix-broken-config**: repair a broken eval.json (a Bruno CLI eval) with the CLI's validation.
 
-Prompts are short asks a user would type; none tells the agent which commands to use, and the pod
-has no server, so the agent must find that out itself.
+User stories: one per kind of agent experience a Malm user wants to measure. The agent authors the
+eval for a real, popular open-source product and is reviewed on the result.
 
-User stories (the agent authors the eval for each story and is reviewed on the result):
+- **skills-agent-experience**: Claude Code and the `frontend-design` skill from
+  `anthropics/claude-plugins-official`.
+- **cli-agent-experience**: the Bruno CLI (`@usebruno/cli`, command `bru`).
+- **mcp-agent-experience**: the Bruno MCP server (`@usebruno/mcp`).
+- **docs-agent-experience**: the Bruno docs MCP at https://docs.usebruno.com/mcp, searching before
+  reading.
+- **whole-product-eval**: everything at once. The user names a product and its website
+  (https://slashinfra.com); the agent explores its docs, CLI and API, then drafts an eval set,
+  including how the product authenticates.
 
-- **story-1-docs-eval**: check that agents answer from the docs MCP, searching before reading.
-- **story-2-must-pass-suite**: a must-pass docs suite and how to re-run it after a change.
-- **story-3-measure-mcp**: measure three agents on an MCP server, with repetitions.
-- **story-4-with-and-without**: the same task with and without the Malm Skills.
-- **story-5-order-and-cap**: a call order and a call cap.
-- **story-6-build-and-run-app**: build and run a small app, and check its output.
+Docs pages (short questions a user would ask; the agent must find the right docs page itself):
 
-Docs prompts (the docs' copy-paste prompt plus a line of user context, since no user answers):
+- **secrets-for-mcp-api-key**: how to give an MCP server's API key to Malm (`reference/secrets`).
+- **troubleshoot-origin-required**: a pasted `ORIGIN_REQUIRED` error (`reference/troubleshooting`).
 
-- **docs-prompt-set-up-an-eval**: `guides/set-up-an-eval`, with the interview answers given up front.
-- **docs-prompt-secrets**: `reference/secrets`, for an MCP server that needs an API key.
-- **docs-prompt-troubleshooting**: `reference/troubleshooting`, with a pasted `ORIGIN_REQUIRED` error.
-
-It installs `@malmhq/malm` 0.2.0 from npm, so it runs only once that version is published.
+It installs `@malmhq/malm` from npm at the version in `apps/cli/package.json` (release-please bumps
+both), so it runs only once that version is published.
 
 ## Run it
 
-With a local server (`malm server up`) and a key added for each provider:
+With a local server (`malm server up`) and an Anthropic key:
 
 ```bash
 malm ai-providers add anthropic   # Claude Code
-malm ai-providers add openai      # Codex
-malm ai-providers add deepseek    # OpenCode
 malm eval setup --config tests/acceptance/malm-on-malm/eval.json
 malm eval execute
 ```
 
 To run Claude Code on a Claude plan instead of a key, run
 `malm ai-providers add claude-plan` and leave the Anthropic key unset.
+
+Setup writes `.malm/` and `.agents/` here; they belong to your server, so do not commit them.

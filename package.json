@@ -11,6 +11,7 @@
   },
   "scripts": {
     "dev:cli:install": "node --experimental-strip-types apps/cli/tooling/reinstall-local.ts",
+    "acceptance:sync-prompts": "node --experimental-strip-types tests/acceptance/malm-on-malm/sync-docs-prompts.ts && prettier --write tests/acceptance/malm-on-malm/eval.json",
     "docs:reference": "tsx apps/cli/tooling/generate-reference.ts",
     "plugin:sync": "tsx apps/cli/tooling/sync-plugin.ts",
     "build": "pnpm --recursive --if-present build",
