@@ -89,6 +89,14 @@ class ProviderSettingsTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 module.read_provider_settings(value)
 
+    def test_a_rejected_setting_names_what_to_change(self):
+        with self.assertRaisesRegex(ValueError, 'unknown fields: unexpected'):
+            module.read_provider_settings({'unexpected': True})
+        with self.assertRaisesRegex(ValueError, '59'):
+            module.read_provider_settings({'sandbox_timeout_sec': 59})
+        with self.assertRaisesRegex(ValueError, "'bad key'"):
+            module.read_provider_settings({'labels': {'bad key': 'value'}})
+
 
 class ModelKeyRuleTest(unittest.IsolatedAsyncioTestCase):
     async def test_creation_caps_the_lifetime_labels_the_sandbox_and_rules_the_model_host(self):
@@ -166,6 +174,13 @@ class ModelKeyRuleTest(unittest.IsolatedAsyncioTestCase):
                 },
             },
         )
+
+    def test_the_rule_is_absent_when_the_sandbox_has_no_network(self):
+        environment = synthetic_environment(
+            model_secret={'name': 'malm-model', 'host': 'api.anthropic.com', 'header': 'x-api-key'},
+            network=SimpleNamespace(network_mode=NetworkMode.NO_NETWORK),
+        )
+        self.assertIsNone(environment._sandbox_create_network_options())
 
     def test_the_rule_only_names_the_model_host(self):
         rule = module.secret_rule(

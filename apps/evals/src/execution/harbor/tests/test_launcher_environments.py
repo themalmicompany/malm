@@ -88,6 +88,16 @@ class EnvironmentSelectionTest(unittest.TestCase):
 
 
 class ProviderCredentialTest(unittest.TestCase):
+    def test_a_provider_run_without_a_proxy_rule_is_refused(self):
+        settings = {
+            'sandbox_timeout_sec': 3600,
+            'labels': {},
+            'model_secret': {'name': 'malm-model', 'host': 'api.anthropic.com', 'header': 'x-api-key'},
+        }
+        module.require_provider_model_rule(settings)
+        with self.assertRaisesRegex(RuntimeError, 'model secret rule'):
+            module.require_provider_model_rule({**settings, 'model_secret': None})
+
     def test_a_provider_agent_gets_the_placeholder_not_the_controller_key(self):
         agent = AgentConfig(
             import_path='malm_agents:DirectClaudeCode',

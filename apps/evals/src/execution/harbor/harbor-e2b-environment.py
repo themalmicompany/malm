@@ -35,15 +35,19 @@ def _read_labels(value):
         raise ValueError('Sandbox labels must be a mapping of names to values.')
     labels = {}
     for key, text in value.items():
+        if not isinstance(key, str) or not LABEL_KEY.fullmatch(key):
+            raise ValueError(
+                f'Sandbox label name {key!r} must match [a-z0-9][a-z0-9_-]{{0,63}}.'
+            )
         if (
-            not isinstance(key, str)
-            or not LABEL_KEY.fullmatch(key)
-            or not isinstance(text, str)
+            not isinstance(text, str)
             or not text
             or len(text) > 255
             or any(ord(character) < 32 for character in text)
         ):
-            raise ValueError('Sandbox labels must be short names with printable values.')
+            raise ValueError(
+                f'Sandbox label {key!r} must be a printable value of 1 to 255 characters.'
+            )
         labels[key] = text
     return labels
 
@@ -71,15 +75,20 @@ def read_provider_settings(value):
     """Validate the provider settings the controller passes through Harbor's kwargs."""
     if value is None:
         value = {}
-    if not isinstance(value, dict) or set(value) - SETTINGS_KEYS:
-        raise ValueError('Sandbox provider settings contain an unknown field.')
+    if not isinstance(value, dict):
+        raise ValueError('Sandbox provider settings must be a mapping.')
+    unknown = set(value) - SETTINGS_KEYS
+    if unknown:
+        raise ValueError(
+            'Sandbox provider settings name unknown fields: ' + ', '.join(sorted(unknown)) + '.'
+        )
     timeout = value.get('sandbox_timeout_sec', DEFAULT_SANDBOX_TIMEOUT_SEC)
     if (
         type(timeout) is not int
         or not 60 <= timeout <= MAX_SANDBOX_TIMEOUT_SEC
     ):
         raise ValueError(
-            'The sandbox lifetime must be 60 seconds to 24 hours.'
+            f'The sandbox lifetime {timeout!r} must be a whole number of seconds from 60 to {MAX_SANDBOX_TIMEOUT_SEC}.'
         )
     return {
         'sandbox_timeout_sec': timeout,
@@ -117,8 +126,11 @@ class MalmE2BEnvironment(E2BEnvironment):
 
     def _sandbox_create_network_options(self, network_policy=None):
         # Harbor returns the allowlist only, or None for an open network. The
-        # key rule applies on every mode: the network stays open by default.
+        # key rule applies on every mode that can reach the model host; a
+        # sandbox with no network has no request to transform.
         options = super()._sandbox_create_network_options(network_policy)
+        if (network_policy or self.network_policy).network_mode == NetworkMode.NO_NETWORK:
+            return options
         rules = self._model_key_rules()
         if rules is None:
             return options

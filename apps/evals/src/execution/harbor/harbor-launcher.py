@@ -84,6 +84,14 @@ def provider_agent_binding(planned_agent):
     return agent
 
 
+def require_provider_model_rule(settings):
+    """A provider sandbox holds only a placeholder; refuse a run with no rule to fill it."""
+    if settings['model_secret'] is None:
+        raise RuntimeError(
+            'A provider run needs the model secret rule so its proxy adds the key; no sandbox was started.'
+        )
+
+
 def _raise_keyboard_interrupt(_signum, _frame):
     raise KeyboardInterrupt
 
@@ -121,6 +129,9 @@ async def main():
     if provider:
         # `read_assignment` still checks the controller's own binding; the sandbox
         # never reads it. The provider's proxy supplies the key at the model host.
+        require_provider_model_rule(
+            environment_module.read_provider_settings(config.environment.kwargs.get('malm_provider'))
+        )
         os.environ[SANDBOX_PROXY_KEY_ENV] = SANDBOX_PROXY_KEY
     install_sigterm_handler()
 
@@ -136,7 +147,11 @@ async def main():
                 trial = selected[key].popleft()
                 planned.trial_name = f"{trial['trial_id']}__a{trial['attempt']}"
                 planned.trials_dir = workspace / 'trials' / trial['trial_id'] / 'attempts' / str(trial['attempt']) / 'evidence' / 'harbor'
-                if bindings_required:
+                if provider:
+                    # The proxy adds the real key at the model host, so the agent
+                    # always holds the placeholder, with or without a binding.
+                    planned.agent = provider_agent_binding(planned.agent)
+                elif bindings_required:
                     binding = trial['model_credential']
                     # A plan execution has no API key: Claude Code sends its own
                     # credential in Authorization and the gateway grant travels
@@ -147,9 +162,7 @@ async def main():
                     )
                     if not plan_agent:
                         planned.environment = assignment_module.without_plan_secret(planned.environment)
-                    if provider:
-                        planned.agent = provider_agent_binding(planned.agent)
-                    elif plan_agent:
+                    if plan_agent:
                         planned.agent = agents.plan_agent_binding(planned.agent, binding)
                     elif planned.agent.import_path not in DIRECT_AGENTS or not planned.agent.kwargs.get('direct_credential'):
                         raise RuntimeError('Per-trial model forwarding requires a supported API-key agent')
