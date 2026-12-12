@@ -1,4 +1,4 @@
-import { trialForId } from '@malm/eval-contracts';
+import { agentPlan, trialForId } from '@malm/eval-contracts';
 import { readControllerSavedWork } from '../actions/saved.ts';
 import { isUnrecoverableControllerError, reportControllerError } from '../diagnostics.ts';
 import { controllerModelCredential } from '../model.ts';
@@ -6,11 +6,21 @@ import { planControllerReviewer } from '../reviewers/plan.ts';
 import { savedReviewerOwner } from './reviewer-owner.ts';
 import { closeSavedTrial, type SavedTrialSite } from './context.ts';
 
-type SavedAgent = NonNullable<SavedTrialSite['work']['review_agents'][number]>;
+type SavedAgent = NonNullable<SavedTrialSite['work']['config']['agents'][number]>;
 
-/** Only a Claude reviewer of an execution whose reviews run on the plan uses the plan token. */
-const usesPlan = (site: SavedTrialSite, agent: SavedAgent) =>
-  site.work.plan_auth === true && agent.kind === 'claude';
+/** The reviewer runs on the plan its own agent ran on; any other agent's key stays its key. */
+const reviewerPlan = (site: SavedTrialSite, agent: SavedAgent) => {
+  const plan = agentPlan(agent);
+  return plan === 'claude-plan'
+    ? site.work.plan_auth === true
+      ? plan
+      : undefined
+    : plan === 'chatgpt-plan'
+      ? site.work.chatgpt_plan === true
+        ? plan
+        : undefined
+      : undefined;
+};
 
 const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
   const { run, trial, directory } = site;
@@ -30,7 +40,7 @@ const reviewerModel = (site: SavedTrialSite, agent: SavedAgent) => {
     agent,
     directory,
     existingOnly: trial.state !== 'queued',
-    planAuth: usesPlan(site, agent),
+    planAuth: reviewerPlan(site, agent) !== undefined,
   });
 };
 
@@ -42,19 +52,20 @@ const planReviewer = (
 ) => {
   const { run, trial } = site;
   const { scope } = run;
+  const plan = reviewerPlan(site, agent);
   return planControllerReviewer(
     { config: run.runtime, owner: savedReviewerOwner(run.pool), scope: run.scope },
     { ...trial, context_id: trial.grade_id },
     {
       directory: site.directory,
-      network: usesPlan(site, agent)
+      network: plan
         ? {
             ...model.network,
             plan_auth: {
               execution_id: scope.execution_id,
               org_id: scope.org_id,
               analysis_id: trial.grade_id,
-              plans: ['claude-plan'],
+              plans: [plan],
             },
           }
         : model.network,
@@ -77,12 +88,11 @@ const planReviewer = (
   });
 };
 
-/** The reviewer agent frozen at submission for this trial's coding agent. */
+/** The trial's own coding agent reviews it, with the same model and credential. */
 const frozenAgent = (site: SavedTrialSite) => {
   const { run, trial, work } = site;
   const selected = trialForId(run.scope.execution_id, work.config, trial.trial_id);
-  // The reviewer was resolved once at submission; nothing here recomputes it.
-  const agent = selected && work.review_agents[selected.coding_agent_index];
+  const agent = selected && work.config.agents[selected.coding_agent_index];
   if (run.reviewing && !agent) {
     throw new Error('Saved reviewer does not match the frozen trial.');
   }
@@ -114,12 +124,19 @@ export const planSavedReviewer = async (site: SavedTrialSite) => {
 };
 
 /**
- * The per-run copy of the server plan token a new reviewer pod reads, to exist before the
+ * The per-run copy of the server plan credential a new reviewer pod reads, to exist before the
  * reviewer is planned: planning waits for it. A started trial's reviewer already has it.
  */
 export const savedPlanSecret = (site: SavedTrialSite) => {
   const agent = frozenAgent(site);
-  return site.run.reviewing && agent && usesPlan(site, agent) && site.trial.state === 'queued'
-    ? { config: site.run.runtime, analysisId: site.trial.grade_id, orgId: site.run.scope.org_id }
+  const plan = agent ? reviewerPlan(site, agent) : undefined;
+  return site.run.reviewing && plan && site.trial.state === 'queued'
+    ? {
+        config: site.run.runtime,
+        analysisId: site.trial.grade_id,
+        orgId: site.run.scope.org_id,
+        executionId: site.run.scope.execution_id,
+        plan,
+      }
     : undefined;
 };

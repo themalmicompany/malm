@@ -29,12 +29,15 @@ def load_adapter(filename, name):
 
 
 def review_invocation(request, environment_module):
-    """The shell line the reviewer pod runs; a plan token is read only inside the pod."""
+    """The shell line the reviewer pod runs; a plan credential is read only inside the pod."""
     environment = dict(request["model_environment"])
-    plan = request["kubernetes"].get("plan_auth") is not None
+    plan_auth = request["kubernetes"].get("plan_auth")
+    plan = plan_auth is not None
     assert plan == ("plan_grant" in request)
+    plans = plan_auth["plans"] if plan else []
+    assert not plan or len(plans) == 1
     agents = load_adapter("harbor-agents.py", "malm_agents") if plan else None
-    if plan:
+    if plan and plans[0] == "claude-plan":
         # A plan reviewer sends the user's token plus the grant header, never a provider key.
         assert "ANTHROPIC_API_KEY" not in environment
         environment["ANTHROPIC_CUSTOM_HEADERS"] = agents.plan_grant_header(
@@ -43,6 +46,18 @@ def review_invocation(request, environment_module):
         # The gateway grants one model; every Claude Code tier must use it.
         for name in agents.PLAN_MODEL_ALIAS_ENV_NAMES:
             environment[name] = request["request"]["model"]
+    elif plan and plans[0] == "chatgpt-plan":
+        # The reviewer pod links the mounted login and sends only the grant header.
+        assert not {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"} & set(environment)
+        assert request["request"]["agent"] == "codex"
+        environment["MALM_MODEL_GRANT"] = request["plan_grant"]
+        environment["REWARDKIT_FORCE_SUBSCRIPTION"] = "1"
+        environment["CODEX_AUTH_JSON"] = "{}"
+        environment["MALM_CODEX_AUTH_PATH"] = (
+            f"{environment_module.PLAN_CODEX_MOUNT_PATH}/{environment_module.PLAN_CODEX_AUTH_FILE}"
+        )
+    elif plan:
+        raise AssertionError("Unknown plan")
     command = (
         shlex.join(
             [
@@ -54,7 +69,7 @@ def review_invocation(request, environment_module):
         )
         + " > /review/result.pending && mv /review/result.pending /review/result.json && cat /review/result.json\n"
     )
-    if not plan:
+    if not plan or plans[0] != "claude-plan":
         return command
     return agents.with_mounted_oauth_token(
         f"{environment_module.PLAN_CLAUDE_MOUNT_PATH}/{environment_module.PLAN_CLAUDE_TOKEN_FILE}",

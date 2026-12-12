@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { resolveReviewAgent } from '@malm/eval-contracts';
 import { controllerModelScope } from './model.ts';
 
 const owner = {
@@ -30,16 +29,13 @@ test('a key-only execution never carries plan_auth', () => {
   expect(controllerModelScope(owner, agent('claude'), false)).not.toHaveProperty('plan_auth');
 });
 
-test('an unserved agent reviewer scope uses the resolved provider route and never plan_auth', () => {
-  const reviewer = resolveReviewAgent(agent('claude'), ['deepseek-flash'], false);
-  if (!reviewer) {
-    throw new Error('Expected a review agent.');
-  }
-  expect(controllerModelScope(owner, reviewer, false)).toStrictEqual({
+test('a review on a plan keeps the trial agent route and enables plan_auth', () => {
+  expect(controllerModelScope(owner, agent('codex'), true)).toStrictEqual({
     runtime: 'kubernetes_v1',
     ...owner,
-    provider: 'deepseek',
-    operation: 'chat-completions',
-    model: 'deepseek-flash',
+    provider: 'openai',
+    operation: 'responses',
+    model: 'gpt-5.5',
+    plan_auth: true,
   });
 });

@@ -108,24 +108,13 @@ test.each(guards)('%s ends the attempt without committing', async (_name, messag
   expect(host.markAction).toHaveBeenCalledTimes(1);
 });
 
-test.each([
-  {
-    name: 'an unplanned reviewer agent',
-    message: 'Saved reviewer does not match the frozen trial.',
-    work: { review_agents: [] },
-    credential: model,
-  },
-  {
-    name: 'a short model nonce',
-    message: 'The isolated reviewer rehearsal needs its scoped model nonce.',
-    work: {},
-    credential: { ...model, nonce: 'short' },
-  },
-])('$name refuses to start a review', async ({ message, work, credential }) => {
-  state.work = savedWork({ judging: true, ...work });
-  host.credential.mockResolvedValue(credential);
+test('a short model nonce refuses to start a review', async () => {
+  state.work = savedWork({ judging: true });
+  host.credential.mockResolvedValue({ ...model, nonce: 'short' });
 
-  await expect(run()).rejects.toThrow(message);
+  await expect(run()).rejects.toThrow(
+    'The isolated reviewer rehearsal needs its scoped model nonce.',
+  );
 
   expect(host.grantGrade).not.toHaveBeenCalled();
 });

@@ -53,7 +53,7 @@ malm ai-providers add chatgpt-plan  # reads that login and serves the models you
 malm eval execute --evaluation EVAL_ID
 ```
 
-Once a plan is added, every agent it covers runs on it, even if the server also has that provider's key. OpenCode agents keep using their API key. For the Claude plan, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env` to skip the prompt; in a script with no terminal, that is the only way. AI reviews and the analysis of a Claude Code agent's run use the Anthropic key when the server has one. Without one, they use the Claude plan and count against its limits. The dry run says which plans a run uses. On the ChatGPT plan, reviews and analysis still need a provider key.
+Once a plan is added, every agent it covers runs on it, even if the server also has that provider's key. OpenCode agents keep using their API key. For the Claude plan, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env` to skip the prompt; in a script with no terminal, that is the only way. Each trial's review uses the same agent, model and credential as the trial: a Claude Code plan trial is reviewed on the plan, a Codex plan trial on the ChatGPT plan, and a keyed trial with its key. Analysis uses the analyst agent you choose with that agent's own plan or key. The dry run says which plans a run uses.
 
 An agent model the plan doesn't accept is refused before the run starts with `PLAN_MODEL_UNSUPPORTED`, which lists the models the plan accepts. Pick one of them, or remove the plan to use the key. Each ChatGPT plan run takes the current access token from your Codex login. Your refresh token never leaves this machine, and Malm never refreshes the login. If the login expires within 12 hours, the run stops with `CHATGPT_PLAN_LOGIN_STALE`: run `codex login` again.
 

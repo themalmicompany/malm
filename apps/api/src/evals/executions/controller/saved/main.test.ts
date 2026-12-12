@@ -343,6 +343,49 @@ test('a plan execution plans its reviewer on the plan token and the plan Secret'
   });
 });
 
+test('a Codex review on the ChatGPT plan plans on that plan, never the Claude token', async () => {
+  reviewRelease();
+  const codex = {
+    kind: 'codex',
+    model: 'gpt-5.6-luna',
+    auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
+  };
+  host.readControllerSavedWork.mockResolvedValue(
+    reviewWork({
+      config: {
+        scenarios: [{ id: 'scenario-1' }],
+        agents: [codex],
+        settings: { repetitions: 1 },
+      },
+      chatgpt_plan: true,
+    }),
+  );
+  host.childHostProof.mockResolvedValue(stopProof);
+  host.controllerModelCredential.mockResolvedValue({
+    network: {},
+    nonce: 'n'.repeat(43),
+    base_url: 'http://gateway',
+  });
+  host.planControllerReviewer.mockRejectedValue(missingImage());
+
+  await runControllerSaved({ config, pool, store }, serialAction, {
+    signal: new AbortController().signal,
+    concurrency: 1,
+  });
+
+  expect(host.controllerModelCredential.mock.lastCall?.[0]).toMatchObject({ planAuth: true });
+  expect(host.planControllerReviewer.mock.lastCall?.[2]).toMatchObject({
+    network: {
+      plan_auth: {
+        execution_id: scope.execution_id,
+        org_id: scope.org_id,
+        analysis_id: gradeId,
+        plans: ['chatgpt-plan'],
+      },
+    },
+  });
+});
+
 test('a key execution plans its reviewer without the plan token or Secret', async () => {
   reviewRelease();
   host.readControllerSavedWork.mockResolvedValue(reviewWork());

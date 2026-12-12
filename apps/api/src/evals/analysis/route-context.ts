@@ -16,13 +16,12 @@ import { readExecutionEvaluationId } from '../executions/records.ts';
 import { requestTransferSignal } from '../transfer.ts';
 import type { BrowserReportAccess } from '../../auth/built-in/browser-session.ts';
 
-/** What the analysis routes share: tenant access, evidence storage and the served review models. */
+/** What the analysis routes share: tenant access, evidence storage and report access. */
 export type AnalysisRouteContext = {
   withTenant: Parameters<typeof evaluationRoutes>[1];
   store: ObjectStore;
   bucket: string;
   browserReport?: BrowserReportAccess | undefined;
-  reviewModels?: readonly string[] | undefined;
 };
 
 export type AnalysisRequest = Parameters<AnalysisRouteContext['withTenant']>[0];

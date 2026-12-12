@@ -140,7 +140,7 @@ export const seed = async (
     requested_at: new Date().toISOString(),
   };
   await admin.execute(
-    sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,review_agents,inputs,selection,status,current_request_id,is_materialized,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify(frozen.agents)}::jsonb,${JSON.stringify({ key: 'inputs/fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: inlineSelection(execution, frozen, selection) })}::jsonb,${runtime ? 'queued' : 'running'},${request},true,'api-key','fixture-key')`,
+    sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,is_materialized,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify({ key: 'inputs/fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: inlineSelection(execution, frozen, selection) })}::jsonb,${runtime ? 'queued' : 'running'},${request},true,'api-key','fixture-key')`,
   );
   await admin.execute(
     sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${request},${execution},${org},'submit',${JSON.stringify(work)}::jsonb,${JSON.stringify({ ...resources, concurrency })}::jsonb,${'a'.repeat(64)})`,

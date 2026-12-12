@@ -168,7 +168,6 @@ def plan_mount(plan_auth, controller_managed):
         or not isinstance(plans, list)
         or len(plans) != 1
         or plans[0] not in PLAN_MOUNTS
-        or ("analysis_id" in plan_auth and plans[0] != "claude-plan")
         or any(
             not isinstance(value, str)
             or not re.fullmatch(

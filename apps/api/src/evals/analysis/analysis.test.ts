@@ -4,7 +4,7 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { analysisPreviewQuerySchema, analysisRequestSchema } from '@malm/eval-contracts';
 import { analysisReadyRowSchema } from './analysis.schema.ts';
 import { readyAnalysisSelection } from './ready.ts';
-import { analysisReviewerFor } from './admission.ts';
+import { analysisReviewer } from './admission.ts';
 
 test('analysis preview accepts HTTP query strings and retains the request reviewer bounds', () => {
   expect(analysisPreviewQuerySchema.parse({ reviewer_index: '0' })).toStrictEqual({
@@ -111,36 +111,20 @@ const reviewer = {
   auth: { kind: 'api-key' as const, key_env: 'ANTHROPIC_API_KEY' },
 };
 
-const analystFor = (plan: boolean, served: readonly string[] | undefined) =>
-  analysisReviewerFor(
-    { config: { agents: [reviewer] }, reviewerIndex: 0, reviewModels: served },
-    plan,
+test('the chosen analyst is its own agent, whatever plan it ran on', () => {
+  expect(analysisReviewer({ config: { agents: [reviewer] }, reviewerIndex: 0 })).toStrictEqual(
+    reviewer,
   );
-
-test('a plan analysis of a Claude agent runs on the plan; a key analysis on a served model', () => {
-  expect(analystFor(true, ['gpt-5.5'])).toStrictEqual(reviewer);
-  expect(analystFor(true, [])).toStrictEqual(reviewer);
-  expect(analystFor(false, ['gpt-5.5'])).toStrictEqual({
-    kind: 'codex',
-    model: 'gpt-5.5',
-    auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
-  });
-  expect(analystFor(false, ['deepseek-flash'])).toStrictEqual({
-    kind: 'opencode',
-    model: 'deepseek/deepseek-flash',
-    auth: { kind: 'api-key', key_env: 'DEEPSEEK_API_KEY' },
-  });
-  expect(analystFor(false, undefined)).toStrictEqual(reviewer);
-  expect(analystFor(false, ['gpt-5.5', 'claude-sonnet-5-5'])).toStrictEqual(reviewer);
-});
-
-test('analysis is refused only when the gateway serves no review model', () => {
   const codex = {
     kind: 'codex' as const,
     model: 'gpt-5.5',
     auth: { kind: 'api-key' as const, key_env: 'OPENAI_API_KEY' },
   };
-  expect(() =>
-    analysisReviewerFor({ config: { agents: [codex] }, reviewerIndex: 0, reviewModels: [] }, true),
-  ).toThrow(expect.objectContaining({ code: 'TRIAL_PLAN_REVIEW_UNSUPPORTED', status: 400 }));
+  expect(analysisReviewer({ config: { agents: [codex] }, reviewerIndex: 0 })).toStrictEqual(codex);
+});
+
+test('an unknown reviewer index is refused', () => {
+  expect(() => analysisReviewer({ config: { agents: [reviewer] }, reviewerIndex: 1 })).toThrow(
+    expect.objectContaining({ code: 'ANALYSIS_REVIEWER_INVALID', status: 400 }),
+  );
 });

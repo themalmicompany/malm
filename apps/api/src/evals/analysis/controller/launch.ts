@@ -1,6 +1,11 @@
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import { analysisExecutionSchema, controllerReviewerPlacementSchema } from '@malm/eval-contracts';
+import {
+  agentPlan,
+  analysisExecutionSchema,
+  controllerReviewerPlacementSchema,
+  type ExecutionPlan,
+} from '@malm/eval-contracts';
 import { analysisReviewerContext, withAnalysisController } from '../controller.ts';
 import { executions } from '../../database/tables/executions.ts';
 import { launchAnalysisReviewer } from '../reviewer.ts';
@@ -20,23 +25,31 @@ import {
   stopSavedReviewer,
 } from '../../executions/controller/reviewers/runtime.ts';
 
-/** A Claude analyst of a plan execution runs on the server's plan token, as its reviewers do. */
-const analysisUsesPlan = async (job: AnalysisJob) =>
-  job.row.reviewer_agent.kind === 'claude' &&
-  (await withAnalysisController(job.pool, job.scope, async (client) => {
+/** An analyst runs on its own agent's plan, exactly as that agent's trials did. */
+const analysisPlan = async (job: AnalysisJob): Promise<ExecutionPlan | undefined> =>
+  withAnalysisController(job.pool, job.scope, async (client) => {
     const [execution] = await client
-      .select({ plan: executions.uses_plan_auth })
+      .select({ claude: executions.uses_claude_plan, chatgpt: executions.uses_chatgpt_plan })
       .from(executions)
       .where(
         and(eq(executions.org_id, job.scope.org_id), eq(executions.id, job.scope.execution_id)),
       );
-    return execution?.plan === true;
-  }));
+    const plan = agentPlan(job.row.reviewer_agent);
+    return plan === 'claude-plan'
+      ? execution?.claude === true
+        ? plan
+        : undefined
+      : plan === 'chatgpt-plan'
+        ? execution?.chatgpt === true
+          ? plan
+          : undefined
+        : undefined;
+  });
 
 const analysisModel = async (
   job: AnalysisJob,
   { observed, anchor }: PreparedAnalysis,
-  planAuth: boolean,
+  plan: ExecutionPlan | undefined,
 ) => {
   const model = await controllerModelCredential({
     config: job.runtime,
@@ -54,15 +67,22 @@ const analysisModel = async (
     agent: job.row.reviewer_agent,
     directory: job.root,
     existingOnly: observed.reviewer?.launch_requested === true,
-    planAuth,
+    planAuth: plan !== undefined,
   });
-  const plan_auth = {
-    execution_id: job.row.execution_id,
-    org_id: job.row.org_id,
-    analysis_id: job.row.id,
-    plans: ['claude-plan' as const],
-  };
-  return planAuth ? { ...model, network: { ...model.network, plan_auth } } : model;
+  return plan
+    ? {
+        ...model,
+        network: {
+          ...model.network,
+          plan_auth: {
+            execution_id: job.row.execution_id,
+            org_id: job.row.org_id,
+            analysis_id: job.row.id,
+            plans: [plan],
+          },
+        },
+      }
+    : model;
 };
 
 type AnalysisModel = Awaited<ReturnType<typeof analysisModel>>;
@@ -212,26 +232,32 @@ const analystPlanSecret = (
   job: AnalysisJob,
   {
     prepared,
-    planAuth,
+    plan,
     placesPod,
-  }: { prepared: PreparedAnalysis; planAuth: boolean; placesPod: boolean },
+  }: { prepared: PreparedAnalysis; plan: ExecutionPlan | undefined; placesPod: boolean },
 ) => {
-  if (!planAuth || !placesPod || prepared.observed.reviewer?.launch_requested === true) {
+  if (!plan || !placesPod || prepared.observed.reviewer?.launch_requested === true) {
     return undefined;
   }
-  return { config: job.config, analysisId: job.row.id, orgId: job.row.org_id };
+  return {
+    config: job.config,
+    analysisId: job.row.id,
+    orgId: job.row.org_id,
+    executionId: job.row.execution_id,
+    plan,
+  };
 };
 
 /** Run the analyst once, or resume the output a previous controller already recorded. */
 export const runAnalyst = async (job: AnalysisJob, prepared: PreparedAnalysis) => {
-  const planAuth = await analysisUsesPlan(job);
+  const plan = await analysisPlan(job);
   const recorded = await runtimeRecord(job.directory, 'analysis-output.json', analysisOutputSchema);
-  const planSecret = analystPlanSecret(job, { prepared, planAuth, placesPod: recorded === null });
+  const planSecret = analystPlanSecret(job, { prepared, plan, placesPod: recorded === null });
   if (planSecret) {
     await copyAnalysisPlanSecret(planSecret);
   }
   try {
-    const model = await analysisModel(job, prepared, planAuth);
+    const model = await analysisModel(job, prepared, plan);
     const reviewer = await planAnalysisReviewer(job, prepared, model);
     await assertLaunchHistory(job, prepared, reviewer);
     return {

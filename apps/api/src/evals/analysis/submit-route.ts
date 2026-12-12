@@ -175,15 +175,10 @@ export const registerAnalysisSubmit = (
         source: selected,
         request: body,
         selection,
-        analyst: await analysisReviewer(
-          client,
-          { org: org.id, execution: params.executionId },
-          {
-            config: selected.config,
-            reviewerIndex: body.reviewer_index,
-            reviewModels: context.reviewModels,
-          },
-        ),
+        analyst: analysisReviewer({
+          config: selected.config,
+          reviewerIndex: body.reviewer_index,
+        }),
       }),
     );
     return reply.code(202).send(result);

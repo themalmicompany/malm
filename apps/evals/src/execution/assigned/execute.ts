@@ -11,9 +11,7 @@ import type { preallocatedDirectorySchema } from '../../storage/execution-storag
 import type { JsonValue } from '@malm/contracts';
 import type { ControllerAgentActivity, TrialRecord } from '@malm/eval-contracts';
 
-// shortcut: an execution on both plans records the ChatGPT plan, whose evidence drives
-// interruption classification, for every agent; record it per agent if Claude plan
-// interruptions in mixed runs need their own classification.
+// Interruption classification reads one plan for the execution; results use the per-agent `plans`.
 const recordedPlan = (planAuth: { plans: readonly string[] }) =>
   planAuth.plans.includes('chatgpt-plan') ? 'chatgpt-plan' : 'claude-plan';
 
@@ -64,7 +62,12 @@ export const executeAssignedEvaluation = async (
   const execution = await createEvalRun({
     config: input.config,
     candidate: input.candidate,
-    ...(input.kubernetes.plan_auth ? { authMethod: recordedPlan(input.kubernetes.plan_auth) } : {}),
+    ...(input.kubernetes.plan_auth
+      ? {
+          authMethod: recordedPlan(input.kubernetes.plan_auth),
+          plans: input.kubernetes.plan_auth.plans,
+        }
+      : {}),
     trials: selected.map(({ trial_id, scenario_id, coding_agent_index, repetition }) => ({
       trial_id,
       scenario_id,

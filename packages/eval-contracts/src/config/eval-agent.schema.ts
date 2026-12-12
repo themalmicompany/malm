@@ -33,5 +33,3 @@ export const evalAgentSchema = z.discriminatedUnion(
 );
 
 export type EvalAgent = z.infer<typeof evalAgentSchema>;
-/** Per config agent, the agent that reviews its trials; null when no review model is served. */
-export const reviewAgentsSchema = z.array(evalAgentSchema.nullable());

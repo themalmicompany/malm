@@ -4,8 +4,6 @@ import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import type { EvalAgent, executionSubmissionSchema } from '@malm/eval-contracts';
 import {
   agentPlan,
-  resolveReviewAgent,
-  planReviewAgent,
   inputManifestSchema,
   sealTrialSelection,
   trialSelectionBatch,
@@ -80,7 +78,6 @@ export type SubmissionRequest = {
   options?: {
     localPlanSecrets?: boolean;
     executionModels?: readonly string[];
-    reviewModels?: readonly string[];
   };
 };
 
@@ -197,15 +194,14 @@ type Admission = {
   hash: string;
   definition: Definition;
   ref: InputRef;
-  planAuth: PlanAuth & { reviews: boolean };
-  reviewAgents: (ReturnType<typeof resolveReviewAgent> | null)[];
+  planAuth: PlanAuth;
   selection: ReturnType<typeof sealTrialSelection>;
   trials: ReturnType<typeof selectTrials>['trials'];
 };
 
 const insertAdmission = (request: SubmissionRequest, admission: Admission) => {
   const { tenant, evaluationId, body, acceptedTrace } = request;
-  const { id, hash, definition, ref, planAuth, reviewAgents, selection, trials } = admission;
+  const { id, hash, definition, ref, planAuth, selection, trials } = admission;
   return tenant(async (client, org, actor) => {
     const result = await client
       .select({ revision: evaluations.revision, input_manifest: evaluations.inputs })
@@ -248,12 +244,12 @@ const insertAdmission = (request: SubmissionRequest, admission: Admission) => {
     const storedSelection = { manifest: selection, trials };
     // One row per thing: the execution, its accepted request, and its controller state.
     await client.execute(sql`INSERT INTO malm.executions
-      (id, org_id, evaluation_id, config, inputs, selection, status, uses_plan_auth,
-       uses_claude_plan, uses_chatgpt_plan, review_agents, current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
+      (id, org_id, evaluation_id, config, inputs, selection, status,
+       uses_claude_plan, uses_chatgpt_plan, current_request_id, created_by_kind, created_by_id, is_materialized, materialized_count)
       VALUES (${id}::uuid, ${org.id}::uuid, ${evaluationId}::uuid,
         ${JSON.stringify(definition.config)}::jsonb, ${JSON.stringify(ref)}::jsonb,
-        ${JSON.stringify(storedSelection)}::jsonb, 'queued', ${planAuth.reviews},
-        ${planAuth.claude}, ${planAuth.chatgpt}, ${JSON.stringify(reviewAgents)}::jsonb, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
+        ${JSON.stringify(storedSelection)}::jsonb, 'queued',
+        ${planAuth.claude}, ${planAuth.chatgpt}, ${body.request_id}::uuid, ${actor.kind}, ${actor.id}, false, 0)`);
     await client.execute(sql`INSERT INTO malm.execution_requests
       (id, execution_id, org_id, kind, request, resources, request_sha256)
       VALUES (${body.request_id}::uuid, ${id}::uuid, ${org.id}::uuid, 'submit',
@@ -262,23 +258,9 @@ const insertAdmission = (request: SubmissionRequest, admission: Admission) => {
   });
 };
 
-/** An Anthropic key keeps the reviews; only a Claude plan without one reviews on the plan. */
-export const submissionReviews = (
-  claudePlan: boolean,
-  agents: readonly EvalAgent[],
-  reviewModels: readonly string[] | undefined,
-) => {
-  const reviews = claudePlan && !reviewModels?.some((model) => model.startsWith('claude-'));
-  const reviewAgents = agents.map(
-    (agent) =>
-      (reviews ? planReviewAgent(agent) : resolveReviewAgent(agent, reviewModels, false)) ?? null,
-  );
-  return { reviews, reviewAgents };
-};
-
 /** Accept once in SQL before the transport sends a best-effort queue notice. */
 export const submitExecution = async (request: SubmissionRequest) => {
-  const { tenant, evaluationId, body, options } = request;
+  const { tenant, evaluationId, body } = request;
   const hash = submissionHash(body);
   const previous = await tenant((client, org) =>
     readInitialSubmissionReplay(client, org.id, body.request_id, hash),
@@ -292,18 +274,12 @@ export const submitExecution = async (request: SubmissionRequest) => {
   await requireVerifiedManifest(request, definition, ref);
   const id = randomUUID();
   const { selection, trials } = selectTrials(id, definition.config, body.trials);
-  const { reviews, reviewAgents } = submissionReviews(
-    planAuth.claude,
-    definition.config.agents,
-    options?.reviewModels,
-  );
   return insertAdmission(request, {
     id,
     hash,
     definition,
     ref,
-    planAuth: { ...planAuth, reviews },
-    reviewAgents,
+    planAuth,
     selection,
     trials,
   });

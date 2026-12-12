@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { ApiError } from '@malm/contracts';
 import { dirname, join } from 'node:path';
+import type { ExecutionPlan } from '@malm/eval-contracts';
 import {
   computeNamespace,
   type ExecutionControllerConfig,
@@ -11,19 +12,25 @@ import {
 } from '../../executions/controller/control.ts';
 
 /** The server-side token `malm ai-providers add claude-plan` keeps in the release namespace. */
-const serverPlanSecret = { name: 'malm-claude-plan', key: 'oauth-token' } as const;
+const claudePlanSecret = { name: 'malm-claude-plan', key: 'oauth-token' } as const;
 const managedBy = 'malm-controller';
 
 export const analysisPlanSecretName = (analysisId: string) => `malm-analysis-plan-${analysisId}`;
 
-type PlanAnalysis = { config: ExecutionControllerConfig; analysisId: string; orgId: string };
+type PlanAnalysis = {
+  config: ExecutionControllerConfig;
+  analysisId: string;
+  orgId: string;
+  executionId: string;
+  plan: ExecutionPlan;
+};
 
 // kubectl errors carry its stdout and stderr, so only this fixed text leaves the module.
-const planSecretError = (action: string) =>
+const planSecretError = (action: string, plan: ExecutionPlan) =>
   new ApiError(
     409,
     'TRIAL_PLAN_SECRET_READ_FAILED',
-    `The analysis copy of the Claude plan token could not be ${action}. Check that the plan is added with malm ai-providers add claude-plan, then retry the analysis.`,
+    `The analysis copy of the ${plan === 'claude-plan' ? 'Claude plan token' : 'ChatGPT plan login'} could not be ${action}. Check that the execution's plan is still added, then retry.`,
   );
 
 let swept: Promise<void> | undefined;
@@ -45,44 +52,57 @@ const sweepLeftovers = (config: ExecutionControllerConfig) =>
     () => undefined,
     () => {
       swept = undefined;
-      throw planSecretError('swept');
+      throw planSecretError('swept', 'claude-plan');
     },
   ));
 
 /**
- * Copy the current server plan token into this analysis's own Secret in the trial namespace, so a
+ * Copy the current plan credential into this analysis's own Secret in the trial namespace, so a
  * rotated token is what the next analysis uses. The token travels only through kubectl stdout and
- * stdin, never argv, environment or disk.
+ * stdin, never argv, environment or disk. The Claude token lives on the server; the ChatGPT login
+ * exists only in the execution's plan Secret.
  */
-export const copyAnalysisPlanSecret = async ({ config, analysisId, orgId }: PlanAnalysis) => {
+export const copyAnalysisPlanSecret = async ({
+  config,
+  analysisId,
+  orgId,
+  executionId,
+  plan,
+}: PlanAnalysis) => {
   if (config.LOCAL_PLAN_SECRETS !== '1') {
     throw new ApiError(
       409,
       'TRIAL_PLAN_UNSUPPORTED',
-      'This controller does not allow Claude plan Secrets; start the local server with malm server up or connect an API key.',
+      'This controller does not allow plan Secrets; start the local server with malm server up or connect an API key.',
     );
   }
   await sweepLeftovers(config);
-  const namespace = await readFile(
-    join(dirname(controllerInClusterTokenPath), 'namespace'),
-    'utf8',
-  ).catch(() => {
-    throw planSecretError('read: the controller does not run in the cluster');
-  });
+  const namespace =
+    plan === 'claude-plan'
+      ? await readFile(join(dirname(controllerInClusterTokenPath), 'namespace'), 'utf8').catch(
+          () => {
+            throw planSecretError('read: the controller does not run in the cluster', plan);
+          },
+        )
+      : computeNamespace(config);
+  const source =
+    plan === 'claude-plan'
+      ? claudePlanSecret
+      : { name: `malm-plan-${executionId}`, key: 'auth.json' as const };
   const token = await controllerKubectl(config, [
     '-n',
     namespace.trim(),
     'get',
     'secret',
-    serverPlanSecret.name,
+    source.name,
     '-o',
-    `jsonpath={.data.${serverPlanSecret.key}}`,
+    `jsonpath={.data.${source.key}}`,
   ]).then(
     ({ stdout }) => stdout.trim(),
     () => '',
   );
   if (!/^[A-Za-z0-9+/]+=*$/u.test(token)) {
-    throw planSecretError('read');
+    throw planSecretError('read', plan);
   }
   // A retry of this analysis replaces the copy its earlier attempt left.
   await removeAnalysisPlanSecret({ config, analysisId });
@@ -99,13 +119,13 @@ export const copyAnalysisPlanSecret = async ({ config, analysisId, orgId }: Plan
       },
     },
     type: 'Opaque',
-    data: { [serverPlanSecret.key]: token },
+    data: { [source.key]: token },
   });
   // `create`, never `apply`, which would copy the token into an annotation.
   const created = controllerKubectl(config, ['-n', computeNamespace(config), 'create', '-f', '-']);
   created.child.stdin?.end(manifest);
   await created.catch(() => {
-    throw planSecretError('created');
+    throw planSecretError('created', plan);
   });
 };
 
@@ -122,6 +142,10 @@ export const removeAnalysisPlanSecret = async ({
     analysisPlanSecretName(analysisId),
     '--ignore-not-found',
   ]).catch(() => {
-    throw planSecretError('removed');
+    throw new ApiError(
+      409,
+      'TRIAL_PLAN_SECRET_READ_FAILED',
+      'The analysis copy of the plan credential could not be removed. Retry the analysis or remove the plan.',
+    );
   });
 };

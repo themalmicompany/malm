@@ -44,8 +44,6 @@ export const apiConfigShape = z.object({
    * Unset skips the check (deployments that do not declare it).
    */
   EXECUTION_MODELS: z.string().optional(),
-  /** Comma-separated models a provider key serves (reviews and analysis route through them); unset skips the check. */
-  REVIEW_MODELS: z.string().optional(),
 });
 
 /** Loopback http is for the local server only: `malm server up` always sets LOCAL_PLAN_SECRETS=1, plan or not. */

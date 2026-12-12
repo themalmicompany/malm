@@ -98,23 +98,12 @@ describe.skipIf(!dbUrl)(
       );
       const claude = fixture.source.config.agents[reviewerIndex];
       expect.assert(claude);
-      const reviewer = () =>
-        fixture.tenant((client) =>
-          analysisReviewer(
-            client,
-            { org: fixture.org, execution: fixture.execution },
-            { config: fixture.source.config, reviewerIndex, reviewModels: ['gpt-5.2'] },
-          ),
-        );
-      expect(await reviewer()).toStrictEqual({
-        kind: 'codex',
-        model: 'gpt-5.2',
-        auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
-      });
+      const reviewer = () => analysisReviewer({ config: fixture.source.config, reviewerIndex });
+      expect(reviewer()).toStrictEqual(claude);
       await admin.execute(
-        sql`UPDATE malm.executions SET uses_plan_auth=true WHERE id=${fixture.execution}`,
+        sql`UPDATE malm.executions SET uses_claude_plan=true WHERE id=${fixture.execution}`,
       );
-      expect(await reviewer()).toStrictEqual(claude);
+      expect(reviewer()).toStrictEqual(claude);
     });
     test('status and cancel still work on a row whose controller columns no longer parse', async () => {
       const fixture = await seed();

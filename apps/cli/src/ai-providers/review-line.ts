@@ -1,13 +1,7 @@
 import type { AiProviderList } from './ai-providers.schema.ts';
 
-/** Runs on the Claude plan are reviewed on the plan; other runs use the API key review models. */
-export const reviewsLine = (list: AiProviderList): string => {
-  const targets = list.providers.some(
-    (item) => item.provider === 'claude-plan' && item.state === 'configured',
-  )
-    ? ['the Claude plan', ...list.review_models]
-    : list.review_models;
-  return targets.length
-    ? `on ${targets.join(', ')}`
-    : 'off, they need an API key or the Claude plan';
-};
+/** Each trial is reviewed by its own agent, model and plan or key. */
+export const reviewsLine = (list: AiProviderList): string =>
+  list.providers.some((item) => item.state === 'configured')
+    ? "on each trial's own agent and credential"
+    : 'off, they need an API key or a plan';
