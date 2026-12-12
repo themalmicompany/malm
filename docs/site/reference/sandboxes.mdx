@@ -1,0 +1,84 @@
+---
+title: 'Sandboxes'
+description: 'Choose where Malm runs trials: Kubernetes on your own server, or a Harbor sandbox provider.'
+sidebarTitle: 'Sandboxes'
+---
+
+import { AgentPrompt } from '/snippets/agent-prompt.jsx';
+
+<AgentPrompt
+  page="/reference/sandboxes"
+  prompt="Check which sandbox my organization runs trials on with malm sandboxes list. If I ask to move trials to a provider such as e2b, first tell me the exact malm secrets add command to store its API key with --use sandbox, then the malm sandboxes use command. Never handle the API key yourself."
+/>
+
+A sandbox is where one trial runs. Every sandbox is a Harbor environment. Malm
+supports Harbor's own providers beside its Kubernetes sandbox, and the choice is
+one setting per organization, stored on the server.
+
+The choice applies to trials, reviewers, analysis and image preparation
+together. `eval.json` has no sandbox field.
+
+## List the options
+
+```bash
+malm sandboxes list
+```
+
+This shows the selected sandbox and every provider this server offers. A
+provider is marked **verified** once it passes Malm's shared sandbox test suite.
+Only `kubernetes` is verified today. An unverified provider can still be
+selected; Malm says plainly that it cannot guarantee the same behaviour there.
+
+## Run trials on Kubernetes
+
+Kubernetes is the default, and the choice when nothing is set:
+
+```bash
+malm sandboxes use kubernetes
+```
+
+Kubernetes takes no secret. It runs trials as pods on the server's own cluster,
+with Malm's pod hardening, and needs no provider account.
+
+## Run trials on a provider
+
+A provider hosts only the sandbox and runs the trial there. Store the provider's
+API key as a `sandbox` secret first:
+
+```bash
+malm secrets add e2b --use sandbox --from-env E2B_API_KEY
+malm sandboxes use e2b --secret e2b
+```
+
+- `--use sandbox` keeps the key out of trials. Only the controller reads it.
+- `--secret` must name an active secret whose use is `sandbox`. A `trial` or
+  `model` secret is rejected with `SANDBOX_SECRET_USE_INVALID`, and a missing one
+  with `SECRET_NOT_FOUND`.
+- A provider without `--secret` fails with `SANDBOX_SECRET_REQUIRED`.
+- A name this server does not offer fails with `SANDBOX_PROVIDER_UNKNOWN`; run
+  `malm sandboxes list` to see the current names.
+
+Providers are set by Harbor version. Malm pins the Harbor release it runs, so a
+provider that appears in a newer Harbor release becomes available after Malm
+updates it.
+
+## What changes on a provider
+
+- The provider isolates the sandbox, so Malm's Kubernetes pod hardening does not
+  apply there.
+- Evidence is still collected into the controller's disk and sealed exactly as
+  on Kubernetes.
+- The network is open by default, like a developer's own laptop.
+
+## Errors
+
+| Code                         | Meaning                                               |
+| ---------------------------- | ----------------------------------------------------- |
+| `SANDBOX_PROVIDER_UNKNOWN`   | Harbor does not offer that provider on this server.   |
+| `SANDBOX_SECRET_REQUIRED`    | A provider needs the name of its sandbox secret.      |
+| `SANDBOX_SECRET_UNEXPECTED`  | `kubernetes` takes no secret.                         |
+| `SANDBOX_SECRET_USE_INVALID` | The named secret's use is not `sandbox`.              |
+| `SANDBOX_SECRET_DISABLED`    | The named secret was deleted, so it cannot be chosen. |
+| `SECRET_NOT_FOUND`           | No secret with that name exists in the organization.  |
+| `SANDBOX_INPUT_INVALID`      | The `--secret` value is not a valid secret name.      |
+| `SANDBOX_CHANGE_UNCERTAIN`   | The change was not confirmed; read the selection.     |

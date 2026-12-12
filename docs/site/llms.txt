@@ -38,6 +38,7 @@
 - [CLI reference](https://docs.malmhq.com/reference/cli.md): Every malm command, argument and option, generated from the CLI program.
 - [eval.json reference](https://docs.malmhq.com/reference/eval-json.md): Every authoring field accepted in an eval.json file.
 - [Error codes](https://docs.malmhq.com/reference/error-codes.md): Every stable public API and CLI error code, with its meaning and recovery guidance.
+- [Sandboxes](https://docs.malmhq.com/reference/sandboxes.md): Choose where Malm runs trials: Kubernetes on your own server, or a Harbor sandbox provider.
 
 ### Help
 

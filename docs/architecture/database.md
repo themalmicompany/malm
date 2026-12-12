@@ -16,6 +16,7 @@ for product data and `auth` for Better Auth.
 | Grades, reviews, reports | `trial_actions`, `analyses`, `report_timings` |
 | Models | `model_grants`, `model_calls`, `model_prices`, `model_price_syncs` |
 | Secrets | `secrets` |
+| Sandboxes | `sandbox_selections` |
 
 ## Organization ownership
 
@@ -36,7 +37,7 @@ Each process connects with its own role (`next/roles.ts`):
 
 | Role | Writes |
 | --- | --- |
-| `malm_api` | evaluations, uploads, publications, secrets, executions and requests |
+| `malm_api` | evaluations, uploads, publications, secrets, sandbox selections, executions and requests |
 | `malm_controller` | execution states, attempts, trial actions, analyses, model grants |
 | `malm_gateway` | model calls |
 | `malm_auth` | the `auth` schema |
@@ -64,6 +65,14 @@ kind's adapter (`apps/api/src/evals/executions/controller/sandbox/`) reads
 malformed or foreign record with `SANDBOX_RECORD_INVALID`, keeping the
 sandbox and its workspace. For Kubernetes, `id` is the pod UID and `detail`
 holds the namespace, pod name, and the disk, volume and node it is bound to.
+
+Which kind a sandbox is comes from one setting per organization.
+`malm.sandbox_selections` holds at most one row per organization: `provider`
+(`kubernetes` or a Harbor provider name) and `secret_id`, the `sandbox` secret
+with the provider's API key, referencing `secrets (org_id, id)`. No row means
+`kubernetes`. `readSandboxSelection` in `apps/api/src/sandboxes/service.ts` is
+the one reader for the controller; the API checks the provider name and the
+secret's use on write.
 
 ## Migrations
 
