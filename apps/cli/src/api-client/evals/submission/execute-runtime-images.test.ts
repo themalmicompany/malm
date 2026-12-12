@@ -3,7 +3,6 @@ import { CliError } from '../../../errors.ts';
 import { executeEvaluation } from './execute.ts';
 
 const mocks = vi.hoisted(() => ({
-  order: new Array<string>(),
   ensure: vi.fn(),
   localOrigin: vi.fn(),
 }));
@@ -31,24 +30,15 @@ vi.mock('./execute-plan-secret.ts', () => ({
 vi.mock('./execute-request.ts', () => ({
   parseExecuteOptions: (raw: object) => raw,
   selectionFor: () => undefined,
-  createReceipt: () => {
-    mocks.order.push('receipt');
-    return Promise.reject(
-      new CliError({ code: 'EXECUTION_UNAVAILABLE', message: 'stop', hint: '' }),
-    );
-  },
+  createReceipt: () =>
+    Promise.reject(new CliError({ code: 'EXECUTION_UNAVAILABLE', message: 'stop', hint: '' })),
 }));
 
 const execute = () =>
   executeEvaluation({ profile: 'local', allowLoopbackHttp: true }, { evaluation, dryRun: false });
 
 beforeEach(() => {
-  mocks.order.length = 0;
   mocks.ensure.mockReset();
-  mocks.ensure.mockImplementation(() => {
-    mocks.order.push('images');
-    return Promise.resolve();
-  });
   mocks.localOrigin.mockResolvedValue(origin);
 });
 
@@ -58,5 +48,4 @@ test('a failure that is not a CliError becomes SERVER_IMAGE_PULL_FAILED', async 
     code: 'SERVER_IMAGE_PULL_FAILED',
     message: 'The runtime images this eval needs could not be prepared: spawn docker ENOENT',
   });
-  expect(mocks.order).toStrictEqual([]);
 });

@@ -1,14 +1,10 @@
 import { expect, test, vi } from 'vitest';
 import { cliErrors } from '../errors.ts';
 
-const store = vi.hoisted(() => ({ set: vi.fn(), remove: vi.fn(), names: new Array<string>() }));
+const store = vi.hoisted(() => ({ set: vi.fn() }));
 vi.mock('@napi-rs/keyring', () => ({
   AsyncEntry: class {
-    constructor(_service: string, name: string) {
-      store.names.push(name);
-    }
     setPassword = store.set;
-    deletePassword = store.remove;
   },
 }));
 
