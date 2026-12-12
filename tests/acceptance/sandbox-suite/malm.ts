@@ -101,8 +101,10 @@ let commandCount = 0;
 type OutcomeLog = {
   readonly label: string;
   readonly outcome: CommandOutcome;
-  readonly includeStderr?: boolean;
 };
+
+const withoutAdminPassword = (text: string) =>
+  text.replaceAll(/^Admin password:.*$/gmu, 'Admin password: [redacted]');
 
 const recordOutcome = async (directory: string, log: OutcomeLog): Promise<CommandOutcome> => {
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -111,8 +113,9 @@ const recordOutcome = async (directory: string, log: OutcomeLog): Promise<Comman
     `exit: ${String(log.outcome.code)}`,
     ...(log.outcome.spawnError === null ? [] : ['## spawn error', log.outcome.spawnError]),
     '## stdout',
-    log.outcome.stdout,
-    ...(log.includeStderr === false ? [] : ['## stderr', log.outcome.stderr]),
+    withoutAdminPassword(log.outcome.stdout),
+    '## stderr',
+    withoutAdminPassword(log.outcome.stderr),
     '',
   ].join('\n');
   await writeFile(join(directory, `${logName(log.label)}.log`), body, { mode: 0o600 });
@@ -126,7 +129,6 @@ export type MalmRequest = {
   readonly useApiKey: boolean;
   readonly environment?: NodeJS.ProcessEnv;
   readonly timeoutMs?: number;
-  readonly logStderr?: boolean;
 };
 
 const logsOf = (loop: MalmLoop) => join(loop.runDirectory, 'logs');
@@ -146,25 +148,24 @@ const malmCommand = async (loop: MalmLoop, request: MalmRequest): Promise<Comman
   return recordOutcome(logsOf(loop), {
     label: `${request.label}-${String(commandCount).padStart(3, '0')}`,
     outcome,
-    ...(request.logStderr === undefined ? {} : { includeStderr: request.logStderr }),
   });
 };
 
-const describeFailure = (outcome: CommandOutcome): string => {
-  if (outcome.spawnError !== null) {
-    return outcome.spawnError;
-  }
+const failureDetail = (stdout: string, code: number): string => {
   try {
-    const parsed = failureEnvelopeSchema.safeParse(parseJson(outcome.stdout));
+    const parsed = failureEnvelopeSchema.safeParse(parseJson(stdout));
     if (parsed.success) {
-      const { code, message, hint } = parsed.data.error;
-      return `${code}: ${message}${hint === undefined ? '' : ` Hint: ${hint}`}`;
+      const { code: failureCode, message, hint } = parsed.data.error;
+      return `${failureCode}: ${message}${hint === undefined ? '' : ` Hint: ${hint}`}`;
     }
   } catch {
-    return `exit ${String(outcome.code)}`;
+    return `exit ${String(code)}`;
   }
-  return `exit ${String(outcome.code)}`;
+  return `exit ${String(code)}`;
 };
+
+const describeFailure = (outcome: CommandOutcome): string =>
+  outcome.spawnError ?? failureDetail(outcome.stdout, outcome.code);
 
 const requireSuccess = (label: string, outcome: CommandOutcome): unknown => {
   if (outcome.code !== 0) {
@@ -198,22 +199,21 @@ export const startServer = async (loop: MalmLoop): Promise<void> => {
     args: ['--json', 'server', 'up'],
     cwd: loop.repoRoot,
     useApiKey: false,
-    // The one-time admin password goes to stderr; keep it out of the retained logs.
-    logStderr: false,
   });
   if (outcome.code !== 0) {
     throw new Error(`malm server up failed (${describeFailure(outcome)}). See the run logs.`);
   }
 };
 
-export const stopServer = async (loop: MalmLoop): Promise<void> => {
-  await recordOutcome(logsOf(loop), {
+export const stopServer = async (loop: MalmLoop): Promise<number> => {
+  const outcome = await recordOutcome(logsOf(loop), {
     label: 'server-down',
     outcome: await runProcess(loop.binary, ['server', 'down'], {
       cwd: loop.repoRoot,
       environment: baseEnvironment(loop.home),
     }),
   });
+  return outcome.code;
 };
 
 export const addModelProvider = async (loop: MalmLoop, key: string): Promise<void> => {
@@ -240,9 +240,21 @@ export const setupEvaluation = async (loop: MalmLoop, directory: string): Promis
 };
 
 export const executeEvaluation = async (loop: MalmLoop, evaluation: string): Promise<string> => {
+  // Keep the submission receipt with the run so an uncertain execute can be resumed.
+  const receiptDirectory = join(loop.runDirectory, 'receipts');
+  await mkdir(receiptDirectory, { recursive: true, mode: 0o700 });
+  const receipt = join(receiptDirectory, `execute-${String(Date.now())}.json`);
   const outcome = await malmCommand(loop, {
     label: 'eval-execute',
-    args: [...accountArguments(), 'eval', 'execute', '--evaluation', evaluation],
+    args: [
+      ...accountArguments(),
+      'eval',
+      'execute',
+      '--evaluation',
+      evaluation,
+      '--receipt',
+      receipt,
+    ],
     cwd: loop.repoRoot,
     useApiKey: true,
   });
@@ -304,6 +316,19 @@ export type ResultsOutcome = {
   readonly failure: string | null;
 };
 
+/** A failed check exits 2 with a successful result envelope; a usage or API failure does not. */
+export const readResultsOutcome = (stdout: string, code: number): ResultsOutcome => {
+  let success = false;
+  try {
+    const value = parseJson(stdout);
+    success = isJsonObject(value) && value['ok'] === true;
+  } catch {
+    // Not JSON: the command failed before printing a result.
+  }
+  const isCheckResult = success && (code === 0 || code === 2 || code === 3);
+  return { code, failure: isCheckResult ? null : failureDetail(stdout, code) };
+};
+
 export const resultsCheck = async (loop: MalmLoop, trial: TrialIds): Promise<ResultsOutcome> => {
   const outcome = await malmCommand(loop, {
     label: 'execution-results',
@@ -311,8 +336,7 @@ export const resultsCheck = async (loop: MalmLoop, trial: TrialIds): Promise<Res
     cwd: loop.repoRoot,
     useApiKey: true,
   });
-  const expected = outcome.code === 0 || outcome.code === 2 || outcome.code === 3;
-  return { code: outcome.code, failure: expected ? null : describeFailure(outcome) };
+  return readResultsOutcome(outcome.stdout, outcome.code);
 };
 
 export const downloadEvidence = async (

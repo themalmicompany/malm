@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -47,4 +47,17 @@ test('the probe reports clear when no process carries the value', async () => {
   await withEnviron(['PATH=/bin'], (root) => {
     expect(runProbe(digestOf('s3cret'), root)).toBe('clear');
   });
+});
+
+test('the probe fails rather than reporting clear when it can read no environment', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sandbox-suite-probe-'));
+  try {
+    const result = spawnSync('sh', ['-c', keyProbeScript, 'malm-probe', digestOf('x'), root], {
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(3);
+    expect(result.stdout.trim()).toBe('no-environ');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

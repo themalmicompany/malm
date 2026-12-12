@@ -14,6 +14,8 @@ export const modelKeyEnv = 'ANTHROPIC_API_KEY_DUC';
 export const modelProviderKeyEnv = 'ANTHROPIC_API_KEY';
 export const localOrigin = 'http://127.0.0.1:3100';
 export const defaultTimeoutSeconds = 1800;
+/** The CLI's own per-watch maximum. */
+export const maxTimeoutSeconds = 2_147_483;
 
 /** The only names the suite may read from the repo `.env` or the environment. */
 export const suiteKeyNames = [modelKeyEnv, 'E2B_API_KEY', 'DAYTONA_API_KEY'] as const;
@@ -145,7 +147,11 @@ const helpOptions = (values: ParsedValues): SuiteOptions => ({
 
 const parseTimeout = (value: string | undefined): number | null => {
   const timeoutSeconds = value === undefined ? defaultTimeoutSeconds : Number(value);
-  return Number.isInteger(timeoutSeconds) && timeoutSeconds >= 60 ? timeoutSeconds : null;
+  return Number.isInteger(timeoutSeconds) &&
+    timeoutSeconds >= 60 &&
+    timeoutSeconds <= maxTimeoutSeconds
+    ? timeoutSeconds
+    : null;
 };
 
 const validateArguments = (values: ParsedValues): ParsedArguments => {
@@ -160,7 +166,7 @@ const validateArguments = (values: ParsedValues): ParsedArguments => {
   if (timeoutSeconds === null) {
     return {
       ok: false,
-      message: `--timeout must be a whole number of seconds, 60 or more.\n\n${usageText}`,
+      message: `--timeout must be a whole number of seconds from 60 to ${String(maxTimeoutSeconds)}.\n\n${usageText}`,
     };
   }
   return {

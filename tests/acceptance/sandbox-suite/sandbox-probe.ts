@@ -14,7 +14,8 @@ import { sleep } from './suite.ts';
 const serverContainer = 'k3d-malm-server-0';
 const trialsNamespace = 'malm-trials';
 export const trialSandboxSelector = 'malm-runtime=trial';
-export const leftoverSandboxSelector = 'malm-runtime in (trial,reviewer,child)';
+/** Any pod carrying the runtime label, so a new runtime value is still caught. */
+export const leftoverSandboxSelector = 'malm-runtime';
 
 export const keyDigest = (key: string): string =>
   createHash('sha256').update(key, 'utf8').digest('hex');
@@ -68,8 +69,10 @@ hash_value() {
     shasum -a 256 | cut -d' ' -f1
   fi
 }
+seen=0
 for env_file in "$root"/[0-9]*/environ; do
   [ -r "$env_file" ] || continue
+  seen=$((seen + 1))
   set -f
   for entry in $(tr '\\0' '\\n' < "$env_file" 2>/dev/null); do
     case "$entry" in
@@ -83,6 +86,10 @@ for env_file in "$root"/[0-9]*/environ; do
   done
   set +f
 done
+if [ "$seen" -eq 0 ]; then
+  echo no-environ
+  exit 3
+fi
 echo clear`;
 
 export const probeModelKey = async (

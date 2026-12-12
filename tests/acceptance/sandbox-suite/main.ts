@@ -116,8 +116,15 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
   let cleaned: Promise<void> | null = null;
   const clean = () =>
     (cleaned ??= (async () => {
-      await stopServer(teardownLoop).catch(() => undefined);
-      await rm(home, { recursive: true, force: true });
+      writeOut('Stopping the local server...');
+      const code = await stopServer(teardownLoop).catch(() => 1);
+      if (code === 0 || !existsSync(join(home, 'server', 'state.json'))) {
+        await rm(home, { recursive: true, force: true });
+        return;
+      }
+      writeError(
+        `The local server did not stop. Its state is in ${home}; retry with MALM_HOME=${home} ${teardownLoop.binary} server down.`,
+      );
     })());
   let interrupts = 0;
   const interrupt = (code: number) => () => {
@@ -193,6 +200,7 @@ const main = async (): Promise<number> => {
   const required = requiredKeyNames(sandbox);
   const keys = await resolveSuiteKeys(repoRoot, process.env);
   if (options.plan) {
+    await loadSuiteEvals(canaryDirectory);
     writeOut(
       planLines(
         sandbox,

@@ -4,6 +4,7 @@
  * file is on disk at the recorded size. The CLI verifies digests while
  * downloading; this check proves the run kept the evidence it recorded.
  */
+import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -52,12 +53,10 @@ const readDownloadedTrials = async (
   downloadDirectory: string,
 ): Promise<readonly DownloadedTrial[]> => {
   const root = join(downloadDirectory, 'trial-results');
-  let entries;
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch {
+  if (!existsSync(root)) {
     return [];
   }
+  const entries = await readdir(root, { withFileTypes: true });
   const trials: DownloadedTrial[] = [];
   for (const entry of entries) {
     if (entry.isDirectory()) {

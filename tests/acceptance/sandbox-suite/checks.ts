@@ -195,14 +195,25 @@ const watchWithProbe = async (
     await sleep(pollIntervalMs);
     status = await executionStatus(loop, trial);
   }
-  if (!isTerminalStatus(status)) {
-    throw timeoutError(loop);
-  }
+  assertFinished(status, loop.timeoutMs / 1000);
   return { status, keyFound, keyProblem };
 };
 
-const timeoutError = (loop: MalmLoop): Error =>
-  new Error(`The execution did not reach a final state within ${String(loop.timeoutMs / 1000)}s.`);
+const timeoutError = (seconds: number): Error =>
+  new Error(`The execution did not reach a final state within ${String(seconds)}s.`);
+
+const unknownError = (): Error =>
+  new Error('The execution status became unknown; cancellation was requested.');
+
+/** Stop waiting, and let the caller cancel, on an unobservable or unfinished execution. */
+const assertFinished = (status: string, seconds: number): void => {
+  if (status === 'unknown') {
+    throw unknownError();
+  }
+  if (!isTerminalStatus(status)) {
+    throw timeoutError(seconds);
+  }
+};
 
 const waitForTerminal = async (loop: MalmLoop, trial: TrialIds): Promise<string> => {
   const deadline = Date.now() + loop.timeoutMs;
@@ -211,9 +222,7 @@ const waitForTerminal = async (loop: MalmLoop, trial: TrialIds): Promise<string>
     await sleep(pollIntervalMs);
     status = await executionStatus(loop, trial);
   }
-  if (!isTerminalStatus(status)) {
-    throw timeoutError(loop);
-  }
+  assertFinished(status, loop.timeoutMs / 1000);
   return status;
 };
 
@@ -224,8 +233,11 @@ const waitForRunning = async (loop: MalmLoop, trial: TrialIds): Promise<string> 
     await sleep(pollIntervalMs);
     status = await executionStatus(loop, trial);
   }
+  if (status === 'unknown') {
+    throw unknownError();
+  }
   if (status !== 'running' && !isTerminalStatus(status)) {
-    throw timeoutError(loop);
+    throw timeoutError(Math.min(loop.timeoutMs, 600_000) / 1000);
   }
   return status;
 };

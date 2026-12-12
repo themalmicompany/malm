@@ -29,8 +29,8 @@ const valueOf = (raw: string): string => {
   if (quoted !== raw) {
     return quoted;
   }
-  const comment = raw.search(/\s#/u);
-  return unquote(comment === -1 ? raw : raw.slice(0, comment));
+  const comment = raw.search(/(^|\s)#/u);
+  return unquote(comment === -1 ? raw : raw.slice(0, comment).trimEnd());
 };
 
 /** Parse `KEY=value` lines, keeping only the requested names. Last assignment wins. */

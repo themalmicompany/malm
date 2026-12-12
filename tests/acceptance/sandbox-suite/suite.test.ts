@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 import { parseEnvFile, resolveSuiteKeys } from './env-file.ts';
-import { baseEnvironment } from './malm.ts';
+import { baseEnvironment, readResultsOutcome } from './malm.ts';
 import { checkSuiteEval, loadSuiteEvals, suiteEvals } from './evals.ts';
 import {
   describeResultsExit,
@@ -284,6 +284,20 @@ describe('checks', () => {
   });
 });
 
+test('a failed check and a failed call are told apart by the result envelope', () => {
+  const passed = '{"schema_version":"2.0.0","ok":true,"data":{"verdict":"passed"}}';
+  expect(readResultsOutcome(passed, 0)).toStrictEqual({ code: 0, failure: null });
+  expect(readResultsOutcome(passed, 2)).toStrictEqual({ code: 2, failure: null });
+  expect(
+    readResultsOutcome(
+      '{"ok":false,"error":{"code":"EXECUTION_OPTIONS_INVALID","message":"bad ids"}}',
+      2,
+    ),
+  ).toStrictEqual({ code: 2, failure: 'EXECUTION_OPTIONS_INVALID: bad ids' });
+  expect(readResultsOutcome('', 2)).toStrictEqual({ code: 2, failure: 'exit 2' });
+  expect(readResultsOutcome(passed, 1)).toStrictEqual({ code: 1, failure: 'exit 1' });
+});
+
 test('a failed results read keeps the CLI failure detail', () => {
   expect(describeResultsExit(0)).toBe('checks passed (exit 0)');
   expect(describeResultsExit(2)).toBe('checks failed (exit 2)');
@@ -332,6 +346,7 @@ describe('the repo .env', () => {
       E2B_API_KEY: 'quoted',
       DAYTONA_API_KEY: 'exported',
     });
+    expect(parseEnvFile('EMPTY=# note', ['EMPTY'])).toStrictEqual({ EMPTY: '' });
   });
 
   test('the environment wins over the file and a missing file is not an error', async () => {
