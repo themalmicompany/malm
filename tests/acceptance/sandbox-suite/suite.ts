@@ -355,8 +355,9 @@ export const planLines = (
   'No network calls, no server and no model spend in plan mode.',
 ];
 
+/** `unknown` ends a watch in the CLI too: stop waiting rather than poll out the timeout. */
 export const isTerminalStatus = (status: string): boolean =>
-  status === 'completed' || status === 'failed' || status === 'cancelled';
+  status === 'completed' || status === 'failed' || status === 'cancelled' || status === 'unknown';
 
 export const sleep = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => {

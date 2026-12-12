@@ -17,7 +17,14 @@ import { fileURLToPath } from 'node:url';
 import { executeChecks, prepareEvals, type Row } from './checks.ts';
 import { resolveSuiteKeys, type SuiteKeys } from './env-file.ts';
 import { loadSuiteEvals } from './evals.ts';
-import { addModelProvider, readApiKey, startServer, stopServer, type MalmLoop } from './malm.ts';
+import {
+  addModelProvider,
+  killActiveProcesses,
+  readApiKey,
+  startServer,
+  stopServer,
+  type MalmLoop,
+} from './malm.ts';
 import { keyDigest } from './sandbox-probe.ts';
 import {
   modelKeyEnv,
@@ -80,15 +87,24 @@ type SuiteRequest = {
   readonly options: SuiteOptions;
   readonly sandbox: Sandbox;
   readonly checks: readonly SuiteCheck[];
-  readonly keys: SuiteKeys;
+  readonly modelKey: string;
 };
 
-const runSuite = async (request: SuiteRequest): Promise<number> => {
-  const { options, sandbox, checks, keys } = request;
-  const modelKey = keys[modelKeyEnv];
-  if (modelKey === undefined) {
-    throw new Error(`${modelKeyEnv} is required to start the suite.`);
+const readModelKey = (keys: SuiteKeys): string => {
+  const key = keys[modelKeyEnv];
+  if (key === undefined) {
+    throw new Error(`${modelKeyEnv} is missing after preflight.`);
   }
+  return key;
+};
+
+const nextStep = (runDirectory: string, failed: boolean): string =>
+  failed
+    ? `Next: read the command logs in ${join(runDirectory, 'logs')} and the evidence in ${join(runDirectory, 'evidence')}, fix the named check, then rerun.`
+    : `Next: keep the run directory or remove it with rm -rf ${runDirectory}.`;
+
+const runSuite = async (request: SuiteRequest): Promise<number> => {
+  const { options, sandbox, checks, modelKey } = request;
   const loaded = await loadSuiteEvals(canaryDirectory);
   const runDirectory = await createSuiteDirectory(options.output);
   const home = await mkdtemp(join(tmpdir(), 'malm-sandbox-suite-home-'));
@@ -107,11 +123,18 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
       await stopServer(baseLoop).catch(() => undefined);
       await rm(home, { recursive: true, force: true });
     })());
+  let interrupts = 0;
   const interrupt = (code: number) => () => {
+    interrupts += 1;
+    if (interrupts > 1) {
+      process.exit(code);
+    }
+    killActiveProcesses();
+    writeOut('Stopping the local server; press Ctrl-C again to exit immediately.');
     void clean().finally(() => process.exit(code));
   };
-  process.once('SIGINT', interrupt(130));
-  process.once('SIGTERM', interrupt(143));
+  process.on('SIGINT', interrupt(130));
+  process.on('SIGTERM', interrupt(143));
 
   const startedAt = Date.now();
   try {
@@ -128,6 +151,7 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
       evals,
       runDirectory,
       modelKeyDigest: keyDigest(modelKey),
+      notify: writeOut,
     });
     printRows(rows);
     const failed = rows.filter((row) => row.verdict === 'bad').length;
@@ -135,9 +159,11 @@ const runSuite = async (request: SuiteRequest): Promise<number> => {
     writeOut(`Evidence and logs ${runDirectory}`);
     if (failed === 0) {
       writeOut('SANDBOX SUITE PASSED');
+      writeOut(nextStep(runDirectory, false));
       return 0;
     }
     writeOut(`SANDBOX SUITE FAILED (${String(failed)} of ${String(rows.length)} checks)`);
+    writeOut(nextStep(runDirectory, true));
     return 1;
   } finally {
     await clean();
@@ -181,7 +207,7 @@ const main = async (): Promise<number> => {
     );
     return 2;
   }
-  return runSuite({ options, sandbox, checks, keys });
+  return runSuite({ options, sandbox, checks, modelKey: readModelKey(keys) });
 };
 
 const invoked = process.argv[1];

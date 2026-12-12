@@ -3,6 +3,7 @@
  * the repo `.env` second. Values stay in memory: they are passed to the one
  * command that needs them and never printed.
  */
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -20,6 +21,16 @@ const unquote = (value: string): string => {
     return value.slice(1, -1);
   }
   return value;
+};
+
+/** An unquoted value drops a whitespace-prefixed `#` comment; a quoted one keeps everything. */
+const valueOf = (raw: string): string => {
+  const quoted = unquote(raw);
+  if (quoted !== raw) {
+    return quoted;
+  }
+  const comment = raw.search(/\s#/u);
+  return unquote(comment === -1 ? raw : raw.slice(0, comment));
 };
 
 /** Parse `KEY=value` lines, keeping only the requested names. Last assignment wins. */
@@ -40,7 +51,7 @@ export const parseEnvFile = (
     }
     const name = assignment.slice(0, equals).trim();
     if (wanted.has(name)) {
-      values[name] = unquote(assignment.slice(equals + 1).trim());
+      values[name] = valueOf(assignment.slice(equals + 1).trim());
     }
   }
   return values;
@@ -50,11 +61,10 @@ const readEnvFile = async (
   path: string,
   names: readonly string[],
 ): Promise<Readonly<Record<string, string>>> => {
-  try {
-    return parseEnvFile(await readFile(path, 'utf8'), names);
-  } catch {
+  if (!existsSync(path)) {
     return {};
   }
+  return parseEnvFile(await readFile(path, 'utf8'), names);
 };
 
 /** Environment variables win over the repo `.env`; an absent file is not an error. */

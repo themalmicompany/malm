@@ -14,6 +14,8 @@ import { sleep } from './suite.ts';
 const serverContainer = 'k3d-malm-server-0';
 const trialsNamespace = 'malm-trials';
 const sandboxSelector = 'malm-runtime';
+export const trialSandboxSelector = 'malm-runtime=trial';
+export const leftoverSandboxSelector = 'malm-runtime in (trial,reviewer)';
 
 export const keyDigest = (key: string): string =>
   createHash('sha256').update(key, 'utf8').digest('hex');
@@ -32,14 +34,17 @@ const kubectl = async (cwd: string, args: readonly string[]) => {
   return outcome.stdout.trim();
 };
 
-export const listSandboxes = async (cwd: string): Promise<readonly string[]> => {
+export const listSandboxes = async (
+  cwd: string,
+  selector: string = sandboxSelector,
+): Promise<readonly string[]> => {
   const output = await kubectl(cwd, [
     'get',
     'pods',
     '-n',
     trialsNamespace,
     '-l',
-    sandboxSelector,
+    selector,
     '-o',
     'jsonpath={.items[*].metadata.name}',
   ]);
@@ -115,10 +120,10 @@ export const waitForNoSandboxes = async (
   intervalMs = 5_000,
 ): Promise<number> => {
   const deadline = Date.now() + timeoutMs;
-  let names = await listSandboxes(cwd);
+  let names = await listSandboxes(cwd, leftoverSandboxSelector);
   while (names.length > 0 && Date.now() < deadline) {
     await sleep(intervalMs);
-    names = await listSandboxes(cwd);
+    names = await listSandboxes(cwd, leftoverSandboxSelector);
   }
   return names.length;
 };

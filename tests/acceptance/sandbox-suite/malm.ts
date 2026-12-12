@@ -3,7 +3,7 @@
  * logged to the run directory. Secrets reach a child only through its
  * environment and are never written to a log or an argument.
  */
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
@@ -44,9 +44,18 @@ type CommandOptions = {
   readonly timeoutMs?: number;
 };
 
+/** Children still running, so an interrupt can stop them before teardown. */
+const activeChildren = new Set<ChildProcess>();
+
+export const killActiveProcesses = (): void => {
+  for (const child of activeChildren) {
+    child.kill('SIGKILL');
+  }
+};
+
 export const runProcess = (file: string, args: readonly string[], options: CommandOptions) =>
   new Promise<CommandOutcome>((resolve) => {
-    execFile(
+    const child = execFile(
       file,
       [...args],
       {
@@ -61,11 +70,19 @@ export const runProcess = (file: string, args: readonly string[], options: Comma
         resolve({ code, stdout, stderr });
       },
     );
+    activeChildren.add(child);
+    child.once('exit', () => {
+      activeChildren.delete(child);
+    });
   });
 
 /** A copy of this process's environment with every suite key removed. */
-const baseEnvironment = (home: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
-  const environment: NodeJS.ProcessEnv = { ...process.env };
+export const baseEnvironment = (
+  home: string,
+  extra: NodeJS.ProcessEnv = {},
+  source: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv => {
+  const environment: NodeJS.ProcessEnv = { ...source };
   // The suite's three names, the alias it maps for the provider, and the
   // ambient account settings that would point the CLI at another server.
   delete environment['ANTHROPIC_API_KEY_DUC'];
@@ -78,6 +95,7 @@ const baseEnvironment = (home: string, extra: NodeJS.ProcessEnv = {}): NodeJS.Pr
 };
 
 const logName = (label: string) => label.replaceAll(/[^a-z0-9-]/gu, '-');
+let commandCount = 0;
 
 const recordOutcome = async (
   directory: string,
@@ -119,7 +137,12 @@ const malmCommand = async (loop: MalmLoop, request: MalmRequest): Promise<Comman
     environment,
     ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
   });
-  return recordOutcome(logsOf(loop), request.label, outcome);
+  commandCount += 1;
+  return recordOutcome(
+    logsOf(loop),
+    `${request.label}-${String(commandCount).padStart(3, '0')}`,
+    outcome,
+  );
 };
 
 const describeFailure = (outcome: CommandOutcome): string => {
@@ -164,7 +187,7 @@ export const readApiKey = async (home: string): Promise<string> => {
 export const startServer = async (loop: MalmLoop): Promise<void> => {
   const outcome = await malmCommand(loop, {
     label: 'server-up',
-    args: ['server', 'up'],
+    args: ['--json', 'server', 'up'],
     cwd: loop.repoRoot,
     useApiKey: false,
   });
@@ -187,7 +210,7 @@ export const stopServer = async (loop: MalmLoop): Promise<void> => {
 export const addModelProvider = async (loop: MalmLoop, key: string): Promise<void> => {
   const outcome = await malmCommand(loop, {
     label: 'ai-providers-add',
-    args: ['ai-providers', 'add', 'anthropic', '--from-env'],
+    args: ['--json', 'ai-providers', 'add', 'anthropic', '--from-env'],
     cwd: loop.repoRoot,
     useApiKey: false,
     environment: { [modelProviderKeyEnv]: key },
@@ -237,11 +260,32 @@ export const executionStatus = async (loop: MalmLoop, trial: TrialIds): Promise<
 };
 
 export const cancelExecution = async (loop: MalmLoop, trial: TrialIds): Promise<void> => {
-  await malmCommand(loop, {
+  const outcome = await malmCommand(loop, {
     label: 'execution-cancel',
     args: [...accountArguments(), 'execution', 'cancel', ...executionArguments(trial)],
     cwd: loop.repoRoot,
     useApiKey: true,
+  });
+  requireSuccess('execution cancel', outcome);
+};
+
+/** The blocking watch waits for cleanup receipts, so results are readable when it returns. */
+export const waitForSettled = async (loop: MalmLoop, trial: TrialIds): Promise<void> => {
+  await malmCommand(loop, {
+    label: 'execution-settle',
+    args: [
+      ...accountArguments(),
+      'execution',
+      'watch',
+      ...executionArguments(trial),
+      '--interval',
+      '5',
+      '--timeout',
+      String(Math.ceil(loop.timeoutMs / 1000)),
+    ],
+    cwd: loop.repoRoot,
+    useApiKey: true,
+    timeoutMs: loop.timeoutMs + 60_000,
   });
 };
 

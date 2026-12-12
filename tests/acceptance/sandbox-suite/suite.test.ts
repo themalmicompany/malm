@@ -1,10 +1,12 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
 import { parseEnvFile, resolveSuiteKeys } from './env-file.ts';
+import { baseEnvironment } from './malm.ts';
 import { checkSuiteEval, loadSuiteEvals, suiteEvals } from './evals.ts';
 import {
   emptyObservation,
@@ -21,6 +23,8 @@ import {
   type SuiteCheck,
   type SuiteCheckId,
 } from './suite.ts';
+
+const canaryDirectory = fileURLToPath(new URL('../canary/evals', import.meta.url));
 
 const loadingSandbox = (): Sandbox => {
   const result = selectSandbox('kubernetes');
@@ -279,11 +283,25 @@ describe('checks', () => {
   });
 });
 
-test('only completed, failed and cancelled executions are terminal', () => {
-  expect(['completed', 'failed', 'cancelled'].every(isTerminalStatus)).toBe(true);
-  expect(['queued', 'preparing', 'running', 'stopping', 'unknown'].some(isTerminalStatus)).toBe(
-    false,
+test('completed, failed, cancelled and unknown executions are terminal', () => {
+  expect(['completed', 'failed', 'cancelled', 'unknown'].every(isTerminalStatus)).toBe(true);
+  expect(['queued', 'preparing', 'running', 'stopping'].some(isTerminalStatus)).toBe(false);
+});
+
+test('every child environment drops the suite keys and pins MALM_HOME', () => {
+  const base = baseEnvironment(
+    'tmp-home',
+    { MALM_API_KEY: 'job-key' },
+    {
+      ANTHROPIC_API_KEY_DUC: 'model-key',
+      ANTHROPIC_API_KEY: 'alias',
+      E2B_API_KEY: 'e2b',
+      DAYTONA_API_KEY: 'daytona',
+      MALM_API_ORIGIN: 'other-origin',
+      PATH: '/bin',
+    },
   );
+  expect(base).toStrictEqual({ PATH: '/bin', MALM_HOME: 'tmp-home', MALM_API_KEY: 'job-key' });
 });
 
 describe('the repo .env', () => {
@@ -294,7 +312,7 @@ describe('the repo .env', () => {
         'ANTHROPIC_API_KEY_DUC=first',
         'E2B_API_KEY="quoted"',
         'export DAYTONA_API_KEY=exported',
-        'ANTHROPIC_API_KEY_DUC=second',
+        'ANTHROPIC_API_KEY_DUC=second # trailing note',
         'OPENROUTER_API_KEY=ignored',
       ].join('\n'),
       ['ANTHROPIC_API_KEY_DUC', 'E2B_API_KEY', 'DAYTONA_API_KEY'],
@@ -325,7 +343,7 @@ describe('the repo .env', () => {
 
 describe('the canary evals the suite starts from', () => {
   test('one passing, one failing and one MCP eval exist and match their picks', async () => {
-    const loaded = await loadSuiteEvals('tests/acceptance/canary/evals');
+    const loaded = await loadSuiteEvals(canaryDirectory);
     expect(loaded.map((entry) => entry.pick.check)).toStrictEqual(['passing', 'failing', 'mcp']);
     for (const entry of loaded) {
       expect(entry.config.agents[0]?.kind).toBe('claude');
@@ -336,7 +354,7 @@ describe('the canary evals the suite starts from', () => {
   });
 
   test('a pick whose interface changed is rejected with the file to update', async () => {
-    const [passing] = await loadSuiteEvals('tests/acceptance/canary/evals');
+    const [passing] = await loadSuiteEvals(canaryDirectory);
     if (passing === undefined) {
       throw new Error('No passing eval loaded');
     }

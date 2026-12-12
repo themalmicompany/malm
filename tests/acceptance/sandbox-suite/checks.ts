@@ -15,10 +15,16 @@ import {
   executionStatus,
   resultsCheck,
   setupEvaluation,
+  waitForSettled,
   type MalmLoop,
   type TrialIds,
 } from './malm.ts';
-import { listSandboxes, probeModelKey, waitForNoSandboxes } from './sandbox-probe.ts';
+import {
+  listSandboxes,
+  probeModelKey,
+  trialSandboxSelector,
+  waitForNoSandboxes,
+} from './sandbox-probe.ts';
 import {
   describeEvidence,
   describeKey,
@@ -51,6 +57,7 @@ export type SuiteContext = {
   readonly evals: readonly PreparedEval[];
   readonly runDirectory: string;
   readonly modelKeyDigest: string;
+  readonly notify: (message: string) => void;
 };
 
 export type Row = {
@@ -114,18 +121,20 @@ type ProbeMerge = {
 };
 
 /** Probe each new sandbox once per poll; report found > clear > error. */
-const probeNewSandboxes = async (
-  loop: MalmLoop,
-  initial: ReadonlySet<string>,
-  digest: string,
-): Promise<ProbeMerge> => {
+type ProbeRequest = {
+  readonly initial: ReadonlySet<string>;
+  readonly digest: string;
+  readonly selector: string;
+};
+
+const probeNewSandboxes = async (loop: MalmLoop, request: ProbeRequest): Promise<ProbeMerge> => {
   let found: boolean | null = null;
   let problem: string | null = null;
-  for (const pod of await listSandboxes(loop.repoRoot)) {
-    if (initial.has(pod)) {
+  for (const pod of await listSandboxes(loop.repoRoot, request.selector)) {
+    if (request.initial.has(pod)) {
       continue;
     }
-    const probe = await probeModelKey(loop.repoRoot, pod, digest);
+    const probe = await probeModelKey(loop.repoRoot, pod, request.digest);
     if (probe.kind === 'error') {
       problem ??= probe.message;
       continue;
@@ -147,15 +156,14 @@ type WatchedTrial = {
 const watchWithProbe = async (
   loop: MalmLoop,
   trial: TrialIds,
-  digest: string,
+  request: ProbeRequest,
 ): Promise<WatchedTrial> => {
-  const initial = new Set(await listSandboxes(loop.repoRoot));
   const deadline = Date.now() + loop.timeoutMs;
   let keyFound: boolean | null = null;
   let keyProblem: string | null = null;
   let status = await executionStatus(loop, trial);
   while (!isTerminalStatus(status) && Date.now() < deadline) {
-    const probe = await probeNewSandboxes(loop, initial, digest);
+    const probe = await probeNewSandboxes(loop, request);
     if (probe.found === true) {
       keyFound = true;
     } else if (probe.found === false) {
@@ -166,9 +174,20 @@ const watchWithProbe = async (
     status = await executionStatus(loop, trial);
   }
   if (!isTerminalStatus(status)) {
-    throw new Error(`The execution did not finish within ${String(loop.timeoutMs / 1000)}s.`);
+    await stopAfterTimeout(loop, trial);
   }
   return { status, keyFound, keyProblem };
+};
+
+const stopAfterTimeout = async (loop: MalmLoop, trial: TrialIds): Promise<never> => {
+  try {
+    await cancelExecution(loop, trial);
+  } catch {
+    // Best effort: the suite still stops waiting and reports the timeout.
+  }
+  throw new Error(
+    `The execution did not reach a final state within ${String(loop.timeoutMs / 1000)}s; cancellation was requested.`,
+  );
 };
 
 const waitForTerminal = async (loop: MalmLoop, trial: TrialIds): Promise<string> => {
@@ -177,6 +196,9 @@ const waitForTerminal = async (loop: MalmLoop, trial: TrialIds): Promise<string>
   while (!isTerminalStatus(status) && Date.now() < deadline) {
     await sleep(pollIntervalMs);
     status = await executionStatus(loop, trial);
+  }
+  if (!isTerminalStatus(status)) {
+    await stopAfterTimeout(loop, trial);
   }
   return status;
 };
@@ -187,6 +209,9 @@ const waitForRunning = async (loop: MalmLoop, trial: TrialIds): Promise<string> 
   while (status !== 'running' && !isTerminalStatus(status) && Date.now() < deadline) {
     await sleep(pollIntervalMs);
     status = await executionStatus(loop, trial);
+  }
+  if (status !== 'running' && !isTerminalStatus(status)) {
+    await stopAfterTimeout(loop, trial);
   }
   return status;
 };
@@ -200,8 +225,16 @@ type PassingOutcome = {
 };
 
 const passingTrial = async (run: SuiteContext, prepared: PreparedEval): Promise<PassingOutcome> => {
-  const trial = await startTrial(run.loop, prepared);
-  const watched = await watchWithProbe(run.loop, trial, run.modelKeyDigest);
+  const evaluation = await setupEvaluation(run.loop, prepared.directory);
+  // Record existing sandboxes before the execution exists, so the trial's own pod is always new.
+  const initial = new Set(await listSandboxes(run.loop.repoRoot, trialSandboxSelector));
+  const trial = { evaluation, execution: await executeEvaluation(run.loop, evaluation) };
+  const watched = await watchWithProbe(run.loop, trial, {
+    initial,
+    digest: run.modelKeyDigest,
+    selector: trialSandboxSelector,
+  });
+  await waitForSettled(run.loop, trial);
   const resultsExit = await resultsCheck(run.loop, trial);
   return { trial, ...watched, resultsExit };
 };
@@ -260,6 +293,7 @@ const rowsForResults = async (
 ): Promise<readonly Row[]> => {
   const trial = await startTrial(run.loop, prepared);
   const status = await waitForTerminal(run.loop, trial);
+  await waitForSettled(run.loop, trial);
   const resultsExit = await resultsCheck(run.loop, trial);
   return [
     toRow(run, {
@@ -286,7 +320,9 @@ const rowsForCancel = async (
     ];
   }
   await cancelExecution(run.loop, trial);
-  const status = await waitForTerminal(run.loop, trial);
+  await waitForTerminal(run.loop, trial);
+  await waitForSettled(run.loop, trial);
+  const status = await executionStatus(run.loop, trial);
   return [
     toRow(run, {
       check: checkOf(run, 'cancel'),
@@ -325,20 +361,25 @@ const attempt = async (
 export const executeChecks = async (run: SuiteContext): Promise<readonly Row[]> => {
   const passing = preparedOf(run, 'passing');
   const rows: Row[] = [];
+  run.notify(`Passing trial ${passing.pick.name}`);
   rows.push(
     ...(await attempt(run, ['passing', 'model-key', 'evidence'], () =>
       rowsForPassing(run, passing),
     )),
   );
+  run.notify(`Failing trial ${preparedOf(run, 'failing').pick.name}`);
   rows.push(
     ...(await attempt(run, ['failing'], () =>
       rowsForResults(run, 'failing', preparedOf(run, 'failing')),
     )),
   );
+  run.notify(`MCP trial ${preparedOf(run, 'mcp').pick.name}`);
   rows.push(
     ...(await attempt(run, ['mcp'], () => rowsForResults(run, 'mcp', preparedOf(run, 'mcp')))),
   );
+  run.notify(`Cancel mid-trial ${passing.pick.name}`);
   rows.push(...(await attempt(run, ['cancel'], () => rowsForCancel(run, passing))));
+  run.notify('Waiting for sandboxes to stop');
   rows.push(...(await attempt(run, ['leftovers'], () => rowsForLeftovers(run))));
   const order = new Map(run.checks.map((check, index) => [check.id, index]));
   return [...rows].sort(
