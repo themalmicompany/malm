@@ -6,9 +6,9 @@ import {
   sha256,
   ApiError,
 } from '@malm/contracts';
-import { connectionReferences, readExecutionConnections } from '../../connections.ts';
-import { readCredentialsPayload } from '../../../connections/encryption.ts';
-import type { ConnectionCipher } from '../../../connections/encryption.ts';
+import { secretReferences, readExecutionSecrets } from '../../secrets.ts';
+import { readCredentialsPayload } from '../../../secrets/encryption.ts';
+import type { SecretCipher } from '../../../secrets/encryption.ts';
 
 import { sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -31,7 +31,7 @@ type SecretSources = {
   tenant: Database;
   store: ReturnType<typeof createObjectStore>;
   bucket: string;
-  connections?: ConnectionCipher;
+  secrets?: SecretCipher;
 };
 type ExecutionRecord = z.infer<typeof runRecordSchema>;
 type CaptureManifest = z.infer<typeof workerCaptureManifestSchema>;
@@ -39,7 +39,7 @@ type CaptureManifest = z.infer<typeof workerCaptureManifestSchema>;
 const unavailable = () =>
   new ApiError(
     409,
-    'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+    'PUBLICATION_SECRETS_UNAVAILABLE',
     'Original publication credential checks are unavailable.',
     {
       hint: 'Restore access to the original approved credential version in the Malm store, or use evidence with verified temporary-credential provenance. Then retry publication of the existing evaluation.',
@@ -97,17 +97,13 @@ const readExecutionRecord = async (
 };
 
 type CheckedManifest = Awaited<ReturnType<typeof readCheckedManifest>>;
-type ConnectionRow = Awaited<ReturnType<typeof readExecutionConnections>>[number];
+type SecretRow = Awaited<ReturnType<typeof readExecutionSecrets>>[number];
 
-/** The values the record's frozen references select from one decrypted connection. */
-const referencedValues = (
-  connections: ConnectionCipher,
-  row: ConnectionRow,
-  record: ExecutionRecord,
-) => {
+/** The values the record's frozen references select from one decrypted secret. */
+const referencedValues = (secrets: SecretCipher, row: SecretRow, record: ExecutionRecord) => {
   const values: string[] = [];
-  const payload = readCredentialsPayload(connections, row);
-  for (const ref of connectionReferences(record.config)) {
+  const payload = readCredentialsPayload(secrets, row);
+  for (const ref of secretReferences(record.config)) {
     if (ref.id === row.id) {
       const value =
         row.auth.type === 'oauth2' ? payload.oauth?.access_token : payload.values[ref.field];
@@ -121,30 +117,30 @@ const referencedValues = (
   return values;
 };
 
-/** Redaction values from the execution's own frozen connections, read through the tenant. */
-const frozenConnectionValues = async (
+/** Redaction values from the execution's own frozen secrets, read through the tenant. */
+const frozenSecretValues = async (
   sources: SecretSources,
   scope: ExecutionScope,
   record: ExecutionRecord,
 ) => {
-  const connected = connectionReferences(record.config).length
+  const connected = secretReferences(record.config).length
     ? await sources.tenant.transaction(async (client) => {
         await client.execute(sql`SELECT set_config('malm.org_id', ${scope.orgId}, true)`);
-        return readExecutionConnections(client, {
+        return readExecutionSecrets(client, {
           orgId: scope.orgId,
           config: record.config,
           purpose: 'redaction',
         });
       })
     : [];
-  const { connections } = sources;
+  const { secrets } = sources;
   if (!connected.length) {
     return [];
   }
-  if (!connections) {
+  if (!secrets) {
     throw unavailable();
   }
-  return connected.flatMap((row) => referencedValues(connections, row, record));
+  return connected.flatMap((row) => referencedValues(secrets, row, record));
 };
 
 /** Every redaction fingerprint the record carries is the checkpoint's own or one of `values`. */
@@ -174,12 +170,12 @@ const checkRecordProvenance = (
 
 /**
  * Redaction values for one publication: a published execution's own frozen
- * connections are the only approved credentials, pinned by the reference the
+ * secrets are the only approved credentials, pinned by the reference the
  * config already froze. There is no organization-wide binding record.
  *
- * The connections are read through a tenant connection (`malm_api`), not the
+ * The secrets are read through a tenant connection (`malm_api`), not the
  * publisher's operator role: the operator scans publications but holds no
- * grant or tenant policy on connection rows.
+ * grant or tenant policy on secret rows.
  */
 export const publicationSecretResolver =
   (sources: SecretSources): ResolvePublicationSecrets =>
@@ -194,22 +190,22 @@ export const publicationSecretResolver =
     const execution = { ...scope, executionId, source };
     const manifest = await readCheckedManifest(sources, execution);
     const record = await readExecutionRecord(sources, execution, manifest);
-    const values = await frozenConnectionValues(sources, execution, record);
+    const values = await frozenSecretValues(sources, execution, record);
     checkRecordProvenance(execution, { manifest, record }, values);
     return values;
   };
 
 export const requirePublicationVault = async (operator: Database, store: boolean) => {
-  // Any live connection may pin a credential that a published report must redact.
-  // The publisher cannot read connection rows across organizations, so one
-  // aggregate answers whether the connection key is needed.
+  // Any live secret may pin a credential that a published report must redact.
+  // The publisher cannot read secret rows across organizations, so one
+  // aggregate answers whether the secret key is needed.
   const result = await operator.execute(
-    sql`SELECT malm.publication_connections_present() AS store_required`,
+    sql`SELECT malm.publication_secrets_present() AS store_required`,
   );
   const required = publicationVaultStatusSchema.parse(result.rows[0]);
   if (required.store_required && !store) {
     throw new Error(
-      'Publisher credentials required: provide the Connection key file before starting services while active Connections exist.',
+      'Publisher credentials required: provide the Secret key file before starting services while active Secrets exist.',
     );
   }
 };

@@ -1,6 +1,6 @@
 # Tests
 
-This folder holds tests that cross more than one module: `api`, `connections`, `database`, `docs`, `ci`, `helm`, `flows`, `kubernetes` and the shared `support` fixtures. Unit tests live next to their code.
+This folder holds tests that cross more than one module: `api`, `secrets`, `database`, `docs`, `ci`, `helm`, `flows`, `kubernetes` and the shared `support` fixtures. Unit tests live next to their code.
 
 | Command              | What it runs                                               |
 | -------------------- | ---------------------------------------------------------- |
@@ -27,9 +27,9 @@ The strongest boundary test for each core flow. Paths are under `tests/` unless 
 | Capture evidence                      | `kubernetes/controller-capture.integration.test.ts`                                                                                                                                            | CA    |
 | Grade                                 | `apps/evals/src/review/review-runner.integration.test.ts`, `kubernetes/controller-observation-grading.integration.test.ts`, `kubernetes/controller-saved-review.integration.test.ts` | Q, CA |
 | Submit and publish an analysis        | `flows/analysis/submission.integration.test.ts`, `flows/analysis/service-*.integration.test.ts`, `flows/publication/flow*.integration.test.ts`                                                          | CA    |
-| Auth and tenant isolation             | `api/built-in-auth-*.integration.test.ts`, `api/cli-login.integration.test.ts`, `connections/workflow.integration.test.ts`                                                                             | CA    |
+| Auth and tenant isolation             | `api/built-in-auth-*.integration.test.ts`, `api/cli-login.integration.test.ts`, `secrets/workflow.integration.test.ts`                                                                             | CA    |
 | Cancel, interrupt and recover         | `kubernetes/controller-ownership-*.integration.test.ts`, `kubernetes/controller-restart.integration.test.ts`, `flows/execution/actions.integration.test.ts`                                | CA    |
-| Connections and secrets               | `connections/workflow.integration.test.ts`, `apps/evals/src/execution/connections/files.integration.test.ts`                                                                                         | CA    |
+| Secrets                           | `secrets/workflow.integration.test.ts`, `apps/evals/src/execution/connections/files.integration.test.ts`                                                                                         | CA    |
 
 Known gaps: the trial downloads suite needs a live input and runs in no workflow, and delivery of a
 resolved secret into a real Kubernetes trial pod is not tested in CI; only the clean-clone k3d run

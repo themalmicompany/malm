@@ -47,8 +47,8 @@ const config = mtestEvalConfigSchema.parse({
       requirements: [{ id: 'protected-fields', kind: 'linear-observation' }],
       observation: {
         kind: 'linear_mtest_update',
-        read_connection: {
-          kind: 'connection',
+        read_secret: {
+          kind: 'secret',
           name: 'observer',
           id: observerId,
           revision: 2,
@@ -77,13 +77,13 @@ test.skipIf(!databaseUrl)(
         CREATE TABLE malm.organizations (id uuid primary key, status text);
         CREATE TABLE malm.executions (org_id uuid, id uuid, config jsonb);
         CREATE TABLE malm.model_grants (org_id uuid, execution_id uuid, scope jsonb);
-        CREATE TABLE malm.connections (
+        CREATE TABLE malm.secrets (
           org_id uuid, id uuid, revision integer, status text, kind text, auth jsonb, destinations jsonb, name text, check_status text,
           use text DEFAULT 'trial'
         );
         INSERT INTO malm.organizations VALUES
           ('40000000-0000-4000-8000-000000000001','active');
-        INSERT INTO malm.connections VALUES
+        INSERT INTO malm.secrets VALUES
           ('40000000-0000-4000-8000-000000000001','70000000-0000-4000-8000-000000000002',2,'active','static','{"type":"static","fields":["token"]}','["https://target.example.invalid"]','observer');
       `),
           );
@@ -105,32 +105,28 @@ test.skipIf(!databaseUrl)(
           });
           // One row holds the target secret; each case rewrites that single identity.
           await client.execute(
-            sql`INSERT INTO malm.connections VALUES (${secret({}).org_id},${secret({}).id},${secret({}).revision},${secret({}).status},${secret({}).kind},${JSON.stringify(secret({}).auth)}::jsonb,${JSON.stringify(secret({}).destinations)}::jsonb,${secret({}).name})`,
+            sql`INSERT INTO malm.secrets VALUES (${secret({}).org_id},${secret({}).id},${secret({}).revision},${secret({}).status},${secret({}).kind},${JSON.stringify(secret({}).auth)}::jsonb,${JSON.stringify(secret({}).destinations)}::jsonb,${secret({}).name})`,
           );
           for (const [label, update, live] of [
             ['active exact revision', sql`SELECT 1`, true],
-            ['model use', sql`UPDATE malm.connections SET use='model'`, false],
-            ['trial use again', sql`UPDATE malm.connections SET use='trial'`, true],
+            ['model use', sql`UPDATE malm.secrets SET use='model'`, false],
+            ['trial use again', sql`UPDATE malm.secrets SET use='trial'`, true],
             [
               'observer alias',
-              sql`UPDATE malm.connections SET id=${observerId} WHERE name=${policy.reference}`,
+              sql`UPDATE malm.secrets SET id=${observerId} WHERE name=${policy.reference}`,
               false,
             ],
             [
               'revision only available in another tenant',
-              sql`UPDATE malm.connections SET revision=3`,
+              sql`UPDATE malm.secrets SET revision=3`,
               false,
             ],
             [
               'missing field',
-              sql`UPDATE malm.connections SET auth='{"type":"static","fields":["token"]}'::jsonb`,
+              sql`UPDATE malm.secrets SET auth='{"type":"static","fields":["token"]}'::jsonb`,
               false,
             ],
-            [
-              'disabled environment secret',
-              sql`UPDATE malm.connections SET status='disabled'`,
-              false,
-            ],
+            ['disabled environment secret', sql`UPDATE malm.secrets SET status='disabled'`, false],
           ] as const) {
             await client.execute(update);
             expect(await controllerCredentialsLive(client, scope), label).toBe(live);
@@ -147,10 +143,10 @@ test.skipIf(!databaseUrl)(
           // Setup writes pins from the lock or the stored evaluation, so an unpinned
           // reference must keep the gate closed.
           await client.execute(
-            sql`UPDATE malm.connections SET id='70000000-0000-4000-8000-000000000003', revision=${policy.revision}, status='active', auth='{"type":"static","fields":["value"]}'::jsonb`,
+            sql`UPDATE malm.secrets SET id='70000000-0000-4000-8000-000000000003', revision=${policy.revision}, status='active', auth='{"type":"static","fields":["value"]}'::jsonb`,
           );
           await client.execute(
-            sql`UPDATE malm.executions SET config=jsonb_set(config,'{env,TARGET}','{"kind":"connection","name":"unpinned-target","field":"value"}'::jsonb)`,
+            sql`UPDATE malm.executions SET config=jsonb_set(config,'{env,TARGET}','{"kind":"secret","name":"unpinned-target","field":"value"}'::jsonb)`,
           );
           expect(await controllerCredentialsLive(client, scope), 'unpinned connection').toBe(false);
           expect(
@@ -167,13 +163,13 @@ test.skipIf(!databaseUrl)(
           // An authorized OAuth Connection is pinned by its access token, not a stored field.
           const oauthId = '70000000-0000-4000-8000-000000000004';
           await client.execute(
-            sql`INSERT INTO malm.connections VALUES (${scope.org_id},${oauthId},1,'active','oauth2','{"type":"oauth2"}'::jsonb,${JSON.stringify([destination])}::jsonb,'oauth-target')`,
+            sql`INSERT INTO malm.secrets VALUES (${scope.org_id},${oauthId},1,'active','oauth2','{"type":"oauth2"}'::jsonb,${JSON.stringify([destination])}::jsonb,'oauth-target')`,
           );
           await client.execute(
-            sql`UPDATE malm.connections SET check_status='authorized' WHERE id=${oauthId}`,
+            sql`UPDATE malm.secrets SET check_status='authorized' WHERE id=${oauthId}`,
           );
           const pin = (extra: { id?: string; revision?: number; field?: string }) => sql`
-            UPDATE malm.executions SET config=jsonb_set(config,'{env,TARGET}',${JSON.stringify({ kind: 'connection', name: 'oauth-target', id: extra.id ?? oauthId, revision: extra.revision ?? 1, field: extra.field ?? 'access_token' })}::jsonb)`;
+            UPDATE malm.executions SET config=jsonb_set(config,'{env,TARGET}',${JSON.stringify({ kind: 'secret', name: 'oauth-target', id: extra.id ?? oauthId, revision: extra.revision ?? 1, field: extra.field ?? 'access_token' })}::jsonb)`;
           for (const [label, update, live] of [
             ['authorized oauth access_token', pin({}), true],
             ['oauth wrong field', pin({ field: 'value' }), false],
@@ -184,12 +180,10 @@ test.skipIf(!databaseUrl)(
             expect(await controllerCredentialsLive(client, scope, []), label).toBe(live);
           }
           await client.execute(pin({}));
-          await client.execute(
-            sql`UPDATE malm.connections SET status='disabled' WHERE id=${oauthId}`,
-          );
+          await client.execute(sql`UPDATE malm.secrets SET status='disabled' WHERE id=${oauthId}`);
           expect(await controllerCredentialsLive(client, scope, []), 'disabled oauth').toBe(false);
           await client.execute(
-            sql`UPDATE malm.connections SET status='active', check_status='reconnect-required' WHERE id=${oauthId}`,
+            sql`UPDATE malm.secrets SET status='active', check_status='reconnect-required' WHERE id=${oauthId}`,
           );
           expect(await controllerCredentialsLive(client, scope, []), 'unauthorized oauth').toBe(
             false,

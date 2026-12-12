@@ -9,7 +9,7 @@ Topic pages:
 - [API](api.md): listeners, routes, access levels and errors.
 - [Database](database.md): tables, organization ownership and migrations.
 - [Storage](storage.md): object storage, key layout and publication.
-- [Connections](customer-connections.md): stored customer connections and how trials use them.
+- [Secrets](customer-secrets.md): stored customer secrets and how trials use them.
 - [Observability](observability.md): logs, metrics and traces.
 - [Infrastructure](infrastructure.md): the Helm chart, images and `malm server up`.
 
@@ -51,7 +51,7 @@ migrations.
 
 | Package | Owns |
 | --- | --- |
-| `contracts` | Shared Zod schemas: IDs, API errors, API keys, connections, object-store keys, telemetry. |
+| `contracts` | Shared Zod schemas: IDs, API errors, API keys, secrets, object-store keys, telemetry. |
 | `eval-contracts` | The `eval.json` schema and execution, trial, grade and verdict records. |
 | `http-client` | Hardened HTTP client and the public-destination guard against private IPs. |
 | `object-storage` | S3 client with checked, write-once uploads and capped reads. |
@@ -95,5 +95,5 @@ Trial pods hold none of those. A trial pod gets:
 - a default-deny network, opened only to DNS, the model gateway and the
   interface's allowed endpoints;
 - a short-lived model-gateway grant instead of a model provider key;
-- only the connection values the evaluation names, sent only to that
-  connection's allowed origins.
+- only the secret values the evaluation names, sent only to that
+  secret's allowed origins.

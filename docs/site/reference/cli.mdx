@@ -168,84 +168,6 @@ List this organization’s API keys without their secrets
 
 No arguments or options.
 
-## `malm connections`
-
-Manage encrypted organization connections for CLI, MCP and plugin evals
-
-Subcommands: `malm connections add`, `malm connections authorize`, `malm connections delete`, `malm connections list`, `malm connections replace`.
-
-### `malm connections add`
-
-Save encrypted named fields; never put values in arguments
-
-Arguments:
-
-| Argument | Required | Description |
-| -------- | -------- | ----------- |
-| `<name>` | Yes      |             |
-
-Options:
-
-| Option                       | Required | Description                                                | Default |
-| ---------------------------- | -------- | ---------------------------------------------------------- | ------- |
-| `--use <use>`                | Yes      | Who receives the value: trial, model or sandbox            |         |
-| `--destination <origins...>` | Yes      | Approved HTTPS origins                                     |         |
-| `--field <names...>`         | No       | Named credential fields for a static connection            |         |
-| `--from-env <VAR>`           | No       | Read a single `value` field from this environment variable |         |
-| `--oauth-config <path>`      | No       | Nonsecret standard OAuth client configuration JSON         |         |
-| `--values-stdin`             | No       | Read a credential JSON object from an approved pipe        |         |
-| `--secret-stdin`             | No       | Read one raw credential value from an approved pipe        |         |
-
-### `malm connections authorize`
-
-Start standard OAuth consent; --poll checks consent without starting again
-
-Arguments:
-
-| Argument | Required | Description |
-| -------- | -------- | ----------- |
-| `<name>` | Yes      |             |
-
-Options:
-
-| Option   | Required | Description                                   | Default |
-| -------- | -------- | --------------------------------------------- | ------- |
-| `--poll` | No       | Poll an existing browser/device authorization |         |
-
-### `malm connections delete`
-
-Block future credential delivery; does not revoke at the provider or stop running work
-
-Arguments:
-
-| Argument | Required | Description |
-| -------- | -------- | ----------- |
-| `<name>` | Yes      |             |
-
-### `malm connections list`
-
-Show names, uses, credential field names, scopes and authorization status
-
-No arguments or options.
-
-### `malm connections replace`
-
-Save encrypted named fields; never put values in arguments
-
-Arguments:
-
-| Argument | Required | Description |
-| -------- | -------- | ----------- |
-| `<name>` | Yes      |             |
-
-Options:
-
-| Option             | Required | Description                                                | Default |
-| ------------------ | -------- | ---------------------------------------------------------- | ------- |
-| `--from-env <VAR>` | No       | Read a single `value` field from this environment variable |         |
-| `--values-stdin`   | No       | Read a credential JSON object from an approved pipe        |         |
-| `--secret-stdin`   | No       | Read one raw credential value from an approved pipe        |         |
-
 ## `malm eval`
 
 Configure, submit and inspect server evaluations
@@ -293,7 +215,7 @@ Options:
 | `--config <file>`         | No       | Configuration file (default: ./eval.json); its name is authoritative                             |         |
 | `--input <path>`          | No       | Input-relative file to upload; repeat for each file                                              | `[]`    |
 | `--input-manifest <file>` | No       | JSON file with &#123;files: [...]&#125;; entries are relative to eval.json, manifest path to cwd |         |
-| `--refresh-connections`   | No       | Explicitly bind the draft to current versions of its named connections                           |         |
+| `--refresh-secrets`       | No       | Explicitly bind the draft to current versions of its named secrets                               |         |
 | `--evaluation <id>`       | No       | Update this server evaluation or recover an uncertain creation                                   |         |
 | `--resume`                | No       | Resume the original unfinished setup with unchanged inputs                                       |         |
 
@@ -560,6 +482,84 @@ Options:
 | Option           | Required | Description                                       | Default |
 | ---------------- | -------- | ------------------------------------------------- | ------- |
 | `--version <id>` | No       | Read a retained price version from a usage record |         |
+
+## `malm secrets`
+
+Manage encrypted organization secrets for CLI, MCP and plugin evals
+
+Subcommands: `malm secrets add`, `malm secrets authorize`, `malm secrets delete`, `malm secrets list`, `malm secrets replace`.
+
+### `malm secrets add`
+
+Save encrypted named fields; never put values in arguments
+
+Arguments:
+
+| Argument | Required | Description |
+| -------- | -------- | ----------- |
+| `<name>` | Yes      |             |
+
+Options:
+
+| Option                       | Required | Description                                                | Default |
+| ---------------------------- | -------- | ---------------------------------------------------------- | ------- |
+| `--use <use>`                | Yes      | Who receives the value: trial, model or sandbox            |         |
+| `--destination <origins...>` | Yes      | Approved HTTPS origins                                     |         |
+| `--field <names...>`         | No       | Named credential fields for a static secret                |         |
+| `--from-env <VAR>`           | No       | Read a single `value` field from this environment variable |         |
+| `--oauth-config <path>`      | No       | Nonsecret standard OAuth client configuration JSON         |         |
+| `--values-stdin`             | No       | Read a credential JSON object from an approved pipe        |         |
+| `--secret-stdin`             | No       | Read one raw credential value from an approved pipe        |         |
+
+### `malm secrets authorize`
+
+Start standard OAuth consent; --poll checks consent without starting again
+
+Arguments:
+
+| Argument | Required | Description |
+| -------- | -------- | ----------- |
+| `<name>` | Yes      |             |
+
+Options:
+
+| Option   | Required | Description                                   | Default |
+| -------- | -------- | --------------------------------------------- | ------- |
+| `--poll` | No       | Poll an existing browser/device authorization |         |
+
+### `malm secrets delete`
+
+Block future credential delivery; does not revoke at the provider or stop running work
+
+Arguments:
+
+| Argument | Required | Description |
+| -------- | -------- | ----------- |
+| `<name>` | Yes      |             |
+
+### `malm secrets list`
+
+Show names, uses, credential field names, scopes and authorization status
+
+No arguments or options.
+
+### `malm secrets replace`
+
+Save encrypted named fields; never put values in arguments
+
+Arguments:
+
+| Argument | Required | Description |
+| -------- | -------- | ----------- |
+| `<name>` | Yes      |             |
+
+Options:
+
+| Option             | Required | Description                                                | Default |
+| ------------------ | -------- | ---------------------------------------------------------- | ------- |
+| `--from-env <VAR>` | No       | Read a single `value` field from this environment variable |         |
+| `--values-stdin`   | No       | Read a credential JSON object from an approved pipe        |         |
+| `--secret-stdin`   | No       | Read one raw credential value from an approved pipe        |         |
 
 ## `malm server`
 

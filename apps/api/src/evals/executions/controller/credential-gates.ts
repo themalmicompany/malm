@@ -3,7 +3,7 @@ import type { Transaction } from '../../../database/connection.ts';
 import type { JsonValue } from '@malm/contracts';
 import {
   evalAgentCredentialEnv,
-  observationConnectionReference,
+  observationSecretReference as observationConnectionReference,
   type EvalConfig,
 } from '@malm/eval-contracts';
 import type { z } from 'zod';
@@ -26,7 +26,7 @@ const connectionLive = ({
   destination,
   observerIds,
 }: Record<'orgId' | 'reference' | 'revision' | 'destination' | 'observerIds', SQL>) => sql`(
-  EXISTS(SELECT 1 FROM malm.connections c
+  EXISTS(SELECT 1 FROM malm.secrets c
     WHERE c.org_id=${orgId} AND c.name=${reference}
       AND c.revision::text=${revision} AND c.status='active' AND c.kind='static' AND c.use='trial'
       AND (c.auth->'fields') ? 'value'
@@ -88,9 +88,9 @@ export const controllerCredentialsLive = async (
 ) => {
   await scopeControllerConnections(client, scope.org_id);
   const observerIds = sql`COALESCE((
-    SELECT jsonb_agg(s->'observation'->'read_connection'->>'id')
+    SELECT jsonb_agg(s->'observation'->'read_secret'->>'id')
     FROM jsonb_array_elements(e.config->'scenarios') s
-    WHERE s->'observation'->'read_connection'->>'id' IS NOT NULL
+    WHERE s->'observation'->'read_secret'->>'id' IS NOT NULL
   ),'[]'::jsonb)`;
   const policies = pendingPolicy
     ? sql`SELECT value FROM jsonb_array_elements(${JSON.stringify(pendingPolicy)}::jsonb)`
@@ -114,9 +114,9 @@ export const controllerCredentialsLive = async (
       )
       AND NOT EXISTS(
         SELECT 1 FROM jsonb_each(COALESCE(e.config->'env','{}'::jsonb)) b
-        WHERE b.value->>'kind'='connection'
+        WHERE b.value->>'kind'='secret'
         AND NOT EXISTS(
-          SELECT 1 FROM malm.connections c
+          SELECT 1 FROM malm.secrets c
           WHERE c.org_id=e.org_id AND c.id=(b.value->>'id')::uuid AND c.revision::text=b.value->>'revision'
             AND c.name=b.value->>'name' AND c.status='active' AND c.use='trial'
             AND ((c.kind='static' AND (c.auth->'fields') ? (b.value->>'field'))

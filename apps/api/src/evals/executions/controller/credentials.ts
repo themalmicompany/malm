@@ -14,16 +14,19 @@ import type {
   ControllerScope,
   controllerActionClaimSchema,
 } from '@malm/eval-contracts';
-import { observationConnectionReference, readExecutionConnections } from '../../connections.ts';
+import {
+  observationSecretReference as observationConnectionReference,
+  readExecutionSecrets as readExecutionConnections,
+} from '../../secrets.ts';
 import { scopeControllerConnections } from './credential-gates.ts';
-import { connectionOAuth } from '../../../connections/oauth.ts';
+import { secretOAuth as connectionOAuth } from '../../../secrets/oauth.ts';
 import { withControllerAttempt } from './ownership.ts';
 import { controllerActionEligible, withControllerAction } from './actions/ownership.ts';
 import {
-  connectionKeyUnavailable,
-  loadConnectionCipher,
+  secretKeyUnavailable as connectionKeyUnavailable,
+  loadSecretCipher as loadConnectionCipher,
   readCredentialsPayload,
-} from '../../../connections/encryption.ts';
+} from '../../../secrets/encryption.ts';
 import type { ExecutionControllerConfig } from './config.schema.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { controllerTargetCredentialsSchema } from './credentials.schema.ts';
@@ -46,7 +49,7 @@ export const controllerTargetRedactionValues = (
 type TargetCredentials = z.infer<typeof controllerTargetCredentialsSchema>;
 type ConnectionRow = Awaited<ReturnType<typeof readExecutionConnections>>[number];
 type ConfiguredValue = NonNullable<EvalConfig['env']>[string];
-type ConnectionReference = Extract<ConfiguredValue, { kind: 'connection' }>;
+type ConnectionReference = Extract<ConfiguredValue, { kind: 'secret' }>;
 type ControllerCredentialConfig = Pick<
   ExecutionControllerConfig,
   'CONNECTION_KEYS_FILE' | 'CONTROLLER_REHEARSAL'
@@ -158,7 +161,7 @@ const refreshedOAuth = async (
   } catch (error) {
     if (
       !(error instanceof ApiError) ||
-      (error.code !== 'CONNECTION_RECONNECT_REQUIRED' && error.code !== 'CONNECTION_CHANGED')
+      (error.code !== 'SECRET_RECONNECT_REQUIRED' && error.code !== 'SECRET_CHANGED')
     ) {
       throw error;
     }
@@ -178,8 +181,8 @@ const approvedConnectionReference = (
   value: ConfiguredValue,
   observerIds: Set<string | undefined>,
 ): ConnectionReference => {
-  if (value.kind !== 'connection') {
-    throw new Error('Hosted target credentials must use approved connection references.');
+  if (value.kind !== 'secret') {
+    throw new Error('Hosted target credentials must use approved secret references.');
   }
   if (isReservedEnvironmentName(name)) {
     throw new Error(
@@ -189,8 +192,8 @@ const approvedConnectionReference = (
   if (value.id && observerIds.has(value.id)) {
     throw new ApiError(
       409,
-      'CONNECTION_CHANGED',
-      'Use a separate Connection for target credentials and scenario observation.',
+      'SECRET_CHANGED',
+      'Use a separate secret for target credentials and scenario observation.',
     );
   }
   return value;
@@ -229,7 +232,7 @@ const targetSecret = async (source: SecretSource, name: string, reference: Conne
   if (!row || !resolved?.secret) {
     throw new ApiError(
       409,
-      'CONNECTION_FIELD_UNAVAILABLE',
+      'SECRET_FIELD_UNAVAILABLE',
       'Bind an available static environment field for this trial.',
     );
   }

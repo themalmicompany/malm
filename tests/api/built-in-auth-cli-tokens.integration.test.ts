@@ -35,11 +35,11 @@ const meWithCliToken = async (token: string, details = false) => {
 };
 
 /**
- * The connection create route is admin-only. This fixture has no connection
- * cipher, so passing the admin gate ends at 503 CONNECTION_UNAVAILABLE.
+ * The secret create route is admin-only. This fixture has no secret
+ * cipher, so passing the admin gate ends at 503 SECRET_UNAVAILABLE.
  */
-const createConnectionWithCliToken = async (token: string, organizationId: string) => {
-  const response = await fetch(`${origin}/v1/orgs/${organizationId}/connections`, {
+const createSecretWithCliToken = async (token: string, organizationId: string) => {
+  const response = await fetch(`${origin}/v1/orgs/${organizationId}/secrets`, {
     method: 'POST',
     headers: { ...cliCredential(token), 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -101,11 +101,11 @@ test.skipIf(!dbUrl)(
     const productId = await productOrganizationId(organization.id);
     expect.assert(productId);
     const ownerPair = await cliPairFor(owner.token, organization.id);
-    const allowed = await createConnectionWithCliToken(ownerPair.access_token, productId);
+    const allowed = await createSecretWithCliToken(ownerPair.access_token, productId);
     expect({
       status: allowed.status,
       code: apiErrorBodySchema.parse(allowed.body).error.code,
-    }).toStrictEqual({ status: 503, code: 'CONNECTION_UNAVAILABLE' });
+    }).toStrictEqual({ status: 503, code: 'SECRET_UNAVAILABLE' });
 
     const memberEmail = `found231a-admin-member-${suffix}@example.test`;
     const invited = await post(
@@ -127,7 +127,7 @@ test.skipIf(!dbUrl)(
       status: 200,
       body: { role: 'org:member', email: memberEmail },
     });
-    const denied = await createConnectionWithCliToken(memberPair.access_token, productId);
+    const denied = await createSecretWithCliToken(memberPair.access_token, productId);
     expect({
       status: denied.status,
       ...apiErrorBodySchema.parse(denied.body).error,
@@ -141,7 +141,7 @@ test.skipIf(!dbUrl)(
     await db.execute(
       sql`UPDATE auth.member SET role = 'admin' WHERE user_id = ${member.user.id} AND organization_id = ${organization.id}`,
     );
-    expect(await createConnectionWithCliToken(memberPair.access_token, productId)).toMatchObject({
+    expect(await createSecretWithCliToken(memberPair.access_token, productId)).toMatchObject({
       status: 503,
     });
 
@@ -149,15 +149,13 @@ test.skipIf(!dbUrl)(
     await db.execute(
       sql`UPDATE auth.member SET role = 'admin,member' WHERE user_id = ${member.user.id} AND organization_id = ${organization.id}`,
     );
-    expect((await createConnectionWithCliToken(memberPair.access_token, productId)).status).toBe(
-      503,
-    );
+    expect((await createSecretWithCliToken(memberPair.access_token, productId)).status).toBe(503);
 
     // A demotion applies to the same token too.
     await db.execute(
       sql`UPDATE auth.member SET role = 'member' WHERE user_id = ${member.user.id} AND organization_id = ${organization.id}`,
     );
-    const demoted = await createConnectionWithCliToken(memberPair.access_token, productId);
+    const demoted = await createSecretWithCliToken(memberPair.access_token, productId);
     expect({
       status: demoted.status,
       code: apiErrorBodySchema.parse(demoted.body).error.code,

@@ -24,6 +24,12 @@ const budgetCleanupPath = fileURLToPath(
 const droppedBudgetsPath = fileURLToPath(
   new URL('../../apps/api/migrations-next/0009_drop_model_budgets.sql', import.meta.url),
 );
+/** Migrations 0007, 0010 and 0011 shape the secrets table; 0011 renames it from connections. */
+const secretMigrationPaths = [
+  '0007_controller_oauth_refresh.sql',
+  '0010_connection_use.sql',
+  '0011_rename_connections_to_secrets.sql',
+].map((name) => fileURLToPath(new URL(`../../apps/api/migrations-next/${name}`, import.meta.url)));
 /**
  * Migration 0003 drops these baseline tables and migration 0009 drops the model budget columns
  * and their indexes, so the current schema no longer generates them.
@@ -59,8 +65,8 @@ const seedStatements = ({ org, base }: { org: string; base: number }) => [
   sql`INSERT INTO auth.organization (id, name, slug, created_at)
       VALUES (${org}::uuid, ${`Baseline ${String(base)}`}, ${`baseline-${String(base)}`}, now())`,
   sql`INSERT INTO malm.organizations (id) VALUES (${org}::uuid)`,
-  sql`INSERT INTO malm.connections (id, org_id, name, kind, auth, destinations, encrypted_token, key_id)
-      VALUES (${id(base + 1)}::uuid, ${org}::uuid, 'openai', 'static',
+  sql`INSERT INTO malm.secrets (id, org_id, name, kind, use, auth, destinations, encrypted_token, key_id)
+      VALUES (${id(base + 1)}::uuid, ${org}::uuid, 'openai', 'static', 'trial',
         ${'{"type":"static","fields":["value"]}'}::jsonb,
         ${'["https://api.example.test"]'}::jsonb, 'ciphertext', 'key-v1')`,
   sql`INSERT INTO malm.evaluations (id, org_id, config, created_by_kind, created_by_id)
@@ -104,7 +110,7 @@ const seedStatements = ({ org, base }: { org: string; base: number }) => [
 ];
 
 const tenantTables = [
-  'connections',
+  'secrets',
   'evaluations',
   'uploads',
   'publications',
@@ -154,20 +160,23 @@ export const useBaselineDatabase = () => {
     // Migration 0009 drops the model budget columns and the function migration 0004 created.
     await admin.$client.query(await readFile(budgetCleanupPath, 'utf8'));
     await admin.$client.query(await readFile(droppedBudgetsPath, 'utf8'));
+    for (const path of secretMigrationPaths) {
+      await admin.$client.query(await readFile(path, 'utf8'));
+    }
     for (const statement of organizations.flatMap(seedStatements)) {
       await admin.execute(statement);
     }
     await admin.execute(
       sql`UPDATE malm.executions SET is_materialized=false WHERE id IN (${id(105)}::uuid, ${id(205)}::uuid)`,
     );
-    await admin.execute(sql`INSERT INTO malm.connections
-      (org_id, name, kind, auth, destinations, encrypted_token, key_id)
-      VALUES (${organizationA.org}::uuid, 'oauth', 'oauth2',
+    await admin.execute(sql`INSERT INTO malm.secrets
+      (org_id, name, kind, use, auth, destinations, encrypted_token, key_id)
+      VALUES (${organizationA.org}::uuid, 'oauth', 'oauth2', 'trial',
         '{"type":"oauth2","flow":"authorization_code","resource":"https://api.example.test","client_auth":"none","scopes":[]}'::jsonb,
         '["https://api.example.test"]'::jsonb, 'ciphertext', 'key-v1')`);
-    await admin.execute(sql`INSERT INTO malm.connections
-      (org_id, name, kind, auth, destinations, encrypted_token, key_id, status)
-      VALUES (${organizationA.org}::uuid, 'disabled', 'static',
+    await admin.execute(sql`INSERT INTO malm.secrets
+      (org_id, name, kind, use, auth, destinations, encrypted_token, key_id, status)
+      VALUES (${organizationA.org}::uuid, 'disabled', 'static', 'trial',
         '{"type":"static","fields":["value"]}'::jsonb,
         '["https://api.example.test"]'::jsonb, 'ciphertext', 'key-v1', 'disabled')`);
 

@@ -91,7 +91,7 @@ export const builtInPrincipals = ({
   };
 
   /**
-   * The connection OAuth callback re-checks the admin who started the flow,
+   * The secret OAuth callback re-checks the admin who started the flow,
    * because a role can change during the browser round trip.
    */
   const requireCliAdmin = async (organizationId: string, userId: string) => {

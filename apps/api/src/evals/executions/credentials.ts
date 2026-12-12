@@ -1,55 +1,53 @@
-import { connectionMatches, connectionReferences } from '../connections.ts';
+import { secretMatches, secretReferences } from '../secrets.ts';
 import type { Transaction } from '../../database/connection.ts';
 import { and, eq } from 'drizzle-orm';
-import { connections } from '../database/tables/connections.ts';
+import { secrets } from '../database/tables/secrets.ts';
 import { evalAgentCredentialEnv, type EvalConfig } from '@malm/eval-contracts';
 import type { ApiErrorCode } from '@malm/contracts';
 
 export type CredentialBlocker = { code: ApiErrorCode; message: string };
-type ConnectionReference = ReturnType<typeof connectionReferences>[number];
-type ConnectionRow = Awaited<ReturnType<typeof connectionRow>>;
+type SecretReference = ReturnType<typeof secretReferences>[number];
+type SecretRow = Awaited<ReturnType<typeof secretRow>>;
 
-const connectionRow = async (client: Transaction, reference: ConnectionReference) => {
+const secretRow = async (client: Transaction, reference: SecretReference) => {
   const [row] =
     reference.id && reference.revision
       ? await client
           .select({
-            status: connections.status,
-            check_status: connections.check_status,
-            name: connections.name,
-            use: connections.use,
-            auth: connections.auth,
-            destinations: connections.destinations,
+            status: secrets.status,
+            check_status: secrets.check_status,
+            name: secrets.name,
+            use: secrets.use,
+            auth: secrets.auth,
+            destinations: secrets.destinations,
           })
-          .from(connections)
-          .where(
-            and(eq(connections.id, reference.id), eq(connections.revision, reference.revision)),
-          )
+          .from(secrets)
+          .where(and(eq(secrets.id, reference.id), eq(secrets.revision, reference.revision)))
           .for('share')
       : [];
   return row;
 };
 
-const connectionEnabled = (row: ConnectionRow | undefined, matches: boolean) =>
+const secretEnabled = (row: SecretRow | undefined, matches: boolean) =>
   matches &&
   row?.status === 'active' &&
   (row.auth.type === 'static' || row.check_status === 'authorized');
 
-const connectionCredential = (
-  reference: ConnectionReference,
-  row: ConnectionRow | undefined,
+const secretCredential = (
+  reference: SecretReference,
+  row: SecretRow | undefined,
   matches: boolean,
 ) => ({
   reference: reference.name,
-  source: 'customer_connection' as const,
+  source: 'customer_secret' as const,
   configured: matches,
-  enabled: connectionEnabled(row, matches),
+  enabled: secretEnabled(row, matches),
   purpose: 'product-test',
   configured_destination: row?.destinations.join(', ') ?? null,
   destination_authorization: 'not_checked' as const,
   live_access: 'not_checked' as const,
   delivery: 'not_checked' as const,
-  connection: {
+  secret: {
     name: reference.name,
     revision: reference.revision ?? null,
     field: reference.field,
@@ -57,20 +55,20 @@ const connectionCredential = (
   },
 });
 
-export const connectionCredentials = async (client: Transaction, config: EvalConfig) => {
+export const secretCredentials = async (client: Transaction, config: EvalConfig) => {
   const connected = [];
   const unsupported: CredentialBlocker[] = [];
-  for (const reference of connectionReferences(config)) {
-    const row = await connectionRow(client, reference);
-    const matches = Boolean(row && connectionMatches(row, reference, config));
-    // An OAuth Connection can supply an HTTP MCP bearer token; connectionMatches pinned its origin.
+  for (const reference of secretReferences(config)) {
+    const row = await secretRow(client, reference);
+    const matches = Boolean(row && secretMatches(row, reference, config));
+    // An OAuth Secret can supply an HTTP MCP bearer token; secretMatches pinned its origin.
     if (matches && row?.auth.type !== 'static' && config.interface.kind !== 'mcp-http') {
       unsupported.push({
         code: 'EXECUTION_PROFILE_UNAVAILABLE',
-        message: `Connection ${reference.name} uses OAuth. Use a static Connection, or an OAuth Connection for an HTTP MCP server.`,
+        message: `Secret ${reference.name} uses OAuth. Use a static Secret, or an OAuth Secret for an HTTP MCP server.`,
       });
     }
-    connected.push(connectionCredential(reference, row, matches));
+    connected.push(secretCredential(reference, row, matches));
   }
   return { connected, unsupported };
 };
@@ -92,7 +90,7 @@ export const environmentCredentials = (config: EvalConfig) => {
   ].sort();
   return references.map((reference) => {
     const model = modelReferences.has(reference);
-    // A stored credential is a Connection now; a named environment reference
+    // A stored credential is a Secret now; a named environment reference
     // has no organization-wide binding record to resolve against.
     return {
       reference,

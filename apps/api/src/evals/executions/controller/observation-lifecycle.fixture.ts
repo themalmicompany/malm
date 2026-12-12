@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { credentialHost, host, store } from './observation-lifecycle-mocks.fixture.ts';
 import { openDatabase, type Database } from '../../../database/connection.ts';
-import { canonicalJson, parseJson, toJsonValue, type ConnectionUse } from '@malm/contracts';
+import {
+  canonicalJson,
+  parseJson,
+  toJsonValue,
+  type SecretUse as ConnectionUse,
+} from '@malm/contracts';
 import {
   MTEST_LINEAR_DOCUMENT_SHA256,
   MTEST_LINEAR_QUERY_VERSION,
@@ -15,7 +20,7 @@ import {
   linearObservationUnresolvedSchema,
   type LinearObservationRequest,
 } from '@malm/eval-contracts';
-import { connectionCipher } from '../../../connections/encryption.ts';
+import { secretCipher as connectionCipher } from '../../../secrets/encryption.ts';
 import { executionControllerConfigSchema } from './config.schema.ts';
 
 export const token = 'fixture-linear-read-token-0123456789';
@@ -37,7 +42,7 @@ export const scope = {
 export const connectionId = '70000000-0000-4000-8000-000000000001';
 export const connectionName = 'mtest-linear-read';
 export const readConnection = {
-  kind: 'connection',
+  kind: 'secret',
   name: connectionName,
   field: 'read_token',
   id: connectionId,
@@ -60,9 +65,7 @@ export const connectionRow = (
     operation_id: randomUUID(),
     encrypted_token: cipher.encrypt(
       JSON.stringify({ values: { read_token: token }, history: [] }),
-      orgId,
-      connectionId,
-      1,
+      { org_id: orgId, id: connectionId, revision: 1 },
     ).encrypted_token,
     key_id: 'test',
     check_status: 'not_checked',
@@ -129,7 +132,7 @@ export const configFor = (observation = true) =>
           ? {
               observation: {
                 kind: 'linear_mtest_update',
-                read_connection: readConnection,
+                read_secret: readConnection,
                 allocations: [{ agent_index: 0, repetition: 1, issue_id: issue }],
               },
             }
@@ -262,7 +265,7 @@ beforeEach(async () => {
   store.facts.clear();
   stateDirectory = await mkdtemp('/tmp/malm-obs-lifecycle-');
   attemptDirectory = join(stateDirectory, 'runs', scope.execution_id, scope.trial_id, '1');
-  const keysFile = join(stateDirectory, 'connection-keys.json');
+  const keysFile = join(stateDirectory, 'secret-keys.json');
   await writeFile(keysFile, JSON.stringify({ active: 'test', keys: { test: 'ab'.repeat(32) } }), {
     mode: 0o600,
   });

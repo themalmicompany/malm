@@ -63,9 +63,11 @@ describe('the baseline is generated from the next/ schemas', () => {
       // the setting; apps/api policies.test.ts proves the snapshot matches it.
       // Migration 0005 adds execution_states.capacity_wait after the baseline; migration 0006
       // adds executions.review_agents and analyses.reviewer_agent. Migration 0007 lets the
-      // controller read OAuth Connections and store a refreshed token. Migration 0010 adds
-      // connections.use.
+      // controller read OAuth credentials and store a refreshed token. Migration 0010 adds
+      // connections.use. Migration 0011 renames the connections table, constraints and policies
+      // to secrets.
       const baselineForm = regenerated
+        .replaceAll(/"secrets(_[a-z_]+)?"/gu, '"connections$1"')
         .replace("AND kind IN ('static', 'oauth2') AND status", "AND kind = 'static' AND status")
         .replace(/CREATE POLICY "connections_controller_refresh" [^\n]*\n/u, '')
         .replaceAll("current_setting('malm.org_id', true)", "current_setting('malm.org_id')")

@@ -16,7 +16,7 @@ and its neighbours).
 | `scenarios[]` | `id`, `prompt`, optional `preparation`, and at least one requirement or expectation. |
 | `requirements[]` | Deterministic rules on what the agent did: `cli`, `mcp`, `tool`, `file`, `call-limit`, `sequence`. |
 | `expectations[]` | `{ id, text }` statements an AI review decides after the trial. |
-| `env` | Values from the caller's environment or from a [connection](customer-connections.md). |
+| `env` | Values from the caller's environment or from a [secret](customer-secrets.md). |
 | `settings` | `repetitions` and `concurrency` (default 1). |
 
 Malm assigns the `evaluation_id` and keeps it in `.malm/eval.lock.json`, not in

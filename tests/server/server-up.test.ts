@@ -6,7 +6,7 @@ import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import { serverStatus } from '../../apps/cli/src/server/operations.ts';
 import { readServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
 import { fixtureAdminApiKey } from '../../apps/cli/src/server/registry.fixture.ts';
-import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
+import { secretKeysSecretName } from '../../apps/cli/src/server/secret-keys.ts';
 import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import {
   apiBuildImage,
@@ -148,7 +148,7 @@ describe('server up', () => {
         ...kubectlBase(),
         'get',
         'secret',
-        connectionKeysSecretName,
+        secretKeysSecretName,
         '--ignore-not-found',
         '--output',
         'json',

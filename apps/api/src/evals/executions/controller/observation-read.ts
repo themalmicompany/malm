@@ -249,7 +249,7 @@ export const observeLinearIssue = async (
   if (!token) {
     throw new LinearObservationError(
       'LINEAR_OBSERVATION_CREDENTIAL_UNAVAILABLE',
-      'The pinned Linear read connection has no credential value.',
+      'The pinned Linear read secret has no credential value.',
     );
   }
   const address = await resolveObservationAddress(config, signal);

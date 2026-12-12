@@ -1,9 +1,9 @@
-import { observationConnectionReference } from '@malm/eval-contracts';
+import { observationSecretReference } from '@malm/eval-contracts';
 import type { EvalConfigDraft } from '@malm/eval-contracts';
 
 type RequirementContext = {
   pinned: EvalConfigDraft;
-  connectionChecks: Record<string, string>;
+  secretChecks: Record<string, string>;
   continuationOptions: string[];
 };
 
@@ -26,7 +26,7 @@ const requirement = (
   name: ref.name,
   environment_variable: binding.environmentVariable,
   pinned_revision: ref.revision ?? null,
-  check_status: context.connectionChecks[ref.name] ?? 'not_checked',
+  check_status: context.secretChecks[ref.name] ?? 'not_checked',
   field: ref.field,
   delivery: binding.delivery,
   ...(ref.id
@@ -36,7 +36,7 @@ const requirement = (
           argv: [
             'malm',
             ...context.continuationOptions,
-            'connections',
+            'secrets',
             'add',
             ref.name,
             '--field',
@@ -52,7 +52,7 @@ const requirement = (
 const environmentRequirements = (context: RequirementContext) => {
   const { pinned } = context;
   return Object.entries(pinned.env ?? {}).flatMap(([name, ref]) =>
-    ref.kind === 'connection'
+    ref.kind === 'secret'
       ? [
           requirement(ref, context, {
             environmentVariable: name,
@@ -67,17 +67,17 @@ const environmentRequirements = (context: RequirementContext) => {
   );
 };
 
-/** The connection setup reports when the pinned config references any connection. */
-export const connectionRequirements = (context: RequirementContext) => {
+/** The secret setup reports when the pinned config references any secret. */
+export const secretRequirements = (context: RequirementContext) => {
   const { pinned } = context;
-  return Object.values(pinned.env ?? {}).some((ref) => ref.kind === 'connection') ||
-    observationConnectionReference(pinned).length > 0
+  return Object.values(pinned.env ?? {}).some((ref) => ref.kind === 'secret') ||
+    observationSecretReference(pinned).length > 0
     ? {
-        connection_requirements: [
+        secret_requirements: [
           ...environmentRequirements(context),
-          ...observationConnectionReference(pinned).flatMap((ref) => [
+          ...observationSecretReference(pinned).flatMap((ref) => [
             requirement(ref, context, {
-              environmentVariable: 'observation.read_connection',
+              environmentVariable: 'observation.read_secret',
               delivery: { observation: 'linear_mtest_update' },
               destination: () => 'https://api.linear.app',
             }),

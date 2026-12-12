@@ -118,15 +118,16 @@ const settlePhase = async (
         query_version: MTEST_LINEAR_QUERY_VERSION,
         document_sha256: MTEST_LINEAR_DOCUMENT_SHA256,
       });
-    const connection = await readObservationConnection(pool, scope, evaluation, scenario_id).catch(
-      (error) => {
-        throw new LinearObservationError(
-          'LINEAR_OBSERVATION_CREDENTIAL_UNAVAILABLE',
-          'The pinned Linear read connection is unavailable.',
-          { cause: error },
-        );
-      },
-    );
+    const connection = await readObservationConnection(pool, scope, {
+      evaluation,
+      scenarioId: scenario_id,
+    }).catch((error) => {
+      throw new LinearObservationError(
+        'LINEAR_OBSERVATION_CREDENTIAL_UNAVAILABLE',
+        'The pinned Linear read secret is unavailable.',
+        { cause: error },
+      );
+    });
     const credential = await resolveObservationCredential(config, {
       scope,
       evaluation,

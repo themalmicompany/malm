@@ -66,9 +66,9 @@ export const platformErrorCodes = {
     status: 409,
     meaning: 'Approval must name the exact projection and file inventory.',
   },
-  PUBLICATION_CONNECTIONS_UNAVAILABLE: {
+  PUBLICATION_SECRETS_UNAVAILABLE: {
     status: 409,
-    meaning: 'Publication connection checks are unavailable.',
+    meaning: 'Publication secret checks are unavailable.',
   },
   PUBLICATION_SLUG_IMMUTABLE: { status: 409, meaning: 'The existing share slug must be retained.' },
   PUBLICATION_SUPERSEDED: { status: 409, meaning: 'The publication was withdrawn or replaced.' },
@@ -92,6 +92,92 @@ export const platformErrorCodes = {
   REVIEW_SOURCE_UNAVAILABLE: {
     status: 409,
     meaning: 'No verified stopped attempt evidence is available for review.',
+  },
+  SECRET_AUTHORIZATION_FAILED: { status: 409, meaning: 'Secret authorization failed.' },
+  SECRET_CHANGED: {
+    status: 409,
+    meaning: 'The pinned secret is missing, changed or inactive.',
+  },
+  SECRET_CONFLICT: {
+    status: 409,
+    meaning: 'The secret or operation already exists with different data.',
+  },
+  SECRET_CONSENT_EXPIRED: { status: 409, meaning: 'The secret consent session expired.' },
+  SECRET_EXISTS: { status: 409, meaning: 'A secret with this name already exists.' },
+  SECRET_FIELDS_INVALID: {
+    status: 400,
+    meaning: 'The supplied credential fields do not match the secret declaration.',
+  },
+  SECRET_FIELD_UNAVAILABLE: {
+    status: 409,
+    meaning: 'The pinned secret has no valid value for its field.',
+  },
+  SECRET_HISTORY_FULL: {
+    status: 409,
+    meaning: 'The credential version reached its retained-token allowance.',
+  },
+  SECRET_KEY_UNAVAILABLE: {
+    status: 503,
+    meaning: 'The Secret encryption key is unavailable.',
+  },
+  SECRET_LIMIT: { status: 429, meaning: 'The organization secret allowance is full.' },
+  SECRET_NOT_FOUND: {
+    status: 404,
+    meaning: 'The secret does not exist in this organization.',
+  },
+  SECRET_NOT_READY: {
+    status: 409,
+    meaning: 'A required secret is missing, changed, disabled or unauthorized.',
+  },
+  SECRET_OAUTH_CALLBACK_UNAVAILABLE: {
+    status: 503,
+    meaning: 'The operator has not configured the OAuth callback.',
+  },
+  SECRET_OAUTH_DISCOVERY: { status: 409, meaning: 'Secret OAuth discovery failed.' },
+  SECRET_POLICY_CONFLICT: { status: 409, meaning: 'The secret policy changed.' },
+  SECRET_RECONNECT_REQUIRED: {
+    status: 409,
+    meaning: 'The secret needs a fresh authorization before use.',
+  },
+  SECRET_REFERENCE_UNAVAILABLE: {
+    status: 409,
+    meaning: 'A required reference is not a live secret.',
+  },
+  SECRET_REPLACE_REQUIRED: {
+    status: 409,
+    meaning: 'The secret already holds a grant and must be replaced explicitly.',
+  },
+  SECRET_REQUIRED: {
+    status: 409,
+    meaning: 'An observer secret must be selected and synchronized before execution.',
+  },
+  SECRET_REVISION_CONFLICT: {
+    status: 409,
+    meaning: 'The secret changed; read it again before retrying.',
+  },
+  SECRET_SCOPE_MISMATCH: {
+    status: 400,
+    meaning: 'The secret does not authorize the selected destination origin.',
+  },
+  SECRET_TOKEN_LIFETIME: {
+    status: 409,
+    meaning: 'The access token lifetime cannot cover the execution timeout.',
+  },
+  SECRET_TOKEN_UNSUPPORTED: {
+    status: 409,
+    meaning: 'The secret returned a token type or lifetime that Malm cannot use.',
+  },
+  SECRET_UNAVAILABLE: {
+    status: 503,
+    meaning: 'Customer secrets are not configured on this API.',
+  },
+  SECRET_USE_NOT_ALLOWED: {
+    status: 409,
+    meaning: 'eval.json references a secret whose use is not trial.',
+  },
+  SECRET_VERSION_UNAVAILABLE: {
+    status: 409,
+    meaning: 'The approved secret revision is unavailable.',
   },
   SERVICE_UNAVAILABLE: {
     status: 503,

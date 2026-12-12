@@ -139,13 +139,13 @@ test('publication accepts expired model capabilities only with checked, matching
       }),
     ).rejects.toSatisfy(
       (error: unknown) =>
-        error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+        error instanceof ApiError && error.code === 'PUBLICATION_SECRETS_UNAVAILABLE',
     );
   }
   expect(() => fixture([hash(nonce)], [hash(nonce)], false)).toThrow();
 });
 
-test('a durable redaction fingerprint without an approved connection is refused', async () => {
+test('a durable redaction fingerprint without an approved secret is refused', async () => {
   const retained = fixture([hash(nonce), hash(durable)], [hash(nonce)]);
   await expect(
     publicationSecretResolver({ tenant: database(), store: retained.store, bucket: 'evidence' })({
@@ -156,19 +156,19 @@ test('a durable redaction fingerprint without an approved connection is refused'
     }),
   ).rejects.toSatisfy(
     (error: unknown) =>
-      error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+      error instanceof ApiError && error.code === 'PUBLICATION_SECRETS_UNAVAILABLE',
   );
-  const connections = { decrypt: vi.fn(), encrypt: vi.fn() };
+  const secrets = { decrypt: vi.fn(), encrypt: vi.fn() };
   await expect(
     publicationSecretResolver({
       tenant: database(),
       store: retained.store,
       bucket: 'evidence',
-      connections,
+      secrets,
     })({ orgId: id, evaluationId: id, executionId: id, source: retained.source }),
   ).rejects.toSatisfy(
     (error: unknown) =>
-      error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+      error instanceof ApiError && error.code === 'PUBLICATION_SECRETS_UNAVAILABLE',
   );
 });
 
@@ -193,7 +193,7 @@ test('the resolver returns nothing for a definition and refuses an execution wit
   ]) {
     await expect(call()).rejects.toSatisfy(
       (error: unknown) =>
-        error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+        error instanceof ApiError && error.code === 'PUBLICATION_SECRETS_UNAVAILABLE',
     );
   }
 });

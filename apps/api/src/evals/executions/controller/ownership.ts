@@ -263,7 +263,7 @@ export const grantTrialStart = async (
       throw new ApiError(
         409,
         'ATTEMPT_NOT_STARTABLE',
-        'An original target credential is unavailable or overlaps an observer Connection. Restore approved access before starting a new attempt.',
+        'An original target credential is unavailable or overlaps an observer secret. Restore approved access before starting a new attempt.',
       );
     }
     assertLease?.();

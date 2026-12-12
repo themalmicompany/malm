@@ -27,7 +27,7 @@ export const progressHeartbeatMessage = (stage: string, elapsedMs: number): stri
 };
 
 /** Steps that need a person's consent (browser approval) or secret; an agent runs every other step. */
-const personSteps = ['login', 'connections authorize', 'ai-providers add', 'server up'];
+const personSteps = ['login', 'secrets authorize', 'ai-providers add', 'server up'];
 const globalValueOptions = new Set(['--api-origin', '--profile', '--org']);
 
 /** The first two command words of a `malm ...` argv, past the global options. */

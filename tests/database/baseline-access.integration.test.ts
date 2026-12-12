@@ -90,27 +90,26 @@ describe.skipIf(!dbUrl)('role access on the fresh baseline', () => {
     expect(postgresErrorSchema.parse(failure).cause.code).toBe('23514');
   });
 
-  test('scopes controller and gateway access and denies connections to the gateway and operator', async () => {
+  test('scopes controller and gateway access and denies secrets to the gateway and operator', async () => {
     const asRole = <T>(role: string, operation: (tx: Transaction) => Promise<T>): Promise<T> =>
       admin.transaction(async (tx) => {
         await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
         return operation(tx);
       });
 
-    const controllerConnections = await asRole('malm_controller', async (tx) => {
+    const controllerSecrets = await asRole('malm_controller', async (tx) => {
       await tx.execute(sql`SELECT set_config('malm.org_id', ${organizationA.org}, true)`);
-      return tx.execute(sql`SELECT name FROM malm.connections`);
+      return tx.execute(sql`SELECT name FROM malm.secrets ORDER BY name`);
     });
-    expect(controllerConnections.rows).toStrictEqual([{ name: 'openai' }]);
+    // Migration 0007 lets the controller read active OAuth rows; disabled rows stay hidden.
+    expect(controllerSecrets.rows).toStrictEqual([{ name: 'oauth' }, { name: 'openai' }]);
 
     for (const role of ['malm_gateway', 'malm_operator']) {
       const privilege = await admin.execute(
-        sql`SELECT has_table_privilege(${role}, 'malm.connections', 'SELECT') AS allowed`,
+        sql`SELECT has_table_privilege(${role}, 'malm.secrets', 'SELECT') AS allowed`,
       );
       expect(privilege.rows).toStrictEqual([{ allowed: false }]);
-      const error = await asRole(role, (tx) =>
-        tx.execute(sql`SELECT * FROM malm.connections`),
-      ).then(
+      const error = await asRole(role, (tx) => tx.execute(sql`SELECT * FROM malm.secrets`)).then(
         () => null,
         (caught: unknown) => caught,
       );

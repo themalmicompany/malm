@@ -1,11 +1,11 @@
 import {
-  connectionReferences,
-  observationConnectionMatches,
-  observationConnectionReference,
-} from '../connections.ts';
+  secretReferences,
+  observationSecretMatches,
+  observationSecretReference,
+} from '../secrets.ts';
 import type { Transaction } from '../../database/connection.ts';
 import { and, eq } from 'drizzle-orm';
-import { connections } from '../database/tables/connections.ts';
+import { secrets } from '../database/tables/secrets.ts';
 import {
   type inputManifestSchema,
   modelRouteForAgent,
@@ -15,7 +15,7 @@ import {
 import type { z } from 'zod';
 import { ApiError } from '@malm/contracts';
 import {
-  connectionCredentials,
+  secretCredentials,
   environmentCredentials,
   type CredentialBlocker,
 } from './credentials.ts';
@@ -31,24 +31,24 @@ const requireSupportedInterface = (config: EvalConfig) => {
   }
 };
 
-const anAgentUsesConnection = (config: EvalConfig) =>
+const anAgentUsesSecret = (config: EvalConfig) =>
   config.agents.some((agent) => {
     const binding = config.env?.[evalAgentCredentialEnv(agent)];
-    return binding !== undefined && binding.kind === 'connection';
+    return binding !== undefined && binding.kind === 'secret';
   });
 
-const requireSupportedConnections = (config: EvalConfig) => {
-  const references = connectionReferences(config);
+const requireSupportedSecrets = (config: EvalConfig) => {
+  const references = secretReferences(config);
   if (
     config.connection_check ||
     (references.length > 0 &&
       ((config.interface.kind !== 'mcp-stdio' && config.interface.kind !== 'mcp-http') ||
-        anAgentUsesConnection(config)))
+        anAgentUsesSecret(config)))
   ) {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
-      'Kubernetes Connections support static environment fields for stdio and HTTP MCP.',
+      'Kubernetes Secrets support static environment fields for stdio and HTTP MCP.',
     );
   }
 };
@@ -57,12 +57,12 @@ const requireMcpHttpAuth = (config: EvalConfig) => {
   if (
     config.interface.kind === 'mcp-http' &&
     config.interface.auth &&
-    config.env?.[config.interface.auth.key_env]?.kind !== 'connection'
+    config.env?.[config.interface.auth.key_env]?.kind !== 'secret'
   ) {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
-      `MCP header authentication needs ${config.interface.auth.key_env} to reference a Connection for the MCP server's origin. Run malm eval setup to select one.`,
+      `MCP header authentication needs ${config.interface.auth.key_env} to reference a Secret for the MCP server's origin. Run malm eval setup to select one.`,
     );
   }
 };
@@ -130,7 +130,7 @@ const requireSupportedAgents = (config: EvalConfig) => {
 
 export const requireSupportedProfile = (config: EvalConfig) => {
   requireSupportedInterface(config);
-  requireSupportedConnections(config);
+  requireSupportedSecrets(config);
   requireMcpHttpAuth(config);
   requireCodexMcpAuth(config);
   requireSupportedSource(config);
@@ -177,31 +177,31 @@ export const executionResourcesFor = (config: EvalConfig, trialCount: number) =>
 };
 
 /** The controller reads its own pinned observer row; refuse an unusable one at submit. */
-const observationConnectionBlockers = async (client: Transaction, config: EvalConfig) => {
+const observationSecretBlockers = async (client: Transaction, config: EvalConfig) => {
   const blockers: CredentialBlocker[] = [];
-  for (const reference of observationConnectionReference(config)) {
+  for (const reference of observationSecretReference(config)) {
     if (!reference.id || !reference.revision) {
       blockers.push({
-        code: 'CONNECTION_REQUIRED',
-        message: `Observer connection ${reference.name} is not synchronized. Select it with malm eval setup before execution.`,
+        code: 'SECRET_REQUIRED',
+        message: `Observer secret ${reference.name} is not synchronized. Select it with malm eval setup before execution.`,
       });
       continue;
     }
     const [row] = await client
       .select({
-        name: connections.name,
-        use: connections.use,
-        status: connections.status,
-        auth: connections.auth,
-        destinations: connections.destinations,
+        name: secrets.name,
+        use: secrets.use,
+        status: secrets.status,
+        auth: secrets.auth,
+        destinations: secrets.destinations,
       })
-      .from(connections)
-      .where(and(eq(connections.id, reference.id), eq(connections.revision, reference.revision)))
+      .from(secrets)
+      .where(and(eq(secrets.id, reference.id), eq(secrets.revision, reference.revision)))
       .for('share');
-    if (!row || !observationConnectionMatches(row, reference, config)) {
+    if (!row || !observationSecretMatches(row, reference, config)) {
       blockers.push({
-        code: 'CONNECTION_CHANGED',
-        message: `Observer connection ${reference.name} is missing, changed or inactive, or shares the agent credential. Select a separate active static Connection for https://api.linear.app with malm eval setup.`,
+        code: 'SECRET_CHANGED',
+        message: `Observer secret ${reference.name} is missing, changed or inactive, or shares the agent credential. Select a separate active static Secret for https://api.linear.app with malm eval setup.`,
       });
     }
   }
@@ -253,13 +253,13 @@ export const noReviewModelMessage = (subject: 'expectations' | 'analysis') =>
   `Claude plan authentication cannot run AI-reviewed ${subject} on a server with no review model. ${subject === 'expectations' ? 'Remove the expectations, or run' : 'Run'} malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set.`;
 
 export const executionCredentialReadiness = async (client: Transaction, config: EvalConfig) => {
-  const { connected, unsupported } = await connectionCredentials(client, config);
+  const { connected, unsupported } = await secretCredentials(client, config);
   const credentials = [...connected, ...environmentCredentials(config)];
   return {
     credentials,
     blockers: [
       ...unsupported,
-      ...(await observationConnectionBlockers(client, config)),
+      ...(await observationSecretBlockers(client, config)),
       ...credentialBlockers(credentials),
     ],
   };
@@ -278,12 +278,9 @@ const credentialBlockers = (
       (item) => item.source !== 'operator_model_gateway' && (!item.configured || !item.enabled),
     )
     .map((item): CredentialBlocker => ({
-      code:
-        item.source === 'customer_connection'
-          ? 'CONNECTION_NOT_READY'
-          : 'CONNECTION_REFERENCE_UNAVAILABLE',
+      code: item.source === 'customer_secret' ? 'SECRET_NOT_READY' : 'SECRET_REFERENCE_UNAVAILABLE',
       message:
-        item.source === 'customer_connection'
-          ? `Connection ${item.reference} is missing, changed, disabled or unauthorized. Select and authorize the intended connection with malm eval setup; no execution was submitted.`
-          : `Required reference ${item.reference} is not a Connection. Add it as a Connection with malm connections add --use trial, or use a Connection reference.`,
+        item.source === 'customer_secret'
+          ? `Secret ${item.reference} is missing, changed, disabled or unauthorized. Select and authorize the intended secret with malm eval setup; no execution was submitted.`
+          : `Required reference ${item.reference} is not a Secret. Add it as a Secret with malm secrets add --use trial, or use a Secret reference.`,
     }));

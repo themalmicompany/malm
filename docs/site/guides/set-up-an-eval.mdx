@@ -8,7 +8,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
 
 <AgentPrompt
   page="/guides/set-up-an-eval"
-  prompt="Set up a Malm eval for my product. Interview me a few questions at a time and do not invent answers: my product, its agent interface (CLI, MCP server or plugin), where it comes from (package and exact version, or URL), which agents and models to compare, 1 to 3 tasks a real user would ask, how to tell each task succeeded, and how the product authenticates (nothing, an API key or OAuth: for the last two I create a connection myself, as /reference/connections shows). Before writing checks, look up the interface's real commands, flags or tools from its help, README or tool list. Write eval.json, show it to me, then upload it with malm eval setup and tell me the eval ID."
+  prompt="Set up a Malm eval for my product. Interview me a few questions at a time and do not invent answers: my product, its agent interface (CLI, MCP server or plugin), where it comes from (package and exact version, or URL), which agents and models to compare, 1 to 3 tasks a real user would ask, how to tell each task succeeded, and how the product authenticates (nothing, an API key or OAuth: for the last two I create a secret myself, as /reference/secrets shows). Before writing checks, look up the interface's real commands, flags or tools from its help, README or tool list. Write eval.json, show it to me, then upload it with malm eval setup and tell me the eval ID."
 />
 
 An eval is a folder with one `eval.json` and any files the agent needs.
@@ -91,7 +91,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
       ],
       "env": {
         "ANTHROPIC_API_KEY": { "kind": "env", "from_env": "ANTHROPIC_API_KEY" },
-        "EXAMPLE_TOKEN": { "kind": "connection", "name": "example-api", "field": "value" }
+        "EXAMPLE_TOKEN": { "kind": "secret", "name": "example-api", "field": "value" }
       },
       "scenarios": [
         {
@@ -111,7 +111,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
     }
     ```
 
-    A remote server needs no `source`. `auth` sends the [connection](/reference/connections) `example-api` as the `Authorization` header. Leave `auth` out if the server needs no sign-in.
+    A remote server needs no `source`. `auth` sends the [secret](/reference/secrets) `example-api` as the `Authorization` header. Leave `auth` out if the server needs no sign-in.
 
   </Tab>
   <Tab title="MCP server (stdio)">
@@ -367,7 +367,7 @@ Every value a trial needs, by name. Never a raw secret.
 
 `{ "kind": "env", "from_env": "NAME" }` is only for an agent's model key (`auth.key_env`). The Malm server supplies it, not your shell.
 
-For an MCP server, `{ "kind": "connection", "name": "...", "field": "..." }` passes a stored token. See [Connections](/reference/connections).
+For an MCP server, `{ "kind": "secret", "name": "...", "field": "..." }` passes a stored token. See [Secrets](/reference/secrets).
 
 ## settings
 

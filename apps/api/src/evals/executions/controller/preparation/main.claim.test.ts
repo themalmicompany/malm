@@ -64,13 +64,13 @@ test('claimed preparation passes the resolved binding identity to its launch gat
       destination: 'https://example.invalid',
       vault: {
         store: 'malm',
-        connection_id: '10000000-0000-4000-8000-000000000006',
+        secret_id: '10000000-0000-4000-8000-000000000006',
         version: 2,
         field: 'token',
       },
     },
   ];
-  const refusal = new ApiError(409, 'CONNECTION_REFERENCE_UNAVAILABLE', 'Fixture binding changed.');
+  const refusal = new ApiError(409, 'SECRET_REFERENCE_UNAVAILABLE', 'Fixture binding changed.');
   host.credentials.mockResolvedValue({ environment: {}, policy });
   host.requestPreparation.mockRejectedValueOnce(refusal);
 
@@ -87,7 +87,7 @@ test('claimed preparation passes the resolved binding identity to its launch gat
   expect(host.uncertain).toHaveBeenCalledWith(pool, scope);
 });
 
-test.each(['CONNECTION_VERSION_UNAVAILABLE', 'CONNECTION_CHANGED'] as const)(
+test.each(['SECRET_VERSION_UNAVAILABLE', 'SECRET_CHANGED'] as const)(
   'a claimed preparation closes without requesting launch when resolving credentials returns %s',
   async (code) => {
     const refusal = new ApiError(409, code, 'Fixture credential refused.');
@@ -111,7 +111,7 @@ test.each(['CONNECTION_VERSION_UNAVAILABLE', 'CONNECTION_CHANGED'] as const)(
     expect(diagnostic()).toStrictEqual({
       name: 'ControllerOperationError',
       code,
-      message: `Preparation could not resolve its connection credentials.; cause=Error[${code}]: Fixture credential refused.`,
+      message: `Preparation could not resolve its secrets.; cause=Error[${code}]: Fixture credential refused.`,
       cause: undefined,
     });
   },
@@ -132,7 +132,7 @@ test('a claimed preparation cannot launch with missing vault provenance', async 
 
   await expect(
     runControllerPreparation({ config, pool, store, action, signal: new AbortController().signal }),
-  ).rejects.toMatchObject({ code: 'CONNECTION_VERSION_UNAVAILABLE' });
+  ).rejects.toMatchObject({ code: 'SECRET_VERSION_UNAVAILABLE' });
 
   expect(host.fail.mock.calls).toStrictEqual([[pool, scope]]);
   expect(host.uncertain).not.toHaveBeenCalled();

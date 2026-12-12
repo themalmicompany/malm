@@ -30,11 +30,11 @@ serviceAccount:
 secrets:
   existingSecret: ''
 
-connections:
-  # Optional Secret holding the customer-connection encryption keys. The file
+secretKeys:
+  # Optional Secret holding the customer-secret encryption keys. The file
   # is mounted read-only into the API and report publisher.
   existingSecret: ''
-  key: connection-keys.json
+  key: secret-keys.json
 
 postgresql:
   enabled: true
@@ -130,7 +130,7 @@ api:
     nodePort: null
     annotations: {}
   privatePort: 3101
-  connectionOauthRedirectUri: ''
+  secretOauthRedirectUri: ''
   # Local-only: accept Claude plan submissions whose credential is a CLI-owned
   # Kubernetes Secret. `malm server up` turns it on.
   localPlanSecrets: false

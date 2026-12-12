@@ -62,11 +62,11 @@ describe('typed JSON columns', () => {
 
   test('names the table and column when a stored JSON value fails validation', () => {
     const destinations = jsonColumns.find(
-      ({ table, column }) => table.name === 'connections' && column.name === 'destinations',
+      ({ table, column }) => table.name === 'secrets' && column.name === 'destinations',
     )?.column;
     expect(destinations).toBeDefined();
     expect(() => destinations?.mapFromDriverValue(null)).toThrow(
-      'Invalid JSON value in connections.destinations',
+      'Invalid JSON value in secrets.destinations',
     );
   });
 

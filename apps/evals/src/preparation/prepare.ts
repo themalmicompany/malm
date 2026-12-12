@@ -91,7 +91,7 @@ const prepareReviewRuntimes = async (config: EvalConfig, scoped: Scoped) => {
 type HttpMcpInterface = Extract<EvalConfig['interface'], { kind: 'mcp-http' }>;
 
 const httpMcpDeferral = (config: EvalConfig, mcp: HttpMcpInterface) => {
-  const connected = Object.values(config.env ?? {}).some((value) => value.kind === 'connection');
+  const connected = Object.values(config.env ?? {}).some((value) => value.kind === 'secret');
   if (connected) {
     return { kind: 'mcp' as const, tools: [], discovery: 'deferred' as const };
   }
