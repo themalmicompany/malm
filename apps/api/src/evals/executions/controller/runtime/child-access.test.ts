@@ -47,7 +47,12 @@ test('a forbidden delete fails at once and names the missing permission', async 
   );
 
   await expect(
-    deleteOwnedResource(config, '/journal', 'serviceaccount', 'malm-trials', 'child-a', 'uid-1'),
+    deleteOwnedResource(config, '/journal', {
+      kind: 'serviceaccount',
+      namespace: 'malm-trials',
+      name: 'child-a',
+      uid: 'uid-1',
+    }),
   ).rejects.toMatchObject({
     name: 'ChildPodError',
     code: 'CHILD_RESOURCE_DELETE_FORBIDDEN',

@@ -6,7 +6,7 @@ import { parseJson } from '@malm/contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerKubectl } from '../control.ts';
 import { saveControllerFact } from '../state.ts';
-import { createComputeResource } from './compute-access.ts';
+import { createOwnedResource } from './owned-resource.ts';
 import { ChildPodError } from './child-access.ts';
 import type { PreparationPodBudget } from './preparation-pod-manifests.ts';
 import { preparationPodTarget } from './child-pod-names.ts';
@@ -153,23 +153,25 @@ const placePreparationPods = async (
     memoryMiB,
     signal,
   });
-  const uid = await createComputeResource(
+  const uid = await createOwnedResource(
     config,
-    journal,
-    'pod',
-    { namespace, name, intent_id },
-    preparationPodManifest({
-      image,
-      namespace,
-      name,
-      intent: intent_id,
-      serviceAccountName,
-      directory: request.directory,
-      cpuMillis,
-      memoryMiB,
-      registryHost: target.registryHost,
-      preparationId: identification,
-    }),
+    {
+      journal,
+      kind: 'pod',
+      identity: { namespace, name, intent_id },
+      body: preparationPodManifest({
+        image,
+        namespace,
+        name,
+        intent: intent_id,
+        serviceAccountName,
+        directory: request.directory,
+        cpuMillis,
+        memoryMiB,
+        registryHost: target.registryHost,
+        preparationId: identification,
+      }),
+    },
     signal,
   );
   const placement = await observePreparationPlacement(config, {

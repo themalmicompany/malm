@@ -7,7 +7,7 @@ import { computeNamespace } from '../config.schema.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerKubectl } from '../control.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
-import { createComputeResource, ownedComputeUid } from './compute-access.ts';
+import { createOwnedResource, ownedResourceUid } from './owned-resource.ts';
 import { ChildPodError, createChildAccess } from './child-access.ts';
 import { childHostProof } from './child-host-proof.ts';
 import {
@@ -122,19 +122,22 @@ const childPolicyOpen = (
 const createChildPolicy = async (config: ExecutionControllerConfig, target: ChildTarget) => {
   const { request, space, name, journal, intent_id } = target;
   const identity = { namespace: space, name, intent_id };
-  const policyUid = await createComputeResource(
+  const body = childNetworkPolicy({
+    namespace: space,
+    name,
+    intent: intent_id,
+    egress: request.egress,
+  });
+  const policyUid = await createOwnedResource(
     config,
-    journal,
-    'networkpolicy',
-    identity,
-    childNetworkPolicy({ namespace: space, name, intent: intent_id, egress: request.egress }),
+    { journal, kind: 'networkpolicy', identity, body },
     target.signal,
   );
   const observedPolicy = parseJson(
     (await controllerKubectl(config, ['-n', space, 'get', 'networkpolicy', name, '-o', 'json']))
       .stdout,
   );
-  if (ownedComputeUid(observedPolicy, identity) !== policyUid) {
+  if (ownedResourceUid(observedPolicy, identity) !== policyUid) {
     throw new ChildPodError(
       'CHILD_POD_POLICY_CHANGED',
       'Child network policy UID changed before the pod was created.',
@@ -166,8 +169,8 @@ const placeChildPod = async (
   if (request.reviewer) {
     await createChildAccess(
       config,
-      journal,
       {
+        journal,
         namespace: space,
         name,
         intent: intent_id,
@@ -177,17 +180,16 @@ const placeChildPod = async (
       signal,
     );
   }
-  const podUid = await createComputeResource(
+  const pod = {
+    apiVersion: 'v1',
+    kind: 'Pod',
+    metadata: { namespace: space, name, labels: labels(name, intent_id) },
+    spec: childPodSpec({ image, name, directory: request.directory }),
+  };
+  const identity = { namespace: space, name, intent_id };
+  const podUid = await createOwnedResource(
     config,
-    journal,
-    'pod',
-    { namespace: space, name, intent_id },
-    {
-      apiVersion: 'v1',
-      kind: 'Pod',
-      metadata: { namespace: space, name, labels: labels(name, intent_id) },
-      spec: childPodSpec({ image, name, directory: request.directory }),
-    },
+    { journal, kind: 'pod', identity, body: pod },
     signal,
   );
   const placement = await observeChildPlacement(config, {

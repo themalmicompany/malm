@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test, vi, type Mock } from 'vitest';
-import type * as ComputeAccess from './compute-access.ts';
+import type * as OwnedResource from './owned-resource.ts';
 import type * as ChildAccess from './child-access.ts';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 
@@ -76,16 +76,10 @@ vi.mock('../control.ts', () => ({
   controllerKubernetesKubeconfig: () => '/private/kubeconfig',
   kubernetesControl: vi.fn(),
 }));
-vi.mock('./compute-access.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputeAccess>()),
-  createComputeResource: vi.fn(
-    (
-      _config: unknown,
-      journal: string,
-      kind: string,
-      identity: { namespace?: string; name: string; intent_id: string },
-      body: unknown,
-    ) => {
+vi.mock('./owned-resource.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof OwnedResource>()),
+  createOwnedResource: vi.fn(
+    (_config: unknown, { journal, kind, identity, body }: OwnedResource.OwnedResourceRequest) => {
       mock.creates.push({ kind, identity, body });
       if (mock.failCoordinator && identity.namespace === 'malm-preparation') {
         return Promise.reject(new Error('coordinator create failed'));
@@ -440,7 +434,11 @@ test('a failed coordinator create releases the builder by UID', async () => {
   await expect(prepare()).rejects.toThrow('coordinator create failed');
 
   expect(mock.deleteOwned.mock.calls).toStrictEqual([
-    [config, builderJournal, 'pod', builderNamespace, builderName, builderUid],
+    [
+      config,
+      builderJournal,
+      { kind: 'pod', namespace: builderNamespace, name: builderName, uid: builderUid },
+    ],
   ]);
 });
 

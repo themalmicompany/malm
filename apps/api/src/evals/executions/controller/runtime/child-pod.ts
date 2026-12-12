@@ -171,7 +171,7 @@ const recoverCreatedPreparationPod = async (
   }
   if (liveUid !== undefined || !deleted) {
     // An absent pod still records the controller-observed deletion fact.
-    await deleteOwnedResource(config, journal, 'pod', namespace, name, uid);
+    await deleteOwnedResource(config, journal, { kind: 'pod', namespace, name, uid });
   }
   const absence = await readControllerFact(
     join(journal, 'pod-deleted.json'),
