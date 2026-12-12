@@ -33,6 +33,8 @@ def write_codex_provider(backend, *, provider_auth, grant_header=None):
 
 
 def configure_forwarded_codex(backend):
+    if not os.environ.get('MALM_MODEL_BASE_URL'):
+        return
     if not backend.env.get('CODEX_API_KEY'):
         raise RuntimeError('Forwarded Codex reviewer requires its assigned nonce')
     write_codex_provider(backend, provider_auth='env_key = "CODEX_API_KEY"\n')
