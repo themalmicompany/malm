@@ -206,7 +206,7 @@ test.each([true, false])('capture scans durable values with grant present %s', a
         revision: 1,
         purpose: 'product-test',
         destination: 'https://example.invalid',
-        vault: { store: 'malm', secret_id: scope.org_id, version: 1, field: 'token' },
+        vault: { store: 'malm', secret_id: scope.org_id, version: 1 },
       },
     ],
     egress: [],

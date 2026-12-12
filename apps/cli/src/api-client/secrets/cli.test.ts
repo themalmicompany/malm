@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -50,14 +50,14 @@ const secret = (name: string, revision: number) =>
     org_id: org,
     name,
     use: 'trial',
-    auth: { type: 'static', fields: ['value'] },
+    auth: { type: 'static' },
     destinations: ['https://api.example.com'],
-    fields: ['value'],
     revision,
     status: 'active',
     check_status: 'not_checked',
     checked_at: null,
   });
+const modelSecret = { ...secret('model-key', 1), use: 'model', destinations: [] };
 let directory: string;
 
 beforeEach(async () => {
@@ -93,7 +93,7 @@ test('the secrets group covers the merged lifecycle', () => {
   expect(add.options.some((option) => option.long === '--value')).toBe(false);
 });
 
-test('add --from-env creates one value field without putting the value in arguments', async () => {
+test('add --from-env sends the one value without putting it in arguments', async () => {
   process.env['MALM_TEST_VALUE'] = 'synthetic-value';
   try {
     const created = secret('example-api', 1);
@@ -113,15 +113,17 @@ test('add --from-env creates one value field without putting the value in argume
     expect.assert(request);
     expect(request[2]).toBe(`/v1/orgs/${org}/secrets`);
     expect(request[3]).toBe(secretMetadataSchema);
-    expect(request[4]).toMatchObject({
+    const anyId: unknown = expect.any(String);
+    expect(request[4]).toStrictEqual({
       method: 'POST',
       statuses: [201],
       json: {
+        id: anyId,
         name: 'example-api',
         use: 'trial',
-        auth: { type: 'static', fields: ['value'] },
+        auth: { type: 'static' },
         destinations: ['https://api.example.com'],
-        credentials: { value: 'synthetic-value' },
+        value: 'synthetic-value',
       },
     });
   } finally {
@@ -129,7 +131,7 @@ test('add --from-env creates one value field without putting the value in argume
   }
 });
 
-test('add --secret-stdin without --field stores the single value field', async () => {
+test('add --secret-stdin sends the piped value without its trailing newline', async () => {
   const created = secret('example-api', 1);
   boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
   boundary.request.mockResolvedValueOnce(created);
@@ -153,11 +155,17 @@ test('add --secret-stdin without --field stores the single value field', async (
       Object.defineProperty(process, 'stdin', original);
     }
   }
-  expect(boundary.request.mock.calls[1]?.[4]).toMatchObject({
+  const anyId: unknown = expect.any(String);
+  expect(boundary.request.mock.calls[1]?.[4]).toStrictEqual({
     method: 'POST',
+    statuses: [201],
     json: {
-      auth: { type: 'static', fields: ['value'] },
-      credentials: { value: 'synthetic-value' },
+      id: anyId,
+      name: 'example-api',
+      use: 'trial',
+      auth: { type: 'static' },
+      destinations: ['https://api.example.com'],
+      value: 'synthetic-value',
     },
   });
 });
@@ -172,9 +180,10 @@ test('replace and delete address the secret by id with expected_revision', async
     const replace = boundary.request.mock.calls[1];
     expect.assert(replace);
     expect(replace[2]).toBe(`/v1/orgs/${org}/secrets/${current.id}`);
-    expect(replace[4]).toMatchObject({
+    expect(replace[4]).toStrictEqual({
       method: 'PUT',
-      json: { expected_revision: 2, credentials: { value: 'synthetic-value' } },
+      statuses: [200],
+      json: { expected_revision: 2, value: 'synthetic-value' },
     });
 
     boundary.request.mockReset();
@@ -184,7 +193,11 @@ test('replace and delete address the secret by id with expected_revision', async
     const removed = boundary.request.mock.calls[1];
     expect.assert(removed);
     expect(removed[2]).toBe(`/v1/orgs/${org}/secrets/${current.id}`);
-    expect(removed[4]).toMatchObject({ method: 'DELETE', json: { expected_revision: 2 } });
+    expect(removed[4]).toStrictEqual({
+      method: 'DELETE',
+      statuses: [200],
+      json: { expected_revision: 2 },
+    });
   } finally {
     delete process.env['MALM_TEST_VALUE'];
   }
@@ -220,17 +233,8 @@ test('add --use model sends the use in the create request', async () => {
   process.env['MALM_TEST_VALUE'] = 'synthetic-value';
   try {
     boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
-    boundary.request.mockResolvedValueOnce({ ...secret('model-key', 1), use: 'model' });
-    await run(
-      'add',
-      'model-key',
-      '--use',
-      'model',
-      '--destination',
-      'https://api.example.com',
-      '--from-env',
-      'MALM_TEST_VALUE',
-    );
+    boundary.request.mockResolvedValueOnce(modelSecret);
+    await run('add', 'model-key', '--use', 'model', '--from-env', 'MALM_TEST_VALUE');
     const request = boundary.request.mock.calls[1]?.[4];
     expect.assert(request);
     // The receipt picks a fresh id for each add.
@@ -239,13 +243,33 @@ test('add --use model sends the use in the create request', async () => {
       id: anyId,
       name: 'model-key',
       use: 'model',
-      auth: { type: 'static', fields: ['value'] },
-      destinations: ['https://api.example.com'],
-      credentials: { value: 'synthetic-value' },
+      auth: { type: 'static' },
+      destinations: [],
+      value: 'synthetic-value',
     });
   } finally {
     delete process.env['MALM_TEST_VALUE'];
   }
+});
+
+test.each(['model', 'sandbox'])(
+  'add --use %s with --destination fails with SECRET_DESTINATION_INVALID before any request',
+  async (use) => {
+    await expect(
+      run('add', 'provider-key', '--use', use, '--destination', 'https://api.example.com'),
+    ).rejects.toMatchObject({
+      code: 'SECRET_DESTINATION_INVALID',
+      hint: 'Run the command again without --destination.',
+    });
+    expect(boundary.request).not.toHaveBeenCalled();
+  },
+);
+
+test('add --use trial without --destination fails with SECRET_DESTINATION_INVALID before any request', async () => {
+  await expect(run('add', 'example-api', '--use', 'trial')).rejects.toMatchObject({
+    code: 'SECRET_DESTINATION_INVALID',
+  });
+  expect(boundary.request).not.toHaveBeenCalled();
 });
 
 test('add refuses an existing name with another use before reading the value', async () => {
@@ -259,17 +283,17 @@ test('add refuses an existing name with another use before reading the value', a
   expect(boundary.request).toHaveBeenCalledTimes(1);
 });
 
-test('a saved model secret does not point at eval setup', async () => {
+test('a saved trial secret names its eval.json reference', async () => {
   process.env['MALM_TEST_VALUE'] = 'synthetic-value';
   const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   try {
     boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
-    boundary.request.mockResolvedValueOnce({ ...secret('model-key', 1), use: 'model' });
+    boundary.request.mockResolvedValueOnce(secret('example-api', 1));
     await run(
       'add',
-      'model-key',
+      'example-api',
       '--use',
-      'model',
+      'trial',
       '--destination',
       'https://api.example.com',
       '--from-env',
@@ -280,12 +304,28 @@ test('a saved model secret does not point at eval setup', async () => {
   }
   const printed = write.mock.calls.map(([text]) => String(text)).join('');
   expect(JSON.parse(printed)).toMatchObject({
+    next: 'Reference it in eval.json as { "secret": "example-api" }, then rerun eval setup.',
+  });
+});
+
+test('a saved model secret does not point at eval setup', async () => {
+  process.env['MALM_TEST_VALUE'] = 'synthetic-value';
+  const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    boundary.request.mockResolvedValueOnce(modelSecret);
+    await run('add', 'model-key', '--use', 'model', '--from-env', 'MALM_TEST_VALUE');
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
+  const printed = write.mock.calls.map(([text]) => String(text)).join('');
+  expect(JSON.parse(printed)).toMatchObject({
     next: 'eval.json cannot reference this secret. Run malm secrets list to check it.',
   });
 });
 
 test('list shows each secret use', async () => {
-  const listed = { items: [{ ...secret('model-key', 1), use: 'model' }], next_cursor: null };
+  const listed = { items: [modelSecret, secret('example-api', 1)], next_cursor: null };
   const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   const printed = () => write.mock.calls.map(([text]) => String(text)).join('');
   boundary.request.mockResolvedValueOnce(listed);
@@ -301,13 +341,19 @@ test('list shows each secret use', async () => {
     }
   }
   expect(printed()).toContain('model-key');
-  expect(printed()).toContain('model · active · not_checked · r1 · value');
+  expect(printed()).toContain('model · active · not_checked · r1\n');
+  expect(printed()).toContain('trial · active · not_checked · r1 · https://api.example.com');
 
   write.mockClear();
   boundary.request.mockResolvedValueOnce(listed);
   await run('list');
   expect(JSON.parse(printed())).toMatchObject({
-    data: { items: [{ name: 'model-key', use: 'model' }] },
+    data: {
+      items: [
+        { name: 'model-key', use: 'model', destinations: [] },
+        { name: 'example-api', use: 'trial', destinations: ['https://api.example.com'] },
+      ],
+    },
   });
 });
 
@@ -328,6 +374,64 @@ test('a missing value environment variable fails before any write', async () => 
     code: 'SECRET_INPUT_REQUIRED',
   });
   expect(boundary.request).toHaveBeenCalledTimes(1);
+});
+
+test('a value over 16 KiB is invalid input and nothing is sent', async () => {
+  process.env['MALM_TEST_VALUE'] = 'x'.repeat(16 * 1024 + 1);
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    await expect(
+      run(
+        'add',
+        'example-api',
+        '--use',
+        'trial',
+        '--destination',
+        'https://api.example.com',
+        '--from-env',
+        'MALM_TEST_VALUE',
+      ),
+    ).rejects.toMatchObject({ code: 'SECRET_INPUT_INVALID' });
+    expect(boundary.request).toHaveBeenCalledTimes(1);
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
+});
+
+test('an OAuth secret without a client secret refuses a supplied value', async () => {
+  process.env['MALM_TEST_VALUE'] = 'synthetic-value';
+  const oauthConfig = join(directory, 'oauth.json');
+  await writeFile(
+    oauthConfig,
+    JSON.stringify({
+      type: 'oauth2',
+      flow: 'authorization_code',
+      resource: 'https://api.example.com/mcp',
+    }),
+  );
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    await expect(
+      run(
+        'add',
+        'oauth-api',
+        '--use',
+        'trial',
+        '--destination',
+        'https://api.example.com',
+        '--oauth-config',
+        oauthConfig,
+        '--from-env',
+        'MALM_TEST_VALUE',
+      ),
+    ).rejects.toMatchObject({
+      code: 'SECRET_INPUT_INVALID',
+      hint: 'Run the command again without --from-env or --secret-stdin.',
+    });
+    expect(boundary.request).toHaveBeenCalledTimes(1);
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
 });
 
 test.each(['pending', 'authorized'] as const)(

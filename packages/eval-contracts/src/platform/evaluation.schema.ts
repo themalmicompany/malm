@@ -160,7 +160,7 @@ const withoutServerOwnedProperties = (properties: z.infer<typeof jsonObjectSchem
     if (key === 'evaluation_id' || key === 'connection_check') {
       continue;
     }
-    if ((key === 'id' || key === 'version') && 'name' in properties && 'field' in properties) {
+    if ((key === 'id' || key === 'version') && 'secret' in properties) {
       continue;
     }
     stripped[key] = entry;

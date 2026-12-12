@@ -94,9 +94,7 @@ const linearInterface = {
   auth: { header: 'Authorization', key_env: 'LINEAR_KEY', prefix: 'Bearer ' },
 };
 const linearSecret = {
-  kind: 'secret' as const,
-  name: 'linear',
-  field: 'token',
+  secret: 'linear',
   id: '00000000-0000-4000-8000-000000000001',
   revision: 1,
 };
@@ -127,10 +125,21 @@ test('a Secret for another origin than the MCP URL is refused', () => {
     name: 'linear',
     use: 'trial' as const,
     destinations,
-    auth: { type: 'static' as const, fields: ['token'] },
+    auth: { type: 'static' as const },
   });
   expect(secretMatches(row(['https://mcp.linear.app']), linearSecret, accepted)).toBe(true);
   expect(secretMatches(row(['https://api.linear.app']), linearSecret, accepted)).toBe(false);
+});
+
+test('a Secret with another name never matches the reference', () => {
+  const accepted = config(linearInterface, npm, { LINEAR_KEY: linearSecret });
+  const row = {
+    name: 'other',
+    use: 'trial' as const,
+    destinations: ['https://mcp.linear.app'],
+    auth: { type: 'static' as const },
+  };
+  expect(secretMatches(row, linearSecret, accepted)).toBe(false);
 });
 
 test.each(['model', 'sandbox'] as const)('a %s Secret never matches a trial reference', (use) => {
@@ -139,7 +148,7 @@ test.each(['model', 'sandbox'] as const)('a %s Secret never matches a trial refe
     name: 'linear',
     use,
     destinations: ['https://mcp.linear.app'],
-    auth: { type: 'static' as const, fields: ['token'] },
+    auth: { type: 'static' as const },
   };
   expect(secretMatches(row, linearSecret, accepted)).toBe(false);
 });
@@ -174,7 +183,6 @@ const oauthRow = (destinations: string[], resource = linearInterface.url) => ({
     resource,
   },
 });
-const oauthReference = { ...linearSecret, field: 'access_token' };
 const readiness = (row: ReturnType<typeof oauthRow>, interfaceConfig: object = linearInterface) => {
   const database = openDatabase('postgresql://fixture@127.0.0.1:1/malm');
   const dialect = new PgDialect();
@@ -192,7 +200,7 @@ const readiness = (row: ReturnType<typeof oauthRow>, interfaceConfig: object = l
   });
   return executionCredentialReadiness(
     tx,
-    config(interfaceConfig, npm, { LINEAR_KEY: oauthReference }),
+    config(interfaceConfig, npm, { LINEAR_KEY: linearSecret }),
   ).finally(() => database.$client.end());
 };
 

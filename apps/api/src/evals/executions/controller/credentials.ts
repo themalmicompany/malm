@@ -49,7 +49,7 @@ export const controllerTargetRedactionValues = (
 type TargetCredentials = z.infer<typeof controllerTargetCredentialsSchema>;
 type ConnectionRow = Awaited<ReturnType<typeof readExecutionConnections>>[number];
 type ConfiguredValue = NonNullable<EvalConfig['env']>[string];
-type ConnectionReference = Extract<ConfiguredValue, { kind: 'secret' }>;
+type ConnectionReference = Extract<ConfiguredValue, { secret: string }>;
 type ControllerCredentialConfig = Pick<
   ExecutionControllerConfig,
   'CONNECTION_KEYS_FILE' | 'CONTROLLER_REHEARSAL'
@@ -67,7 +67,7 @@ export type TargetCredentialRequest = {
 type SecretSource = {
   request: TargetCredentialRequest;
   rows: ConnectionRow[];
-  values: Map<string, Record<string, string>>;
+  values: Map<string, string | undefined>;
   observerIds: Set<string | undefined>;
   oauthService: ReturnType<typeof connectionOAuth> | undefined;
 };
@@ -127,13 +127,13 @@ const connectionSecretSource = async (
   { rows, observerIds }: Pick<SecretSource, 'rows' | 'observerIds'>,
 ): Promise<SecretSource> => {
   const cipher = rows.length ? await loadConnectionCipher(config.CONNECTION_KEYS_FILE) : undefined;
-  const values = new Map<string, Record<string, string>>();
+  const values = new Map<string, string | undefined>();
   if (rows.length) {
     if (!cipher) {
       throw connectionKeyUnavailable();
     }
     for (const row of rows) {
-      values.set(row.id, readCredentialsPayload(cipher, row).values);
+      values.set(row.id, readCredentialsPayload(cipher, row).value);
     }
   }
   return {
@@ -181,7 +181,7 @@ const approvedConnectionReference = (
   value: ConfiguredValue,
   observerIds: Set<string | undefined>,
 ): ConnectionReference => {
-  if (value.kind !== 'secret') {
+  if (!('secret' in value)) {
     throw new Error('Hosted target credentials must use approved secret references.');
   }
   if (isReservedEnvironmentName(name)) {
@@ -208,16 +208,12 @@ const takesOAuthToken = (evaluation: EvalConfig, name: string, row: ConnectionRo
 /**
  * An OAuth Connection supplies its access token, refreshed first when it is
  * too close to expiry; the rotated tokens are stored by the existing refresh.
- * Every other reference must be a static field.
+ * Every other reference must be a static secret.
  */
-const connectionSecret = async (
-  source: SecretSource,
-  name: string,
-  { row, reference }: { row: ConnectionRow; reference: ConnectionReference },
-) => {
+const connectionSecret = async (source: SecretSource, name: string, row: ConnectionRow) => {
   if (!source.oauthService || !takesOAuthToken(source.request.evaluation, name, row)) {
     return row.auth.type === 'static'
-      ? { secret: source.values.get(row.id)?.[reference.field], history: [] }
+      ? { secret: source.values.get(row.id), history: [] }
       : undefined;
   }
   const payload = await refreshedOAuth(source.request, source.oauthService, row);
@@ -228,12 +224,12 @@ const targetSecret = async (source: SecretSource, name: string, reference: Conne
   const row = source.rows.find(
     (item) => item.id === reference.id && item.revision === reference.revision,
   );
-  const resolved = row && (await connectionSecret(source, name, { row, reference }));
+  const resolved = row && (await connectionSecret(source, name, row));
   if (!row || !resolved?.secret) {
     throw new ApiError(
       409,
-      'SECRET_FIELD_UNAVAILABLE',
-      'Bind an available static environment field for this trial.',
+      'SECRET_VALUE_UNAVAILABLE',
+      'Bind an available secret value for this trial.',
     );
   }
   return { secret: resolved.secret, history: resolved.history, destinations: row.destinations };

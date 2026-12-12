@@ -13,7 +13,7 @@ import { secrets } from './database/tables/secrets.ts';
 export { observationSecretReference };
 export const secretReferences = (config: EvalConfigDraft) =>
   Object.values(config.env ?? {}).flatMap((value) =>
-    value.kind === 'secret' ? [evalSecretReferenceSchema.parse(value)] : [],
+    'secret' in value ? [evalSecretReferenceSchema.parse(value)] : [],
   );
 const linearOrigin = new URL(MTEST_LINEAR_ENDPOINT).origin;
 /** eval.json may reference only `trial` secrets; every delivery path checks this. */
@@ -37,14 +37,11 @@ export const observationSecretMatches = (
   config: EvalConfigDraft,
 ) =>
   trialUse(row) &&
-  row.name === ref.name &&
+  row.name === ref.secret &&
   row.auth.type === 'static' &&
-  row.auth.fields.includes(ref.field) &&
   row.destinations.includes(linearOrigin) &&
   row.status === 'active' &&
   secretReferences(config).every((reference) => reference.id !== ref.id);
-export const secretFields = (row: Pick<typeof secrets.$inferSelect, 'auth'>) =>
-  row.auth.type === 'static' ? row.auth.fields : ['access_token'];
 type SecretRow = typeof secrets.$inferSelect;
 type SecretReference = ReturnType<typeof secretReferences>[number];
 /** An MCP interface may only send the credential to its own origin, and OAuth only as its Bearer resource. */
@@ -70,11 +67,7 @@ export const secretMatches = (
   row: Pick<SecretRow, 'auth' | 'destinations' | 'name' | 'use'>,
   ref: SecretReference,
   config: EvalConfigDraft,
-) =>
-  trialUse(row) &&
-  row.name === ref.name &&
-  secretFields(row).includes(ref.field) &&
-  !mcpInterfaceRejects(row, config);
+) => trialUse(row) && row.name === ref.secret && !mcpInterfaceRejects(row, config);
 
 type ExecutionSecretRead = {
   orgId: string;
@@ -113,7 +106,7 @@ const assertExecutionSecret = (
     throw new ApiError(
       409,
       'SECRET_CHANGED',
-      'The selected secret or credential field changed or was disabled. Explicitly select and synchronize it; no replacement credential was used.',
+      'The selected secret changed or was disabled. Explicitly select and synchronize it; no replacement credential was used.',
     );
   }
   if (
@@ -185,7 +178,7 @@ const validateEnvironmentPins = async (db: Transaction, orgId: string, config: E
       throw new ApiError(
         404,
         'SECRET_NOT_FOUND',
-        'The pinned secret, field or destination is not available in this organization. Select the intended secret with eval setup.',
+        'The pinned secret or destination is not available in this organization. Select the intended secret with eval setup.',
       );
     }
   }

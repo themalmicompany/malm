@@ -114,14 +114,14 @@ export const withEvaluationLock = async <T>(lockPath: string, action: () => Prom
   }
 };
 
-/** A pin applies only while the authored secret and field still match it. */
-const matchesAuthoredReference = (pin: SecretPin, reference: { name: string; field: string }) =>
-  pin.name === reference.name && pin.field === reference.field;
+/** A pin applies only while the authored secret still matches it. */
+const matchesAuthoredReference = (pin: SecretPin, reference: { secret: string }) =>
+  pin.secret === reference.secret;
 
 /**
  * Merges the recorded secret pins back into an authored config so the request
  * body carries the same id/revision the server stored. A pin whose authored
- * secret or field changed is skipped, so an edit to eval.json never reuses a
+ * secret changed is skipped, so an edit to eval.json never reuses a
  * stale id from another secret.
  */
 export const applyConnectionPins = (
@@ -132,7 +132,7 @@ export const applyConnectionPins = (
   if (env !== undefined) {
     env = { ...env };
     for (const [name, ref] of Object.entries(env)) {
-      if (ref.kind !== 'secret') {
+      if (!('secret' in ref)) {
         continue;
       }
       const pin = pins.secrets[name];
@@ -164,8 +164,8 @@ export const applyConnectionPins = (
 const envPins = (config: EvalConfigDraft) => {
   const secrets: Record<string, SecretPin> = {};
   for (const [name, ref] of Object.entries(config.env ?? {})) {
-    if (ref.kind === 'secret' && ref.id !== undefined && ref.revision !== undefined) {
-      secrets[name] = { name: ref.name, field: ref.field, id: ref.id, revision: ref.revision };
+    if ('secret' in ref && ref.id !== undefined && ref.revision !== undefined) {
+      secrets[name] = { secret: ref.secret, id: ref.id, revision: ref.revision };
     }
   }
   return secrets;
@@ -176,12 +176,7 @@ const observationPins = (config: EvalConfigDraft) => {
   for (const scenario of config.scenarios) {
     const ref = scenario.observation?.read_secret;
     if (ref && ref.id !== undefined && ref.revision !== undefined) {
-      observations[scenario.id] = {
-        name: ref.name,
-        field: ref.field,
-        id: ref.id,
-        revision: ref.revision,
-      };
+      observations[scenario.id] = { secret: ref.secret, id: ref.id, revision: ref.revision };
     }
   }
   return observations;

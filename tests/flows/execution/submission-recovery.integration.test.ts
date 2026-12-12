@@ -211,7 +211,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       name: 'inventory',
       use: 'trial',
       kind: 'static',
-      auth: { type: 'static', fields: ['token'] },
+      auth: { type: 'static' },
       destinations: ['https://example.invalid'],
       encrypted_token: 'encrypted',
       key_id: 'key',
@@ -223,9 +223,7 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         env: {
           MODEL_KEY: { kind: 'env', from_env: 'MODEL_KEY' },
           INVENTORY_TOKEN: {
-            kind: 'secret',
-            name: 'inventory',
-            field: 'token',
+            secret: 'inventory',
             id: secret,
             revision: 1,
           },
@@ -242,7 +240,6 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
     ).toStrictEqual({
       name: 'inventory',
       revision: 1,
-      field: 'token',
       check_status: 'authorized',
     });
   });

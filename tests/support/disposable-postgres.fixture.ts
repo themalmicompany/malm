@@ -70,9 +70,7 @@ export const openDisposablePostgres = async (suite: string) => {
     admin,
     /** Enables login for a migrated role and opens a pool as that role. */
     connect: async (role: 'malm_api' | 'malm_controller' | 'malm_gateway' | 'malm_operator') => {
-      await admin.execute(
-        sql`ALTER ROLE ${sql.identifier(role)} LOGIN PASSWORD ${sql.raw(`'${rolePassword}'`)}`,
-      );
+      await enableRoleLogin(role);
       const connection = new URL(url);
       connection.username = role;
       connection.password = rolePassword;
@@ -86,6 +84,26 @@ export const openDisposablePostgres = async (suite: string) => {
       expect(settled.filter((result) => result.status === 'rejected')).toStrictEqual([]);
     },
   };
+};
+
+/**
+ * Roles are cluster-wide and PostgreSQL fails concurrent ALTER ROLE on the same role with
+ * "tuple concurrently updated", so parallel suites serialize it on an advisory lock. Advisory
+ * locks are scoped to one database, so the lock is taken in the shared cluster database.
+ */
+const enableRoleLogin = async (role: string) => {
+  expect.assert(dbUrl);
+  const cluster = openDatabase(dbUrl);
+  try {
+    await cluster.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('malm-test-role-login'))`);
+      await tx.execute(
+        sql`ALTER ROLE ${sql.identifier(role)} LOGIN PASSWORD ${sql.raw(`'${rolePassword}'`)}`,
+      );
+    });
+  } finally {
+    await cluster.$client.end();
+  }
 };
 
 /** `malm_api` is created outside the migrations, and another suite may have created it already. */

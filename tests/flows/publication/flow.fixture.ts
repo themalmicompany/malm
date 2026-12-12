@@ -227,9 +227,7 @@ export const usePublicationFlow = () => {
           env: {
             ...evaluationConfig.env,
             FROZEN_SECRET: {
-              kind: 'secret',
-              name: options.secret.name,
-              field: 'value',
+              secret: options.secret.name,
               id: options.secret.id,
               revision: options.secret.revision,
             },

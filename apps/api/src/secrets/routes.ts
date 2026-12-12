@@ -108,7 +108,13 @@ export const secretRoutes = (
         );
         const id = secretParamsSchema.parse(request.params).secretId;
         return tenant(request, (db, org) =>
-          changeSecret(db, { orgId: org.id, id, input, cipher: requireCipher() }),
+          changeSecret(db, {
+            orgId: org.id,
+            id,
+            input,
+            replacing: method === 'PUT',
+            cipher: requireCipher(),
+          }),
         );
       },
     });

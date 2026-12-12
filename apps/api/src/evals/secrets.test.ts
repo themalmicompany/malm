@@ -20,7 +20,7 @@ const config = mtestEvalConfigSchema.parse({
   interface: { kind: 'plugin', commands: ['example'] },
   env: {
     MODEL_KEY: { kind: 'env', from_env: 'MODEL_KEY' },
-    EXAMPLE_TOKEN: { kind: 'secret', name: 'example', field: 'value', id, revision: 1 },
+    EXAMPLE_TOKEN: { secret: 'example', id, revision: 1 },
   },
   agents: [{ kind: 'codex', model: 'gpt-5.5', auth: { kind: 'api-key', key_env: 'MODEL_KEY' } }],
   settings: { repetitions: 1, concurrency: 1 },
@@ -62,7 +62,7 @@ const withRow = async (use: string, work: (tx: Transaction) => Promise<unknown>)
             use,
             1,
             'static',
-            { type: 'static', fields: ['value'] },
+            { type: 'static' },
             ['https://api.example.com'],
             'ciphertext',
             'fixture',

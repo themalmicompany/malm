@@ -42,9 +42,7 @@ export const scope = {
 export const connectionId = '70000000-0000-4000-8000-000000000001';
 export const connectionName = 'mtest-linear-read';
 export const readConnection = {
-  kind: 'secret',
-  name: connectionName,
-  field: 'read_token',
+  secret: connectionName,
   id: connectionId,
   revision: 1,
 };
@@ -59,14 +57,15 @@ export const connectionRow = (
     revision: 1,
     name: connectionName,
     use: overrides.use ?? 'trial',
-    auth: { type: 'static' as const, fields: ['read_token'] },
+    auth: { type: 'static' as const },
     destinations: ['https://api.linear.app'],
     status: overrides.status ?? 'active',
     operation_id: randomUUID(),
-    encrypted_token: cipher.encrypt(
-      JSON.stringify({ values: { read_token: token }, history: [] }),
-      { org_id: orgId, id: connectionId, revision: 1 },
-    ).encrypted_token,
+    encrypted_token: cipher.encrypt(JSON.stringify({ value: token, history: [] }), {
+      org_id: orgId,
+      id: connectionId,
+      revision: 1,
+    }).encrypted_token,
     key_id: 'test',
     check_status: 'not_checked',
     checked_at: null,

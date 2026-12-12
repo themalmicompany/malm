@@ -91,7 +91,7 @@ Pick your agent interface. Each example is a complete `eval.json`. The local ser
       ],
       "env": {
         "ANTHROPIC_API_KEY": { "kind": "env", "from_env": "ANTHROPIC_API_KEY" },
-        "EXAMPLE_TOKEN": { "kind": "secret", "name": "example-api", "field": "value" }
+        "EXAMPLE_TOKEN": { "secret": "example-api" }
       },
       "scenarios": [
         {
@@ -367,7 +367,7 @@ Every value a trial needs, by name. Never a raw secret.
 
 `{ "kind": "env", "from_env": "NAME" }` is only for an agent's model key (`auth.key_env`). The Malm server supplies it, not your shell.
 
-For an MCP server, `{ "kind": "secret", "name": "...", "field": "..." }` passes a stored token. See [Secrets](/reference/secrets).
+For an MCP server, `{ "secret": "..." }` passes a stored token. See [Secrets](/reference/secrets).
 
 ## settings
 

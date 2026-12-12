@@ -1,23 +1,18 @@
 import { password } from '@clack/prompts';
-import { secretValuesSchema, secretValueSchema, parseJson } from '@malm/contracts';
+import { secretValueSchema } from '@malm/contracts';
 import { CliError } from '../../errors.ts';
 
-/** Where credential values come from: an approved pipe, hidden prompts or one named variable. */
+/** Where the secret value comes from: an approved pipe, a hidden prompt or one named variable. */
 type SecretValueInput = {
   stdin: boolean;
   human: boolean;
-  raw: boolean;
   fromEnv?: string | undefined;
 };
 
-const readEnvironmentValue = (fields: string[], fromEnv: string) => {
-  if (fields.length !== 1) {
-    throw new CliError({
-      code: 'SECRET_INPUT_INVALID',
-      message: '--from-env requires exactly one credential field.',
-      hint: 'Use --values-stdin with a JSON object for multiple fields.',
-    });
-  }
+const valueHint =
+  'Supply one non-empty value of at most 16 KiB with --from-env <VAR>, --secret-stdin or the hidden prompt.';
+
+const readEnvironmentValue = (fromEnv: string) => {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(fromEnv)) {
     throw new CliError({
       code: 'SECRET_INPUT_INVALID',
@@ -33,16 +28,7 @@ const readEnvironmentValue = (fields: string[], fromEnv: string) => {
       hint: 'Export it in the current shell or supply the value through an approved stdin pipe.',
     });
   }
-  const field = fields[0] ?? '';
-  const parsed = secretValuesSchema.safeParse({ [field]: source });
-  if (!parsed.success) {
-    throw new CliError({
-      code: 'SECRET_INPUT_INVALID',
-      message: 'The environment value is empty or invalid.',
-      hint: 'Supply one non-empty value within the secret payload limit.',
-    });
-  }
-  return parsed.data;
+  return source;
 };
 
 const readStdinText = async () => {
@@ -68,7 +54,7 @@ const readStdinText = async () => {
       throw new CliError({
         code: 'SECRET_INPUT_TOO_LARGE',
         message: 'Credential input exceeds 64 KiB.',
-        hint: 'Reduce the credential input to at most 64 KiB; split independent secrets if necessary.',
+        hint: 'A secret holds one value of at most 16 KiB; supply only that value.',
       });
     }
     chunks.push(Buffer.from(chunk));
@@ -76,76 +62,55 @@ const readStdinText = async () => {
   return Buffer.concat(chunks).toString('utf8');
 };
 
-const parseStdinValue = (fields: string[], text: string, raw: boolean): unknown => {
-  try {
-    return raw && fields.length === 1
-      ? { [fields[0] ?? '']: text.replace(/\r?\n$/u, '') }
-      : parseJson(text);
-  } catch {
+const readHiddenValue = async () => {
+  const answer = await password({ message: 'Secret value (hidden)' });
+  return typeof answer === 'string' ? answer : undefined;
+};
+
+/** A value-less secret refuses a supplied value instead of dropping it. */
+const refuseValueInput = (input: SecretValueInput) => {
+  if (input.fromEnv !== undefined || input.stdin) {
     throw new CliError({
       code: 'SECRET_INPUT_INVALID',
-      message:
-        'Pipe a JSON object containing the declared credential fields; no values were saved.',
-      hint: 'For one raw value, use --secret-stdin instead. Never pass secrets in flags or agent messages.',
+      message: 'This OAuth secret takes no value; nothing was saved.',
+      hint: 'Run the command again without --from-env or --secret-stdin.',
     });
   }
 };
 
-const readHiddenValues = async (fields: string[]) => {
-  const values: Record<string, string> = {};
-  for (const field of fields) {
-    const answer = await password({ message: `${field} (hidden)` });
-    const parsed = secretValueSchema.safeParse(answer);
-    if (!parsed.success) {
-      throw new CliError({
-        code: 'SECRET_INPUT_REQUIRED',
-        message: 'Credential entry was cancelled or empty; no values were saved.',
-        hint: 'Retry with the declared fields through hidden prompts or an approved secret supplier.',
-      });
-    }
-    values[field] = parsed.data;
-  }
-  return values;
-};
-
-const declaredValues = (fields: string[], value: unknown) => {
-  const parsed = secretValuesSchema.safeParse(value);
-  if (
-    !parsed.success ||
-    JSON.stringify(Object.keys(parsed.data).sort()) !== JSON.stringify([...fields].sort())
-  ) {
+const checkedValue = (value: string | undefined) => {
+  if (!value) {
     throw new CliError({
       code: 'SECRET_INPUT_REQUIRED',
-      message: 'Supply exactly the declared credential fields.',
-      hint: 'Use hidden prompts, --values-stdin for JSON, or --secret-stdin for one raw value.',
-      details: { fields: fields.map((name) => ({ path: [name], code: 'required' })) },
+      message: 'The secret value is missing or empty; no value was saved.',
+      hint: valueHint,
+    });
+  }
+  const parsed = secretValueSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new CliError({
+      code: 'SECRET_INPUT_INVALID',
+      message: 'The secret value is longer than 16 KiB or contains a NUL byte; no value was saved.',
+      hint: valueHint,
     });
   }
   return parsed.data;
 };
 
-export const readSecretValues = async (
-  fields: string[],
+/** The secret's one value, or none when `required` is false (an OAuth secret without client secret). */
+export const readSecretValue = async (
+  required: boolean,
   input: SecretValueInput,
-): Promise<Record<string, string>> => {
-  if (!fields.length) {
-    return {};
+): Promise<string | undefined> => {
+  if (!required) {
+    refuseValueInput(input);
+    return undefined;
   }
   if (input.fromEnv !== undefined) {
-    return readEnvironmentValue(fields, input.fromEnv);
+    return checkedValue(readEnvironmentValue(input.fromEnv));
   }
-  if (input.raw && fields.length !== 1) {
-    throw new CliError({
-      code: 'SECRET_INPUT_INVALID',
-      message: '--secret-stdin requires exactly one credential field.',
-      hint: 'Use --values-stdin with a JSON object for multiple fields.',
-    });
-  }
-  let value: unknown;
   if (input.stdin) {
-    value = parseStdinValue(fields, await readStdinText(), input.raw);
-  } else if (input.human && process.stdin.isTTY) {
-    value = await readHiddenValues(fields);
+    return checkedValue((await readStdinText()).replace(/\r?\n$/u, ''));
   }
-  return declaredValues(fields, value);
+  return checkedValue(input.human && process.stdin.isTTY ? await readHiddenValue() : undefined);
 };

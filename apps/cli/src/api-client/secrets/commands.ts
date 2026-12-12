@@ -6,6 +6,7 @@ import {
   secretOAuthStartReceiptSchema,
   secretUseSchema,
   toJsonValue,
+  type SecretUse,
 } from '@malm/contracts';
 import type { accountOptionsSchema } from '../account.schema.ts';
 import { loadAccount, accountArguments } from '../account.ts';
@@ -60,24 +61,28 @@ type SaveAction = 'add' | 'replace' | 'delete';
 type SaveOptions = {
   use?: string;
   destination?: string[];
-  field?: string[];
   fromEnv?: string;
   oauthConfig?: string;
-  valuesStdin?: boolean;
   secretStdin?: boolean;
 };
 
 const registerList = (command: Command, accountOptions: AccountOptions, mode: () => OutputMode) => {
   command
     .command('list')
-    .description('Show names, uses, credential field names, scopes and authorization status')
+    .description('Show names, uses, destinations and authorization status')
     .action(async () => {
       const result = await listSecrets(await loadAccount(accountOptions()));
       printResult(result, mode(), {
         title: 'Organization secrets',
         fields: result.items.map((item) => [
           item.name,
-          `${item.use} · ${item.status} · ${item.check_status} · r${String(item.revision)} · ${item.fields.join(', ')}`,
+          [
+            item.use,
+            item.status,
+            item.check_status,
+            `r${String(item.revision)}`,
+            ...item.destinations,
+          ].join(' · '),
         ]),
         next: 'Reference a secret by name in eval setup, or run malm secrets authorize <name> to authorize one.',
       });
@@ -123,41 +128,46 @@ const registerAuthorize = (
 const inputError = (message: string, hint: string) =>
   new CliError({ code: 'SECRET_INPUT_INVALID', message, hint });
 
-const prompts =
-  'Check secrets --help and supply credentials through hidden prompts or an approved stdin pipe.';
-
-const checkOAuthInput = (options: SaveOptions) => {
-  if (options.oauthConfig && (options.field || options.fromEnv !== undefined)) {
-    throw inputError('Choose --field, --from-env or --oauth-config.', prompts);
-  }
-};
-
 const checkSaveInput = (options: SaveOptions) => {
-  const stdin = options.valuesStdin === true || options.secretStdin === true;
-  if (options.valuesStdin && options.secretStdin) {
-    throw inputError('Choose either --values-stdin or --secret-stdin.', prompts);
-  }
-  if (options.fromEnv !== undefined && stdin) {
+  if (options.fromEnv !== undefined && options.secretStdin === true) {
     throw inputError(
-      'Choose --from-env or an approved stdin pipe, not both.',
-      'Check secrets --help and supply credentials through one input method.',
+      'Choose --from-env or --secret-stdin, not both.',
+      'Check secrets --help and supply the value through one input method.',
     );
   }
-  checkOAuthInput(options);
 };
 
 const useHint =
   'Pass --use trial for a value delivered into trials, model for a model provider key, or sandbox for a sandbox provider key.';
 
+/** Only a trial secret is sent to destinations, and it needs at least one. */
+const checkDestinations = (use: SecretUse, destinations: string[] | undefined) => {
+  if (use === 'trial' && !destinations?.length) {
+    throw new CliError({
+      code: 'SECRET_DESTINATION_INVALID',
+      message: 'A trial secret needs at least one approved destination origin.',
+      hint: 'Pass --destination <https-origin> for each origin the value may be sent to.',
+    });
+  }
+  if (use !== 'trial' && destinations?.length) {
+    throw new CliError({
+      code: 'SECRET_DESTINATION_INVALID',
+      message: `A ${use} secret takes no destinations; only trial secrets are sent to destination origins.`,
+      hint: 'Run the command again without --destination.',
+    });
+  }
+};
+
 /** Commander requires --use on `add`; the stored use never changes afterwards. */
-const addUse = (action: SaveAction, use: string | undefined) => {
+const addUse = (action: SaveAction, options: SaveOptions) => {
   if (action !== 'add') {
     return {};
   }
-  const parsed = secretUseSchema.safeParse(use);
+  const parsed = secretUseSchema.safeParse(options.use);
   if (!parsed.success) {
-    throw inputError(`--use must be trial, model or sandbox, not ${use ?? ''}.`, useHint);
+    throw inputError(`--use must be trial, model or sandbox, not ${options.use ?? ''}.`, useHint);
   }
+  checkDestinations(parsed.data, options.destination);
   return { use: parsed.data };
 };
 
@@ -165,15 +175,16 @@ const oauthInput = async (path: string | undefined) =>
   path ? { auth: await readLocalJson(path, secretAuthSchema) } : {};
 
 const saveInput = async (options: SaveOptions) => ({
-  ...(options.destination ? { destinations: options.destination } : {}),
-  ...(options.field ? { fields: options.field } : {}),
+  destinations: options.destination ?? [],
   ...(options.fromEnv === undefined ? {} : { fromEnv: options.fromEnv }),
   ...(await oauthInput(options.oauthConfig)),
-  valuesStdin: options.valuesStdin === true,
   secretStdin: options.secretStdin === true,
 });
 
-const savedNext = (action: SaveAction, result: { use: string; auth: { type: string } }) => {
+const savedNext = (
+  action: SaveAction,
+  result: { name: string; use: string; auth: { type: string } },
+) => {
   if (action === 'delete') {
     return 'Run malm secrets list to check the remaining secrets.';
   }
@@ -182,7 +193,7 @@ const savedNext = (action: SaveAction, result: { use: string; auth: { type: stri
   }
   return result.auth.type === 'oauth2'
     ? 'Complete secrets authorize, then rerun eval setup. Actual interface access is checked separately.'
-    : 'Reuse its named fields in eval setup. Configure an explicit sandbox connection check where the interface needs one.';
+    : `Reference it in eval.json as { "secret": "${result.name}" }, then rerun eval setup.`;
 };
 
 const saveCommand = (command: Command, action: SaveAction) => {
@@ -191,23 +202,18 @@ const saveCommand = (command: Command, action: SaveAction) => {
     .description(
       action === 'delete'
         ? 'Block future credential delivery; does not revoke at the provider or stop running work'
-        : 'Save encrypted named fields; never put values in arguments',
+        : 'Save one encrypted value; never put the value in arguments',
     );
   if (action === 'add') {
     item
       .requiredOption('--use <use>', 'Who receives the value: trial, model or sandbox')
-      .requiredOption('--destination <origins...>', 'Approved HTTPS origins')
-      .option('--field <names...>', 'Named credential fields for a static secret')
-      .option('--from-env <VAR>', 'Read a single `value` field from this environment variable')
+      .option('--destination <origins...>', 'Approved HTTPS origins; trial secrets only')
       .option('--oauth-config <path>', 'Nonsecret standard OAuth client configuration JSON');
-  }
-  if (action === 'replace') {
-    item.option('--from-env <VAR>', 'Read a single `value` field from this environment variable');
   }
   if (action !== 'delete') {
     item
-      .option('--values-stdin', 'Read a credential JSON object from an approved pipe')
-      .option('--secret-stdin', 'Read one raw credential value from an approved pipe');
+      .option('--from-env <VAR>', 'Read the value from this environment variable')
+      .option('--secret-stdin', 'Read the value from an approved pipe');
   }
   return item;
 };
@@ -219,7 +225,7 @@ const registerSave = (
 ) => {
   saveCommand(command, action).action(async (name: string, options: SaveOptions) => {
     checkSaveInput(options);
-    const use = addUse(action, options.use);
+    const use = addUse(action, options);
     const account = await loadAccount(context.accountOptions());
     const result = await saveSecret(account, {
       ...(await saveInput(options)),

@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { secretValueSchema, secretValuesSchema, secretHttpsUrlSchema } from '@malm/contracts';
+import { secretValueSchema, secretHttpsUrlSchema } from '@malm/contracts';
 export const keyFileSchema = z.strictObject({
   active: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/u),
   keys: z.record(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/u), z.string().regex(/^[a-f0-9]{64}$/u)),
 });
+/** A static secret's one value, or an OAuth client secret, beside OAuth's own state. */
 export const credentialsPayloadSchema = z.strictObject({
-  values: secretValuesSchema,
+  value: secretValueSchema.optional(),
   history: z.array(secretValueSchema).max(128),
   authorization: z
     .strictObject({

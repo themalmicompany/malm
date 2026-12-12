@@ -27,7 +27,7 @@ const issuer = 'https://oauth.example.com';
 const cipher = secretCipher({ active: 'fixture', keys: { fixture: '11'.repeat(32) } });
 
 const fixture = (race?: 'state' | 'replacement' | 'database') => {
-  const encrypted = cipher.encrypt(JSON.stringify({ values: {}, history: [] }), {
+  const encrypted = cipher.encrypt(JSON.stringify({ history: [] }), {
     org_id: org.id,
     id,
     revision: 1,

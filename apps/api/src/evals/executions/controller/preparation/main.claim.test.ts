@@ -66,7 +66,6 @@ test('claimed preparation passes the resolved binding identity to its launch gat
         store: 'malm',
         secret_id: '10000000-0000-4000-8000-000000000006',
         version: 2,
-        field: 'token',
       },
     },
   ];

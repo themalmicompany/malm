@@ -12,10 +12,10 @@ import { authorizeSecret } from './commands.ts';
 type Secret = NonNullable<Awaited<ReturnType<typeof selectSecret>>>;
 type EnvironmentReference = Extract<
   NonNullable<EvalConfigDraft['env']>[string],
-  { kind: 'secret' }
+  { secret: string }
 >;
 type ObserverReference = ReturnType<typeof observationSecretReference>[number];
-type PinnedReference = { name: string; id?: string | undefined; revision?: number | undefined };
+type PinnedReference = { secret: string; id?: string | undefined; revision?: number | undefined };
 /** How setup binds secrets: prompts only for a human, re-pins only on refresh. */
 type SetupSecretOptions = { human: boolean; refresh: boolean };
 const linearOrigin = new URL(MTEST_LINEAR_ENDPOINT).origin;
@@ -27,11 +27,11 @@ type SetupContext = SetupSecretOptions & {
 
 /** Records the check for a reference and whether its existing pin is kept as is. */
 const recordPinCheck = (context: SetupContext, ref: PinnedReference, secret?: Secret) => {
-  context.checks[ref.name] = 'not_checked';
+  context.checks[ref.secret] = 'not_checked';
   if (!ref.id || context.refresh) {
     return false;
   }
-  context.checks[ref.name] =
+  context.checks[ref.secret] =
     secret?.id === ref.id && secret.revision === ref.revision && secret.status === 'active'
       ? secret.check_status
       : 'changed_or_disabled';
@@ -63,18 +63,11 @@ const promptAuthType = () =>
   select({
     message: 'How does this interface authenticate?',
     options: [
-      { value: 'static', label: 'API key, token or named secret fields' },
+      { value: 'static', label: 'API key or token' },
       { value: 'authorization_code', label: 'OAuth browser consent' },
       { value: 'device_code', label: 'OAuth device-code consent' },
     ],
   });
-const referencedFields = (config: EvalConfigDraft, name: string) => [
-  ...new Set(
-    Object.values(config.env ?? {}).flatMap((value) =>
-      value.kind === 'secret' && value.name === name ? [value.field] : [],
-    ),
-  ),
-];
 const promptOAuthClient = async () => {
   const issuer = await text({ message: 'OAuth issuer URL' });
   const clientId = await text({ message: 'Registered OAuth client ID (public/native client)' });
@@ -104,12 +97,9 @@ const promptOAuth = async (config: EvalConfigDraft, type: string) => {
 };
 const promptAuth = async (
   config: EvalConfigDraft,
-  fields: string[],
   type: string,
-): Promise<SecretAuth | undefined> => {
-  const auth = secretAuthSchema.parse({ type: 'static', fields });
-  return type === 'static' ? auth : promptOAuth(config, type);
-};
+): Promise<SecretAuth | undefined> =>
+  type === 'static' ? { type: 'static' } : promptOAuth(config, type);
 const announceConsent = async (account: SecretAccount, name: string) => {
   const consent = await authorizeSecret(account, name);
   const code = consent.user_code ? ` (${consent.user_code})` : '';
@@ -133,8 +123,7 @@ const createSetupSecret = async ({ config, account }: SetupContext, name: string
   if (typeof type !== 'string') {
     return undefined;
   }
-  const fields = referencedFields(config, name);
-  const auth = await promptAuth(config, fields, type);
+  const auth = await promptAuth(config, type);
   if (!auth) {
     return undefined;
   }
@@ -143,7 +132,6 @@ const createSetupSecret = async ({ config, account }: SetupContext, name: string
     action: 'add',
     use: 'trial',
     destinations,
-    fields,
     auth,
     human: true,
   });
@@ -152,20 +140,15 @@ const createSetupSecret = async ({ config, account }: SetupContext, name: string
   }
   return secret;
 };
-const assertEnvironmentSecret = (
-  config: EvalConfigDraft,
-  ref: EnvironmentReference,
-  secret: Secret,
-) => {
+const assertEnvironmentSecret = (config: EvalConfigDraft, secret: Secret) => {
   if (
-    !secret.fields.includes(ref.field) ||
-    (config.interface.kind === 'mcp-http' &&
-      !secret.destinations.includes(new URL(config.interface.url).origin))
+    config.interface.kind === 'mcp-http' &&
+    !secret.destinations.includes(new URL(config.interface.url).origin)
   ) {
     throw new CliError({
       code: 'SECRET_SCOPE_MISMATCH',
-      message: 'This secret does not authorize the selected field or MCP origin.',
-      hint: 'Select the correct secret or create another name with the intended fields and destinations.',
+      message: 'This secret does not authorize the MCP origin.',
+      hint: 'Select the correct secret or create another name with the intended destinations.',
     });
   }
   if (secret.status !== 'active') {
@@ -178,38 +161,36 @@ const assertEnvironmentSecret = (
 };
 /** The secret an environment reference should pin, or undefined to leave it unchanged. */
 const environmentSecret = async (context: SetupContext, ref: EnvironmentReference) => {
-  const found = await selectSecret(context.account, ref.name);
+  const found = await selectSecret(context.account, ref.secret);
   if (recordPinCheck(context, ref, found)) {
     return undefined;
   }
-  const secret = !found && context.human ? await createSetupSecret(context, ref.name) : found;
+  const secret = !found && context.human ? await createSetupSecret(context, ref.secret) : found;
   if (!secret) {
     return undefined;
   }
-  assertEnvironmentSecret(context.config, ref, secret);
+  assertEnvironmentSecret(context.config, secret);
   if (
     isRebind(ref, secret) &&
     context.human &&
     (await confirm({
-      message: `Rebind ${ref.name} to revision ${String(secret.revision)}? Existing executions keep their original revision.`,
+      message: `Rebind ${ref.secret} to revision ${String(secret.revision)}? Existing executions keep their original revision.`,
     })) !== true
   ) {
     return undefined;
   }
-  context.checks[ref.name] = secret.check_status;
+  context.checks[ref.secret] = secret.check_status;
   return secret;
 };
-const assertObserverSecret = (secret: Secret, ref: ObserverReference, ids: Set<string>) => {
+const assertObserverSecret = (secret: Secret, ids: Set<string>) => {
   if (
     secret.auth.type !== 'static' ||
-    !secret.fields.includes(ref.field) ||
     !secret.destinations.includes(linearOrigin) ||
     ids.has(secret.id)
   ) {
     throw new CliError({
       code: 'SECRET_SCOPE_MISMATCH',
-      message:
-        'The observer secret must be a separate static Secret for the readonly field and https://api.linear.app.',
+      message: 'The observer secret must be a separate static secret for https://api.linear.app.',
       hint: 'Create a distinct read-only Linear secret, then repeat eval setup.',
     });
   }
@@ -226,28 +207,28 @@ const observerSecret = async (
   ref: ObserverReference,
   environmentIds: Set<string>,
 ) => {
-  const secret = await selectSecret(context.account, ref.name);
+  const secret = await selectSecret(context.account, ref.secret);
   if (recordPinCheck(context, ref, secret) || !secret) {
     return undefined;
   }
-  assertObserverSecret(secret, ref, environmentIds);
+  assertObserverSecret(secret, environmentIds);
   if (
     isRebind(ref, secret) &&
     context.human &&
     (await confirm({
-      message: `Rebind observer secret ${ref.name} to revision ${String(secret.revision)}? Existing executions keep their original revision.`,
+      message: `Rebind observer secret ${ref.secret} to revision ${String(secret.revision)}? Existing executions keep their original revision.`,
     })) !== true
   ) {
     return undefined;
   }
-  context.checks[ref.name] = secret.check_status;
+  context.checks[ref.secret] = secret.check_status;
   return secret;
 };
 const bindObserverSecrets = async (context: SetupContext) => {
   const { config } = context;
   const environmentIds = new Set(
     Object.values(config.env ?? {}).flatMap((value) =>
-      value.kind === 'secret' && value.id ? [value.id] : [],
+      'secret' in value && value.id ? [value.id] : [],
     ),
   );
   for (const ref of observationSecretReference(config)) {
@@ -265,7 +246,7 @@ const bindObserverSecrets = async (context: SetupContext) => {
   }
 };
 
-/** Named field bindings are explicit; setup never substitutes another secret or grant. */
+/** Secret bindings are explicit; setup never substitutes another secret or grant. */
 export const attachSetupSecrets = async (
   config: EvalConfigDraft,
   account: SecretAccount,
@@ -275,7 +256,7 @@ export const attachSetupSecrets = async (
   // Bound secrets are written back into this same object, which `config.env` holds.
   const environment = config.env ?? {};
   for (const [name, ref] of Object.entries(environment)) {
-    if (ref.kind !== 'secret') {
+    if (!('secret' in ref)) {
       continue;
     }
     const secret = await environmentSecret(context, ref);

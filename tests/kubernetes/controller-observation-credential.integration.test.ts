@@ -70,9 +70,7 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
       env: {
         ...declared.env,
         OBSERVER_TOKEN: {
-          kind: 'secret',
-          name: readerSecret.name,
-          field: 'read_token',
+          secret: readerSecret.secret,
           id: readerSecret.id,
           revision: readerSecret.revision,
         },
@@ -97,10 +95,11 @@ describe.skipIf(!dbUrl)('controller observation lifecycle on actual isolated Pos
     const scope = await own(true, observedConfig(true, rotationSecret));
     const directory = join(suite.stateDirectory, 'runs', scope.execution_id, scope.trial_id, '1');
     const written = facts.store.size;
-    const sealed = cipher.encrypt(
-      JSON.stringify({ values: { read_token: readerToken }, history: [] }),
-      { org_id: org, id: rotationSecretId, revision: 2 },
-    );
+    const sealed = cipher.encrypt(JSON.stringify({ value: readerToken, history: [] }), {
+      org_id: org,
+      id: rotationSecretId,
+      revision: 2,
+    });
     // A secret keeps one row; a rotation bumps its revision, so the pinned
     // revision is no longer found.
     await suite.admin.execute(

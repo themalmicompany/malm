@@ -27,7 +27,7 @@ export const inspectStdioCandidate = async (
   if (config.interface.kind !== 'mcp-stdio') {
     throw new Error('Expected a stdio MCP candidate.');
   }
-  if (Object.values(config.env ?? {}).some((value) => value.kind === 'secret')) {
+  if (Object.values(config.env ?? {}).some((value) => 'secret' in value)) {
     return { kind: 'mcp' as const, tools: [], discovery: 'deferred' as const };
   }
   if (candidateEnvironmentNames(config).length > 0) {

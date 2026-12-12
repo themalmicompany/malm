@@ -34,7 +34,7 @@ const requireSupportedInterface = (config: EvalConfig) => {
 const anAgentUsesSecret = (config: EvalConfig) =>
   config.agents.some((agent) => {
     const binding = config.env?.[evalAgentCredentialEnv(agent)];
-    return binding !== undefined && binding.kind === 'secret';
+    return binding !== undefined && 'secret' in binding;
   });
 
 const requireSupportedSecrets = (config: EvalConfig) => {
@@ -48,17 +48,17 @@ const requireSupportedSecrets = (config: EvalConfig) => {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
-      'Kubernetes Secrets support static environment fields for stdio and HTTP MCP.',
+      'Kubernetes Secrets support static environment values for stdio and HTTP MCP.',
     );
   }
 };
 
 const requireMcpHttpAuth = (config: EvalConfig) => {
-  if (
-    config.interface.kind === 'mcp-http' &&
-    config.interface.auth &&
-    config.env?.[config.interface.auth.key_env]?.kind !== 'secret'
-  ) {
+  if (config.interface.kind !== 'mcp-http' || !config.interface.auth) {
+    return;
+  }
+  const binding = config.env?.[config.interface.auth.key_env];
+  if (!binding || !('secret' in binding)) {
     throw new ApiError(
       400,
       'EXECUTION_PROFILE_UNAVAILABLE',
@@ -183,7 +183,7 @@ const observationSecretBlockers = async (client: Transaction, config: EvalConfig
     if (!reference.id || !reference.revision) {
       blockers.push({
         code: 'SECRET_REQUIRED',
-        message: `Observer secret ${reference.name} is not synchronized. Select it with malm eval setup before execution.`,
+        message: `Observer secret ${reference.secret} is not synchronized. Select it with malm eval setup before execution.`,
       });
       continue;
     }
@@ -201,7 +201,7 @@ const observationSecretBlockers = async (client: Transaction, config: EvalConfig
     if (!row || !observationSecretMatches(row, reference, config)) {
       blockers.push({
         code: 'SECRET_CHANGED',
-        message: `Observer secret ${reference.name} is missing, changed or inactive, or shares the agent credential. Select a separate active static Secret for https://api.linear.app with malm eval setup.`,
+        message: `Observer secret ${reference.secret} is missing, changed or inactive, or shares the agent credential. Select a separate active static Secret for https://api.linear.app with malm eval setup.`,
       });
     }
   }

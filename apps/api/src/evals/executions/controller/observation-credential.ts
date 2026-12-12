@@ -110,14 +110,12 @@ export const resolveObservationCredential = async (
     if (!cipher) {
       throw connectionKeyUnavailable();
     }
-    const token = observerTokenSchema.safeParse(
-      readCredentialsPayload(cipher, row).values[reference.field],
-    );
+    const token = observerTokenSchema.safeParse(readCredentialsPayload(cipher, row).value);
     if (!token.success) {
       throw new ApiError(
         409,
-        'SECRET_FIELD_UNAVAILABLE',
-        'The pinned observer secret has no valid value for its field.',
+        'SECRET_VALUE_UNAVAILABLE',
+        'The pinned observer secret has no valid value.',
       );
     }
     return token.data;

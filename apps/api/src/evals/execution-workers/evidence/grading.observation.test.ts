@@ -114,9 +114,7 @@ const observe = (
           observation: {
             kind: 'linear_mtest_update',
             read_secret: {
-              kind: 'secret',
-              name: 'mtest-linear-read',
-              field: 'read_token',
+              secret: 'mtest-linear-read',
               id: randomUUID(),
               revision: 1,
             },
