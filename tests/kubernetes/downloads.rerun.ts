@@ -56,7 +56,7 @@ const expectReleasedRerunAttempt = async (session: DownloadSession, rerun: Rerun
   expect(
     (
       await admin.execute(
-        sql`SELECT status,retention_state,released_at IS NOT NULL AS released,pod_identity->>'node_name' AS node FROM malm.attempts WHERE org_id=${manifest.org_id} AND execution_id=${manifest.execution_id} AND request_id=${saved.request.request_id}`,
+        sql`SELECT status,retention_state,released_at IS NOT NULL AS released,sandbox->'detail'->>'node_name' AS node FROM malm.attempts WHERE org_id=${manifest.org_id} AND execution_id=${manifest.execution_id} AND request_id=${saved.request.request_id}`,
       )
     ).rows,
   ).toStrictEqual([

@@ -6,6 +6,11 @@ import {
   config,
 } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { trialCaptureKey } from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerExecutionActionSchema,
@@ -155,21 +160,21 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
         completed: [],
         active: null,
         verified: checkpoint,
-        stop_proof: {
+        stop_proof: kubernetesProofRecord({
           identity,
           node_runtime_absent: true,
           observed_at: new Date().toISOString(),
-        },
+        }),
         release_proof: null,
         release_receipt_pending: false,
       };
       await admin.execute(sql`INSERT INTO malm.attempts(
       org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,
       status,controller_id,controller_epoch,lease_expires_at,launch_intent,
-      may_have_started,pod_identity,retention_state,checkpoint,capture,released_at)
+      may_have_started,sandbox,retention_state,checkpoint,capture,released_at)
       VALUES (${org},${scope.execution_id},${trial},1,${scope.request_id},${'a'.repeat(64)},0,0,${ordinal + 1},
-      'completed',${scope.controller_id},1,clock_timestamp(),${toJsonValue(launch)}::jsonb,
-      true,${toJsonValue(identity)}::jsonb,'released',${toJsonValue(checkpoint)}::jsonb,${toJsonValue(capture)}::jsonb,clock_timestamp())`);
+      'completed',${scope.controller_id},1,clock_timestamp(),${toJsonValue(kubernetesIntentRecord(launch))}::jsonb,
+      true,${toJsonValue(kubernetesSandboxRecord(identity, launch.intent_id))}::jsonb,'released',${toJsonValue(checkpoint)}::jsonb,${toJsonValue(capture)}::jsonb,clock_timestamp())`);
       return checkpoint;
     };
     const checkpoints = new Map<string, { key: string; bytes: number; sha256: string }>();

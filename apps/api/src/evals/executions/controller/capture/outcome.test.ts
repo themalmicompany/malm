@@ -10,7 +10,8 @@ import {
   controllerScopeSchema,
   type ControllerRuntimeResult,
   type ControllerScope,
-  type TrialLaunchIntent,
+  type KubernetesLaunchIntent,
+  type SandboxIntent,
 } from '@malm/eval-contracts';
 import {
   controllerLaunchFactSchema,
@@ -20,6 +21,7 @@ import {
 import { controllerAttemptDirectory } from '../runtime.ts';
 import { controllerOutcomeSchema, controllerRuntimeExitSchema } from './capture.schema.ts';
 import { readCaptureOutcome } from './outcome.ts';
+import { kubernetesIntentRecord, kubernetesProofRecord } from '../sandbox/kubernetes.ts';
 
 const host = vi.hoisted(
   (): {
@@ -30,7 +32,7 @@ const host = vi.hoisted(
       (
         root: string,
         scope: ControllerScope,
-        launch: TrialLaunchIntent,
+        launch: SandboxIntent,
       ) => Promise<{ sha256: string; result: ControllerRuntimeResult } | null>
     >;
   } => ({ recoverControllerAttempt: vi.fn(), readControllerMemberCompletion: vi.fn() }),
@@ -65,7 +67,7 @@ vi.mock('../runtime/completion.ts', () => ({
 const controllerId = '40000000-0000-4000-8000-000000000001';
 const executionId = '20000000-0000-4000-8000-000000000001';
 const memberCompletionSha = 'e'.repeat(64);
-const intent: TrialLaunchIntent = {
+const launch: KubernetesLaunchIntent = {
   protocol: 'kubernetes_attempt_v1',
   intent_id: '50000000-0000-4000-8000-000000000001',
   pod_name: 'trial-' + 'a'.repeat(32),
@@ -75,6 +77,7 @@ const intent: TrialLaunchIntent = {
   pod_spec_sha256: 'd'.repeat(64),
   created_at: '2026-01-01T00:00:00.000Z',
 };
+const intent = kubernetesIntentRecord(launch);
 const resources = {
   memory_max: '1Gi',
   swap_max: '0',
@@ -82,7 +85,7 @@ const resources = {
   cpu_max: '2',
   memory_peak: '128Mi',
 };
-const proof = {
+const proof = kubernetesProofRecord({
   identity: {
     namespace: 'malm-trials',
     name: 'trial-' + 'f'.repeat(32),
@@ -91,7 +94,7 @@ const proof = {
   },
   node_runtime_absent: true,
   observed_at: '2026-01-02T03:04:05.000Z',
-};
+});
 
 let root: string;
 let config: ExecutionControllerConfig;
@@ -129,14 +132,14 @@ const launchFor = () =>
       protocol: 'controller_kubernetes_v1',
       operation: 'place',
       directory: join(directory, 'runtime'),
-      context_id: intent.intent_id,
+      context_id: launch.intent_id,
       environment: {
         kubeconfig: '/private/kubeconfig',
         namespace: 'malm-trials',
-        image: intent.image,
+        image: launch.image,
       },
       scope,
-      intent_id: intent.intent_id,
+      intent_id: launch.intent_id,
     },
   });
 

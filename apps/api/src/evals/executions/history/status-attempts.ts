@@ -1,4 +1,3 @@
-import { sameJson } from '@malm/contracts';
 import {
   controllerLaunchAbandonedCause,
   controllerNoStartProofSchema,
@@ -6,12 +5,12 @@ import {
   controllerTrialExecutionFailureSchema,
   controllerTrialFailureSchema,
   controllerTrialVerdictSchema,
-  kubernetesReleaseProofSchema,
-  kubernetesStopProofSchema,
-  trialPodIdentitySchema,
+  sandboxProofSchema,
+  sandboxSchema,
   type kubernetesExecutionStatusSchema,
 } from '@malm/eval-contracts';
 import { controllerInterruptionSchema } from '../controller/ownership.schema.ts';
+import { sandbox as adapter } from '../controller/sandbox/adapter.ts';
 import type { z } from 'zod';
 import type { ExecutionAttemptStatusRow } from './status.schema.ts';
 import type { classifyUnmaterialized } from './trials.ts';
@@ -51,28 +50,38 @@ const noStart = (attempt: Attempt) => {
   );
 };
 
+/** Status only reports what a record proves; an unreadable record proves nothing. */
+export const proves = (check: () => boolean) => {
+  try {
+    return check();
+  } catch {
+    return false;
+  }
+};
+
 const verifiedStop = (attempt: Attempt) => {
-  const identity = trialPodIdentitySchema.safeParse(attempt.pod_identity);
-  const proof = kubernetesStopProofSchema.safeParse(attempt.stop_proof);
+  const identity = sandboxSchema.safeParse(attempt.sandbox);
+  const proof = sandboxProofSchema.safeParse(attempt.stop_proof);
   return (
     attempt.task_may_have_started &&
     identity.success &&
     proof.success &&
-    sameJson(identity.data, proof.data.identity)
+    proves(() => adapter.stopped(proof.data, identity.data))
   );
 };
 
 const verifiedRelease = (attempt: Attempt, pending: boolean) => {
-  const identity = trialPodIdentitySchema.safeParse(attempt.pod_identity);
-  const proof = kubernetesReleaseProofSchema.safeParse(attempt.release_proof);
+  const identity = sandboxSchema.safeParse(attempt.sandbox);
+  const proof = sandboxProofSchema.safeParse(attempt.release_proof);
+  const acknowledgement = attempt.capture_sha256;
   return (
     attempt.released_at !== null &&
     attempt.capture_state === 'applied' &&
     !pending &&
     identity.success &&
     proof.success &&
-    sameJson(identity.data, proof.data.identity) &&
-    proof.data.acknowledgement_sha256 === attempt.capture_sha256
+    acknowledgement !== null &&
+    proves(() => adapter.released(proof.data, identity.data, acknowledgement))
   );
 };
 
@@ -150,7 +159,7 @@ const classified = (attempt: Attempt): Classification => {
     stop: stopped ? 'verified' : notStarted ? 'not_started' : 'unverified',
     release: releaseState(attempt, pending, notStarted),
     wait: waitState(attempt, applied, stopped),
-    stoppedAt: stopped ? kubernetesStopProofSchema.parse(attempt.stop_proof).observed_at : null,
+    stoppedAt: stopped ? sandboxProofSchema.parse(attempt.stop_proof).observed_at : null,
     capturedAt: applied ? attempt.capture_checkpoint_applied_at : null,
   };
 };

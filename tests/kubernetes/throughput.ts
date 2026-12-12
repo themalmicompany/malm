@@ -144,7 +144,7 @@ export const verifyControllerThroughput = async (input: {
     expect(inspected).toBe(100);
     const ownership = (
       await admin.execute(
-        sql`SELECT count(*)::int AS attempts,count(DISTINCT trial_id)::int AS distinct_trials,count(DISTINCT pod_identity->>'uid')::int AS distinct_pods,count(*) FILTER (WHERE attempt<>1)::int AS retries,count(*) FILTER (WHERE status='completed' AND checkpoint IS NOT NULL AND released_at IS NOT NULL)::int AS completed_released FROM malm.attempts WHERE org_id=${input.manifest.org_id} AND execution_id=${executionId}`,
+        sql`SELECT count(*)::int AS attempts,count(DISTINCT trial_id)::int AS distinct_trials,count(DISTINCT sandbox->>'id')::int AS distinct_pods,count(*) FILTER (WHERE attempt<>1)::int AS retries,count(*) FILTER (WHERE status='completed' AND checkpoint IS NOT NULL AND released_at IS NOT NULL)::int AS completed_released FROM malm.attempts WHERE org_id=${input.manifest.org_id} AND execution_id=${executionId}`,
       )
     ).rows;
     expect(ownership).toStrictEqual([

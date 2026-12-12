@@ -22,6 +22,7 @@ import {
 } from '@malm/eval-contracts';
 import { secretCipher as connectionCipher } from '../../../secrets/encryption.ts';
 import { executionControllerConfigSchema } from './config.schema.ts';
+import { kubernetesProofRecord, kubernetesSandboxRecord } from './sandbox/kubernetes.ts';
 
 export const token = 'fixture-linear-read-token-0123456789';
 export const source = 'c'.repeat(64);
@@ -223,8 +224,7 @@ export const parseUnresolved = (text: string | undefined) => {
 export const releaseFor = (
   overrides: {
     pending?: boolean;
-    stopIdentity?: object;
-    proofIdentity?: object;
+    stopIdentity?: typeof podIdentity;
     configSha?: string;
     stoppedAt?: string;
     releasedAt?: string;
@@ -241,13 +241,20 @@ export const releaseFor = (
         input_sha256: source,
       },
       sha256: captureSha,
-      stop_proof: { identity: overrides.stopIdentity ?? podIdentity, observed_at: stoppedAt },
+      stop_proof: kubernetesProofRecord({
+        identity: overrides.stopIdentity ?? podIdentity,
+        node_runtime_absent: true,
+        observed_at: stoppedAt,
+      }),
     },
-    proof: {
+    proof: kubernetesProofRecord({
+      identity: podIdentity,
       acknowledgement_sha256: captureSha,
-      identity: overrides.proofIdentity ?? podIdentity,
+      workspace_absent: true,
       observed_at: releasedAt,
-    },
+    }),
+    sandbox: kubernetesSandboxRecord(podIdentity, scope.request_id),
+    acknowledgementSha256: captureSha,
     status: 'completed',
   };
 };

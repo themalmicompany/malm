@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../../../database/connection.ts';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import {
-  kubernetesStopProofSchema,
+  sandboxProofSchema,
   controllerNoStartProofSchema,
   controllerRuntimeGroupId,
 } from '@malm/eval-contracts';
@@ -16,27 +16,27 @@ import type { z } from 'zod';
 import { scopeControllerConnections } from './credential-gates.ts';
 import { ensureControllerExecutionState } from './execution-state.ts';
 import { attemptKey, lockAttempt, withControllerAttempt } from './ownership.ts';
+import { sandbox as adapter } from './sandbox/adapter.ts';
 
 type AttemptRow = z.infer<typeof controllerAttemptRowSchema>;
 
 type NoStartProof = z.infer<typeof controllerNoStartProofSchema>;
 
 /** A stop proof must name the recorded runtime and be freshly observed. */
-const stopProofStale = (row: AttemptRow, proof: z.infer<typeof kubernetesStopProofSchema>) =>
-  !row.pod_identity ||
-  canonicalJson(toJsonValue(row.pod_identity)).hash !==
-    canonicalJson(toJsonValue(proof.identity)).hash ||
+const stopProofStale = (row: AttemptRow, proof: z.infer<typeof sandboxProofSchema>) =>
+  !row.sandbox ||
+  !adapter.stopped(proof, row.sandbox) ||
   Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000;
 
 /** Finalization remains held until the evidence acknowledgement/release protocol completes. */
 export const holdTrialFinalization = (
   pool: Database,
   scope: ControllerScope,
-  finalization: { proof: z.infer<typeof kubernetesStopProofSchema>; uncertain?: boolean },
+  finalization: { proof: z.infer<typeof sandboxProofSchema>; uncertain?: boolean },
 ) =>
   withControllerAttempt(pool, scope, async (client, row) => {
     const uncertain = finalization.uncertain ?? false;
-    const proof = kubernetesStopProofSchema.parse(finalization.proof);
+    const proof = sandboxProofSchema.parse(finalization.proof);
     if (stopProofStale(row, proof)) {
       throw new ApiError(
         409,

@@ -1,7 +1,7 @@
 import { canonicalJson, toJsonValue } from '@malm/contracts';
-import type { LinearObservationReceipt } from '@malm/eval-contracts';
+import type { LinearObservationReceipt, Sandbox, SandboxProof } from '@malm/eval-contracts';
 import type { LinearObservationStopBinding } from './observation.ts';
-import { matches } from './observation-phase.ts';
+import { sandbox } from './sandbox/adapter.ts';
 
 /** The committed release fields the final read binds to; a superset is accepted. */
 export type ControllerTrialRelease = {
@@ -13,13 +13,11 @@ export type ControllerTrialRelease = {
       input_sha256: string;
     } | null;
     sha256: string | null;
-    stop_proof: { identity: object; observed_at: string } | null;
+    stop_proof: SandboxProof | null;
   };
-  proof: {
-    acknowledgement_sha256: string;
-    identity: object;
-    observed_at: string;
-  };
+  proof: SandboxProof;
+  sandbox: Sandbox;
+  acknowledgementSha256: string;
   status: string;
 };
 
@@ -43,8 +41,8 @@ export const releaseBinding = (
     !manifest ||
     !capture.sha256 ||
     !stop ||
-    !matches(stop.identity, proof.identity) ||
-    proof.acknowledgement_sha256 !== capture.sha256 ||
+    !sandbox.stopped(stop, released.sandbox) ||
+    released.acknowledgementSha256 !== capture.sha256 ||
     Date.parse(stop.observed_at) > Date.parse(proof.observed_at) ||
     manifestDiffersFromBaseline(manifest, sealed)
   ) {
@@ -53,8 +51,8 @@ export const releaseBinding = (
   return {
     capture_sha256: capture.sha256,
     stop_proof_sha256: canonicalJson(toJsonValue(stop)).hash,
-    pod_identity_sha256: canonicalJson(toJsonValue(proof.identity)).hash,
-    release_acknowledgement_sha256: proof.acknowledgement_sha256,
+    sandbox_sha256: canonicalJson(toJsonValue(released.sandbox)).hash,
+    release_acknowledgement_sha256: released.acknowledgementSha256,
     stopped_at: stop.observed_at,
     released_at: proof.observed_at,
   };

@@ -45,8 +45,8 @@ export const committedReleaseArtifact = async (pool: Database, released: Release
 
 const capturedByRelease = (after: SealedPair['after'], committed: CommittedRelease) =>
   after.capture_sha256 === committed.capture.sha256 &&
-  after.capture_sha256 === committed.proof.acknowledgement_sha256 &&
-  after.release_acknowledgement_sha256 === committed.proof.acknowledgement_sha256 &&
+  after.capture_sha256 === committed.acknowledgementSha256 &&
+  after.release_acknowledgement_sha256 === committed.acknowledgementSha256 &&
   after.released_at === committed.proof.observed_at;
 
 export const assertBoundToRelease = (after: SealedPair['after'], committed: CommittedRelease) => {
@@ -55,7 +55,7 @@ export const assertBoundToRelease = (after: SealedPair['after'], committed: Comm
     !stop ||
     !capturedByRelease(after, committed) ||
     after.stop_proof_sha256 !== canonicalJson(toJsonValue(stop)).hash ||
-    after.pod_identity_sha256 !== canonicalJson(toJsonValue(committed.proof.identity)).hash ||
+    after.sandbox_sha256 !== canonicalJson(toJsonValue(committed.sandbox)).hash ||
     after.stopped_at !== stop.observed_at
   ) {
     throw new Error('Saved observation is not bound to the committed release.');

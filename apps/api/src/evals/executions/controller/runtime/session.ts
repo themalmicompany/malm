@@ -69,7 +69,7 @@ export const stopPlacement = (
 ) => {
   member.stopping ??= measureControllerPhase(
     'stop',
-    () => sandbox.stop(session.config, granted.operation, granted.placement.identity),
+    () => sandbox.stop(session.config, granted.operation, granted.sandbox),
     member.scope,
   );
   return member.stopping;

@@ -5,7 +5,7 @@ import { executionControllerConfigChecks } from './config.checks.ts';
 import {
   sha256Schema,
   controllerScopeSchema,
-  trialLaunchIntentSchema,
+  sandboxIntentSchema,
   kubernetesControlRequestSchema,
   controllerNoStartProofSchema,
   controllerRuntimeGroupSchema,
@@ -222,7 +222,7 @@ export const controllerStateOwnerSchema = z
 export const controllerLaunchFactSchema = z
   .object({
     scope: controllerScopeSchema,
-    intent: trialLaunchIntentSchema,
+    intent: sandboxIntentSchema,
     operation: kubernetesControlRequestSchema,
   })
   .strict();

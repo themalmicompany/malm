@@ -7,10 +7,14 @@ import { readSavedReplay } from '../../apps/api/src/evals/executions/saved/admis
 import {
   claimTrialAttempt,
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
   renewTrialLease,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { expireControllerAttempts } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { toJsonValue } from '@malm/contracts';
 import { controllerSavedIdentity } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
@@ -114,7 +118,7 @@ describe.skipIf(!dbUrl)(
         { controller_epoch: 2 },
       ]) {
         await expect(
-          pinTrialLaunch(controller, { ...scope, ...wrong }, intent()),
+          pinTrialLaunch(controller, { ...scope, ...wrong }, kubernetesIntentRecord(intent())),
         ).rejects.toMatchObject({ code: 'TRIAL_SCOPE_STALE' });
       }
       expect(
@@ -136,9 +140,12 @@ describe.skipIf(!dbUrl)(
     test('frozen intent and observed pod UID cannot change; late node binding can be recorded', async () => {
       const scope = await own();
       const launch = intent();
-      expect(await pinTrialLaunch(controller, scope, launch)).toStrictEqual(launch);
-      expect(await pinTrialLaunch(controller, scope, launch)).toStrictEqual(launch);
-      await expect(pinTrialLaunch(controller, scope, intent())).rejects.toMatchObject({
+      const pinned = kubernetesIntentRecord(launch);
+      expect(await pinTrialLaunch(controller, scope, pinned)).toStrictEqual(pinned);
+      expect(await pinTrialLaunch(controller, scope, pinned)).toStrictEqual(pinned);
+      await expect(
+        pinTrialLaunch(controller, scope, kubernetesIntentRecord(intent())),
+      ).rejects.toMatchObject({
         code: 'ATTEMPT_LAUNCH_CONFLICT',
       });
       const identity = {
@@ -147,18 +154,22 @@ describe.skipIf(!dbUrl)(
         uid: randomUUID(),
         disk_uid: randomUUID(),
       };
-      expect(await recordTrialPod(controller, scope, identity)).toStrictEqual(identity);
-      const placed = {
-        ...identity,
-        node_name: 'malm-k3s-a',
-        node_uid: randomUUID(),
-        volume_uid: randomUUID(),
-      };
-      expect(await recordTrialPod(controller, scope, placed)).toStrictEqual(placed);
+      const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+      expect(await recordTrialSandbox(controller, scope, sandbox)).toStrictEqual(sandbox);
+      const placed = kubernetesSandboxRecord(
+        {
+          ...identity,
+          node_name: 'malm-k3s-a',
+          node_uid: randomUUID(),
+          volume_uid: randomUUID(),
+        },
+        launch.intent_id,
+      );
+      expect(await recordTrialSandbox(controller, scope, placed)).toStrictEqual(placed);
       await expect(
-        recordTrialPod(controller, scope, { ...placed, uid: randomUUID() }),
+        recordTrialSandbox(controller, scope, { ...placed, id: randomUUID() }),
       ).rejects.toMatchObject({ code: 'ATTEMPT_RUNTIME_CONFLICT' });
-      await expect(recordTrialPod(controller, scope, identity)).rejects.toMatchObject({
+      await expect(recordTrialSandbox(controller, scope, sandbox)).rejects.toMatchObject({
         code: 'ATTEMPT_RUNTIME_CONFLICT',
       });
     });
@@ -166,7 +177,9 @@ describe.skipIf(!dbUrl)(
     test('cancellation before launch closes the gate and holds all attempt reservations', async () => {
       const scope = await own();
       await cancel(scope);
-      await expect(pinTrialLaunch(controller, scope, intent())).rejects.toMatchObject({
+      await expect(
+        pinTrialLaunch(controller, scope, kubernetesIntentRecord(intent())),
+      ).rejects.toMatchObject({
         code: 'ATTEMPT_NOT_STARTABLE',
       });
       expect(
@@ -311,7 +324,7 @@ describe.skipIf(!dbUrl)(
 
     test('expiry records uncertainty without clearing identity, release or permission to replay', async () => {
       const scope = await own();
-      const launch = intent();
+      const launch = kubernetesIntentRecord(intent());
       await pinTrialLaunch(controller, scope, launch);
       await admin.execute(
         sql`UPDATE malm.attempts SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=${scope.execution_id}`,

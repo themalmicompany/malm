@@ -7,6 +7,7 @@ import { buildServers } from '../../apps/api/src/server.ts';
 import { executionSchema } from '@malm/eval-contracts';
 import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
+import { kubernetesProofRecord } from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { unusedBuiltIn } from '../../apps/api/src/auth/built-in/unused.fixture.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
@@ -63,13 +64,19 @@ describe.skipIf(!dbUrl)('controller capture of a cancelled or lost trial', () =>
       const applied = await capture(scope);
       expect.assert(applied.sha256);
       expect((await request(scope.execution_id)).status).toBe('stopping');
-      const released = await releaseCapturedTrial(suite.controller, scope, {
-        identity,
-        acknowledgement_sha256: applied.sha256,
-        workspace_absent: true,
-        observed_at: new Date().toISOString(),
+      const released = await releaseCapturedTrial(
+        suite.controller,
+        scope,
+        kubernetesProofRecord({
+          identity,
+          acknowledgement_sha256: applied.sha256,
+          workspace_absent: true,
+          observed_at: new Date().toISOString(),
+        }),
+      );
+      expect(released.capture.release_proof).toMatchObject({
+        detail: { identity, workspace_absent: true },
       });
-      expect(released.capture.release_proof).toMatchObject({ identity, workspace_absent: true });
 
       const cancelled = await request(scope.execution_id);
       expect(cancelled.status).toBe('cancelled');
@@ -103,17 +110,25 @@ describe.skipIf(!dbUrl)('controller capture of a cancelled or lost trial', () =>
         sql`UPDATE malm.attempts SET failure=NULL,status='running' WHERE org_id=${org} AND execution_id=${scope.execution_id}`,
       );
       await holdTrialFinalization(suite.controller, scope, {
-        proof: { identity, node_runtime_absent: true, observed_at: new Date().toISOString() },
+        proof: kubernetesProofRecord({
+          identity,
+          node_runtime_absent: true,
+          observed_at: new Date().toISOString(),
+        }),
         uncertain: true,
       });
       const applied = await capture(scope);
       expect.assert(applied.sha256);
-      await releaseCapturedTrial(suite.controller, scope, {
-        identity,
-        acknowledgement_sha256: applied.sha256,
-        workspace_absent: true,
-        observed_at: new Date().toISOString(),
-      });
+      await releaseCapturedTrial(
+        suite.controller,
+        scope,
+        kubernetesProofRecord({
+          identity,
+          acknowledgement_sha256: applied.sha256,
+          workspace_absent: true,
+          observed_at: new Date().toISOString(),
+        }),
+      );
       expect((await captureRow(suite, scope)).status).toBe(expected);
     },
   );

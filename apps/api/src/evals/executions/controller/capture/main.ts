@@ -45,10 +45,16 @@ const readStopProof = async ({ config, pool, scope, root }: CaptureAttempt) => {
   ) {
     throw new Error('Capture stop evidence belongs to another attempt.');
   }
-  const proof =
-    Math.abs(Date.now() - Date.parse(outcome.proof.observed_at)) < 30000
-      ? outcome.proof
-      : await sandbox.stop(config, launch.operation, outcome.proof.identity);
+  if (Math.abs(Date.now() - Date.parse(outcome.proof.observed_at)) < 30000) {
+    return { proof: outcome.proof, unknown: outcome.result.status === 'unknown' };
+  }
+  const recorded = await withControllerAttempt(pool, scope, (_client, row) =>
+    Promise.resolve(row.sandbox),
+  );
+  if (!recorded || !sandbox.stopped(outcome.proof, recorded)) {
+    throw new Error('Capture stop evidence belongs to another sandbox.');
+  }
+  const proof = await sandbox.stop(config, launch.operation, recorded);
   return { proof, unknown: outcome.result.status === 'unknown' };
 };
 

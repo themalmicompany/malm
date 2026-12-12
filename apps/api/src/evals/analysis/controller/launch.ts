@@ -8,6 +8,7 @@ import { analysisOutputSchema, analysisLaunchSchema } from './controller.schema.
 import { analysisChildDiskMiB, type PreparedAnalysis } from './prepare.ts';
 import type { AnalysisJob } from './job.ts';
 import { runtimeRecord } from './runtime.ts';
+import { sandbox } from '../../executions/controller/sandbox/adapter.ts';
 import { copyAnalysisPlanSecret, removeAnalysisPlanSecret } from './plan-secret.ts';
 import { optionalControllerFact, saveControllerFact } from '../../executions/controller/state.ts';
 import { runBoundedChild } from '../../executions/controller/runtime/child.ts';
@@ -120,11 +121,12 @@ const recoverLaunchedAnalyst = async (
     capture: await captureSavedReviewer(job.runtime, reviewer, job.root),
     status: prepared.observed.cancel_requested_at ? ('cancelled' as const) : ('unknown' as const),
   };
+  if (!reviewer.identity) {
+    throw new Error('A launched analyst has no recorded sandbox; retain its original intent.');
+  }
   const placement = controllerReviewerPlacementSchema.parse({
-    scope: reviewer.operation.scope,
+    ...sandbox.grant(reviewer.operation.scope, reviewer.intent, reviewer.identity),
     context_id: reviewer.operation.context_id,
-    intent: reviewer.intent,
-    identity: reviewer.identity,
     environment: {
       ...reviewer.operation.environment,
       kubeconfig: job.runtime.CONTROLLER_CHILD_KUBECONFIG,

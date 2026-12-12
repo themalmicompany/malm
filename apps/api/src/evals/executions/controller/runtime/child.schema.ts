@@ -5,13 +5,13 @@ import {
   analysisCheckpointSchema,
   controllerChildPodIdentitySchema,
   controllerChildUnitSchema,
-  trialLaunchIntentSchema,
+  kubernetesLaunchIntentSchema,
   checkpointFileSchema,
 } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 
-const namespace = trialLaunchIntentSchema.shape.namespace;
-const image = trialLaunchIntentSchema.shape.image;
+const namespace = kubernetesLaunchIntentSchema.shape.namespace;
+const image = kubernetesLaunchIntentSchema.shape.image;
 
 export const childUnitSchema = controllerChildUnitSchema;
 
@@ -38,7 +38,7 @@ export const childIntentSchema = z
     intent_id: z.uuid(),
     image,
     disk_mib: z.number().int().positive().max(16320),
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 
@@ -74,7 +74,7 @@ export const childNodePidsRefusedSchema = z
 export const childPlacementSchema = childRuntimeIdentitySchema
   .extend({
     intent_id: z.uuid(),
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 
@@ -97,7 +97,7 @@ export const preparationBuilderIntentSchema = z
     service_account_name: z.string().min(1).max(63),
     intent_id: z.uuid(),
     image,
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 

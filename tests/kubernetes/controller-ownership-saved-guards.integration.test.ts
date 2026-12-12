@@ -21,11 +21,17 @@ import {
 import {
   grantControllerReviewerLaunch,
   pinControllerReviewer,
-  recordControllerReviewerPod,
+  recordControllerReviewerSandbox,
   releaseControllerReviewer,
   requestControllerReviewerPlacement,
   stopControllerReviewer,
 } from '../../apps/api/src/evals/executions/controller/actions/reviewer.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+  launchOf,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import {
   useControllerDatabase,
   evaluation,
@@ -130,7 +136,7 @@ const reviewerFor = async ({ scope, trial }: Review) => {
         allow_fixture: true,
       },
     },
-    intent: {
+    intent: kubernetesIntentRecord({
       protocol: 'kubernetes_attempt_v1',
       intent_id: intentId,
       pod_name: 'trial-' + gradeId.replaceAll('-', ''),
@@ -139,7 +145,7 @@ const reviewerFor = async ({ scope, trial }: Review) => {
       artifact_sha256: 'f'.repeat(64),
       pod_spec_sha256: 'e'.repeat(64),
       created_at: new Date().toISOString(),
-    },
+    }),
     identity: null,
     placement_requested: false,
     launch_requested: false,
@@ -231,29 +237,38 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
       await grantControllerSavedGrade(controller, { scope, trial: trial.trial_id }, 'b'.repeat(64)),
     ).toBe(true);
     expect(await requestControllerReviewerPlacement(controller, scope, trial.trial_id)).toBe(true);
+    const launch = launchOf(reviewer.intent);
     const placed = {
-      namespace: reviewer.intent.namespace,
-      name: reviewer.intent.pod_name,
+      namespace: launch.namespace,
+      name: launch.pod_name,
       uid: randomUUID(),
       disk_uid: randomUUID(),
       node_name: 'malm-k3s-a',
       node_uid: randomUUID(),
     };
-    await recordControllerReviewerPod(controller, { scope, trial: trial.trial_id }, placed);
+    await recordControllerReviewerSandbox(
+      controller,
+      { scope, trial: trial.trial_id },
+      kubernetesSandboxRecord(placed, launch.intent_id),
+    );
     await expect(
       grantControllerReviewerLaunch(controller, scope, trial.trial_id),
     ).rejects.toMatchObject(reviewerStale);
     const identity = { ...placed, volume_uid: randomUUID() };
-    await recordControllerReviewerPod(controller, { scope, trial: trial.trial_id }, identity);
+    await recordControllerReviewerSandbox(
+      controller,
+      { scope, trial: trial.trial_id },
+      kubernetesSandboxRecord(identity, launch.intent_id),
+    );
     expect(await grantControllerReviewerLaunch(controller, scope, trial.trial_id)).toBe(true);
     await stopControllerReviewer(
       controller,
       { scope, trial: trial.trial_id },
-      {
+      kubernetesProofRecord({
         identity,
         node_runtime_absent: true,
         observed_at: new Date().toISOString(),
-      },
+      }),
     );
     // The stopped reviewer's review is still requested, so its output is not verified.
     await expect(
@@ -261,10 +276,13 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
         controller,
         { scope, trial: trial.trial_id },
         {
-          identity,
-          acknowledgement_sha256: 'e'.repeat(64),
-          workspace_absent: true,
-          observed_at: new Date().toISOString(),
+          proof: kubernetesProofRecord({
+            identity,
+            acknowledgement_sha256: 'e'.repeat(64),
+            workspace_absent: true,
+            observed_at: new Date().toISOString(),
+          }),
+          acknowledgementSha256: 'e'.repeat(64),
         },
       ),
     ).rejects.toMatchObject(reviewerStale);
@@ -273,7 +291,14 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: sav
       releaseControllerReviewer(
         controller,
         { scope, trial: trial.trial_id },
-        { identity, workspace_absent: true, observed_at: new Date().toISOString() },
+        {
+          proof: kubernetesProofRecord({
+            identity,
+            workspace_absent: true,
+            observed_at: new Date().toISOString(),
+          }),
+          acknowledgementSha256: null,
+        },
       ),
     ).rejects.toMatchObject(reviewerStale);
   });

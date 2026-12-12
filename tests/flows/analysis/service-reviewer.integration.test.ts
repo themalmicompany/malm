@@ -29,11 +29,17 @@ import {
 import {
   pinAnalysisReviewer,
   requestAnalysisPlacement,
-  recordAnalysisPod,
+  recordAnalysisSandbox,
   launchAnalysisReviewer,
   stopAnalysisReviewer,
   releaseAnalysisReviewer,
 } from '../../../apps/api/src/evals/analysis/reviewer.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+  launchOf,
+} from '../../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { bindControllerModelGrant } from '../../../apps/api/src/evals/executions/controller/model-grant.ts';
 import { createModelGateway } from '../../../apps/api/src/evals/model-gateway/gateway.ts';
 import { stageAnalysisInputs } from '../../../apps/api/src/evals/analysis/controller/inputs.ts';
@@ -161,7 +167,7 @@ describe.skipIf(!dbUrl)(
             allow_fixture: true,
           },
         },
-        intent: {
+        intent: kubernetesIntentRecord({
           protocol: 'kubernetes_attempt_v1',
           intent_id: intentId,
           pod_name: 'trial-' + analysisReviewerContext(scope).replaceAll('-', ''),
@@ -170,7 +176,7 @@ describe.skipIf(!dbUrl)(
           artifact_sha256: 'f'.repeat(64),
           pod_spec_sha256: 'e'.repeat(64),
           created_at: new Date().toISOString(),
-        },
+        }),
         identity: null,
         placement_requested: false,
         launch_requested: false,
@@ -180,15 +186,18 @@ describe.skipIf(!dbUrl)(
       await pinAnalysisReviewer(controller, scope, { trial: entry.trial_id, reviewer });
       expect(await requestAnalysisPlacement(controller, scope, entry.trial_id)).toBe(true);
       const identity = {
-        name: reviewer.intent.pod_name,
-        namespace: reviewer.intent.namespace,
+        name: reviewer.intent.name,
+        namespace: launchOf(reviewer.intent).namespace,
         uid: randomUUID(),
         disk_uid: randomUUID(),
         node_name: 'fixture',
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordAnalysisPod(controller, scope, { trial: entry.trial_id, identity });
+      await recordAnalysisSandbox(controller, scope, {
+        trial: entry.trial_id,
+        sandbox: kubernetesSandboxRecord(identity, intentId),
+      });
       const nonce = randomBytes(32).toString('base64url');
       const agent = fixture.source.config.agents[0];
       expect.assert(agent);
@@ -278,13 +287,16 @@ describe.skipIf(!dbUrl)(
         ),
       ).rejects.toMatchObject({ code: 'MODEL_SCOPE_INVALID' });
       const proof = {
-        identity,
-        workspace_absent: true as const,
-        observed_at: new Date().toISOString(),
-        acknowledgement_sha256: 'a'.repeat(64),
+        proof: kubernetesProofRecord({
+          identity,
+          workspace_absent: true,
+          observed_at: new Date().toISOString(),
+          acknowledgement_sha256: 'a'.repeat(64),
+        }),
+        acknowledgementSha256: 'a'.repeat(64),
       };
       await expect(
-        releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof }),
+        releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, release: proof }),
       ).rejects.toThrow(/Retain analysis storage/u);
       const output = {
         key: `orgs/${fixture.org}/evaluations/${fixture.evaluation}/executions/${fixture.execution}/analyses/${row.id}/manifests/${'a'.repeat(64)}`,
@@ -293,11 +305,11 @@ describe.skipIf(!dbUrl)(
       };
       await stopAnalysisReviewer(controller, scope, {
         trial: entry.trial_id,
-        proof: {
+        proof: kubernetesProofRecord({
           identity,
           node_runtime_absent: true,
           observed_at: new Date().toISOString(),
-        },
+        }),
       });
       await finishAnalysis(controller, scope, { status: 'cancelled', output });
       const committedTiming = async () => {
@@ -309,7 +321,7 @@ describe.skipIf(!dbUrl)(
       };
       const committed = await committedTiming();
       expect(committed?.['output_committed_at']).toMatch(/^\d{4}-\d{2}-\d{2} /u);
-      await releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof });
+      await releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, release: proof });
       expect(await committedTiming()).toStrictEqual(committed);
       expect(await timing()).toStrictEqual(launchedTiming);
       const reused = await fixture.tenant(async (client) =>
@@ -374,7 +386,7 @@ describe.skipIf(!dbUrl)(
               allow_fixture: true,
             },
           },
-          intent: {
+          intent: kubernetesIntentRecord({
             protocol: 'kubernetes_attempt_v1',
             intent_id: intentId,
             pod_name: 'trial-' + analysisReviewerContext(scope).replaceAll('-', ''),
@@ -383,7 +395,7 @@ describe.skipIf(!dbUrl)(
             artifact_sha256: 'f'.repeat(64),
             pod_spec_sha256: 'e'.repeat(64),
             created_at: new Date().toISOString(),
-          },
+          }),
           identity: null,
           placement_requested: false,
           launch_requested: false,
@@ -394,33 +406,36 @@ describe.skipIf(!dbUrl)(
         expect(await requestAnalysisPlacement(controller, scope, entry.trial_id)).toBe(true);
         return { accepted, scope, entry, reviewer };
       };
-      const proof = {
+      const absence = {
         placement: 'absent' as const,
         identity: null,
         workspace_absent: true as const,
         observed_at: new Date().toISOString(),
       };
+      const proof = kubernetesProofRecord(absence);
+      const absent = { proof, absent: true as const };
       // A recorded node identity, or a launched reviewer, is never settled by absence.
       const launched = await prepareRequestedReviewer();
+      const launchedIntent = launchOf(launched.reviewer.intent);
       const podIdentity = {
-        namespace: launched.reviewer.intent.namespace,
-        name: launched.reviewer.intent.pod_name,
+        namespace: launchedIntent.namespace,
+        name: launchedIntent.pod_name,
         uid: randomUUID(),
         disk_uid: randomUUID(),
         node_name: 'fixture',
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordAnalysisPod(controller, launched.scope, {
+      await recordAnalysisSandbox(controller, launched.scope, {
         trial: launched.entry.trial_id,
-        identity: podIdentity,
+        sandbox: kubernetesSandboxRecord(podIdentity, launchedIntent.intent_id),
       });
       await expect(
         releaseAnalysisReviewer(controller, launched.scope, {
           trial: launched.entry.trial_id,
-          proof: {
-            ...proof,
-            identity: podIdentity,
+          release: {
+            proof: kubernetesProofRecord({ ...absence, identity: podIdentity }),
+            absent: true,
           },
         }),
       ).rejects.toThrow(/Retain analysis storage/u);
@@ -429,7 +444,7 @@ describe.skipIf(!dbUrl)(
       await expect(
         releaseAnalysisReviewer(controller, launched.scope, {
           trial: launched.entry.trial_id,
-          proof,
+          release: absent,
         }),
       ).rejects.toThrow(/Retain analysis storage/u);
 
@@ -438,19 +453,25 @@ describe.skipIf(!dbUrl)(
       await expect(
         releaseAnalysisReviewer(controller, scope, {
           trial: entry.trial_id,
-          proof: {
-            ...proof,
-            identity: {
-              namespace: reviewer.intent.namespace,
-              name: reviewer.intent.pod_name,
-              uid: randomUUID(),
-              disk_uid: randomUUID(),
-            },
+          release: {
+            proof: kubernetesProofRecord({
+              ...absence,
+              identity: {
+                namespace: launchOf(reviewer.intent).namespace,
+                name: reviewer.intent.name,
+                uid: randomUUID(),
+                disk_uid: randomUUID(),
+              },
+            }),
+            absent: true,
           },
         }),
       ).rejects.toThrow(/Retain analysis storage/u);
       expect(
-        await releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof }),
+        await releaseAnalysisReviewer(controller, scope, {
+          trial: entry.trial_id,
+          release: absent,
+        }),
       ).toStrictEqual(proof);
       expect(
         (
@@ -461,7 +482,10 @@ describe.skipIf(!dbUrl)(
       ).toStrictEqual([{ released: true, proof }]);
       // The idempotent retry returns the recorded proof.
       expect(
-        await releaseAnalysisReviewer(controller, scope, { trial: entry.trial_id, proof }),
+        await releaseAnalysisReviewer(controller, scope, {
+          trial: entry.trial_id,
+          release: absent,
+        }),
       ).toStrictEqual(proof);
     });
   },

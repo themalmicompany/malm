@@ -2,11 +2,10 @@ import { z } from 'zod';
 import {
   controllerScopeSchema,
   controllerRuntimeResultSchema,
-  kubernetesStopProofSchema,
+  sandboxProofSchema,
   controllerCaptureResultSchema,
   checkpointReferenceSchema,
   sha256Schema,
-  kubernetesReleaseProofSchema,
   executionStatusSchema,
   controllerTrialVerdictSchema,
 } from '@malm/eval-contracts';
@@ -38,7 +37,7 @@ export const controllerOutcomeSchema = z
         })
         .strict(),
     ]),
-    proof: kubernetesStopProofSchema,
+    proof: sandboxProofSchema,
     directory: z.string().startsWith('/'),
     member_completion_sha256: sha256Schema.optional(),
   })
@@ -96,7 +95,7 @@ export const controllerVerifiedCaptureSchema = z
 export const controllerReleaseReceiptSchema = z
   .object({
     scope: controllerScopeSchema,
-    proof: kubernetesReleaseProofSchema,
+    proof: sandboxProofSchema,
     status: executionStatusSchema,
   })
   .strict();

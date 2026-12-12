@@ -12,6 +12,7 @@ import {
 import { executionControllerConfigSchema } from './config.schema.ts';
 import { LinearObservationError } from './observation.ts';
 import { host } from './runtime-group-host.fixture.ts';
+import { kubernetesIntentRecord, kubernetesSandboxRecord } from './sandbox/kubernetes.ts';
 
 /** A three-member grouped runtime: frozen work, credentials and placements for each attempt. */
 export const artifact = 'a'.repeat(64);
@@ -150,31 +151,33 @@ export const workFor = (scope: ControllerScope) => ({
   },
 });
 
-export const placementFor = (scope: ControllerScope, contextId: string) => ({
-  operation: { scope },
-  placement: {
-    scope,
-    intent: {
-      protocol: 'kubernetes_attempt_v1',
-      intent_id: randomUUID(),
-      pod_name: 'trial-' + contextId.replaceAll('-', ''),
-      namespace: 'malm-rehearsal',
-      image: candidate.runtime.image,
-      artifact_sha256: artifact,
-      pod_spec_sha256: 'd'.repeat(64),
-      created_at: new Date().toISOString(),
-    },
-    identity: {
-      namespace: 'malm-rehearsal',
-      name: 'trial-' + contextId.replaceAll('-', ''),
-      uid: 'pod-uid',
-      disk_uid: 'disk-uid',
-      volume_uid: 'volume-uid',
-      node_name: 'node',
-      node_uid: 'node-uid',
-    },
-  },
-});
+export const placementFor = (scope: ControllerScope, contextId: string) => {
+  const intent = {
+    protocol: 'kubernetes_attempt_v1' as const,
+    intent_id: randomUUID(),
+    pod_name: 'trial-' + contextId.replaceAll('-', ''),
+    namespace: 'malm-rehearsal',
+    image: candidate.runtime.image,
+    artifact_sha256: artifact,
+    pod_spec_sha256: 'd'.repeat(64),
+    created_at: new Date().toISOString(),
+  };
+  const identity = {
+    namespace: 'malm-rehearsal',
+    name: 'trial-' + contextId.replaceAll('-', ''),
+    uid: 'pod-uid',
+    disk_uid: 'disk-uid',
+    volume_uid: 'volume-uid',
+    node_name: 'node',
+    node_uid: 'node-uid',
+  };
+  return {
+    operation: { scope },
+    intent: kubernetesIntentRecord(intent),
+    sandbox: kubernetesSandboxRecord(identity, intent.intent_id),
+    placement: { scope, intent, identity },
+  };
+};
 
 export const replies: Array<{ status: string }> = [];
 export const resources = {

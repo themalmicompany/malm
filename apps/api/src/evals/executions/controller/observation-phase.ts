@@ -136,7 +136,7 @@ export const inspectPhase = async (
   return { requests, receipts, aborted, exits };
 };
 
-export const matches = (left: object, right: object) =>
+const matches = (left: object, right: object) =>
   canonicalJson(toJsonValue(left)).hash === canonicalJson(toJsonValue(right)).hash;
 
 /**

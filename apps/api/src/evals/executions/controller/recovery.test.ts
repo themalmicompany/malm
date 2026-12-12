@@ -8,6 +8,11 @@ import { recoverControllerAttempt } from './recovery.ts';
 import { controllerAttemptDirectory } from './runtime.ts';
 import { computeAllocationSchema } from './runtime/compute.schema.ts';
 import { controllerRuntimeLocation } from './runtime/paths.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from './sandbox/kubernetes.ts';
 
 type InClusterHost = { unit: string; runner: string; observed_at: string };
 
@@ -85,7 +90,7 @@ vi.mock('./runtime.ts', () => ({
 }));
 vi.mock('./ownership.ts', () => ({
   withControllerAttempt: host.withControllerAttempt,
-  recordTrialPod: host.recordPod,
+  recordTrialSandbox: host.recordPod,
 }));
 vi.mock('./ownership-release.ts', () => ({
   releaseUnstartedTrial: host.releaseUnstarted,
@@ -382,7 +387,7 @@ test('a recovered started attempt stops its pod and keeps an unknown outcome for
   const root = controllerAttemptDirectory(inClusterConfig, scope);
   const runtime = controllerRuntimeLocation(inClusterConfig.CONTROLLER_STATE_DIRECTORY, scope);
   const launch = {
-    protocol: 'kubernetes_attempt_v1',
+    protocol: 'kubernetes_attempt_v1' as const,
     intent_id: '50000000-0000-4000-8000-000000000002',
     pod_name: 'trial-' + 'e'.repeat(32),
     namespace: 'malm-trials',
@@ -391,7 +396,13 @@ test('a recovered started attempt stops its pod and keeps an unknown outcome for
     pod_spec_sha256: 'd'.repeat(64),
     created_at: now,
   };
-  const operation = { protocol: 'controller_kubernetes_v1', directory: root, scope };
+  const intent = kubernetesIntentRecord(launch);
+  const operation = {
+    protocol: 'controller_kubernetes_v1',
+    directory: root,
+    scope,
+    intent_id: launch.intent_id,
+  };
   const identity = {
     namespace: launch.namespace,
     name: launch.pod_name,
@@ -401,7 +412,9 @@ test('a recovered started attempt stops its pod and keeps an unknown outcome for
     node_uid: '60000000-0000-4000-8000-000000000013',
     volume_uid: '60000000-0000-4000-8000-000000000014',
   };
-  const stop = { identity, node_runtime_absent: true, observed_at: now };
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+  const stop = { identity, node_runtime_absent: true as const, observed_at: now };
+  const proof = kubernetesProofRecord(stop);
   const facts: Record<string, unknown> = {
     [root + '/runtime-requested.json']: {
       scope,
@@ -409,13 +422,13 @@ test('a recovered started attempt stops its pod and keeps an unknown outcome for
       artifact_sha256: 'a'.repeat(64),
       runtime_directory: runtime.directory,
     },
-    [root + '/launch-intent.json']: { scope, intent: launch, operation },
+    [root + '/launch-intent.json']: { scope, intent, operation },
   };
   host.optionalControllerFact.mockImplementation((path: string) =>
     Promise.resolve(facts[path] ?? null),
   );
   host.withControllerAttempt.mockImplementation((_pool, _scope, fn) =>
-    fn({}, { task_may_have_started: true, launch_intent: launch, pod_identity: null }),
+    fn({}, { task_may_have_started: true, launch_intent: intent, sandbox: null }),
   );
   host.retainedRuntime.mockResolvedValue(inClusterConfig);
   host.control.mockImplementation((_config, request) =>
@@ -425,7 +438,7 @@ test('a recovered started attempt stops its pod and keeps an unknown outcome for
         : stop,
     ),
   );
-  host.recordPod.mockResolvedValue(identity);
+  host.recordPod.mockResolvedValue(sandbox);
   host.holdFinalization.mockResolvedValue(undefined);
 
   await expect(recoverControllerAttempt(inClusterConfig, pool, scope)).resolves.toBe(
@@ -436,21 +449,21 @@ test('a recovered started attempt stops its pod and keeps an unknown outcome for
     [inClusterConfig, { ...operation, operation: 'observe' }],
     [inClusterConfig, { ...operation, operation: 'stop', identity }],
   ]);
-  expect(host.recordPod.mock.calls).toStrictEqual([[pool, scope, identity]]);
+  expect(host.recordPod.mock.calls).toStrictEqual([[pool, scope, sandbox]]);
   // No member completion exists, so the outcome stays unknown and capture keeps it held.
   expect(host.saveControllerFact.mock.calls).toStrictEqual([
-    [root + '/launch-intent.json', { scope, intent: launch, operation }],
+    [root + '/launch-intent.json', { scope, intent, operation }],
     [
       root + '/outcome.json',
       {
         scope,
         result: { execution_id: scope.execution_id, status: 'unknown' },
-        proof: stop,
+        proof,
         directory: runtime.directory + '/run',
       },
     ],
   ]);
   expect(host.holdFinalization.mock.calls).toStrictEqual([
-    [pool, scope, { proof: stop, uncertain: true }],
+    [pool, scope, { proof, uncertain: true }],
   ]);
 });

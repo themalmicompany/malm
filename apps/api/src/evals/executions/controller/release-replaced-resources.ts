@@ -5,8 +5,9 @@ import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
 import type {
   controllerExecutionActionSchema,
   ControllerScope,
-  trialLaunchIntentSchema,
-  trialPodIdentitySchema,
+  KubernetesPodIdentity,
+  Sandbox,
+  SandboxIntent,
 } from '@malm/eval-contracts';
 import {
   computeNamespace,
@@ -16,6 +17,7 @@ import {
 import type { ExecutionControllerConfig } from './config.schema.ts';
 import { controllerKubernetesKubeconfig, controllerKubectl, kubernetesControl } from './control.ts';
 import { sandbox } from './sandbox/adapter.ts';
+import { launchOf, podOf } from './sandbox/kubernetes.ts';
 import { ControllerOperationError, reportControllerError } from './diagnostics.ts';
 import { controllerReleaseReplacedCause, liveObjectSchema } from './release-replaced.schema.ts';
 import { controllerAttemptDirectory } from './runtime.ts';
@@ -42,8 +44,8 @@ type LaunchFact = z.infer<typeof controllerLaunchFactSchema>;
 type PlacementIntent = z.infer<typeof computePlacementIntentSchema>;
 export type HeldAttempt = {
   scope: ControllerScope;
-  pod_identity: z.infer<typeof trialPodIdentitySchema> | null;
-  launch_intent: z.infer<typeof trialLaunchIntentSchema> | null;
+  sandbox: Sandbox | null;
+  launch_intent: SandboxIntent | null;
 };
 
 const sameHash = (left: object, right: object) =>
@@ -88,7 +90,7 @@ const ownedOrAbsent = async (
 const launchMatches = (held: HeldAttempt, fact: LaunchFact) =>
   sameHash(fact.scope, held.scope) &&
   sameHash(fact.intent, held.launch_intent ?? fact.intent) &&
-  fact.operation.environment.namespace === fact.intent.namespace;
+  fact.operation.environment.namespace === launchOf(fact.intent).namespace;
 
 /** The attempt's launch record, only when it matches the attempt's SQL scope and intent. */
 const launchRecord = async (config: ExecutionControllerConfig, held: HeldAttempt) => {
@@ -97,7 +99,7 @@ const launchRecord = async (config: ExecutionControllerConfig, held: HeldAttempt
     controllerLaunchFactSchema,
   );
   const matched = fact && launchMatches(held, fact) ? fact : null;
-  if (!matched && (fact || held.pod_identity || held.launch_intent)) {
+  if (!matched && (fact || held.sandbox || held.launch_intent)) {
     await keepResource(config, held.scope, 'A trial has no matching launch record; left in place.');
   }
   return matched;
@@ -105,7 +107,7 @@ const launchRecord = async (config: ExecutionControllerConfig, held: HeldAttempt
 
 const trialProven = async (
   config: ExecutionControllerConfig,
-  identity: NonNullable<HeldAttempt['pod_identity']>,
+  identity: KubernetesPodIdentity,
   labels: Record<string, string>,
 ) => {
   const { namespace, name } = identity;
@@ -122,25 +124,25 @@ const trialProven = async (
 /** Delete one attempt's trial pod and disk by their recorded UIDs with this release's helper. */
 export const removeTrialPod = async (config: ExecutionControllerConfig, held: HeldAttempt) => {
   const fact = await launchRecord(config, held);
-  const identity = held.pod_identity;
   if (!fact) {
     return null;
   }
-  if (!identity) {
+  if (!held.sandbox) {
     // Nothing was recorded, so only an absence proof by the launch labels is safe.
     await sandbox
-      .confirmAbsent(config, fact.operation, undefined)
+      .confirmAbsent(config, fact.operation, null)
       .catch(() =>
         keepResource(config, held.scope, 'An unrecorded trial pod may remain; left in place.'),
       );
     return null;
   }
+  const identity = podOf(held.sandbox);
   const labels = {
     'malm.io/intent': fact.operation.intent_id,
     'malm.io/controller': held.scope.controller_id,
   };
   if (
-    identity.namespace !== fact.intent.namespace ||
+    identity.namespace !== launchOf(fact.intent).namespace ||
     !(await trialProven(config, identity, labels))
   ) {
     await keepResource(
@@ -150,7 +152,7 @@ export const removeTrialPod = async (config: ExecutionControllerConfig, held: He
     );
     return null;
   }
-  await sandbox.removeUnstarted(config, fact.operation, identity);
+  await sandbox.removeUnstarted(config, fact.operation, held.sandbox);
   return identity.name;
 };
 

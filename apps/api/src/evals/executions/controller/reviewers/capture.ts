@@ -1,7 +1,7 @@
 import { join, dirname } from 'node:path';
 import { chmod, chown, readdir } from 'node:fs/promises';
 import type { z } from 'zod';
-import { canonicalJson, toJsonValue, sha256 } from '@malm/contracts';
+import { sha256 } from '@malm/contracts';
 import { controllerReviewerCaptureSchema } from '@malm/eval-contracts';
 import type { controllerSavedReviewerSchema } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
@@ -14,8 +14,7 @@ type ReviewerCapture = z.infer<typeof controllerReviewerCaptureSchema>;
 
 const captureMatchesReviewer = (capture: ReviewerCapture, reviewer: Reviewer) =>
   reviewer.identity &&
-  canonicalJson(toJsonValue(capture.identity)).hash ===
-    canonicalJson(toJsonValue(reviewer.identity)).hash &&
+  sandbox.capturedFrom(capture, reviewer.identity) &&
   capture.directory === join(reviewer.operation.directory, 'reviewer-capture') &&
   capture.files.reduce((total, file) => total + file.bytes, 0) <= 32 * 1024 ** 2;
 
@@ -57,7 +56,7 @@ export const captureSavedReviewer = async (
   const path = join(directory, 'reviewer-captured.json');
   const capture =
     (await optionalControllerFact(path, controllerReviewerCaptureSchema)) ??
-    (await sandbox.captureReviewer(config, reviewer.operation, reviewer.identity ?? undefined));
+    (await sandbox.captureReviewer(config, reviewer.operation, reviewer.identity));
   if (!captureMatchesReviewer(capture, reviewer)) {
     throw new Error('Reviewer capture differs from its original stopped disk.');
   }

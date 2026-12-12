@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { secretOriginSchema } from '@malm/contracts';
 import type { executionStatusSchema } from '@malm/eval-contracts';
 import {
-  kubernetesStopProofSchema,
+  sandboxProofSchema,
   controllerNoStartProofSchema,
   controllerTrialExecutionFailureSchema,
   trialSelectionManifestSchema,
@@ -54,7 +54,7 @@ export const storedExecutionSelectionSchema = z
   })
   .strict();
 const attemptInterruptionSchema = controllerInterruptionSchema;
-const attemptStopProofSchema = kubernetesStopProofSchema;
+const attemptStopProofSchema = sandboxProofSchema;
 const attemptControllerNoStartSchema = controllerNoStartProofSchema;
 const attemptTrialExecutionSchema = controllerTrialExecutionFailureSchema;
 export const attemptFailureSchema = z.union([

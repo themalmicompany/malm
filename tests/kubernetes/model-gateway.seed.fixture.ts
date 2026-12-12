@@ -7,9 +7,13 @@ import { bindControllerModelGrant } from '../../apps/api/src/evals/executions/co
 import {
   claimTrialAttempt,
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
   grantTrialStart,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { sha256 } from '@malm/contracts';
 import { admin, controller, org, evaluation } from './model-gateway.fixture.ts';
 
@@ -86,7 +90,7 @@ export const seed = async (tenant = org, definition = evaluation) => {
     pod_spec_sha256: 'c'.repeat(64),
     created_at: new Date().toISOString(),
   };
-  await pinTrialLaunch(controller, scope, launch);
+  await pinTrialLaunch(controller, scope, kubernetesIntentRecord(launch));
   const identity = {
     namespace: launch.namespace,
     name: launch.pod_name,
@@ -96,8 +100,9 @@ export const seed = async (tenant = org, definition = evaluation) => {
     node_uid: randomUUID(),
     volume_uid: randomUUID(),
   };
-  await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, { identity });
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+  await recordTrialSandbox(controller, scope, sandbox);
+  await grantTrialStart(controller, scope, { identity: sandbox });
   return { scope, route, nonce };
 };
 /** One live plan-auth attempt whose trial agent is Claude on the messages route. */
@@ -185,7 +190,7 @@ export const seedPlan = async () => {
     pod_spec_sha256: 'c'.repeat(64),
     created_at: new Date().toISOString(),
   };
-  await pinTrialLaunch(controller, scope, launch);
+  await pinTrialLaunch(controller, scope, kubernetesIntentRecord(launch));
   const identity = {
     namespace: launch.namespace,
     name: launch.pod_name,
@@ -195,7 +200,8 @@ export const seedPlan = async () => {
     node_uid: randomUUID(),
     volume_uid: randomUUID(),
   };
-  await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, { identity });
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+  await recordTrialSandbox(controller, scope, sandbox);
+  await grantTrialStart(controller, scope, { identity: sandbox });
   return { execution, route, nonce };
 };

@@ -13,10 +13,12 @@ import {
   review,
   stopProof,
   releaseProof,
+  releaseWire,
   noStartProof,
   head,
   status,
 } from './status.fixture.ts';
+import { kubernetesProofRecord } from '../controller/sandbox/kubernetes.ts';
 
 test('claimed attempts map to requested while cancellation stays distinct', () => {
   const result = status({
@@ -197,12 +199,12 @@ test('an absence proof settles a requested-but-never-launched reviewer cleanup',
           launch_requested: false,
           identity: null,
           stop_proof: null,
-          release_proof: {
+          release_proof: kubernetesProofRecord({
             placement: 'absent',
             identity: null,
             workspace_absent: true,
             observed_at: '2026-01-01T00:03:00Z',
-          },
+          }),
         },
       }),
     ],
@@ -219,7 +221,7 @@ test('missing, mismatched and valid receipts stay distinct', () => {
         trial_id: 'scenario-0-coding-agent-0-repeat-2',
         status: 'finalizing',
         capture_state: 'verified',
-        pod_identity: { ...identity, uid: '20000000-0000-4000-8000-000000000009' },
+        sandbox: { ...identity, id: '20000000-0000-4000-8000-000000000009' },
         stop_proof: stopProof,
       }),
       attempt({
@@ -243,7 +245,10 @@ test('missing, mismatched and valid receipts stay distinct', () => {
         capture_state: 'applied',
         capture_sha256: checkpointSha,
         stop_proof: stopProof,
-        release_proof: { ...releaseProof, acknowledgement_sha256: 'd'.repeat(64) },
+        release_proof: kubernetesProofRecord({
+          ...releaseWire,
+          acknowledgement_sha256: 'd'.repeat(64),
+        }),
         released_at: '2026-01-01T00:03:00Z',
       }),
     ],
@@ -366,7 +371,7 @@ test('capture wait requires a verified stop proof scoped to the attempt pod', ()
       attempt({
         status: 'finalizing',
         capture_state: 'verified',
-        pod_identity: { ...identity, uid: '20000000-0000-4000-8000-000000000009' },
+        sandbox: { ...identity, id: '20000000-0000-4000-8000-000000000009' },
         stop_proof: stopProof,
       }),
     ],

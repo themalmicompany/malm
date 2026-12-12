@@ -9,6 +9,7 @@ import {
 } from '@malm/eval-contracts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { controllerReleaseReceiptSchema } from './capture/capture.schema.ts';
+import { kubernetesProofRecord, kubernetesSandboxRecord } from './sandbox/kubernetes.ts';
 import { executionControllerConfigSchema } from './config.schema.ts';
 
 export const execution = '20000000-0000-4000-8000-000000000001';
@@ -134,20 +135,21 @@ export const controllerConfig = (directory: string) =>
 
 export const configValue = frozenConfig();
 const configSha = canonicalJson(toJsonValue(configValue)).hash;
-const stopProof = {
+const stopProof = kubernetesProofRecord({
   identity: podIdentity,
   node_runtime_absent: true,
   observed_at: '2026-11-25T00:01:00.000Z',
-};
+});
+const sandbox = kubernetesSandboxRecord(podIdentity, request);
 const releasedAt = '2026-11-25T00:03:00.000Z';
 export const released = controllerReleaseReceiptSchema.parse({
   scope: receiptScope,
-  proof: {
+  proof: kubernetesProofRecord({
     identity: podIdentity,
     acknowledgement_sha256: captureSha,
     workspace_absent: true,
     observed_at: releasedAt,
-  },
+  }),
   status: 'completed',
 });
 export const committed = {
@@ -157,6 +159,8 @@ export const committed = {
     stop_proof: stopProof,
   },
   proof: released.proof,
+  sandbox,
+  acknowledgementSha256: captureSha,
   status: 'completed',
 };
 
@@ -198,7 +202,7 @@ export const afterReceipt = (overrides: Record<string, unknown> = {}) =>
     issue: { ...observedIssue, title: 'Synthetic MTEST-1 updated' },
     capture_sha256: captureSha,
     stop_proof_sha256: canonicalJson(toJsonValue(stopProof)).hash,
-    pod_identity_sha256: canonicalJson(toJsonValue(podIdentity)).hash,
+    sandbox_sha256: canonicalJson(toJsonValue(sandbox)).hash,
     release_acknowledgement_sha256: captureSha,
     stopped_at: stopProof.observed_at,
     released_at: releasedAt,

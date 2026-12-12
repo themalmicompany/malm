@@ -133,3 +133,47 @@ export const savedWork = (overrides: Record<string, unknown> = {}) => ({
   judging: false,
   ...overrides,
 });
+const reviewerLabels = { 'malm.io/intent': '70000000-0000-4000-8000-000000000001' };
+/** Stored Kubernetes records, so recovery decodes them through the adapter `grant`. */
+export const reviewerPlan = {
+  operation: {
+    scope: {
+      org_id: scope.org_id,
+      execution_id: scope.execution_id,
+      trial_id: queuedTrialId,
+      attempt: 1,
+      request_id: scope.request_id,
+      controller_id: scope.controller_id,
+      controller_epoch: 1,
+    },
+    context_id: gradeId,
+    environment: { namespace: 'malm-x' },
+  },
+  intent: {
+    kind: 'kubernetes',
+    name: 'trial-' + 'a'.repeat(32),
+    labels: reviewerLabels,
+    created_at: '2026-01-01T00:00:00.000Z',
+    spec: {
+      protocol: 'kubernetes_attempt_v1',
+      namespace: 'malm-x',
+      image: 'registry.example/runtime@sha256:' + 'a'.repeat(64),
+      artifact_sha256: 'b'.repeat(64),
+      pod_spec_sha256: 'c'.repeat(64),
+    },
+  },
+  identity: {
+    kind: 'kubernetes',
+    id: '70000000-0000-4000-8000-000000000002',
+    labels: reviewerLabels,
+    detail: {
+      namespace: 'malm-x',
+      name: 'trial-' + 'a'.repeat(32),
+      disk_uid: '70000000-0000-4000-8000-000000000003',
+      volume_uid: '70000000-0000-4000-8000-000000000005',
+      volume_name: 'pv-reviewer',
+      node_name: 'node-1',
+      node_uid: '70000000-0000-4000-8000-000000000004',
+    },
+  },
+};

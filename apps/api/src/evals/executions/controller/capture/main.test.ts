@@ -3,6 +3,7 @@ import type { ObjectStore } from '@malm/object-storage';
 import { openDatabase, type Database } from '../../../../database/connection.ts';
 import { controllerConfig } from '../config.fixture.ts';
 import { captureControllerAttempt } from './main.ts';
+import { kubernetesProofRecord, kubernetesSandboxRecord } from '../sandbox/kubernetes.ts';
 
 const host = vi.hoisted(() => ({
   facts: new Map<string, unknown>(),
@@ -50,7 +51,11 @@ vi.mock('../ownership.ts', () => ({
     _pool: unknown,
     _scope: unknown,
     work: (client: unknown, row: unknown) => Promise<unknown>,
-  ) => work(null, { capture: { state: host.captureState() } }),
+  ) =>
+    work(null, {
+      capture: { state: host.captureState() },
+      sandbox: kubernetesSandboxRecord(identity, scope.request_id),
+    }),
 }));
 vi.mock('../ownership-release.ts', () => ({
   holdTrialFinalization: host.holdTrialFinalization,
@@ -98,11 +103,12 @@ const manifest = {
   files: [{}, {}],
 };
 const captured = { sha256: hash, manifest, directory: '/capture' };
-const freshProof = () => ({
-  identity,
-  node_runtime_absent: true,
-  observed_at: new Date().toISOString(),
-});
+const freshProof = () =>
+  kubernetesProofRecord({
+    identity,
+    node_runtime_absent: true,
+    observed_at: new Date().toISOString(),
+  });
 const file = (index: number) => ({
   file: { path: `file-${String(index)}`, bytes: 3, sha256: 'a'.repeat(64) },
   transfer: { id: `transfer-${String(index)}` },
@@ -251,7 +257,11 @@ test.each([
 
 test('asks Kubernetes for a new stop proof when the retained one is stale', async () => {
   const stale = { ...freshProof(), observed_at: '2026-01-01T00:00:00.000Z' };
-  const renewed = freshProof();
+  const renewed = {
+    identity,
+    node_runtime_absent: true as const,
+    observed_at: new Date().toISOString(),
+  };
   host.readCaptureOutcome.mockResolvedValue({ scope, proof: stale, result: { status: 'failed' } });
   host.kubernetesControl.mockResolvedValue(renewed);
   await capture();
@@ -260,7 +270,10 @@ test('asks Kubernetes for a new stop proof when the retained one is stale', asyn
     operation: 'stop',
     identity,
   });
-  expect(host.planTrialCapture).toHaveBeenCalledWith(pool, scope, { manifest, stop: renewed });
+  expect(host.planTrialCapture).toHaveBeenCalledWith(pool, scope, {
+    manifest,
+    stop: kubernetesProofRecord(renewed),
+  });
 });
 
 test.each([

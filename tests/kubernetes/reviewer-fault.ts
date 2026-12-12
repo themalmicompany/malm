@@ -5,12 +5,18 @@ import { expect } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { parseJson } from '@malm/contracts';
 import {
-  trialPodIdentitySchema,
+  kubernetesPodIdentitySchema,
   checkpointReferenceSchema,
   kubernetesReleaseProofSchema,
+  sandboxProofSchema,
+  sandboxSchema,
   type controllerActionClaimSchema,
 } from '@malm/eval-contracts';
 import type { Database } from '../../apps/api/src/database/connection.ts';
+import {
+  kubernetesProofRecord,
+  podOf,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import type { z } from 'zod';
 import type { verifyControllerSavedActions } from './saved-actions.ts';
 
@@ -72,7 +78,7 @@ export const interruptReviewer = async (
   expect.assert(input.faultControl);
   const path = input.faultControl;
   const before = await control(path, input.resumeReceipt ? 'held' : 'interrupt', scope);
-  const identity = trialPodIdentitySchema.parse(before['identity']);
+  const identity = kubernetesPodIdentitySchema.parse(before['identity']);
   expect(before['node_unavailable']).toBe(true);
   expect(before['requests']).toBeGreaterThan(0);
   expect(before['requests']).toBeLessThanOrEqual(16);
@@ -82,15 +88,26 @@ export const interruptReviewer = async (
   });
   expect.assert(held[0]);
   const verified = held[0]['state'] === 'verified';
+  const sandbox = sandboxSchema.parse(held[0]['identity']);
+  expect(podOf(sandbox)).toStrictEqual(identity);
+  const proof =
+    verified && held[0]['release_proof']
+      ? sandboxProofSchema.parse(held[0]['release_proof'])
+      : null;
   expect(held).toStrictEqual([
     {
       state: verified ? 'verified' : 'unknown',
       checkpoint: verified ? checkpointReferenceSchema.parse(held[0]['checkpoint']) : null,
-      identity,
+      identity: sandbox,
+      // Re-encoding the decoded wire proof must reproduce the stored record exactly.
       release_proof:
-        verified && held[0]['release_proof']
-          ? kubernetesReleaseProofSchema.parse(held[0]['release_proof'])
-          : null,
+        proof &&
+        kubernetesProofRecord(
+          kubernetesReleaseProofSchema.parse({
+            ...Object(proof.detail),
+            observed_at: proof.observed_at,
+          }),
+        ),
     },
   ]);
   const cancellation = await input.cli(['execution', 'cancel', ...input.ids]);

@@ -9,11 +9,9 @@ import {
   controllerRuntimeResultSchema,
   controllerReviewerPlacementSchema,
   kubernetesControlRequestSchema,
-  kubernetesStopProofSchema,
-  kubernetesReleaseProofSchema,
-  kubernetesAbsenceProofSchema,
 } from './runtime.schema.ts';
-import { trialLaunchIntentSchema, trialPodIdentitySchema } from './ownership.schema.ts';
+import { kubernetesPodIdentitySchema } from './kubernetes-pod.schema.ts';
+import { sandboxIntentSchema, sandboxProofSchema, sandboxSchema } from './ownership.schema.ts';
 import { trialModelCredentialSchema } from './assignment.schema.ts';
 import { evalAgentSchema } from '../../config/eval-agent.schema.ts';
 
@@ -34,7 +32,7 @@ export const controllerSavedTrialHeadSchema = controllerActionClaimSchema
 export const controllerReviewerCaptureSchema = z
   .object({
     protocol: z.literal('controller_reviewer_capture_v1'),
-    identity: trialPodIdentitySchema,
+    identity: kubernetesPodIdentitySchema,
     directory: z.string().startsWith('/').max(4096),
     files: z.array(checkpointFileSchema).max(194),
     reader_stopped: z.literal(true),
@@ -54,18 +52,13 @@ export const controllerSavedReviewerSchema = z
   .object({
     protocol: z.literal('controller_saved_reviewer_v1'),
     operation: kubernetesControlRequestSchema,
-    intent: trialLaunchIntentSchema,
-    identity: trialPodIdentitySchema.nullable(),
+    intent: sandboxIntentSchema,
+    identity: sandboxSchema.nullable(),
     placement_requested: z.boolean(),
     launch_requested: z.boolean(),
-    stop_proof: kubernetesStopProofSchema.nullable(),
-    release_proof: z
-      .union([
-        kubernetesReleaseProofSchema,
-        kubernetesReleaseProofSchema.omit({ acknowledgement_sha256: true }),
-        kubernetesAbsenceProofSchema,
-      ])
-      .nullable(),
+    stop_proof: sandboxProofSchema.nullable(),
+    /** A release after capture, a release without one, or proof that it never existed. */
+    release_proof: sandboxProofSchema.nullable(),
   })
   .strict();
 

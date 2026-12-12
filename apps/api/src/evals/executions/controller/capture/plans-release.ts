@@ -1,10 +1,11 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../../../database/connection.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
-import { kubernetesReleaseProofSchema } from '@malm/eval-contracts';
+import { sandboxProofSchema } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { withControllerAttempt } from '../ownership.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { ensureControllerExecutionState } from '../execution-state.ts';
 import type { controllerAttemptRowSchema } from '../ownership.schema.ts';
 import { trialCaptureStateSchema, trialReleaseAggregateSchema } from './trial-capture.schema.ts';
@@ -12,7 +13,7 @@ import { conflict, persist } from './plans.ts';
 
 type State = z.infer<typeof trialCaptureStateSchema>;
 type AttemptRow = z.infer<typeof controllerAttemptRowSchema>;
-type ReleaseProof = z.infer<typeof kubernetesReleaseProofSchema>;
+type ReleaseProof = z.infer<typeof sandboxProofSchema>;
 type ReleaseCounts = z.infer<typeof trialReleaseAggregateSchema>;
 
 export const readAcknowledgedTrialCapture = (pool: Database, scope: ControllerScope) =>
@@ -23,14 +24,14 @@ export const readAcknowledgedTrialCapture = (pool: Database, scope: ControllerSc
       !capture.verified ||
       capture.sha256 !== capture.verified.sha256 ||
       !row.checkpoint ||
-      !row.pod_identity ||
+      !row.sandbox ||
       row.retention_state !== 'captured' ||
       canonicalJson(toJsonValue(capture.verified)).hash !==
         canonicalJson(toJsonValue(row.checkpoint)).hash
     ) {
       throw conflict();
     }
-    return Promise.resolve({ capture, identity: row.pod_identity });
+    return Promise.resolve({ capture, sandbox: row.sandbox });
   });
 
 /** True unless the capture is applied and acknowledged as the attempt's retained checkpoint. */
@@ -38,17 +39,17 @@ const captureNotReleasable = (state: State, row: AttemptRow) =>
   state.state !== 'applied' ||
   !state.verified ||
   row.retention_state !== 'captured' ||
-  !row.pod_identity ||
+  !row.sandbox ||
   !row.checkpoint ||
   canonicalJson(toJsonValue(row.checkpoint)).hash !==
     canonicalJson(toJsonValue(state.verified)).hash;
 
-/** True unless the fresh absence proof names this acknowledgement and pod identity. */
+/** True unless the fresh absence proof is for this acknowledgement and sandbox. */
 const releaseProofDiffers = (state: State, row: AttemptRow, proof: ReleaseProof) =>
-  state.sha256 !== proof.acknowledgement_sha256 ||
-  state.verified?.sha256 !== proof.acknowledgement_sha256 ||
-  canonicalJson(toJsonValue(row.pod_identity)).hash !==
-    canonicalJson(toJsonValue(proof.identity)).hash ||
+  !state.sha256 ||
+  state.verified?.sha256 !== state.sha256 ||
+  !row.sandbox ||
+  !sandbox.released(proof, row.sandbox, state.sha256) ||
   Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000;
 
 const settledExecutionStatus = (counts: ReleaseCounts) =>
@@ -75,10 +76,10 @@ const releasedExecutionStatus = (counts: ReleaseCounts) =>
 export const releaseCapturedTrial = (
   pool: Database,
   scope: ControllerScope,
-  value: z.infer<typeof kubernetesReleaseProofSchema>,
+  value: z.infer<typeof sandboxProofSchema>,
 ) =>
   withControllerAttempt(pool, scope, async (client, row) => {
-    const proof = kubernetesReleaseProofSchema.parse(value);
+    const proof = sandboxProofSchema.parse(value);
     const state = trialCaptureStateSchema.parse(row.capture);
     if (captureNotReleasable(state, row) || releaseProofDiffers(state, row, proof)) {
       throw conflict();

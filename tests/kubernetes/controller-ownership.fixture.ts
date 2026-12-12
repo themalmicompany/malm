@@ -12,6 +12,11 @@ import { cancelExecution } from '../../apps/api/src/evals/executions/service.ts'
 import { claimTrialAttempt } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { enqueueAutomaticTrialAction } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
 import { trialCaptureKey } from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerExecutionActionSchema,
@@ -250,7 +255,7 @@ export const pendingReportsFor = async (scope: ReportScope) =>
 export const seedReport = async (
   options: {
     selection?: string[];
-    evidence?: 'valid' | 'missing-checkpoint' | 'shape-drift';
+    evidence?: 'valid' | 'missing-checkpoint' | 'shape-drift' | 'sandbox-drift';
   } = {},
 ) => {
   const trial = await seed(randomUUID(), 'kubernetes_v1');
@@ -316,6 +321,7 @@ export const seedReport = async (
     bytes: encoded.bytes.byteLength,
     sha256: encoded.hash,
   };
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
   const capture = {
     protocol: 'trial_capture_state_v1',
     state: 'applied',
@@ -326,19 +332,19 @@ export const seedReport = async (
     completed: [],
     active: null,
     verified: checkpoint,
-    stop_proof: {
+    stop_proof: kubernetesProofRecord({
       identity,
       node_runtime_absent: true,
       observed_at: new Date().toISOString(),
-    },
+    }),
     release_proof: null,
     release_receipt_pending: false,
   };
   await admin.execute(
     sql`UPDATE malm.attempts SET status='failed',controller_id=${scope.controller_id},
       controller_epoch=1,lease_expires_at=clock_timestamp(),
-      launch_intent=${toJsonValue(launch)}::jsonb,may_have_started=true,
-      pod_identity=${toJsonValue(identity)}::jsonb,retention_state='released',
+      launch_intent=${toJsonValue(kubernetesIntentRecord(launch))}::jsonb,may_have_started=true,
+      sandbox=${toJsonValue(sandbox)}::jsonb${evidence === 'sandbox-drift' ? sql`||jsonb_build_object('detail',${toJsonValue(sandbox)}::jsonb->'detail'||'{"future_field":"x"}'::jsonb)` : sql``},retention_state='released',
       checkpoint=${evidence === 'missing-checkpoint' ? null : toJsonValue(checkpoint)}::jsonb,
       capture=${toJsonValue(evidence === 'shape-drift' ? { protocol: 'trial_capture_state_v1' } : capture)}::jsonb,
       released_at=clock_timestamp(),updated_at=clock_timestamp()

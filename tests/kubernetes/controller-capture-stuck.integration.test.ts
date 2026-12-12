@@ -17,7 +17,7 @@ import {
   claimTrialAttempt,
   grantTrialStart,
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
@@ -38,6 +38,11 @@ import {
   readControllerReportSummary,
 } from '../../apps/api/src/evals/executions/controller/actions/report-commit.ts';
 import { controllerAttemptDirectory } from '../../apps/api/src/evals/executions/controller/runtime.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { computeName } from '../../apps/api/src/evals/executions/controller/runtime/compute-placement.ts';
 import { computeAllocationSchema } from '../../apps/api/src/evals/executions/controller/runtime/compute.schema.ts';
 import { controllerRequestedFactSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
@@ -71,12 +76,16 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
     // The run holds one trial at a time, so the first finishes before the second starts.
     const applied = await capture(scope);
     expect.assert(applied.sha256);
-    await releaseCapturedTrial(suite.controller, scope, {
-      identity: finished.identity,
-      acknowledgement_sha256: applied.sha256,
-      workspace_absent: true,
-      observed_at: new Date().toISOString(),
-    });
+    await releaseCapturedTrial(
+      suite.controller,
+      scope,
+      kubernetesProofRecord({
+        identity: finished.identity,
+        acknowledgement_sha256: applied.sha256,
+        workspace_absent: true,
+        observed_at: new Date().toISOString(),
+      }),
+    );
     await acknowledgeTrialReleaseReceipt(suite.controller, scope);
     const stuck = await claimTrialAttempt(suite.controller, {
       org_id: org,
@@ -92,17 +101,22 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
       intent_id: randomUUID(),
       pod_name: 'trial-' + randomUUID().replaceAll('-', ''),
     };
-    await pinTrialLaunch(suite.controller, stuck, launch);
+    await pinTrialLaunch(suite.controller, stuck, kubernetesIntentRecord(launch));
     const identity = {
       ...finished.identity,
       name: launch.pod_name,
       uid: randomUUID(),
       disk_uid: randomUUID(),
     };
-    await recordTrialPod(suite.controller, stuck, identity);
-    await grantTrialStart(suite.controller, stuck, { identity });
+    const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+    await recordTrialSandbox(suite.controller, stuck, sandbox);
+    await grantTrialStart(suite.controller, stuck, { identity: sandbox });
     await holdTrialFinalization(suite.controller, stuck, {
-      proof: { identity, node_runtime_absent: true, observed_at: new Date().toISOString() },
+      proof: kubernetesProofRecord({
+        identity,
+        node_runtime_absent: true,
+        observed_at: new Date().toISOString(),
+      }),
     });
     // Its runtime ran in its own compute group, like the first trial's.
     const requested = controllerRequestedFactSchema.parse(

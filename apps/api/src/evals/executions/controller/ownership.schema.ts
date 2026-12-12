@@ -7,11 +7,11 @@ export const controllerCapacitySchema = z.object({
 import {
   controllerScopeSchema,
   executionStatusSchema,
-  trialLaunchIntentSchema,
-  trialPodIdentitySchema,
+  sandboxIntentSchema,
+  sandboxSchema,
   trialRetentionStateSchema,
   checkpointReferenceSchema,
-  kubernetesStopProofSchema,
+  sandboxProofSchema,
 } from '@malm/eval-contracts';
 import { trialCaptureStateSchema } from './capture/trial-capture.schema.ts';
 
@@ -20,7 +20,7 @@ export const controllerInterruptionSchema = z
   .object({
     protocol: z.literal('controller_interrupted_runtime_v1'),
     scope: controllerScopeSchema,
-    proof: kubernetesStopProofSchema,
+    proof: sandboxProofSchema,
   })
   .strict();
 export const controllerAttemptRowSchema = z.object({
@@ -30,9 +30,9 @@ export const controllerAttemptRowSchema = z.object({
   lease_live: z.boolean(),
   status: executionStatusSchema,
   released_at: z.coerce.date().nullable(),
-  launch_intent: trialLaunchIntentSchema.nullable(),
+  launch_intent: sandboxIntentSchema.nullable(),
   task_may_have_started: z.boolean(),
-  pod_identity: trialPodIdentitySchema.nullable(),
+  sandbox: sandboxSchema.nullable(),
   retention_state: trialRetentionStateSchema,
   capture: trialCaptureStateSchema.nullable(),
   checkpoint: checkpointReferenceSchema.nullable(),

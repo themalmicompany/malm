@@ -6,7 +6,7 @@ import {
   hostedEvalConfigSchema,
   inputReferenceSchema,
   preparedEvalCandidateSchema,
-  trialPodIdentitySchema,
+  sandboxSchema,
   checkpointReferenceSchema,
 } from '@malm/eval-contracts';
 import { trialCaptureStateSchema } from '../executions/controller/capture/trial-capture.schema.ts';
@@ -18,7 +18,7 @@ export const controllerResultRowSchema = controllerScopeSchema.extend({
   preparation: preparedEvalCandidateSchema,
   checkpoint: checkpointReferenceSchema.nullable(),
   capture: trialCaptureStateSchema,
-  pod_identity: trialPodIdentitySchema,
+  sandbox: sandboxSchema,
   result_head: z
     .union([controllerResultHeadSchema, controllerExecutionResultHeadSchema])
     .nullable(),

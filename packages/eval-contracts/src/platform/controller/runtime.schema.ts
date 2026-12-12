@@ -3,11 +3,11 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { assignedExecutionSchema } from './assignment.schema.ts';
 import { kubernetesEnvironmentSchema } from './environment.schema.ts';
 import { sha256Schema } from '../inputs.schema.ts';
+import { controllerScopeSchema } from './ownership.schema.ts';
 import {
-  controllerScopeSchema,
-  trialLaunchIntentSchema,
-  trialPodIdentitySchema,
-} from './ownership.schema.ts';
+  kubernetesLaunchIntentSchema,
+  kubernetesPodIdentitySchema,
+} from './kubernetes-pod.schema.ts';
 import { controllerFailureCauseSchema } from './failure.schema.ts';
 import {
   controllerInClusterHostSchema,
@@ -78,10 +78,10 @@ export const controllerTrialStartSchema = z
 export const controllerPlacementSchema = z
   .object({
     scope: controllerScopeSchema,
-    intent: trialLaunchIntentSchema,
+    intent: kubernetesLaunchIntentSchema,
     identity: z
       .object({
-        ...trialPodIdentitySchema.shape,
+        ...kubernetesPodIdentitySchema.shape,
         node_name: z.string().min(1).max(253),
         node_uid: z.string().min(1).max(128),
         volume_uid: z.string().min(1).max(128),
@@ -146,7 +146,7 @@ export const kubernetesControlRequestSchema = z
     environment: kubernetesEnvironmentSchema,
     scope: controllerScopeSchema,
     intent_id: z.uuid(),
-    identity: trialPodIdentitySchema.optional(),
+    identity: kubernetesPodIdentitySchema.optional(),
     acknowledgement_sha256: sha256Schema.optional(),
   })
   .strict();
@@ -165,7 +165,7 @@ const absentObservationSchema = z.object({ state: z.literal('absent') }).strict(
 const presentObservationSchema = z
   .object({
     state: z.enum(['pending', 'ready']),
-    identity: trialPodIdentitySchema,
+    identity: kubernetesPodIdentitySchema,
     phase: z.enum(['Pending', 'Running', 'Failed', 'Succeeded', 'Unknown']),
     image_ids: z.array(z.string().nullable()).max(1),
   })
@@ -176,7 +176,7 @@ export const kubernetesObservationSchema = z.discriminatedUnion('state', [
 ]);
 export const kubernetesStopProofSchema = z
   .object({
-    identity: trialPodIdentitySchema,
+    identity: kubernetesPodIdentitySchema,
     node_runtime_absent: z.literal(true),
     observed_at: z.iso.datetime(),
   })
@@ -188,7 +188,7 @@ export const kubernetesAbsenceConfirmationSchema = z
 
 export const kubernetesReleaseProofSchema = z
   .object({
-    identity: trialPodIdentitySchema,
+    identity: kubernetesPodIdentitySchema,
     acknowledgement_sha256: sha256Schema,
     workspace_absent: z.literal(true),
     observed_at: z.iso.datetime(),
@@ -198,7 +198,7 @@ export const kubernetesReleaseProofSchema = z
 export const kubernetesAbsenceProofSchema = z
   .object({
     placement: z.literal('absent'),
-    identity: trialPodIdentitySchema.nullable(),
+    identity: kubernetesPodIdentitySchema.nullable(),
     workspace_absent: z.literal(true),
     observed_at: z.iso.datetime(),
   })

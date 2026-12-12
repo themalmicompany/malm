@@ -9,7 +9,7 @@ import {
 import { readExecution } from '../../apps/api/src/evals/executions/service.ts';
 import {
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
   grantTrialStart,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import {
@@ -26,6 +26,11 @@ import {
 import { applyTrialCapture } from '../../apps/api/src/evals/executions/controller/capture/plans-apply.ts';
 import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
 import { acknowledgeTrialReleaseReceipt } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { readTrialProgress } from '../../apps/api/src/evals/executions/history/trials.ts';
 import { trialCaptureKey } from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
@@ -101,7 +106,7 @@ describe.skipIf(!dbUrl)(
         sql`UPDATE malm.execution_states SET preparation=${toJsonValue(preparedCandidate)}::jsonb WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id}`,
       );
       const launch = intent();
-      await pinTrialLaunch(controller, scope, launch);
+      await pinTrialLaunch(controller, scope, kubernetesIntentRecord(launch));
       const identity = {
         namespace: launch.namespace,
         name: launch.pod_name,
@@ -111,19 +116,20 @@ describe.skipIf(!dbUrl)(
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordTrialPod(controller, scope, identity);
-      await grantTrialStart(controller, scope, { identity });
+      const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+      await recordTrialSandbox(controller, scope, sandbox);
+      await grantTrialStart(controller, scope, { identity: sandbox });
       const reserved = (
         await admin.execute(
           sql`SELECT capture FROM malm.attempts WHERE execution_id=${scope.execution_id}`,
         )
       ).rows[0]?.['capture'];
       const stoppedAt = Date.now() - 2000;
-      const stop = {
+      const stop = kubernetesProofRecord({
         identity,
-        node_runtime_absent: true as const,
+        node_runtime_absent: true,
         observed_at: new Date(stoppedAt).toISOString(),
-      };
+      });
       await holdTrialFinalization(controller, scope, { proof: stop });
       expect(await timing()).toStrictEqual({ plan: null, applied: null });
       expect(await wait()).toStrictEqual({
@@ -249,12 +255,16 @@ describe.skipIf(!dbUrl)(
         release: { verified: 0, pending_receipt: 0, not_started: 0, unreleased: 1, unverified: 0 },
       });
 
-      await releaseCapturedTrial(controller, scope, {
-        identity,
-        acknowledgement_sha256: encoded.hash,
-        workspace_absent: true,
-        observed_at: new Date(stoppedAt + 1000).toISOString(),
-      });
+      await releaseCapturedTrial(
+        controller,
+        scope,
+        kubernetesProofRecord({
+          identity,
+          acknowledgement_sha256: encoded.hash,
+          workspace_absent: true,
+          observed_at: new Date(stoppedAt + 1000).toISOString(),
+        }),
+      );
       expect(await timing()).toStrictEqual(applied);
       expect(await wait()).toBeUndefined();
       expect(

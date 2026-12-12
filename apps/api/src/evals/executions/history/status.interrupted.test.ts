@@ -1,18 +1,23 @@
 import { expect, test } from 'vitest';
 import { buildKubernetesStatus } from './status.ts';
 import { kubernetesStatusExecutionSchema } from './status.schema.ts';
+import {
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../controller/sandbox/kubernetes.ts';
 
 const id = '20000000-0000-4000-8000-000000000001';
 const request = '20000000-0000-4000-8000-000000000002';
 const executionId = '20000000-0000-4000-8000-000000000003';
 const controller = '20000000-0000-4000-8000-000000000004';
 const trialId = 'scenario-0-coding-agent-0-repeat-1';
-const identity = {
+const pod = {
   namespace: 'malm-fixture',
   name: `trial-${'b'.repeat(32)}`,
   uid: '20000000-0000-4000-8000-000000000006',
   disk_uid: '20000000-0000-4000-8000-000000000007',
 };
+const identity = kubernetesSandboxRecord(pod, request);
 const scope = {
   org_id: id,
   execution_id: executionId,
@@ -53,15 +58,15 @@ test('pin: an attempt a controller restart interrupted stays unknown with its re
         start_granted_at: null,
         released_at: null,
         task_may_have_started: true,
-        pod_identity: identity,
+        sandbox: identity,
         safe_failure: {
           protocol: 'controller_interrupted_runtime_v1',
           scope,
-          proof: {
-            identity,
+          proof: kubernetesProofRecord({
+            identity: pod,
             node_runtime_absent: true,
             observed_at: '2026-01-01T00:02:00.000Z',
-          },
+          }),
         },
         capture_checkpoint_applied_at: null,
         checkpoint_sha256: 'a'.repeat(64),

@@ -1,6 +1,9 @@
 import { canonicalJson, parseJson, sha256, toJsonValue } from '@malm/contracts';
 import type { z } from 'zod';
-import type { controllerReviewerCaptureSchema, trialPodIdentitySchema } from '@malm/eval-contracts';
+import type {
+  controllerReviewerCaptureSchema,
+  kubernetesPodIdentitySchema,
+} from '@malm/eval-contracts';
 import { reader } from '../../../supervision/capture/files.ts';
 import { createDiagnosticRedactor } from '../../../evidence/utils/diagnostic-redactor.ts';
 import { reviewBackendResultSchema } from '../review-runtime.schema.ts';
@@ -27,7 +30,7 @@ const readRetainedFiles = async (capture: z.infer<typeof controllerReviewerCaptu
 /** Convert retained responses and partial submissions without contacting a model or Kubernetes. */
 export const recoverKubernetesReview = async (
   input: ReviewExecutionInput,
-  identity: z.infer<typeof trialPodIdentitySchema>,
+  identity: z.infer<typeof kubernetesPodIdentitySchema>,
   recovery: {
     capture: z.infer<typeof controllerReviewerCaptureSchema>;
     status: 'cancelled' | 'unknown';

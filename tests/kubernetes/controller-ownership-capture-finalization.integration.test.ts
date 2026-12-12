@@ -8,6 +8,7 @@ import {
   acknowledgeTrialReleaseReceipt,
   readTrialReleaseReceipt,
 } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
+import { kubernetesProofRecord } from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 
@@ -43,12 +44,13 @@ describe.skipIf(!dbUrl)(
 
     test('release refuses another identity or acknowledgement and acknowledges its receipt once', async () => {
       const { scope, identity, hash } = await appliedCapture();
-      const proof = {
+      const release = {
         identity,
         acknowledgement_sha256: hash,
         workspace_absent: true as const,
         observed_at: new Date(Date.now() - 1000).toISOString(),
       };
+      const proof = kubernetesProofRecord(release);
       const releaseState = async () =>
         (
           await admin.execute(
@@ -60,16 +62,18 @@ describe.skipIf(!dbUrl)(
       ];
       expect(await releaseState()).toStrictEqual(unreleased);
       await expect(
-        releaseCapturedTrial(controller, scope, {
-          ...proof,
-          identity: { ...identity, uid: randomUUID() },
-        }),
+        releaseCapturedTrial(
+          controller,
+          scope,
+          kubernetesProofRecord({ ...release, identity: { ...identity, uid: randomUUID() } }),
+        ),
       ).rejects.toMatchObject({ code: 'TRIAL_CHECKPOINT_CONFLICT' });
       await expect(
-        releaseCapturedTrial(controller, scope, {
-          ...proof,
-          acknowledgement_sha256: 'f'.repeat(64),
-        }),
+        releaseCapturedTrial(
+          controller,
+          scope,
+          kubernetesProofRecord({ ...release, acknowledgement_sha256: 'f'.repeat(64) }),
+        ),
       ).rejects.toMatchObject({ code: 'TRIAL_CHECKPOINT_CONFLICT' });
       expect(await releaseState()).toStrictEqual(unreleased);
 

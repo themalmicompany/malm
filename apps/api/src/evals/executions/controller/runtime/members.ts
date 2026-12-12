@@ -1,10 +1,9 @@
 import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { z } from 'zod';
 import type { Database } from '../../../../database/connection.ts';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import { evalAgentCredentialEnv } from '@malm/eval-contracts';
-import type { ControllerScope, EvalAgent, kubernetesStopProofSchema } from '@malm/eval-contracts';
+import type { ControllerScope, EvalAgent, SandboxProof } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { rehearsalModelFixture } from '../config.schema.ts';
 import { controllerTrialLeaseMs } from '../lease.ts';
@@ -37,7 +36,7 @@ export type RuntimeMember = {
   denied: boolean;
   completed?: boolean;
   granted?: Awaited<ReturnType<typeof placeControllerTrial>>;
-  stopping?: Promise<z.infer<typeof kubernetesStopProofSchema>>;
+  stopping?: Promise<SandboxProof>;
   leaseDeadline: number;
   leaseTimer?: ReturnType<typeof setTimeout>;
 };

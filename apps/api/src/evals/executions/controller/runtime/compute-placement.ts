@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseJson } from '@malm/contracts';
-import { trialLaunchIntentSchema } from '@malm/eval-contracts';
+import { kubernetesLaunchIntentSchema } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { computeNamespace } from '../config.schema.ts';
@@ -193,7 +193,7 @@ export const placeComputeRuntime = async (
   },
 ) => {
   const { scope, group, diskMiB, signal, waitForPlacement } = input;
-  const image = trialLaunchIntentSchema.shape.image.parse(input.image);
+  const image = kubernetesLaunchIntentSchema.shape.image.parse(input.image);
   if (!Number.isSafeInteger(diskMiB) || diskMiB < 1) {
     throw new Error('Compute placement requires a bounded workspace size.');
   }

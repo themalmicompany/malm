@@ -2,12 +2,8 @@ import { z } from 'zod';
 import { controllerTrialCheckpointSchema } from '../checkpoint.schema.ts';
 import { trialSelectionSchema } from '../execution.schema.ts';
 import { sha256Schema, checkpointReferenceSchema } from '../inputs.schema.ts';
-import { controllerScopeSchema } from './ownership.schema.ts';
-import {
-  controllerComputeWorkspace,
-  controllerRuntimeGroupSchema,
-  kubernetesStopProofSchema,
-} from './runtime.schema.ts';
+import { controllerScopeSchema, sandboxProofSchema } from './ownership.schema.ts';
+import { controllerComputeWorkspace, controllerRuntimeGroupSchema } from './runtime.schema.ts';
 
 export const computeCaptureDirectory = (
   trial: Pick<z.infer<typeof controllerScopeSchema>, 'trial_id' | 'attempt'>,
@@ -59,6 +55,6 @@ export const controllerResultHeadSchema = controllerScopeSchema
     status: z.enum(['completed', 'failed', 'cancelled', 'unknown']),
     manifest_sha256: sha256Schema,
     checkpoint: checkpointReferenceSchema,
-    stop_proof: kubernetesStopProofSchema,
+    stop_proof: sandboxProofSchema,
   })
   .strict();

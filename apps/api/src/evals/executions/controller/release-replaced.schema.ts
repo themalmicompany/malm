@@ -2,8 +2,8 @@ import { z } from 'zod';
 import {
   controllerFailureCauseSchema,
   controllerScopeSchema,
-  trialLaunchIntentSchema,
-  trialPodIdentitySchema,
+  sandboxIntentSchema,
+  sandboxSchema,
 } from '@malm/eval-contracts';
 
 /** What the user sees for an execution the new controller ended after an upgrade. */
@@ -22,10 +22,10 @@ export const liveObjectSchema = z.object({
   }),
 });
 
-/** An attempt the controller still holds, with what it recorded about its pod. */
+/** An attempt the controller still holds, with what it recorded about its sandbox. */
 export const heldAttemptRowSchema = controllerScopeSchema.extend({
-  pod_identity: trialPodIdentitySchema.nullable(),
-  launch_intent: trialLaunchIntentSchema.nullable(),
+  sandbox: sandboxSchema.nullable(),
+  launch_intent: sandboxIntentSchema.nullable(),
 });
 
 /** An unreleased attempt and the capture reservation it returns when it is released. */
