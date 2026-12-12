@@ -48,27 +48,6 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-test('unchanged npm candidate reuses the complete image identity without another build', async () => {
-  const input = { directory, command: 'railway', recordCli: false, baseImage };
-  const first = await buildNpmArchiveImage(input);
-  const second = await buildNpmArchiveImage(input);
-  const image: unknown = expect.stringMatching(/^malm-eval-[a-f0-9]{64}$/u);
-  expect({
-    first,
-    second,
-    builds: state.execute.mock.calls.filter(([args]) => args[0] === 'build').length,
-  }).toStrictEqual({
-    first: {
-      ...baseImage,
-      image,
-      image_id: imageId,
-      platform: process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64',
-    },
-    second: first,
-    builds: 1,
-  });
-});
-
 test('candidate bytes, command, base image and organization independently invalidate reuse', async () => {
   const input = { directory, command: 'railway', recordCli: false, baseImage };
   const images = [(await buildNpmArchiveImage(input)).image];

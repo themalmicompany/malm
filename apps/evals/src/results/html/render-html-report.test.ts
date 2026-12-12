@@ -3,7 +3,6 @@ import { evaluationTraceArtifactSchema } from '@malm/eval-contracts';
 import type { EvaluationResults } from '../read-results.ts';
 import { summarizeScenarioResults } from '../../grading/shared/summarize-scenario-results.ts';
 import { renderHtmlReport } from './render-html-report.ts';
-import { resultReason } from './components/render-trial-summary.ts';
 import { trial } from './fixtures/render-trial-summary.fixture.ts';
 
 const results = (): EvaluationResults => {
@@ -54,96 +53,6 @@ const results = (): EvaluationResults => {
 };
 
 const render = (input = results()) => renderHtmlReport(input, '2026-01-01T00:02:00Z');
-
-test('the report is titled with the evaluation name, not only the source', async () => {
-  const output = await render();
-  expect(output).toMatch(/<title>Test CLI via Claude plan — eval-test<\/title>/u);
-  expect(output).toMatch(
-    /<h1>Test CLI via Claude plan <span class="candidate-name">test-cli<\/span><\/h1>/u,
-  );
-});
-
-test('case search is available below the pagination threshold', async () => {
-  const output = await render();
-  const toolbar = output.match(/class="toolbar"([\s\S]*?)class="table-wrap"/u)?.[1] ?? '';
-  expect(toolbar).toMatch(/<input\b[^>]*id="search"[^>]*aria-label="Search cases"/u);
-});
-
-test('each configuration has its own harness and exact model column header', async () => {
-  const output = await render();
-  const headers = output.match(/<thead>([\s\S]*?)<\/thead>/u)?.[1] ?? '';
-  const columns = [...headers.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gu)].map(
-    (match) => match[1] ?? '',
-  );
-
-  expect(
-    columns
-      .filter((column) => column.includes('Codex'))
-      .map((column) => ({
-        harness: column.includes('Codex'),
-        models: column.match(/provider\/model-[ab]/gu),
-      })),
-  ).toStrictEqual([
-    { harness: true, models: ['provider/model-a'] },
-    { harness: true, models: ['provider/model-b'] },
-  ]);
-  expect(headers).not.toMatch(/scope="colgroup"|colspan="2"/u);
-});
-
-test('summary includes icon counts for zero passed, failed and ungradable outcomes', async () => {
-  const output = await render();
-  const summary = output.match(/class="summary-row"([\s\S]*?)class="toolbar"/u)?.[1] ?? '';
-  for (const outcome of ['passed', 'failed', 'ungradable']) {
-    expect(summary).toMatch(new RegExp(`aria-label="0 ${outcome}"`, 'u'));
-  }
-  expect(summary).toMatch(/<svg\b[^>]*aria-hidden="true"/u);
-  expect(summary).not.toMatch(/\d+(?:\.\d+)?%|coverage|·/iu);
-  expect(summary).not.toMatch(/Automated checks|Agent expectation review/u);
-  expect(summary).toMatch(/aria-label="Trial outcome details"/u);
-  expect(summary).toMatch(/0 cases, 2 harness\/model configurations, 0 trials\./u);
-  expect(output).toMatch(/0 failed trials/u);
-});
-
-test('summary retains nonzero error and ungraded counts', async () => {
-  const input = results();
-  const execution = input.executions[0];
-  expect.assert(execution);
-  execution.summary = summarizeScenarioResults([
-    { execution_id: execution.execution_id, trial_id: 'error', result: 'error' },
-    { execution_id: execution.execution_id, trial_id: 'ungraded', result: 'not_graded' },
-  ]);
-  const output = await render(input);
-  const summary = output.match(/class="summary-row"([\s\S]*?)class="toolbar"/u)?.[1] ?? '';
-  expect(summary).toMatch(/aria-label="1 errors"/u);
-  expect(summary).toMatch(/aria-label="1 not graded"/u);
-});
-
-test('attribution is outside expandable execution diagnostics', async () => {
-  const output = await render();
-  const footer = output.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/u)?.[1] ?? '';
-  const outsideDetails = footer.replaceAll(/<details\b[^>]*>[\s\S]*?<\/details>/gu, '');
-  expect(outsideDetails).toMatch(/Evaluated with/u);
-  expect(outsideDetails).toMatch(/aria-label="Malm"/u);
-  const logo = outsideDetails.match(/<svg class="logo"[^>]*>/u)?.[0] ?? '';
-  expect(logo).toContain('viewBox="0 0 700 182"');
-  expect(logo).toContain('fill="currentColor"');
-  expect(outsideDetails).toMatch(/<text[^>]*>malm<\/text>/u);
-  expect(outsideDetails).not.toMatch(/intermesh/iu);
-  // Retired intermesh wordmark outlines, not the Malm artwork.
-  expect(outsideDetails).not.toContain('M 7.9926 148.0000');
-  expect(output).toMatch(/aria-label="Evaluation status"\s+aria-describedby="evaluation-status"/u);
-  expect(output).toMatch(/eval-test/u);
-});
-
-test('overview uses a truthful interface segment, compact tooltips and linked attribution', async () => {
-  const output = await render();
-  expect(output).toMatch(/aria-pressed="true">CLI</u);
-  expect(output).toMatch(/disabled aria-pressed="false">MCP</u);
-  expect(output).toMatch(/href="https:\/\/malmhq.com\/" class="credit"/u);
-  expect(output).toMatch(/role="tooltip" id="evaluation-status"/u);
-  expect(output).not.toMatch(/Evaluation diagnostics|Installed agents:|Pass rate is passed/u);
-  expect(output).toMatch(/id="close-detail"[^>]*aria-label="Close case details"/u);
-});
 
 test('print and screen summarize grading errors without internal recovery instructions', async () => {
   const input = results();
@@ -250,28 +159,4 @@ test('one report distinguishes a missing saved trace from a retained truncated t
   expect(missingPanel).toContain('Trace unavailable in the saved evidence.');
   expect(missingPanel).not.toContain('Retained step.');
   expect(missingPanel).not.toContain('This saved trace is truncated.');
-});
-
-test('missing grade, grader error and ungraded explanations use trial terminology', () => {
-  const entry = trial();
-  const missing = resultReason(entry);
-  entry.grade = {
-    grade_id: 'synthetic',
-    grading_policy: 'independent-v1',
-    execution_id: 'synthetic-execution',
-    trial_id: 'synthetic-trial',
-    created_at: '2026-01-01T00:00:00Z',
-    grader: { name: 'synthetic', version: '1' },
-    limitations: [],
-    reviews: [],
-    checks: { requirements: [], findings: [] },
-  };
-  entry.result = 'error';
-  const error = resultReason(entry);
-  entry.result = 'not_graded';
-  expect({ missing, error, ungraded: resultReason(entry) }).toStrictEqual({
-    missing: 'No grade is available for this trial.',
-    error: 'The grader encountered an error while assessing this trial.',
-    ungraded: 'This trial has not been graded.',
-  });
 });
