@@ -107,12 +107,14 @@ afterEach(async () => {
 const stage = (signal = new AbortController().signal) =>
   stageRuntimeDirectory(
     config,
-    { namespace: pod.namespace, name: pod.name, pod_uid: pod.uid },
-    pod.directory,
-    pod.directory,
+    {
+      pod: { namespace: pod.namespace, name: pod.name, pod_uid: pod.uid },
+      source: pod.directory,
+      target: pod.directory,
+      failure,
+      mkdirParents: true,
+    },
     signal,
-    failure,
-    true,
   );
 
 /** The thrown failure, proven to be an Error so its message and cause are readable. */

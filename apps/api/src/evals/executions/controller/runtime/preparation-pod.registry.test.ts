@@ -16,9 +16,9 @@ vi.mock('../control.ts', () => ({
   controllerKubernetesKubeconfig: () => '/private/kubeconfig',
   kubernetesControl: vi.fn(),
 }));
-vi.mock('./compute-access.ts', () => ({
-  createComputeResource: host.create,
-  ownedComputeUid: vi.fn(),
+vi.mock('./owned-resource.ts', () => ({
+  createOwnedResource: host.create,
+  ownedResourceUid: vi.fn(),
 }));
 
 import { preparePreparationPod } from './child-pod.ts';

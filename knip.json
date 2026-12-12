@@ -33,7 +33,7 @@
     "apps/evals": {
       "entry": [
         "build*.ts",
-        "src/execution/kubernetes/{main,capture,preparation,report,grading,analysis,linear-inspector}.ts",
+        "src/execution/kubernetes/{main,harbor-launch-main,capture,preparation,report,grading,analysis,linear-inspector}.ts",
         "src/preparation/main.ts",
         "src/preparation/docker/build/preparation-builder.ts",
         "src/preparation/projects/snapshot-public-git.ts",

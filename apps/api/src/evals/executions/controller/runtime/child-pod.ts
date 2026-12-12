@@ -26,12 +26,7 @@ import { releasePreparationBuilder } from './preparation-builder-pod.ts';
 export { ChildPodError } from './child-access.ts';
 export { prepareChildPod } from './child-create.ts';
 export { childHostProof } from './child-host-proof.ts';
-export {
-  childNetworkPolicy,
-  childPodServiceAccount,
-  childPodSpec,
-  inspectorEgressRule,
-} from './child-pod-manifests.ts';
+export { childNetworkPolicy, childPodSpec } from './child-pod-manifests.ts';
 export {
   childEntryPids,
   childEntryProfile,
@@ -176,7 +171,7 @@ const recoverCreatedPreparationPod = async (
   }
   if (liveUid !== undefined || !deleted) {
     // An absent pod still records the controller-observed deletion fact.
-    await deleteOwnedResource(config, journal, 'pod', namespace, name, uid);
+    await deleteOwnedResource(config, journal, { kind: 'pod', namespace, name, uid });
   }
   const absence = await readControllerFact(
     join(journal, 'pod-deleted.json'),

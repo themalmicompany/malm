@@ -2,8 +2,9 @@ import { join } from 'node:path';
 import { controllerPreparationPodName } from '../actions/preparation-pod.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { ChildPodError } from './child-access.ts';
+import type { ChildEnvironmentPod } from '../sandbox/kubernetes-child.ts';
 import { preparationIdSchema, preparationPodUnitSchema } from './child.schema.ts';
-import type { ChildPidsLimit, ChildRuntimeIdentity } from './child.schema.ts';
+import type { ChildIntent, ChildPidsLimit, ChildRuntimeIdentity } from './child.schema.ts';
 
 export type ChildEntry =
   | 'controller-report.js'
@@ -40,7 +41,19 @@ export type ChildPod = ChildPodStop & {
   entry: ChildEntry;
   intent_id: string;
   directory: string;
+  /** Set when Malm's Kubernetes environment placed the pod: every later call goes through it. */
+  environment?: ChildEnvironmentPod | undefined;
 };
+
+/** The environment's scope for a child it placed; an online child has none. */
+export const childEnvironmentPod = (intent: ChildIntent): ChildEnvironmentPod | undefined =>
+  intent.environment && {
+    namespace: intent.namespace,
+    name: intent.name,
+    intent_id: intent.intent_id,
+    image: intent.image,
+    ...intent.environment,
+  };
 
 /**
  * The preparation coordinator has no per-pod policy or access grant: D1's static

@@ -30,12 +30,15 @@ vi.mock('../control.ts', async (importOriginal) => {
     kubernetesControl: double.control,
   };
 });
+vi.mock('../sandbox/kubernetes-child.ts', async () =>
+  (await import('./child-pod-host.fixture.ts')).kubernetesChildDouble(),
+);
 vi.mock('../state.ts', async () => (await import('./child-pod-host.fixture.ts')).stateDouble());
-vi.mock('./compute-access.ts', async (importOriginal) => {
+vi.mock('./owned-resource.ts', async (importOriginal) => {
   const { host: double } = await import('./child-pod-host.fixture.ts');
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    createComputeResource: double.create,
+    createOwnedResource: double.create,
   };
 });
 vi.mock('node:fs/promises', async () => {
@@ -178,9 +181,9 @@ test('confirm-only reuses a recorded stop proof', async () => {
   expect(host.control).not.toHaveBeenCalled();
 });
 
-test('a create whose response was lost is adopted through its journaled fence', async () => {
+test('an online create whose response was lost is adopted through its journaled fence', async () => {
   const createId = randomUUID();
-  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId));
+  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId, 'online'));
   host.facts.set(join(journal, 'pod-requested.json'), {
     metadata: {
       namespace,
@@ -227,8 +230,8 @@ test('a create whose response was lost is adopted through its journaled fence', 
   });
 });
 
-test('a foreign create fence is never adopted', async () => {
-  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId));
+test('a foreign online create fence is never adopted', async () => {
+  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId, 'online'));
   host.facts.set(join(journal, 'pod-requested.json'), {
     metadata: {
       namespace,

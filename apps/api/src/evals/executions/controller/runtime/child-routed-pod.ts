@@ -1,5 +1,6 @@
 import { executionResourcesSchema } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
+import { kubernetesChild } from '../sandbox/kubernetes-child.ts';
 import {
   assertPreparationPodUid,
   prepareChildPod,
@@ -102,7 +103,12 @@ export const stageRoutedPod = async (
     if (pod.preparationPod) {
       await assertPreparationPodUid(config, childPod);
     }
-    await stageChildInputs(config, childPod, signal);
+    if ('environment' in childPod && childPod.environment) {
+      const { environment, journal, uid } = childPod;
+      await kubernetesChild.stage(config, { pod: environment, journal, uid }, signal);
+    } else {
+      await stageChildInputs(config, childPod, signal);
+    }
   } catch (error) {
     await releaseUninvokedPod(config, childPod, { error, fallback: 'Child staging failed.' });
   }

@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import importlib.util
 import ipaddress
 import json
@@ -14,6 +15,7 @@ import stat
 import tarfile
 import tempfile
 import time
+import uuid
 from threading import Event
 from contextlib import closing
 from functools import partial
@@ -38,6 +40,31 @@ PLAN_SECRET_MANAGED_BY = "malm-cli"
 # takes seconds to minutes. 30 minutes covers a slow upload and still frees the
 # pod's memory when a stranded execution never stages.
 REVIEWER_STAGING_TIMEOUT_SECONDS = 1800
+# Offline controller children (report, grading, analysis preparation, recovering
+# review and analysis) and the inspector: each runs on the child node pool whose
+# kubelet enforces exactly this pod pid limit.
+CHILD_PROFILES = {
+    "offline": {"pids": 192, "memory": "768Mi"},
+    "inspector": {"pids": 128, "memory": "256Mi"},
+}
+CHILD_ENTRIES = (
+    "controller-report.js",
+    "controller-grade.js",
+    "controller-analysis-prepare.js",
+    "controller-judge.js",
+    "controller-analysis.js",
+    "linear-inspector.js",
+)
+CHILD_INVOCATION = "/tmp/malm-invocation.json"
+CHILD_PENDING = re.compile(r"\..+\.[0-9a-f-]{36}\.pending")
+# A child directory is mounted over this path in the pod: never over the image's own files.
+CHILD_IMAGE_ROOTS = (
+    "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc",
+    "/root", "/run", "/sbin", "/sys", "/usr", "/var/run",
+)
+CHILD_OUTPUT_LIMIT = 16 * 1024**2
+CHILD_PLACEMENT_SECONDS = 120
+UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 
 class TransferSocket(WSClient):
@@ -150,7 +177,88 @@ def delete_retained_disk(api, ownership):
     )
 
 
+# Prints the declared output's byte count, then its bytes, from the recorded pod only.
+CHILD_EXPORT_SCRIPT = """set -eu
+test "$MALM_RUNTIME_POD_UID" = "$1"
+base="$2"
+path="$3"
+case "$path" in /*|..|../*|*/..|*/../*) exit 4;; esac
+target="$base/$path"
+[ ! -L "$target" ] || exit 4
+if [ -f "$target" ]; then
+  [ "$(realpath -- "$target")" = "$target" ] || exit 4
+  stat -c %s -- "$target"
+  exec cat -- "$target"
+fi
+if [ "$4" = optional ]; then printf 'missing\\n'; exit 0; fi
+exit 3"""
+
+
+class ChildOutputSink:
+    """Strips the export's length header, then counts and hashes a bounded body.
+
+    The child is untrusted: a header over the bound, a body longer than its header,
+    or a missing header refuses the export before more bytes are written.
+    """
+
+    def __init__(self, body, max_bytes, optional):
+        self.body, self.max_bytes, self.optional = body, max_bytes, optional
+        self.header, self.declared, self.observed = b"", None, 0
+        self.digest = hashlib.sha256()
+
+    def write(self, data):
+        if self.declared is None:
+            self.header += data
+            newline = self.header.find(b"\n")
+            if newline < 0:
+                if len(self.header) > 64:
+                    raise RuntimeError(
+                        "CHILD_OUTPUT_RETAINED: the child output export has no length header."
+                    )
+                return
+            value = self.header[:newline].decode("ascii", "replace")
+            data = self.header[newline + 1 :]
+            if value == "missing" and self.optional:
+                self.declared = "missing"
+            elif re.fullmatch(r"[0-9]{1,20}", value) and int(value) <= self.max_bytes:
+                self.declared = int(value)
+            else:
+                raise RuntimeError(
+                    "CHILD_OUTPUT_RETAINED: the child output differs from its declared byte bound."
+                )
+        if data:
+            self.observed += len(data)
+            if self.declared == "missing" or self.observed > self.declared:
+                raise RuntimeError(
+                    "CHILD_OUTPUT_RETAINED: the child output exceeds its declared byte bound."
+                )
+            self.digest.update(data)
+            self.body.write(data)
+
+    def result(self, code):
+        if code != 0:
+            raise RuntimeError("CHILD_OUTPUT_RETAINED: the child output export failed.")
+        if self.declared is None:
+            raise RuntimeError(
+                "CHILD_OUTPUT_RETAINED: the child output export has no length header."
+            )
+        if self.declared == "missing":
+            return {"state": "missing"}
+        if self.observed != self.declared:
+            raise RuntimeError(
+                "CHILD_OUTPUT_RETAINED: the child output differs from its declared byte count."
+            )
+        return {
+            "state": "present",
+            "bytes": self.observed,
+            "sha256": self.digest.hexdigest(),
+        }
+
+
 class KubernetesEnvironment(BaseEnvironment):
+    # Set only by the `child` profile; trial and reviewer pods keep their own shape.
+    child = None
+
     def __init__(self, *args, malm_kubernetes, **kwargs):
         if set(malm_kubernetes) - {
             "kubeconfig",
@@ -170,9 +278,14 @@ class KubernetesEnvironment(BaseEnvironment):
             "apparmor",
             "plan_auth",
             "network",
+            "child",
         }:
             raise ValueError("Unsupported Kubernetes configuration.")
         self.runtime = malm_kubernetes
+        if self.runtime.get("purpose") == "child":
+            self._configure_child()
+            super().__init__(*args, **kwargs)
+            return
         self._apparmor_mode()
         if bool(self.runtime.get("model_gateway")) != bool(
             self.runtime.get("model_ca")
@@ -185,7 +298,7 @@ class KubernetesEnvironment(BaseEnvironment):
             if len(certificate) > 16384 or "PRIVATE KEY" in certificate:
                 raise ValueError("Invalid model trust certificate.")
             ssl.PEM_cert_to_DER_cert(certificate)
-        if self.runtime.get("purpose") not in (None, "reviewer"):
+        if self.runtime.get("purpose") not in (None, "reviewer") or "child" in self.runtime:
             raise ValueError("Unsupported pod purpose.")
         # The client does not apply _request_timeout to an unpreloaded websocket handshake.
         setdefaulttimeout(15)
@@ -297,7 +410,7 @@ class KubernetesEnvironment(BaseEnvironment):
             raise RuntimeError(
                 "Kubernetes requires Harbor's durable trial context identity."
             )
-        return "trial-" + self.context_id.hex
+        return ("child-" if self.child else "trial-") + self.context_id.hex
 
     @staticmethod
     def type():
@@ -408,6 +521,8 @@ class KubernetesEnvironment(BaseEnvironment):
             )
 
     def _owned(self, api):
+        if self.child:
+            return self._child_owned(api)
         pod = api.read_namespaced_pod(self.name, self.namespace, _request_timeout=15)
         expected_volumes = {"disk"} | (
             {PLAN_CLAUDE_VOLUME} if self.plan_auth is not None else set()
@@ -1001,7 +1116,10 @@ class KubernetesEnvironment(BaseEnvironment):
         stdin_file=None,
         stdout_file=None,
     ):
-        if container != "main" and not (self.reviewer and container == "workspace"):
+        if self.child:
+            # The child's one container keeps the controller's name for it.
+            container = "runtime"
+        elif container != "main" and not (self.reviewer and container == "workspace"):
             raise ValueError(
                 "Only the reviewer staging init container is available before execution."
             )
@@ -1288,3 +1406,510 @@ class KubernetesEnvironment(BaseEnvironment):
             raise TimeoutError(
                 "Pod stop remains unconfirmed; do not release resources."
             )
+
+    # Offline controller children: report, grading, analysis preparation,
+    # recovering review and analysis, and the inspector. The controller journals
+    # the intent before `place_child`, proves the node pid limit before
+    # `invoke_child`, and stops an invoked child by UID with its stop proof.
+
+    def _configure_child(self):
+        runtime, child = self.runtime, self.runtime.get("child")
+        if (
+            set(runtime)
+            != {"kubeconfig", "namespace", "image", "controller_managed", "purpose", "child"}
+            or runtime["controller_managed"] is not True
+            or not isinstance(child, dict)
+            or child.get("profile") not in CHILD_PROFILES
+        ):
+            raise ValueError("A child pod takes only its own bounded profile.")
+        inspector = child["profile"] == "inspector"
+        if set(child) != {"profile", "directory", "intent_id"} | (
+            {"address"} if inspector else set()
+        ):
+            raise ValueError("A child pod takes only its own bounded profile.")
+        directory = child["directory"]
+        if (
+            not isinstance(directory, str)
+            or not directory.startswith("/")
+            or posixpath.normpath(directory) != directory
+            or directory in ("/", "/tmp")
+            or any(
+                directory == root or directory.startswith(root + "/")
+                for root in CHILD_IMAGE_ROOTS
+            )
+        ):
+            raise ValueError("A child pod requires its absolute private directory.")
+        if not isinstance(child["intent_id"], str) or not re.fullmatch(
+            UUID_PATTERN, child["intent_id"]
+        ):
+            raise ValueError("A child pod requires its journaled intent.")
+        if inspector:
+            try:
+                if not isinstance(child["address"], str):
+                    raise ipaddress.AddressValueError
+                ipaddress.IPv4Address(child["address"])
+            except ipaddress.AddressValueError:
+                raise ValueError(
+                    "Child inspector policy requires its pinned IPv4 destination."
+                ) from None
+        if not re.fullmatch(r"malm-[a-z0-9-]{1,40}", runtime["namespace"]):
+            raise ValueError("A dedicated Malm namespace is required.")
+        if not re.fullmatch(r"[^\s@]+@sha256:[a-f0-9]{64}", runtime["image"]):
+            raise ValueError("Kubernetes requires a prepared digest-pinned image.")
+        setdefaulttimeout(15)
+        self.child = child
+        self.namespace, self.image = runtime["namespace"], runtime["image"]
+        self.reviewer = False
+        self.plan_auth = None
+        self.enforcement = None
+        self.stdio_probe = None
+        self.candidate_environment = {}
+        self.uid = None
+        self.node_identity = None
+        self._stopped = False
+        self.default_user = "2000"
+
+    def _child_labels(self):
+        return {
+            "malm.io/runtime-intent": self.child["intent_id"],
+            "malm.io/runtime-name": self.name,
+            "malm-runtime": "child",
+        }
+
+    def child_pod_definition(self):
+        """Tokenless, UID 2000, read-only root and emptyDir only, on the child pool."""
+        profile = CHILD_PROFILES[self.child["profile"]]
+        pids = str(profile["pids"])
+        metrics = {"cpu": "500m", "memory": profile["memory"]}
+        directory = self.child["directory"]
+
+        def field(name, path):
+            return {"name": name, "valueFrom": {"fieldRef": {"fieldPath": path}}}
+
+        return {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "namespace": self.namespace,
+                "name": self.name,
+                "labels": self._child_labels(),
+            },
+            "spec": {
+                "nodeSelector": {"malm.io/child-pids": pids},
+                "tolerations": [
+                    {
+                        "key": "malm.io/child-pids",
+                        "operator": "Equal",
+                        "value": pids,
+                        "effect": "NoSchedule",
+                    }
+                ],
+                "restartPolicy": "Never",
+                "automountServiceAccountToken": False,
+                "enableServiceLinks": False,
+                "serviceAccountName": "default",
+                "securityContext": {
+                    "runAsNonRoot": True,
+                    "runAsUser": 2000,
+                    "runAsGroup": 2000,
+                    "fsGroup": 2000,
+                    "fsGroupChangePolicy": "OnRootMismatch",
+                    "seccompProfile": {"type": "RuntimeDefault"},
+                },
+                "containers": [
+                    {
+                        "name": "runtime",
+                        "image": self.image,
+                        "command": ["/usr/bin/tini", "-g", "--", "/usr/bin/sleep", "infinity"],
+                        "resources": {"requests": metrics, "limits": metrics},
+                        "securityContext": {
+                            "allowPrivilegeEscalation": False,
+                            "readOnlyRootFilesystem": True,
+                            "capabilities": {"drop": ["ALL"]},
+                        },
+                        "env": [
+                            {"name": "MALM_CHILD_POD", "value": "1"},
+                            field("MALM_RUNTIME_POD_UID", "metadata.uid"),
+                            field("MALM_RUNTIME_NODE_NAME", "spec.nodeName"),
+                            field("MALM_RUNTIME_NAMESPACE", "metadata.namespace"),
+                            {"name": "MALM_HOME", "value": directory},
+                            {"name": "HOME", "value": directory},
+                            {"name": "PATH", "value": "/usr/local/bin:/usr/bin:/bin"},
+                        ],
+                        "volumeMounts": [
+                            {"name": "workspace", "mountPath": directory},
+                            {"name": "scratch", "mountPath": "/tmp"},
+                        ],
+                    }
+                ],
+                "volumes": [
+                    {"name": "workspace", "emptyDir": {}},
+                    {"name": "scratch", "emptyDir": {}},
+                ],
+            },
+        }
+
+    def child_policy(self):
+        """Deny all, except the inspector's pinned IPv4 on TCP 443; ingress always denied."""
+        egress = (
+            [
+                {
+                    "to": [{"ipBlock": {"cidr": self.child["address"] + "/32"}}],
+                    "ports": [{"protocol": "TCP", "port": 443}],
+                }
+            ]
+            if self.child["profile"] == "inspector"
+            else []
+        )
+        return {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {
+                "namespace": self.namespace,
+                "name": self.name,
+                "labels": self._child_labels(),
+            },
+            "spec": {
+                "podSelector": {
+                    "matchLabels": {"malm.io/runtime-name": self.name, "malm-runtime": "child"}
+                },
+                "policyTypes": ["Ingress", "Egress"],
+                "ingress": [],
+                "egress": egress,
+            },
+        }
+
+    def _verify_child_policy(self, networking, uid):
+        """The created policy, read back by UID, bounds exactly this pod before the pod exists."""
+        response = networking.read_namespaced_network_policy(
+            self.name, self.namespace, _request_timeout=15, _preload_content=False
+        )
+        try:
+            observed = json.loads(response.data)
+        finally:
+            response.release_conn()
+        metadata = observed.get("metadata") or {}
+        spec = observed.get("spec") or {}
+        expected = self.child_policy()["spec"]
+        if metadata.get("uid") != uid or (metadata.get("labels") or {}).get(
+            "malm.io/runtime-intent"
+        ) != self.child["intent_id"]:
+            raise RuntimeError(
+                "CHILD_POD_POLICY_CHANGED: the child network policy changed before the pod was created."
+            )
+        if (
+            sorted(spec.get("policyTypes") or []) != ["Egress", "Ingress"]
+            or spec.get("podSelector") != expected["podSelector"]
+            or spec.get("ingress")
+            or (spec.get("egress") or []) != expected["egress"]
+        ):
+            raise RuntimeError(
+                "CHILD_POD_POLICY_OPEN: the child network policy does not bound traffic for its exact pod."
+            )
+
+    def _child_owned(self, api):
+        """The live pod is the recorded UID with this intent's exact bounded shape."""
+        pod = api.read_namespaced_pod(self.name, self.namespace, _request_timeout=15)
+        expected = self.child_pod_definition()["spec"]
+        labels = pod.metadata.labels or {}
+        containers = pod.spec.containers or []
+        volumes = pod.spec.volumes or []
+        checks = {
+            "metadata.uid": self.uid is not None and pod.metadata.uid == self.uid,
+            "metadata.labels": all(
+                labels.get(key) == value for key, value in self._child_labels().items()
+            ),
+            "metadata.deletionTimestamp": pod.metadata.deletion_timestamp is None,
+            "spec.containers": len(containers) == 1
+            and containers[0].name == "runtime"
+            and containers[0].image == self.image,
+            "spec.nodeSelector": (pod.spec.node_selector or {}).get("malm.io/child-pids")
+            == expected["nodeSelector"]["malm.io/child-pids"],
+            "spec.tolerations": any(
+                t.key == "malm.io/child-pids"
+                and t.operator == "Equal"
+                and t.value == expected["nodeSelector"]["malm.io/child-pids"]
+                and t.effect == "NoSchedule"
+                for t in pod.spec.tolerations or []
+            ),
+            "spec.serviceAccountName": pod.spec.service_account_name == "default",
+            "spec.automountServiceAccountToken": pod.spec.automount_service_account_token
+            is False,
+            "spec.volumes": {volume.name for volume in volumes} == {"workspace", "scratch"}
+            and all(volume.empty_dir is not None for volume in volumes),
+        }
+        drift = [field for field, matches in checks.items() if not matches]
+        if drift:
+            # Field paths only: a value could carry a credential.
+            raise RuntimeError(
+                "CHILD_POD_IDENTITY_CHANGED: the child pod differs from its intent at: "
+                + ", ".join(drift)
+                + "."
+            )
+        return pod
+
+    def _child_object(self, read):
+        """The UID holding the child's name and whether this intent created it."""
+        try:
+            observed = read(self.name, self.namespace, _request_timeout=15)
+        except ApiException as error:
+            if error.status != 404:
+                raise
+            return None
+        labels = observed.metadata.labels or {}
+        return {
+            "uid": observed.metadata.uid,
+            "owned": labels.get("malm.io/runtime-intent") == self.child["intent_id"]
+            and labels.get("malm.io/runtime-name") == self.name,
+        }
+
+    def observe_child(self):
+        """This intent's pod and policy at the name; a foreign UID is reported, never adopted."""
+        with self._connection() as connection:
+            api = client.CoreV1Api(connection)
+            networking = client.NetworkingV1Api(connection)
+            return {
+                "pod": self._child_object(api.read_namespaced_pod),
+                "policy": self._child_object(networking.read_namespaced_network_policy),
+            }
+
+    def _wait_child_ready(self, api):
+        deadline = time.monotonic() + CHILD_PLACEMENT_SECONDS
+        while True:
+            pod = self._child_owned(api)
+            status = (pod.status.container_statuses or [None])[0]
+            if pod.spec.node_name and status and status.ready and status.restart_count == 0:
+                node = api.read_node(pod.spec.node_name, _request_timeout=15)
+                if any(
+                    c.type == "Ready" and c.status == "True"
+                    for c in node.status.conditions or []
+                ):
+                    return node
+            if time.monotonic() >= deadline:
+                # A full cluster is not broken: callers wait and retry instead of counting a failure.
+                unschedulable = any(
+                    c.type == "PodScheduled"
+                    and c.status == "False"
+                    and c.reason == "Unschedulable"
+                    for c in pod.status.conditions or []
+                )
+                raise RuntimeError(
+                    ("CHILD_POD_UNSCHEDULABLE" if unschedulable else "CHILD_POD_PLACEMENT_UNCONFIRMED")
+                    + ": child pod placement is unconfirmed; the pod never received its invocation."
+                )
+            time.sleep(1)
+
+    def _node_pod_pids_limit(self, api, node_name):
+        response = api.connect_get_node_proxy_with_path(
+            node_name, "configz", _preload_content=False, _request_timeout=15
+        )
+        try:
+            document = json.loads(response.data)
+        finally:
+            response.release_conn()
+        kubelet = document.get("kubeletconfig") if isinstance(document, dict) else None
+        limit = kubelet.get("podPidsLimit") if isinstance(kubelet, dict) else None
+        return limit if type(limit) is int else None
+
+    def place_child(self):
+        """Create the policy and read it back, then the pod; return its placement once ready.
+
+        A conflict or lost acknowledgement is never adopted here: the caller
+        discards by this intent, and a foreign object at the name is never touched.
+        """
+        with self._connection() as connection:
+            api = client.CoreV1Api(connection)
+            networking = client.NetworkingV1Api(connection)
+            policy = networking.create_namespaced_network_policy(
+                self.namespace, self.child_policy(), _request_timeout=15
+            )
+            self._verify_child_policy(networking, policy.metadata.uid)
+            self.uid = api.create_namespaced_pod(
+                self.namespace, self.child_pod_definition(), _request_timeout=30
+            ).metadata.uid
+            node = self._wait_child_ready(api)
+            return {
+                "namespace": self.namespace,
+                "name": self.name,
+                "uid": self.uid,
+                "policy_uid": policy.metadata.uid,
+                "node_name": node.metadata.name,
+                "node_uid": node.metadata.uid,
+                # The controller refuses any node whose kubelet does not enforce the profile's limit.
+                "observed_pod_pids_limit": self._node_pod_pids_limit(api, node.metadata.name),
+            }
+
+    def _wait_child_absent(self, read, uid):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            observed = self._child_object(read)
+            # Names are unique, so another UID at the name proves the recorded one gone.
+            if observed is None or observed["uid"] != uid:
+                return
+            time.sleep(1)
+        raise RuntimeError(
+            "CHILD_POD_CLEANUP_UNCONFIRMED: the child deletion is unconfirmed; retain its journal."
+        )
+
+    def discard_child(self):
+        """Delete this intent's never-invoked pod, then its policy, by UID."""
+        removed, foreign = {}, []
+        with self._connection() as connection:
+            api = client.CoreV1Api(connection)
+            networking = client.NetworkingV1Api(connection)
+            for kind, read, delete in (
+                ("pod", api.read_namespaced_pod, api.delete_namespaced_pod),
+                (
+                    "policy",
+                    networking.read_namespaced_network_policy,
+                    networking.delete_namespaced_network_policy,
+                ),
+            ):
+                observed = self._child_object(read)
+                if observed is None:
+                    continue
+                if not observed["owned"]:
+                    foreign.append(observed["uid"])
+                    continue
+                try:
+                    delete(
+                        self.name,
+                        self.namespace,
+                        body=client.V1DeleteOptions(
+                            preconditions=client.V1Preconditions(uid=observed["uid"])
+                        ),
+                        _request_timeout=30,
+                    )
+                except ApiException as error:
+                    # Gone, or a replacement now answers the precondition: neither is touched.
+                    if error.status not in (404, 409):
+                        raise
+                self._wait_child_absent(read, observed["uid"])
+                removed[kind + "_uid"] = observed["uid"]
+        return {**removed, "foreign_uids": foreign}
+
+    def stage_child(self):
+        """Copy the controller's unit directory to the same path in the recorded pod."""
+        source = Path(self.child["directory"])
+        if source.is_symlink() or not source.is_dir():
+            raise ValueError("Child staging requires its regular unit directory.")
+        # A helper killed mid-export leaves its pending file; it is never the next pod's input.
+        paths = sorted(p for p in source.rglob("*") if not CHILD_PENDING.fullmatch(p.name))
+        if any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in paths):
+            raise ValueError("Child staging requires a tree of regular files.")
+        expected = sum(p.stat().st_size for p in paths if p.is_file())
+        directory = shlex.quote(self.child["directory"])
+        with tempfile.TemporaryFile() as body:
+            # No `.` member: the emptyDir root stays kubelet's, which uid 2000 cannot chmod.
+            with tarfile.open(fileobj=body, mode="w") as archive:
+                for path in paths:
+                    archive.add(path, arcname=str(path.relative_to(source)), recursive=False)
+            size = body.tell()
+            body.seek(0)
+            result = self._execute(
+                f'set -eu; test "$MALM_RUNTIME_POD_UID" = {shlex.quote(self.uid)}; umask 077; '
+                f"mkdir -p -- {directory}; "
+                f"head -c {size} | tar --no-same-owner -xf - -C {directory}; "
+                f"actual=\"$(find {directory} -type f -printf '%s\\n' | awk '{{ total += $1 }} END {{ print total + 0 }}')\"; "
+                f'test "$actual" = {expected}',
+                stdin_file=body,
+            )
+        if result.return_code:
+            raise RuntimeError(
+                "CHILD_STAGING_FAILED: child input staging failed; the pod never received its invocation."
+            )
+        return {"staged_bytes": expected}
+
+    def invoke_child(self, entry, invocation):
+        """Upload the invocation as a file, then run the sealed entry once with it as input.
+
+        The invocation arrives on the helper's stdin and only touches an unlinked
+        temporary file here, so a read token never rests on the controller's disk.
+        """
+        inspector = self.child["profile"] == "inspector"
+        if entry not in CHILD_ENTRIES or (entry == "linear-inspector.js") != inspector:
+            raise ValueError("Unsupported child entry for this pod profile.")
+        if not isinstance(invocation, str):
+            raise ValueError("The invocation must be its JSON text.")
+        uid = shlex.quote(self.uid)
+        with tempfile.TemporaryFile() as body:
+            size = body.write(invocation.encode())
+            body.seek(0)
+            uploaded = self._execute(
+                f'set -eu; test "$MALM_RUNTIME_POD_UID" = {uid}; umask 077; set -C; '
+                f"head -c {size} > {CHILD_INVOCATION}; "
+                f'test "$(wc -c < {CHILD_INVOCATION})" -eq {size}',
+                stdin_file=body if size else None,
+            )
+        if uploaded.return_code:
+            raise RuntimeError(
+                "CHILD_INVOCATION_UPLOAD_FAILED: the invocation did not reach the recorded pod."
+            )
+        result = self._execute(
+            f'test "$MALM_RUNTIME_POD_UID" = {uid} || exit 126; '
+            f"exec /usr/local/bin/node /opt/malm/eval/dist/{entry} < {CHILD_INVOCATION}",
+            limit=CHILD_OUTPUT_LIMIT,
+        )
+        return {"code": result.return_code, "stdout": result.stdout, "stderr": result.stderr}
+
+    def export_child(self, path, max_bytes, optional, expected_bytes=None, expected_sha256=None):
+        """Stream one declared output into the unit directory within its byte bound.
+
+        Bytes land in a pending file that is renamed only after the count and any
+        declared size and SHA-256 are proven, so an unproven output never reaches
+        its final name.
+        """
+        if (
+            not isinstance(path, str)
+            or not path
+            or path.startswith("/")
+            or "\0" in path
+            or any(part in ("", ".", "..") for part in path.split("/"))
+        ):
+            raise ValueError("Child output path escapes its private directory.")
+        if type(max_bytes) is not int or max_bytes < 0 or type(optional) is not bool:
+            raise ValueError("Child output requires its byte bound.")
+        if not (expected_bytes is None or type(expected_bytes) is int) or not (
+            expected_sha256 is None
+            or (isinstance(expected_sha256, str) and re.fullmatch(r"[a-f0-9]{64}", expected_sha256))
+        ):
+            raise ValueError("Child output declares an invalid size or SHA-256.")
+        root = Path(os.path.realpath(self.child["directory"]))
+        target = root / path
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if Path(os.path.realpath(target.parent)) != target.parent:
+            raise ValueError("Child output escapes its private directory.")
+        command = shlex.join(
+            [
+                "/bin/sh",
+                "-c",
+                CHILD_EXPORT_SCRIPT,
+                "export",
+                self.uid,
+                self.child["directory"],
+                path,
+                "optional" if optional else "required",
+            ]
+        )
+        pending = target.with_name(f".{target.name}.{uuid.uuid4()}.pending")
+        fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as body:
+                sink = ChildOutputSink(body, max_bytes, optional)
+                result = self._execute(command, stdout_file=sink, limit=max_bytes + 4096)
+                exported = sink.result(result.return_code)
+                if exported["state"] == "present" and (
+                    expected_bytes not in (None, exported["bytes"])
+                    or expected_sha256 not in (None, exported["sha256"])
+                ):
+                    raise RuntimeError(
+                        "CHILD_OUTPUT_RETAINED: the child output differs from its declared"
+                        " byte count or SHA-256."
+                    )
+                body.flush()
+                os.fsync(body.fileno())
+            if exported["state"] == "present":
+                pending.replace(target)
+        finally:
+            pending.unlink(missing_ok=True)
+        return exported

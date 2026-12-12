@@ -5,7 +5,9 @@ import { parseJson } from '@malm/contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerKubectl } from '../control.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
-import { createComputeResource, ownedComputeUid } from './compute-access.ts';
+import { createOwnedResource, ownedResourceUid } from './owned-resource.ts';
+import { accessKinds, childAccessObjects } from './child-access-objects.ts';
+import type { ChildAccessInput } from './child-access-objects.ts';
 import {
   computeCreatedResourceSchema,
   computeResourceRequestSchema,
@@ -19,17 +21,14 @@ import {
 } from './child.schema.ts';
 import type { ChildAccess } from './child.schema.ts';
 
+/** The optional journal, operator step and cause, kept positional for the existing callers. */
+type ChildPodErrorContext = [journal?: string, next?: string, options?: ErrorOptions];
+
 /** A retained lifecycle error names its stable code, journal and the operator's next step. */
 export class ChildPodError extends Error {
   readonly code: string;
 
-  constructor(
-    code: string,
-    message: string,
-    journal?: string,
-    next?: string,
-    options?: ErrorOptions,
-  ) {
+  constructor(code: string, message: string, ...[journal, next, options]: ChildPodErrorContext) {
     super(
       journal
         ? `${message} Journal: ${journal}. Operator action: ${
@@ -71,17 +70,18 @@ const childResourcePaths: Record<ChildResourceKind, (namespace: string, name: st
     `/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/${name}`,
 };
 
-/**
- * Delete only the recorded object, by UID, then prove it absent. A lost response is
- * reconciled by observation, so a same-named replacement is never deleted.
- */
-export const deleteOwnedResource = async (
+/** One recorded child object, deleted only by the UID its create fence journaled. */
+export type OwnedChildResource = {
+  kind: ChildResourceKind;
+  namespace: string;
+  name: string;
+  uid: string;
+};
+
+const requestOwnedDelete = async (
   config: ExecutionControllerConfig,
   journal: string,
-  kind: ChildResourceKind,
-  namespace: string,
-  name: string,
-  uid: string,
+  { kind, namespace, name, uid }: OwnedChildResource,
 ) => {
   const request = join(journal, kind + '-delete-' + uid + '.json');
   await saveControllerFact(request, {
@@ -111,8 +111,15 @@ export const deleteOwnedResource = async (
     }
     // A lost response is reconciled by observation without deleting a new identity.
   }
+};
+
+/** Poll until the recorded object is gone; a same-named replacement's UID is returned. */
+const awaitOwnedAbsent = async (
+  config: ExecutionControllerConfig,
+  journal: string,
+  { kind, namespace, name, uid }: OwnedChildResource,
+) => {
   const deadline = Date.now() + 60000;
-  let replacementUid: string | undefined;
   for (;;) {
     const observed = await controllerKubectl(config, [
       ...(clusterScopedChildResource(kind) ? [] : ['-n', namespace]),
@@ -124,12 +131,11 @@ export const deleteOwnedResource = async (
       'json',
     ]);
     if (!observed.stdout.trim()) {
-      break;
+      return undefined;
     }
     const liveUid = resourceCreateObservationSchema.parse(parseJson(observed.stdout)).metadata.uid;
     if (liveUid !== uid) {
-      replacementUid = liveUid;
-      break;
+      return liveUid;
     }
     if (Date.now() >= deadline) {
       throw new ChildPodError(
@@ -140,13 +146,26 @@ export const deleteOwnedResource = async (
     }
     await delay(1000);
   }
-  const proof = join(journal, kind + '-deleted.json');
+};
+
+/**
+ * Delete only the recorded object, by UID, then prove it absent. A lost response is
+ * reconciled by observation, so a same-named replacement is never deleted.
+ */
+export const deleteOwnedResource = async (
+  config: ExecutionControllerConfig,
+  journal: string,
+  resource: OwnedChildResource,
+) => {
+  await requestOwnedDelete(config, journal, resource);
+  const replacementUid = await awaitOwnedAbsent(config, journal, resource);
+  const proof = join(journal, resource.kind + '-deleted.json');
   if (!(await optionalControllerFact(proof, childResourceAbsentSchema))) {
     await saveControllerFact(
       proof,
       childResourceAbsentSchema.parse({
-        name,
-        uid,
+        name: resource.name,
+        uid: resource.uid,
         absent: true,
         ...(replacementUid ? { replacement_uid: replacementUid } : {}),
         observed_at: new Date().toISOString(),
@@ -155,111 +174,6 @@ export const deleteOwnedResource = async (
   }
 };
 
-export type ChildAccessInput = {
-  namespace: string;
-  name: string;
-  intent: string;
-  /** The granted reviewer pod. Its claim has the same name (`execute.py:100`). */
-  reviewer: string;
-  /** The reviewer's placed node, taken from the controller's placement record. */
-  node: string;
-};
-
-/**
- * One child pod's own identity and the exact grants its entry uses on the single
- * reviewer pod and node it was handed. The projected token is minted for this
- * ServiceAccount, never the controller's or the shared child's.
- */
-export const childAccessObjects = (input: ChildAccessInput) => {
-  const labels = {
-    'malm.io/runtime-intent': input.intent,
-    'malm.io/runtime-name': input.name,
-    'malm-runtime': 'child',
-  };
-  const clusterMetadata = { name: input.name, labels };
-  const metadata = { namespace: input.namespace, ...clusterMetadata };
-  const apiVersion = 'rbac.authorization.k8s.io/v1';
-  const apiGroup = 'rbac.authorization.k8s.io';
-  const subjects = [{ kind: 'ServiceAccount', name: input.name, namespace: input.namespace }];
-  return {
-    serviceaccount: {
-      apiVersion: 'v1',
-      kind: 'ServiceAccount',
-      metadata,
-      automountServiceAccountToken: false,
-    },
-    role: {
-      apiVersion,
-      kind: 'Role',
-      metadata,
-      rules: [
-        {
-          // `_attach`, `_wait_ready` and execute.py read the granted reviewer pod.
-          apiGroups: [''],
-          resources: ['pods'],
-          resourceNames: [input.reviewer],
-          verbs: ['get'],
-        },
-        {
-          // execute.py:100 reads the reviewer's claim, which shares its pod name;
-          // the Harbor adapter's `_attach` (:400) reads it again.
-          apiGroups: [''],
-          resources: ['persistentvolumeclaims'],
-          resourceNames: [input.reviewer],
-          verbs: ['get'],
-        },
-        {
-          // The Harbor adapter uploads, downloads and executes through
-          // `connect_get_namespaced_pod_exec`; the subresource needs get and create.
-          apiGroups: [''],
-          resources: ['pods/exec'],
-          resourceNames: [input.reviewer],
-          verbs: ['get', 'create'],
-        },
-      ],
-    },
-    rolebinding: {
-      apiVersion,
-      kind: 'RoleBinding',
-      metadata,
-      roleRef: { apiGroup, kind: 'Role', name: input.name },
-      subjects,
-    },
-    // The reviewer's node is cluster-scoped. One ClusterRole names exactly that node
-    // and the binding grants it to this child's ServiceAccount alone.
-    clusterrole: {
-      apiVersion,
-      kind: 'ClusterRole',
-      metadata: clusterMetadata,
-      rules: [
-        {
-          // execute.py:99 (`read_node`) and the Harbor adapter's `_attach` (:403) and
-          // `_wait_ready` (:790) re-read the reviewer's placed node.
-          apiGroups: [''],
-          resources: ['nodes'],
-          resourceNames: [input.node],
-          verbs: ['get'],
-        },
-      ],
-    },
-    clusterrolebinding: {
-      apiVersion,
-      kind: 'ClusterRoleBinding',
-      metadata: clusterMetadata,
-      roleRef: { apiGroup, kind: 'ClusterRole', name: input.name },
-      subjects,
-    },
-  };
-};
-
-const accessKinds = [
-  'serviceaccount',
-  'role',
-  'rolebinding',
-  'clusterrole',
-  'clusterrolebinding',
-] as const;
-
 const assertAccessObserved = (
   input: ChildAccessInput,
   kind: (typeof accessKinds)[number],
@@ -267,18 +181,16 @@ const assertAccessObserved = (
 ) => {
   const value = childAccessObservationSchema.parse(observed);
   const objects = childAccessObjects(input);
-  const matches =
-    kind === 'serviceaccount'
-      ? value.automountServiceAccountToken === false
-      : kind === 'role'
-        ? isDeepStrictEqual(value.rules, objects.role.rules)
-        : kind === 'clusterrole'
-          ? isDeepStrictEqual(value.rules, objects.clusterrole.rules)
-          : kind === 'rolebinding'
-            ? isDeepStrictEqual(value.roleRef, objects.rolebinding.roleRef) &&
-              isDeepStrictEqual(value.subjects, objects.rolebinding.subjects)
-            : isDeepStrictEqual(value.roleRef, objects.clusterrolebinding.roleRef) &&
-              isDeepStrictEqual(value.subjects, objects.clusterrolebinding.subjects);
+  const binds = (expected: { roleRef: unknown; subjects: unknown }) =>
+    isDeepStrictEqual(value.roleRef, expected.roleRef) &&
+    isDeepStrictEqual(value.subjects, expected.subjects);
+  const matches = {
+    serviceaccount: () => value.automountServiceAccountToken === false,
+    role: () => isDeepStrictEqual(value.rules, objects.role.rules),
+    clusterrole: () => isDeepStrictEqual(value.rules, objects.clusterrole.rules),
+    rolebinding: () => binds(objects.rolebinding),
+    clusterrolebinding: () => binds(objects.clusterrolebinding),
+  }[kind]();
   if (value.metadata.deletionTimestamp || !matches) {
     throw new ChildPodError(
       'CHILD_POD_ACCESS_CHANGED',
@@ -295,8 +207,7 @@ const assertAccessObserved = (
  */
 export const createChildAccess = async (
   config: ExecutionControllerConfig,
-  journal: string,
-  input: ChildAccessInput,
+  { journal, ...input }: ChildAccessInput & { journal: string },
   signal: AbortSignal,
 ): Promise<ChildAccess> => {
   const objects = childAccessObjects(input);
@@ -304,21 +215,12 @@ export const createChildAccess = async (
     clusterScopedChildResource(kind)
       ? { name: input.name, intent_id: input.intent }
       : { namespace: input.namespace, name: input.name, intent_id: input.intent };
-  const uids: {
-    serviceaccount?: string;
-    role?: string;
-    rolebinding?: string;
-    clusterrole?: string;
-    clusterrolebinding?: string;
-  } = {};
+  const uids: Partial<Record<(typeof accessKinds)[number], string>> = {};
   for (const kind of accessKinds) {
     signal.throwIfAborted();
-    const uid = await createComputeResource(
+    const uid = await createOwnedResource(
       config,
-      journal,
-      kind,
-      accessIdentity(kind),
-      objects[kind],
+      { journal, kind, identity: accessIdentity(kind), body: objects[kind] },
       signal,
     );
     uids[kind] = uid;
@@ -334,7 +236,7 @@ export const createChildAccess = async (
         ])
       ).stdout,
     );
-    if (ownedComputeUid(raw, accessIdentity(kind)) !== uid) {
+    if (ownedResourceUid(raw, accessIdentity(kind)) !== uid) {
       throw new ChildPodError(
         'CHILD_POD_ACCESS_CHANGED',
         `Child ${kind} UID changed before the pod was created.`,
@@ -357,6 +259,69 @@ export const createChildAccess = async (
   return access;
 };
 
+/** Whether the live grant is not the one this journal's create fence produced. */
+const grantReplaced = (fence: {
+  requested: ReturnType<typeof computeResourceRequestSchema.parse>;
+  observed: ReturnType<typeof ownedComputeResourceSchema.parse>;
+  created: ReturnType<typeof computeCreatedResourceSchema.parse> | null;
+  uid: string;
+}) => {
+  const createId = fence.requested.metadata.annotations?.['malm.io/runtime-create'];
+  return fence.created
+    ? fence.created.uid !== fence.uid
+    : !createId || fence.observed.metadata.annotations?.['malm.io/runtime-create'] !== createId;
+};
+
+/** Release one recorded grant kind; a missing journal fact or object is already released. */
+const releaseAccessKind = async (
+  config: ExecutionControllerConfig,
+  journal: string,
+  {
+    kind,
+    namespace,
+    name,
+  }: { kind: (typeof accessKinds)[number]; namespace: string; name: string },
+) => {
+  const requested = await optionalControllerFact(
+    join(journal, kind + '-requested.json'),
+    computeResourceRequestSchema,
+  );
+  if (!requested) {
+    return;
+  }
+  const namespaced = !clusterScopedChildResource(kind);
+  const current = await controllerKubectl(config, [
+    ...(namespaced ? ['-n', namespace] : []),
+    'get',
+    kind,
+    name,
+    '--ignore-not-found',
+    '-o',
+    'json',
+  ]);
+  if (!current.stdout.trim()) {
+    return;
+  }
+  const observed = ownedComputeResourceSchema.parse(parseJson(current.stdout));
+  const uid = ownedResourceUid(observed, {
+    ...(namespaced ? { namespace } : {}),
+    name,
+    intent_id: requested.metadata.labels['malm.io/runtime-intent'],
+  });
+  const created = await optionalControllerFact(
+    join(journal, kind + '-created.json'),
+    computeCreatedResourceSchema,
+  );
+  if (grantReplaced({ requested, observed, created, uid })) {
+    throw new ChildPodError(
+      'CHILD_POD_ACCESS_CHANGED',
+      'Child access changed before its release; retain the journal.',
+      journal,
+    );
+  }
+  await deleteOwnedResource(config, journal, { kind, namespace, name, uid });
+};
+
 /**
  * Release the five grants after their pod is proven stopped (or discarded), by
  * the UID each create fence recorded. Cluster-scoped objects have no pod owner,
@@ -366,52 +331,9 @@ export const createChildAccess = async (
 export const releaseChildAccess = async (
   config: ExecutionControllerConfig,
   journal: string,
-  namespace: string,
-  name: string,
+  { namespace, name }: { namespace: string; name: string },
 ) => {
   for (const kind of accessKinds) {
-    const requested = await optionalControllerFact(
-      join(journal, kind + '-requested.json'),
-      computeResourceRequestSchema,
-    );
-    if (!requested) {
-      continue;
-    }
-    const namespaced = !clusterScopedChildResource(kind);
-    const current = await controllerKubectl(config, [
-      ...(namespaced ? ['-n', namespace] : []),
-      'get',
-      kind,
-      name,
-      '--ignore-not-found',
-      '-o',
-      'json',
-    ]);
-    if (!current.stdout.trim()) {
-      continue;
-    }
-    const observed = ownedComputeResourceSchema.parse(parseJson(current.stdout));
-    const uid = ownedComputeUid(observed, {
-      ...(namespaced ? { namespace } : {}),
-      name,
-      intent_id: requested.metadata.labels['malm.io/runtime-intent'],
-    });
-    const created = await optionalControllerFact(
-      join(journal, kind + '-created.json'),
-      computeCreatedResourceSchema,
-    );
-    const createId = requested.metadata.annotations?.['malm.io/runtime-create'];
-    if (
-      created
-        ? created.uid !== uid
-        : !createId || observed.metadata.annotations?.['malm.io/runtime-create'] !== createId
-    ) {
-      throw new ChildPodError(
-        'CHILD_POD_ACCESS_CHANGED',
-        'Child access changed before its release; retain the journal.',
-        journal,
-      );
-    }
-    await deleteOwnedResource(config, journal, kind, namespace, name, uid);
+    await releaseAccessKind(config, journal, { kind, namespace, name });
   }
 };

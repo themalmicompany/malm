@@ -16,181 +16,21 @@ import {
   childPodSpec,
 } from './child-pod.ts';
 
-test('the child pod spec keeps exact limits, no token and the 192-pid pool', () => {
-  expect(childPodSpec({ image, directory })).toStrictEqual({
-    nodeSelector: { 'malm.io/child-pids': '192' },
-    tolerations: [
-      { key: 'malm.io/child-pids', operator: 'Equal', value: '192', effect: 'NoSchedule' },
-    ],
-    restartPolicy: 'Never',
-    automountServiceAccountToken: false,
-    enableServiceLinks: false,
-    serviceAccountName: 'default',
-    securityContext: {
-      runAsNonRoot: true,
-      runAsUser: 2000,
-      runAsGroup: 2000,
-      fsGroup: 2000,
-      fsGroupChangePolicy: 'OnRootMismatch',
-      seccompProfile: { type: 'RuntimeDefault' },
-    },
-    containers: [
-      {
-        name: 'runtime',
-        image,
-        command: ['/usr/bin/tini', '-g', '--', '/usr/bin/sleep', 'infinity'],
-        resources: {
-          requests: { cpu: '500m', memory: '768Mi' },
-          limits: { cpu: '500m', memory: '768Mi' },
-        },
-        securityContext: {
-          allowPrivilegeEscalation: false,
-          readOnlyRootFilesystem: true,
-          capabilities: { drop: ['ALL'] },
-        },
-        env: [
-          { name: 'MALM_CHILD_POD', value: '1' },
-          {
-            name: 'MALM_RUNTIME_POD_UID',
-            valueFrom: { fieldRef: { fieldPath: 'metadata.uid' } },
-          },
-          {
-            name: 'MALM_RUNTIME_NODE_NAME',
-            valueFrom: { fieldRef: { fieldPath: 'spec.nodeName' } },
-          },
-          {
-            name: 'MALM_RUNTIME_NAMESPACE',
-            valueFrom: { fieldRef: { fieldPath: 'metadata.namespace' } },
-          },
-          { name: 'MALM_HOME', value: directory },
-          { name: 'HOME', value: directory },
-          { name: 'PATH', value: '/usr/local/bin:/usr/bin:/bin' },
-        ],
-        volumeMounts: [
-          { name: 'workspace', mountPath: directory },
-          { name: 'scratch', mountPath: '/tmp' },
-        ],
-      },
-    ],
-    volumes: [
-      { name: 'workspace', emptyDir: {} },
-      { name: 'scratch', emptyDir: {} },
-    ],
-  });
-});
-
-test('the inspector pod keeps its own 256 MiB profile and 128-pid pool', () => {
-  expect(childPodSpec({ image, directory, profile: 'inspector' })).toStrictEqual({
-    nodeSelector: { 'malm.io/child-pids': '128' },
-    tolerations: [
-      { key: 'malm.io/child-pids', operator: 'Equal', value: '128', effect: 'NoSchedule' },
-    ],
-    restartPolicy: 'Never',
-    automountServiceAccountToken: false,
-    enableServiceLinks: false,
-    serviceAccountName: 'default',
-    securityContext: {
-      runAsNonRoot: true,
-      runAsUser: 2000,
-      runAsGroup: 2000,
-      fsGroup: 2000,
-      fsGroupChangePolicy: 'OnRootMismatch',
-      seccompProfile: { type: 'RuntimeDefault' },
-    },
-    containers: [
-      {
-        name: 'runtime',
-        image,
-        command: ['/usr/bin/tini', '-g', '--', '/usr/bin/sleep', 'infinity'],
-        resources: {
-          requests: { cpu: '500m', memory: '256Mi' },
-          limits: { cpu: '500m', memory: '256Mi' },
-        },
-        securityContext: {
-          allowPrivilegeEscalation: false,
-          readOnlyRootFilesystem: true,
-          capabilities: { drop: ['ALL'] },
-        },
-        env: [
-          { name: 'MALM_CHILD_POD', value: '1' },
-          {
-            name: 'MALM_RUNTIME_POD_UID',
-            valueFrom: { fieldRef: { fieldPath: 'metadata.uid' } },
-          },
-          {
-            name: 'MALM_RUNTIME_NODE_NAME',
-            valueFrom: { fieldRef: { fieldPath: 'spec.nodeName' } },
-          },
-          {
-            name: 'MALM_RUNTIME_NAMESPACE',
-            valueFrom: { fieldRef: { fieldPath: 'metadata.namespace' } },
-          },
-          { name: 'MALM_HOME', value: directory },
-          { name: 'HOME', value: directory },
-          { name: 'PATH', value: '/usr/local/bin:/usr/bin:/bin' },
-        ],
-        volumeMounts: [
-          { name: 'workspace', mountPath: directory },
-          { name: 'scratch', mountPath: '/tmp' },
-        ],
-      },
-    ],
-    volumes: [
-      { name: 'workspace', emptyDir: {} },
-      { name: 'scratch', emptyDir: {} },
-    ],
-  });
-});
-
-test('the child network policy denies all traffic to exactly one pod', () => {
-  expect(childNetworkPolicy({ namespace, name, intent: intentId })).toStrictEqual({
+test('the online child policy admits only its kube API egress for exactly one pod', () => {
+  const egress = [{ cidr: '172.18.0.0/16', port: 6443 }];
+  expect(childNetworkPolicy({ namespace, name, intent: intentId, egress })).toStrictEqual({
     ...policy,
     metadata: { name, namespace, labels },
-  });
-});
-
-test('the inspector policy allows only its pinned IPv4 on TCP 443', () => {
-  const address = '93.184.216.34';
-  expect(
-    childNetworkPolicy({ namespace, name, intent: intentId, profile: 'inspector', address }),
-  ).toStrictEqual({
-    apiVersion: 'networking.k8s.io/v1',
-    kind: 'NetworkPolicy',
-    metadata: { name, namespace, labels },
     spec: {
-      podSelector: { matchLabels: { 'malm.io/runtime-name': name, 'malm-runtime': 'child' } },
-      policyTypes: ['Ingress', 'Egress'],
-      ingress: [],
+      ...policy.spec,
       egress: [
-        {
-          to: [{ ipBlock: { cidr: address + '/32' } }],
-          ports: [{ protocol: 'TCP', port: 443 }],
-        },
+        { to: [{ ipBlock: { cidr: '172.18.0.0/16' } }], ports: [{ protocol: 'TCP', port: 6443 }] },
       ],
     },
   });
 });
 
-test('the inspector policy refuses a non-IPv4 destination', () => {
-  expect(() =>
-    childNetworkPolicy({
-      namespace,
-      name,
-      intent: intentId,
-      profile: 'inspector',
-      address: 'api.linear.app',
-    }),
-  ).toThrow('Child inspector policy requires its pinned IPv4 destination.');
-});
-
-test('analysis, recovering and report kinds share the offline spec; the inspector does not', () => {
-  expect(childPodSpec({ image, directory })).toStrictEqual(
-    childPodSpec({
-      image,
-      directory,
-      profile: childEntryProfile('controller-analysis-prepare.js'),
-    }),
-  );
+test('analysis, recovering and report kinds share the offline profile; the inspector does not', () => {
   expect(childEntryProfile('controller-analysis-prepare.js')).toBe('offline');
   expect(childEntryProfile('controller-grade.js')).toBe('offline');
   expect(childEntryProfile('controller-judge.js')).toBe('online');
@@ -205,12 +45,7 @@ test('analysis, recovering and report kinds share the offline spec; the inspecto
 });
 
 test('the online child pod holds one projected token from its own ServiceAccount', () => {
-  const spec = childPodSpec({
-    image,
-    name,
-    directory,
-    profile: 'online',
-  });
+  const spec = childPodSpec({ image, name, directory });
   expect(spec).toStrictEqual({
     nodeSelector: { 'malm.io/child-pids': '192' },
     tolerations: [
@@ -303,12 +138,8 @@ const expectOwnVolumes = (volumes: ReturnType<typeof childPodSpec>['volumes']) =
   }
 };
 
-test('no child pod carries the controller or shared child credential', () => {
-  const specs = [
-    childPodSpec({ image, directory }),
-    childPodSpec({ image, directory, profile: 'inspector' }),
-    childPodSpec({ image, name, directory, profile: 'online' }),
-  ];
+test('the online child pod carries no controller or shared child credential', () => {
+  const specs = [childPodSpec({ image, name, directory })];
   const shared = [
     '/private/child-kubeconfig',
     '/var/lib/malm-controller/kubeconfig/child.kubeconfig',
@@ -331,38 +162,4 @@ test('no child pod carries the controller or shared child credential', () => {
       expect(entry.name.startsWith('CONTROLLER_')).toBe(false);
     }
   }
-});
-
-test('only the online child pod carries a projected child token', () => {
-  const offline = childPodSpec({ image, name, directory, profile: 'offline' });
-  const inspector = childPodSpec({ image, name, directory, profile: 'inspector' });
-  const online = childPodSpec({ image, name, directory, profile: 'online' });
-
-  for (const spec of [offline, inspector]) {
-    expect(spec.automountServiceAccountToken).toBe(false);
-    expect(spec.serviceAccountName).toBe('default');
-    expect(spec.volumes.some((volume) => 'projected' in volume)).toBe(false);
-    expect(JSON.stringify(spec)).not.toContain('serviceAccountToken');
-  }
-  expect(online.automountServiceAccountToken).toBe(false);
-  expect(online.serviceAccountName).toBe(name);
-  const projected = online.volumes.filter((volume) => 'projected' in volume);
-  expect(projected).toHaveLength(1);
-  expect(projected[0]).toStrictEqual({
-    name: 'api-access',
-    projected: {
-      defaultMode: 0o440,
-      sources: [
-        { serviceAccountToken: { path: 'token', expirationSeconds: 3600 } },
-        {
-          configMap: {
-            name: 'kube-root-ca.crt',
-            items: [{ key: 'ca.crt', path: 'ca.crt' }],
-          },
-        },
-      ],
-    },
-  });
-  // The token projection appears on exactly one child profile, in one volume.
-  expect(JSON.stringify(online)).not.toContain('CONTROLLER_');
 });
