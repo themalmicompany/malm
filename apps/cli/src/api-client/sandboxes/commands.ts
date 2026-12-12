@@ -11,8 +11,8 @@ import { chooseSandbox, listSandboxes } from './client.ts';
 type AccountOptions = () => z.infer<typeof accountOptionsSchema>;
 
 /**
- * `--secret` names a secret; it never carries the key. Provider and secret
- * combinations are the API's to judge, so their codes stay the server's.
+ * `--secret` names a secret; it never carries the key. The API decides provider
+ * and secret combinations, so their codes stay the server's.
  */
 const checkSecretName = (secret: string | undefined) => {
   if (secret !== undefined && !secretNameSchema.safeParse(secret).success) {
