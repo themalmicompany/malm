@@ -76,10 +76,13 @@ def provider_agent_binding(planned_agent):
         raise RuntimeError(
             "A Claude plan run needs Malm's Kubernetes sandbox; a provider run is not supported yet."
         )
-    if planned_agent.import_path not in DIRECT_AGENTS or not planned_agent.kwargs.get('direct_credential'):
+    direct = planned_agent.kwargs.get('direct_credential')
+    if planned_agent.import_path not in DIRECT_AGENTS or not isinstance(direct, dict):
+        raise RuntimeError('A provider run requires a supported API-key agent')
+    target = direct.get('target')
+    if not isinstance(target, str):
         raise RuntimeError('A provider run requires a supported API-key agent')
     agent = planned_agent.model_copy(deep=True)
-    target = agent.kwargs['direct_credential']['target']
     agent.kwargs['direct_credential'] = {'source': SANDBOX_PROXY_KEY_ENV, 'target': target}
     return agent
 

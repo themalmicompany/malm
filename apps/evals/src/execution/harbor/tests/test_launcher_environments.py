@@ -119,6 +119,15 @@ class ProviderCredentialTest(unittest.TestCase):
         self.assertEqual(bound.env, {})
         self.assertEqual(agent.env, {})
 
+    def test_a_malformed_binding_is_refused(self):
+        agent = AgentConfig(
+            import_path='malm_agents:DirectClaudeCode',
+            model_name='claude-haiku-4-5-20251001',
+            kwargs={'direct_credential': 'not-a-binding'},
+        )
+        with self.assertRaisesRegex(RuntimeError, 'supported API-key agent'):
+            module.provider_agent_binding(agent)
+
     def test_a_plan_agent_and_an_unsupported_agent_are_rejected_on_a_provider(self):
         plan = AgentConfig(
             import_path='malm_agents:DirectClaudeCode',
