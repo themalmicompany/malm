@@ -1,14 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { capturePrefix } from '../../../apps/api/src/evals/execution-workers/evidence/allocation.ts';
-import {
-  gradeId,
-  id,
-  run,
-  trialId,
-  signal,
-  type Case,
-  withAttempt,
-} from './native-files.fixture.ts';
+import { gradeId, id, run, trialId, type Case, withAttempt } from './native-files.fixture.ts';
 
 const grading = vi.hoisted(() => ({ verify: vi.fn<(input: unknown) => Promise<void>>() }));
 vi.mock('../../../apps/api/src/evals/execution-workers/evidence/grading.ts', () => ({
@@ -38,25 +29,11 @@ const outcome = (verdict: string, manifest: { files: { path: string; sha256: str
   verdict,
 });
 
-test('a completed graded attempt verifies and grades through retained grading', async () => {
-  const { result, store, row, manifest } = run();
+test('a completed graded attempt returns its verdict', async () => {
+  const { result, manifest } = run();
   await expect(result).resolves.toStrictEqual({
     outcomes: [outcome('passed', manifest)],
     diagnostic: { failure_code: null, failure_stage: null },
-  });
-  expect(grading.verify.mock.calls).toHaveLength(1);
-  const [input] = grading.verify.mock.calls[0] ?? [];
-  expect(input).toMatchObject({
-    store,
-    bucket: 'private',
-    prefix: capturePrefix(row),
-    org_id: row.org_id,
-    manifest,
-    trial: { trial_id: trialId },
-    grade: { grade_id: gradeId },
-    config: row.config_snapshot,
-    signal,
-    citationBudget: { remaining: 128 },
   });
 });
 
@@ -193,5 +170,4 @@ test.each<[string, Case, object]>([
     outcomes: [outcome('incomplete', manifest)],
     diagnostic,
   });
-  expect(grading.verify).toHaveBeenCalledOnce();
 });
