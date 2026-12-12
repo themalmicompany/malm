@@ -155,14 +155,12 @@ test('recovery deletes the recorded UID and proves the pod absent', async () => 
     pod_absent: true,
   });
   expect(Date.parse(recovered.host.observed_at)).not.toBeNaN();
-  expect(host.delete).toHaveBeenCalledWith(
-    config,
-    expect.any(String),
-    'pod',
+  expect(host.delete).toHaveBeenCalledWith(config, expect.any(String), {
+    kind: 'pod',
     namespace,
     name,
-    createdUid,
-  );
+    uid: createdUid,
+  });
 });
 
 test('an already-deleted pod is proven with a fresh observation, not a stale fact', async () => {
@@ -312,14 +310,12 @@ test('a create fence with a lost receipt is adopted, deleted by UID and terminal
     intent_id: intentId,
     uid: createdUid,
   });
-  expect(host.delete).toHaveBeenCalledWith(
-    config,
-    expect.any(String),
-    'pod',
+  expect(host.delete).toHaveBeenCalledWith(config, expect.any(String), {
+    kind: 'pod',
     namespace,
     name,
-    createdUid,
-  );
+    uid: createdUid,
+  });
 });
 
 test('a create fence with no pod proves absence and ends terminal', async () => {

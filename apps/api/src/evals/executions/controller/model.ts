@@ -15,7 +15,7 @@ import { controllerModelScopeSchema } from '../../model-gateway/gateway.schema.t
 import { bindControllerModelGrant } from './model-grant.ts';
 import { rehearsalModelFixture } from './config.schema.ts';
 import type { ExecutionControllerConfig } from './config.schema.ts';
-import { ControllerAccessError, isUnder } from './control.ts';
+import { ControllerAccessError, isUnder } from './control-access.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { controllerTargetRedactionValues } from './credentials.ts';
 import {

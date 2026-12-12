@@ -101,7 +101,9 @@ test('release deletes the builder pod by UID', async () => {
   );
 
   await releasePreparationBuilder(config, unit);
-  expect(host.delete.mock.calls).toStrictEqual([[config, journal, 'pod', namespace, name, uid]]);
+  expect(host.delete.mock.calls).toStrictEqual([
+    [config, journal, { kind: 'pod', namespace, name, uid }],
+  ]);
 });
 
 test('release without a recorded builder intent touches nothing', async () => {
@@ -213,7 +215,7 @@ test('a lost create receipt is adopted only through its own create fence', async
   });
 
   await releasePreparationBuilder(config, unit);
-  expect(host.delete).toHaveBeenCalledWith(config, journal, 'pod', namespace, name, uid);
+  expect(host.delete).toHaveBeenCalledWith(config, journal, { kind: 'pod', namespace, name, uid });
   expect(host.saveFact).toHaveBeenCalledWith(journal + '/pod-created.json', createdPod);
 });
 

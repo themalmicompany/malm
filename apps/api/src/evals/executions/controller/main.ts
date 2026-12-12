@@ -14,7 +14,7 @@ import {
   assertControllerDatabaseCa,
   assertControllerKubernetesAccess,
   writeControllerChildKubeconfig,
-} from './control.ts';
+} from './control-access.ts';
 import { errorCode } from '@malm/os-compat';
 import type { ControllerLoop } from './loop-state.ts';
 import { coordinateController } from './loop.ts';

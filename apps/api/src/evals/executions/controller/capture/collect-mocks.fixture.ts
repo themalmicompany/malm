@@ -1,8 +1,7 @@
 import { vi, type Mock } from 'vitest';
 import type * as ControllerModel from '../model.ts';
 
-/** Route capture collection's collaborators to fakes. Import before `./collect.ts`. */
-const host = vi.hoisted(
+const hoistedHost = vi.hoisted(
   (): {
     writes: string[];
     readWork: Mock<(...args: unknown[]) => Promise<unknown>>;
@@ -33,6 +32,7 @@ const host = vi.hoisted(
 );
 
 /**
+ * Route the collector's collaborators to the shared host; import before collect.ts.
  * The no-DAC controller host. Fact publication, custody renames and the sealed
  * spool all run against the same fake kernel permissions the rehearsal host has.
  */
@@ -41,13 +41,14 @@ vi.mock('node:fs/promises', async () => {
   return runtimeHostFileSystem();
 });
 vi.mock('./work.ts', () => ({
-  readControllerCaptureWork: host.readWork,
+  readControllerCaptureWork: hoistedHost.readWork,
 }));
-vi.mock('./compute-download.ts', () => ({ downloadComputeCapture: host.download }));
-vi.mock('./outcome.ts', () => ({ readCaptureOutcome: host.readOutcome }));
-vi.mock('../model.ts', () => ({ readControllerCaptureSecrets: host.readSecrets }));
+vi.mock('./compute-download.ts', () => ({ downloadComputeCapture: hoistedHost.download }));
+vi.mock('./outcome.ts', () => ({ readCaptureOutcome: hoistedHost.readOutcome }));
+vi.mock('../model.ts', () => ({ readControllerCaptureSecrets: hoistedHost.readSecrets }));
 vi.mock('../runtime/child.ts', () => ({
-  runBoundedChild: host.runChild,
+  runBoundedChild: hoistedHost.runChild,
 }));
 
-export { host };
+/** The mocked collaborators; tests arrange and inspect them. */
+export const host = hoistedHost;

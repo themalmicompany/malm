@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { vi } from 'vitest';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import { childName } from './child.schema.ts';
-import { childAccessObjects } from './child-access.ts';
+import { childAccessObjects } from './child-access-objects.ts';
 import { prepareChildPod } from './child-pod.ts';
 import { host } from './child-pod-host.fixture.ts';
 
@@ -205,11 +205,14 @@ const createdUids: Record<string, string> = {
 };
 
 /**
- * Journal the create fence and receipt the way `createComputeResource` does. The
+ * Journal the create fence and receipt the way `createOwnedResource` does. The
  * request records the metadata the controller reads back from it: the object's
  * name, namespace, current intent labels and its create annotation.
  */
-const createDouble = (_config: unknown, at: string, kind: string) => {
+const createDouble = (
+  _config: unknown,
+  { journal: at, kind }: { journal: string; kind: string },
+) => {
   const uid = createdUids[kind];
   if (!uid) {
     throw new Error('The child-pod fixture has no UID for ' + kind + '.');
