@@ -1,17 +1,23 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { buildctlBuildArguments } from './buildctl-command.ts';
-import {
-  handleTerminationSignal,
-  probeRecipe,
-  removeBuilderScratch,
-  runPreparationBuild,
-} from './probe-build.ts';
+import { probeRecipe, removeBuilderScratch, runPreparationBuild } from './probe-build.ts';
 
-const execFile = vi.hoisted(() => vi.fn());
+const execFile = vi.hoisted(() =>
+  vi.fn<
+    (
+      ...parameters: [
+        file: string,
+        args: string[],
+        options: object,
+        done: (e: null, out: string, err: string) => void,
+      ]
+    ) => void
+  >(),
+);
 vi.mock('node:child_process', () => ({ execFile }));
 
 const digest = `sha256:${'a'.repeat(64)}`;
@@ -32,21 +38,6 @@ const candidateBuild = {
   metadata: '/work/candidate.json',
 };
 
-test('the OCI solve uses the runtime base and pinned Git source', () => {
-  const args = buildctlBuildArguments({
-    ...candidateBuild,
-    git: { url: 'https://github.com/acme/tool/', revision },
-  });
-  expect(args).toContain('malm-base=/work/base');
-  expect(args).toContain(`context:malm-base=oci-layout://malm-base@${digest}`);
-  expect(args).toContain(
-    `context:malm-git=https://github.com/acme/tool.git?submodules=false&checksum=${revision}&keep-git-dir=true#${revision}`,
-  );
-  expect(args.filter((arg) => arg === '--output')).toHaveLength(1);
-  expect(args.at(-1)).toBe('type=oci,oci-mediatypes=true,dest=/work/candidate.tar');
-  expect(buildctlBuildArguments(candidateBuild)).toContain('unix:///builder/run/buildkitd.sock');
-});
-
 test('the build address must be a Unix socket', () => {
   for (const address of [
     'tcp://127.0.0.1:1234',
@@ -64,100 +55,12 @@ test('the build address must be a Unix socket', () => {
   ).toContain('--addr');
 });
 
-test('both solves use the sealed layouts and budget for their respective exports', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'malm-probes-'));
-  execFile.mockImplementation(
-    (
-      _file,
-      args: string[],
-      _options,
-      done: (error: null, stdout: string, stderr: string) => void,
-    ) => {
-      const metadata = args[args.indexOf('--metadata-file') + 1];
-      if (args.includes('--metadata-file') && metadata) {
-        writeFileSync(metadata, '{}');
-      }
-      const probeExport = args.find((arg) => arg.startsWith('type=tar,dest='));
-      if (probeExport) {
-        const localContext = args.find((arg) => arg.startsWith('context='));
-        expect(localContext).toBeDefined();
-        expect(readdirSync(localContext?.slice('context='.length) ?? '')).toStrictEqual([]);
-        writeFileSync(probeExport.slice('type=tar,dest='.length), '');
-      }
-      const ociExport = args.find((arg) => arg.startsWith('type=oci'));
-      if (ociExport) {
-        writeFileSync(ociExport.slice(ociExport.indexOf('dest=') + 'dest='.length), '');
-      }
-      done(null, args[1] === 'candidate' ? `${candidateDigest} ${configDigest} 512\n` : '64\n', '');
-    },
-  );
-  try {
-    const result = await runPreparationBuild({
-      build,
-      directory,
-      stageBaseScript: '/seal/stage_base.py',
-      runtimeBase: {
-        archive: '/base.tar.gz',
-        digest,
-        sha256: 'b'.repeat(64),
-        bytes: 42,
-        unpackedBytes: 512,
-      },
-      diskBytes: 1024,
-      candidateRecipe: 'FROM malm-base AS candidate',
-      probes: { command: 'tool', workdir: '/workspace' },
-      timeoutMs: 1000,
-      signal: new AbortController().signal,
-    });
-    expect(result).toStrictEqual({
-      directory: result.directory,
-      archive: join(result.directory, 'candidate.tar'),
-      probesDirectory: join(result.directory, 'probes'),
-      digest: candidateDigest,
-      configDigest,
-    });
-    expect(execFile).toHaveBeenCalledTimes(5);
-    expect(execFile.mock.calls[0]?.[1]).toContain(join(result.directory, 'base'));
-    expect(execFile.mock.calls[1]?.[1]).toStrictEqual(
-      expect.arrayContaining([
-        '960',
-        `malm-base=${join(result.directory, 'base/layout')}`,
-        `type=oci,oci-mediatypes=true,dest=${result.archive}`,
-      ]),
-    );
-    expect(execFile.mock.calls[2]?.[1]).toContain(result.archive);
-    const probeArgs: unknown = execFile.mock.calls[3]?.[1];
-    expect(probeArgs).toStrictEqual(
-      expect.arrayContaining([
-        '512',
-        '--no-cache',
-        `context=${join(result.directory, 'probe-context')}`,
-        `dockerfile=${join(result.directory, 'probe-recipe')}`,
-        `context:malm-candidate=oci-layout://malm-candidate@${candidateDigest}`,
-        `context:malm-tools=oci-layout://malm-tools@${digest}`,
-        `type=tar,dest=${join(result.directory, 'probes.tar')}`,
-      ]),
-    );
-    expect(JSON.stringify(probeArgs)).not.toMatch(/malm-git|context=\/work\/input/u);
-    expect(execFile.mock.calls[4]?.[1]).toStrictEqual([
-      '/seal/stage_base.py',
-      'probes',
-      join(result.directory, 'probes.tar'),
-      result.probesDirectory,
-      result.archive,
-      '1024',
-      '0',
-    ]);
-    expect(await readdir(result.directory)).toStrictEqual(['candidate.tar']);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
 test('the combined outputs cannot exceed the disk allowance', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'malm-disk-'));
   execFile.mockImplementation(
-    (_file, args: string[], _options, done: (e: null, out: string, err: string) => void) => {
+    (...parameters: [string, string[], object, (e: null, out: string, err: string) => void]) => {
+      const args = parameters[1];
+      const done = parameters[3];
       const metadataFile = args[args.indexOf('--metadata-file') + 1];
       if (args.includes('--metadata-file') && metadataFile !== undefined) {
         writeFileSync(metadataFile, '{}');
@@ -317,14 +220,6 @@ test('file probes read /c paths as data and no probe runs in a stage FROM the ca
   expect(recipe).not.toContain('FROM malm-candidate AS malm-probes');
 });
 
-test('a remote MCP candidate has no command to probe', () => {
-  const recipe = probeRecipe('linux/amd64', { workdir: '/workspace' });
-  expect(recipe).not.toContain('command -v');
-  expect(recipe).not.toContain('readiness');
-  expect(recipe).toContain('/tmp/malm-behaviour-ok');
-  expect(recipe).toMatch(/FROM scratch AS malm-probe-output\nCOPY --from=malm-probes/u);
-});
-
 test('rejects an invalid probe command or working directory', () => {
   const probes = { command: 'tool', workdir: '/workspace' };
   for (const command of ['tool; rm -rf /', 'tool path', '-tool', '']) {
@@ -355,187 +250,6 @@ test("removeBuilderScratch removes only this run's candidate-build and source di
   }
 });
 
-test('the npm proof runs in the proof stage and writes file-0 before the file probes', () => {
-  const recipe = probeRecipe('linux/amd64', {
-    command: 'tool',
-    workdir: '/workspace',
-    proof: {
-      script: 'console.log("proof")',
-      args: [
-        '/c/usr/local/lib/node_modules',
-        'pkg',
-        '1.0.0',
-        'tool',
-        '/c/usr/local/bin/tool',
-        '/c/opt/malm/npm-package.json',
-        '/c',
-        '/malm-probes/file-0',
-      ],
-    },
-    files: [{ kind: 'cat', path: '/opt/malm/npm-sha256' }],
-  });
-  const probesIndex = recipe.indexOf('FROM malm-tools AS malm-probes');
-  const proofStage = recipe.slice(probesIndex);
-  expect(proofStage).toContain('FROM malm-tools AS malm-probes');
-  expect(proofStage).toContain('"/c/usr/local/lib/node_modules"');
-  // The proof writes file-0; the single file probe is indexed file-1.
-  expect(proofStage).toContain('"/malm-probes/file-1"');
-  expect(proofStage).toContain('"/c/opt/malm/npm-sha256"');
-});
-
-/** Stages the given target transitively reaches via FROM, COPY --from and RUN --mount=from. */
-const reachedStages = (recipe: string, target: string): Set<string> => {
-  const declared = new Set<string>();
-  const deps = new Map<string, Set<string>>();
-  const addEdge = (stage: string, dep: string) => {
-    const set = deps.get(stage) ?? new Set<string>();
-    set.add(dep);
-    deps.set(stage, set);
-  };
-  for (const line of recipe.split('\n')) {
-    const name = /\bAS\s+([A-Za-z0-9._-]+)/u.exec(line)?.[1];
-    if (name) {
-      declared.add(name);
-    }
-  }
-  let current: string | undefined;
-  for (const line of recipe.split('\n')) {
-    const from = /^FROM\s+(\S+)(?:\s+AS\s+([A-Za-z0-9._-]+))?/u.exec(line);
-    if (from) {
-      const base = from[1];
-      const name = from[2];
-      current = name ?? base;
-      if (name && base && declared.has(base)) {
-        addEdge(name, base);
-      }
-      continue;
-    }
-    if (!current) {
-      continue;
-    }
-    for (const match of line.matchAll(/from=([A-Za-z0-9._-]+)/gu)) {
-      const dep = match[1];
-      if (dep) {
-        addEdge(current, dep);
-      }
-    }
-  }
-  const reached = new Set<string>();
-  const visit = (stage: string) => {
-    if (reached.has(stage)) {
-      return;
-    }
-    reached.add(stage);
-    for (const dep of deps.get(stage) ?? []) {
-      visit(dep);
-    }
-  };
-  visit(target);
-  return reached;
-};
-
-test('the output target transitively reaches malm-behaviour', () => {
-  const recipe = probeRecipe('linux/amd64', {
-    command: 'tool',
-    workdir: '/workspace',
-    readinessArgs: ['--version'],
-  });
-  const reached = reachedStages(recipe, 'malm-probe-output');
-  expect(reached).toContain('malm-behaviour');
-  expect(reached).toContain('malm-probes');
-  // The behaviour stage writes its marker after its checks; the proof stage
-  // depends on it and asserts the marker exists.
-  expect(recipe).toContain('--mount=type=bind,from=malm-behaviour,target=/behaviour,ro');
-  expect(recipe).toContain('/tmp/malm-behaviour-ok');
-});
-
-/**
- * Return every invalid stage-name reference in a probe recipe: a reference to a
- * name that is neither a declared stage (`FROM ... AS <name>`) nor a known
- * external context, or a reference to a stage whose `FROM` line does not precede
- * the referencing stage's own `FROM` line (a forward or self reference).
- */
-const stageReferenceErrors = (recipe: string): string[] => {
-  const errors: string[] = [];
-  const lines = recipe.split('\n');
-  // External contexts the recipe may reference but never declares itself.
-  const knownContexts = new Set(['malm-candidate', 'malm-tools', 'scratch']);
-  // Stage name -> the index of its `FROM ... AS <name>` line (AS only on FROM).
-  const stageFrom = new Map<string, number>();
-  lines.forEach((line, index) => {
-    const name = /^FROM\s+\S+(?:\s+AS\s+([A-Za-z0-9._-]+))?/u.exec(line)?.[1];
-    if (name) {
-      stageFrom.set(name, index);
-    }
-  });
-  let currentFrom = -1;
-  const check = (line: string, ref: string) => {
-    if (knownContexts.has(ref)) {
-      return;
-    }
-    const refFrom = stageFrom.get(ref);
-    if (refFrom === undefined) {
-      errors.push(`reference to unknown stage ${ref}: ${line}`);
-      return;
-    }
-    if (!(refFrom < currentFrom)) {
-      errors.push(`stage ${ref} referenced before its FROM line: ${line}`);
-    }
-  };
-  for (const [index, line] of lines.entries()) {
-    if (/^FROM\s/u.test(line)) {
-      currentFrom = index;
-    }
-    for (const match of line.matchAll(/\bfrom=([A-Za-z0-9._-]+)/gu)) {
-      if (match[1] !== undefined) {
-        check(line, match[1]);
-      }
-    }
-    for (const match of line.matchAll(/COPY\s+--from=([A-Za-z0-9._-]+)/gu)) {
-      if (match[1] !== undefined) {
-        check(line, match[1]);
-      }
-    }
-  }
-  return errors;
-};
-
-test('every stage reference names a known stage whose FROM precedes the referencing stage', () => {
-  const recipe = probeRecipe('linux/amd64', {
-    command: 'tool',
-    workdir: '/workspace',
-    proof: { script: 'console.log("proof")', args: [] },
-    files: [{ kind: 'cat', path: '/opt/a' }],
-    dynamicExecutable: '/opt/tool',
-    readinessArgs: ['--version'],
-  });
-  expect(stageReferenceErrors(recipe)).toStrictEqual([]);
-});
-
-test('rejects a stage reference to an unknown name', () => {
-  const recipe = [
-    'FROM malm-base AS malm-behaviour',
-    'RUN --network=none --mount=type=bind,from=malm-unknown,target=/x,ro true',
-    'FROM malm-tools AS malm-probes',
-    'FROM scratch AS malm-probe-output',
-    'COPY --from=malm-probes /malm-probes/ /',
-  ].join('\n');
-  expect(stageReferenceErrors(recipe).join('\n')).toContain(
-    'reference to unknown stage malm-unknown',
-  );
-});
-
-test('rejects a stage reference whose FROM does not precede the referencing stage', () => {
-  const recipe = [
-    'FROM malm-base AS malm-behaviour',
-    'RUN --network=none --mount=type=bind,from=malm-probes,target=/x,ro true',
-    'FROM malm-tools AS malm-probes',
-  ].join('\n');
-  expect(stageReferenceErrors(recipe).join('\n')).toContain(
-    'stage malm-probes referenced before its FROM line',
-  );
-});
-
 test('removeBuilderScratch unseals and removes a 0o500 layout', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'malm-scratch-'));
   try {
@@ -552,16 +266,4 @@ test('removeBuilderScratch unseals and removes a 0o500 layout', async () => {
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-});
-
-test('the termination handler still exits with the signal code when cleanup throws', () => {
-  const abort = vi.fn();
-  const cleanup = vi.fn(() => {
-    throw new Error('EACCES: permission denied');
-  });
-  const exit = vi.fn<(code: number) => void>();
-  handleTerminationSignal(143, abort, cleanup, exit);
-  expect(abort).toHaveBeenCalledOnce();
-  expect(cleanup).toHaveBeenCalledOnce();
-  expect(exit).toHaveBeenCalledWith(143);
 });

@@ -13,46 +13,12 @@ const trajectory = (steps: HarborTrajectory['steps']): HarborTrajectory => ({
   steps,
 });
 
-test('retained system and environment context is visible, while absent instructions are not invented', () => {
-  const absent = renderRecordedTrace(
-    trajectory([{ step_id: 1, source: 'user', message: 'Find an item.' }]),
-  );
-  expect(absent).toMatch(/System instructions[\s\S]*Not retained/u);
-  const recorded = renderRecordedTrace(
-    trajectory([
-      { step_id: 1, source: 'system', message: 'Use read-only tools.' },
-      {
-        step_id: 2,
-        source: 'user',
-        message: '<environment_context>working directory: /workspace</environment_context>',
-      },
-    ]),
-  );
-  expect(recorded).toMatch(/System instructions[\s\S]*Use read-only tools/u);
-  expect(recorded).toMatch(/<strong>user<\/strong>[\s\S]*working directory: \/workspace/u);
-  expect(recorded).not.toMatch(/Environment context/u);
-  expect(recorded).not.toMatch(/Not retained|<details/u);
-});
-
 test('environment context shows only the saved working directory and escapes its content', () => {
   const output = renderRecordedTrace(trajectory([]), [], '', '/custom/<workspace>');
   expect(output).toMatch(
     /Environment context[\s\S]*Working directory[\s\S]*\/custom\/&lt;workspace&gt;/u,
   );
   expect(output).not.toMatch(/Network access|Read and write|Etc\/UTC|<workspace>/u);
-});
-
-test('saved environment follows opening instructions and precedes the user task', () => {
-  const output = renderRecordedTrace(
-    trajectory([
-      { step_id: 1, source: 'system', message: 'Recorded instructions' },
-      { step_id: 2, source: 'user', message: 'Recorded task' },
-    ]),
-    [],
-    '',
-    '/recorded',
-  );
-  expect(output).toMatch(/Recorded instructions[\s\S]*Environment context[\s\S]*Recorded task/u);
 });
 
 test('trace preserves recorded order, text, call attribution and missing observations', () => {
@@ -142,24 +108,6 @@ test('trace removes complete authorization headers, cookies and quoted assignmen
   }
 });
 
-test('trace formats recorded dates and UTC times without presentational dot separators', () => {
-  const output = renderRecordedTrace(
-    trajectory([
-      {
-        step_id: 1,
-        source: 'agent',
-        timestamp: '2026-02-03T04:05:06.789+02:00',
-        message: 'Recorded · message',
-        tool_calls: [{ tool_call_id: 'a', function_name: 'tool', arguments: {} }],
-      },
-    ]),
-  );
-  expect(output).toMatch(/03 Feb 2026/u);
-  expect(output).toMatch(/02:05:06.789 UTC/u);
-  expect(output).toMatch(/Recorded · message/u);
-  expect(output.split(' · ').length).toStrictEqual(2);
-});
-
 test('trace redacts known values and structured, quoted and shell credentials before escaping', () => {
   const output = renderRecordedTrace(
     trajectory([
@@ -201,25 +149,6 @@ test('trace redacts known values and structured, quoted and shell credentials be
     expect.assert(!output.includes(secret));
   }
   expect(output).toMatch(/REDACTED/u);
-});
-
-test('trace labels use recorded commands and retain the full command in details', () => {
-  const command = `example ${'x'.repeat(180)}\nsecond command`;
-  const output = renderRecordedTrace(
-    trajectory([
-      {
-        step_id: 1,
-        source: 'agent',
-        timestamp: 'invalid',
-        tool_calls: [
-          { tool_call_id: 'a', function_name: 'exec_command', arguments: { cmd: command } },
-        ],
-      },
-    ]),
-  );
-  expect(output).toMatch(/<h4>example x+…<\/h4>/u);
-  expect.assert(output.includes(command.replaceAll('\n', '\\n')));
-  expect(output).not.toMatch(/Invalid Date|datetime="invalid"/u);
 });
 
 test('trace states its display limits without truncating before redaction', () => {

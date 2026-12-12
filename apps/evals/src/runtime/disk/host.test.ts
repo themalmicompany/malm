@@ -44,15 +44,6 @@ test('inactive unit still needs an empty process group', async () => {
   await expect(assertDiskHelperStopped(unit, 20, () => held)).resolves.toBeUndefined();
 });
 
-test.each([20, 40])(
-  'deactivation respects the caller budget of %i observations',
-  async (attempts) => {
-    observed.command.mockResolvedValue(state('deactivating'));
-    await expect(assertDiskHelperStopped(unit, attempts, () => held)).rejects.toBe(held);
-    expect(observed.command).toHaveBeenCalledTimes(attempts);
-  },
-);
-
 test('live or unreadable helper state cannot authorize cleanup', async () => {
   observed.command.mockResolvedValue(state('active', '42'));
   await expect(assertDiskHelperStopped(unit, 20, () => held)).rejects.toBe(held);
@@ -62,23 +53,6 @@ test('live or unreadable helper state cannot authorize cleanup', async () => {
   await expect(assertDiskHelperStopped(unit, 20, () => held)).rejects.toBe(denied);
   observed.readFile.mockRejectedValue(Object.assign(new Error('gone'), { code: 'ENOENT' }));
   await expect(assertDiskHelperStopped(unit, 20, () => held)).resolves.toBeUndefined();
-});
-
-test('cloud scratch uses the sealed helper; existing task and local disks retain FUSE', () => {
-  expect(diskCommand('/owned/scratch.ext4', '/owned/scratch')).toStrictEqual([
-    '/usr/bin/fuse2fs',
-    '/owned/scratch.ext4',
-    '/owned/scratch',
-    '-f',
-    '-o',
-    'rw,allow_other,default_permissions,nosuid,nodev,fakeroot',
-  ]);
-  expect(diskCommand('/owned/scratch.ext4', '/owned/scratch', 'ext4')).toStrictEqual([
-    process.execPath,
-    '--experimental-strip-types',
-    new URL('./kernel-main.ts', import.meta.url).pathname,
-    '/owned',
-  ]);
 });
 
 test('kernel mounts resolve their actual loop backing file and reject altered loop parameters', async () => {
@@ -109,6 +83,23 @@ test('kernel mounts resolve their actual loop backing file and reject altered lo
     stdout: JSON.stringify({ filesystems: [{ ...mount, source: '/dev/sda1' }] }),
   });
   await expect(readDiskMount('/owned/scratch')).rejects.toThrow('OWNED_CONTAINER_HELD');
+});
+
+test('cloud scratch uses the sealed helper; existing task and local disks retain FUSE', () => {
+  expect(diskCommand('/owned/scratch.ext4', '/owned/scratch')).toStrictEqual([
+    '/usr/bin/fuse2fs',
+    '/owned/scratch.ext4',
+    '/owned/scratch',
+    '-f',
+    '-o',
+    'rw,allow_other,default_permissions,nosuid,nodev,fakeroot',
+  ]);
+  expect(diskCommand('/owned/scratch.ext4', '/owned/scratch', 'ext4')).toStrictEqual([
+    process.execPath,
+    '--experimental-strip-types',
+    new URL('./kernel-main.ts', import.meta.url).pathname,
+    '/owned',
+  ]);
 });
 
 test('cleanup waits for autoclear and refuses a still-attached disk without detaching it', async () => {

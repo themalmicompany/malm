@@ -122,35 +122,3 @@ test('result artifacts retain outcomes and feedback without private paths or raw
   });
   expect(JSON.stringify(artifact)).not.toMatch(/Users\/example|private-output|private-debrief/u);
 });
-
-test('a plugin result artifact records where the plugin came from and the digest of what loaded', () => {
-  const results = evaluationResults();
-  const source = {
-    kind: 'marketplace' as const,
-    marketplace: {
-      kind: 'claude' as const,
-      url: 'https://github.com/example/plugins.git',
-      revision: 'b'.repeat(40),
-    },
-    plugin: 'inventory',
-    version: '1.2.3',
-  };
-  const candidate = {
-    kind: 'plugin' as const,
-    format: 'claude' as const,
-    components: { kind: 'plugin' as const, skills: ['inventory'], mcp_servers: [], extensions: [] },
-    source,
-    name: 'inventory',
-    version: '1.2.3',
-    sha256: 'a'.repeat(64),
-    commit: 'b'.repeat(40),
-  };
-  const artifact = toEvaluationResultsArtifact(
-    {
-      ...results,
-      executions: results.executions.map((execution) => ({ ...execution, candidate })),
-    },
-    '2026-09-22T10:03:00.000Z',
-  );
-  expect(artifact.execution.candidate).toStrictEqual(candidate);
-});

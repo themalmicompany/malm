@@ -587,12 +587,6 @@
   "apps/evals/src/grading/grade-saved-trial.ts": {
     "runs-identifier": 2
   },
-  "apps/evals/src/grading/grade-trial.fixture-output.test.ts": {
-    "coding-agent": 1
-  },
-  "apps/evals/src/grading/grade-trial.observation.test.ts": {
-    "coding-agent": 1
-  },
   "apps/evals/src/grading/grade-trial.ts": {
     "run-id": 2
   },
@@ -737,9 +731,6 @@
     "coding-agent": 3,
     "judge": 1
   },
-  "apps/evals/src/results/html/render-analysis.test.ts": {
-    "coding-agent": 1
-  },
   "apps/evals/src/results/html/render-expectation-reviews.test.ts": {
     "judge": 4
   },
@@ -759,9 +750,6 @@
   "apps/evals/src/results/html/report-app/reader.browser.ts": {
     "coding-agent": 3,
     "judge": 2
-  },
-  "apps/evals/src/results/html/report-app/report-interactions.test.ts": {
-    "coding-agent": 1
   },
   "apps/evals/src/results/html/report-app/report.browser.ts": {
     "coding-agent": 3,
