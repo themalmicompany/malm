@@ -39,8 +39,19 @@ export const childIntentSchema = z
     image,
     disk_mib: z.number().int().positive().max(16320),
     artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
+    /** Set for offline and inspector children, which Malm's Kubernetes environment places. */
+    environment: z
+      .object({
+        profile: z.enum(['offline', 'inspector']),
+        directory: z.string().startsWith('/'),
+        address: z.ipv4().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
+
+export type ChildIntent = z.infer<typeof childIntentSchema>;
 
 /** One child pod's exact identity, shared by the control request and host proof. */
 export const childRuntimeIdentitySchema = controllerChildPodIdentitySchema;
@@ -233,7 +244,7 @@ export const childConfigzSchema = z.object({
   }),
 });
 
-/** The one admitted inspector egress rule: the pinned IPv4 on TCP 443. */
+/** An online child's admitted kube API egress rules. */
 export const childPolicyEgressSchema = z.array(
   z
     .object({

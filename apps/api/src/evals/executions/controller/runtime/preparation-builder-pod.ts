@@ -5,7 +5,7 @@ import { parseJson } from '@malm/contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerKubectl } from '../control.ts';
 import { optionalControllerFact, saveControllerFact } from '../state.ts';
-import { createComputeResource } from './compute-access.ts';
+import { createOwnedResource } from './owned-resource.ts';
 import { ChildPodError, deleteOwnedResource } from './child-access.ts';
 import { observeChildCreate } from './child-host-proof.ts';
 import type { PreparationPodBudget } from './preparation-pod-manifests.ts';
@@ -193,22 +193,24 @@ export const preparePreparationBuilder = async (
     }),
   );
   const identity = { namespace, name, intent_id: input.intentId };
-  const uid = await createComputeResource(
+  const uid = await createOwnedResource(
     config,
-    journal,
-    'pod',
-    identity,
-    preparationBuilderPodManifest({
-      image,
-      preparationId: input.preparationId,
-      intent: input.intentId,
-      name,
-      namespace,
-      serviceAccountName,
-      apparmor: config.CONTROLLER_TRIAL_APPARMOR,
-      cpuMillis: input.cpuMillis,
-      memoryMiB: input.memoryMiB,
-    }),
+    {
+      journal,
+      kind: 'pod',
+      identity,
+      body: preparationBuilderPodManifest({
+        image,
+        preparationId: input.preparationId,
+        intent: input.intentId,
+        name,
+        namespace,
+        serviceAccountName,
+        apparmor: config.CONTROLLER_TRIAL_APPARMOR,
+        cpuMillis: input.cpuMillis,
+        memoryMiB: input.memoryMiB,
+      }),
+    },
     input.signal,
   );
   const podIP = await observePreparationBuilderReady(config, {
@@ -268,13 +270,11 @@ export const releasePreparationBuilder = async (
     recordedPod ??
     (await observeChildCreate(config, { journal, kind: 'pod', intent: identity })).created;
   if (pod) {
-    await deleteOwnedResource(
-      config,
-      journal,
-      'pod',
-      pod.namespace ?? intent.namespace,
-      pod.name,
-      pod.uid,
-    );
+    await deleteOwnedResource(config, journal, {
+      kind: 'pod',
+      namespace: pod.namespace ?? intent.namespace,
+      name: pod.name,
+      uid: pod.uid,
+    });
   }
 };

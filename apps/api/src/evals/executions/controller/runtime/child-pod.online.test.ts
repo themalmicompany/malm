@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type * as Control from '../control.ts';
-import { childAccessObjects } from './child-access.ts';
+import { childAccessObjects } from './child-access-objects.ts';
 import { computeResourceRequestSchema } from './compute.schema.ts';
 import { host } from './child-pod-host.fixture.ts';
 import {
@@ -47,11 +47,11 @@ vi.mock('../control.ts', async (importOriginal) => {
   };
 });
 vi.mock('../state.ts', async () => (await import('./child-pod-host.fixture.ts')).stateDouble());
-vi.mock('./compute-access.ts', async (importOriginal) => {
+vi.mock('./owned-resource.ts', async (importOriginal) => {
   const { host: double } = await import('./child-pod-host.fixture.ts');
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    createComputeResource: double.create,
+    createOwnedResource: double.create,
   };
 });
 vi.mock('node:fs/promises', async () => {
@@ -70,7 +70,7 @@ test('an online child creates its own scoped identity and policy before the pod'
   const prepared = await prepareOnline();
 
   expect(prepared.name).toBe(name);
-  expect(host.create.mock.calls.map(([, , kind]) => kind)).toStrictEqual([
+  expect(host.create.mock.calls.map(([, { kind }]) => kind)).toStrictEqual([
     'networkpolicy',
     'serviceaccount',
     'role',
@@ -80,7 +80,8 @@ test('an online child creates its own scoped identity and policy before the pod'
     'pod',
   ]);
 
-  const body = (kind: string) => host.create.mock.calls.find(([, , value]) => value === kind)?.[4];
+  const body = (kind: string) =>
+    host.create.mock.calls.find(([, { kind: value }]) => value === kind)?.[1].body;
   expect(body('serviceaccount')).toStrictEqual({
     apiVersion: 'v1',
     kind: 'ServiceAccount',
@@ -168,14 +169,7 @@ test('an online child creates its own scoped identity and policy before the pod'
     },
   });
   const pod = body('pod');
-  expect(pod?.['spec']).toStrictEqual(
-    childPodSpec({
-      image,
-      name,
-      directory,
-      profile: 'online',
-    }),
-  );
+  expect(pod?.['spec']).toStrictEqual(childPodSpec({ image, name, directory }));
   expect(host.facts.get(join(journal, 'access.json'))).toStrictEqual({
     intent_id: currentIntent(),
     reviewer_pod: reviewer,
@@ -264,7 +258,7 @@ test('a per-child Role that differs from its admitted grant is refused before th
   await expect(prepareOnline()).rejects.toThrow(
     'Child role differs from its admitted per-pod grant.',
   );
-  expect(host.create.mock.calls.some(([, , kind]) => kind === 'pod')).toBe(false);
+  expect(host.create.mock.calls.some(([, { kind }]) => kind === 'pod')).toBe(false);
   expect(host.facts.get(join(journal, 'access.json'))).toBeUndefined();
 });
 
@@ -312,7 +306,7 @@ test('a cluster grant whose name drifts is refused before the pod', async () => 
   await expect(prepareOnline()).rejects.toThrow(
     'Compute resource differs from its original placement intent.',
   );
-  expect(host.create.mock.calls.some(([, , kind]) => kind === 'pod')).toBe(false);
+  expect(host.create.mock.calls.some(([, { kind }]) => kind === 'pod')).toBe(false);
   expect(host.facts.get(join(journal, 'access.json'))).toBeUndefined();
 });
 
@@ -370,7 +364,7 @@ const leftoverGrant = (kind: GrantKind) => {
 };
 
 test('recovery discards leftover ServiceAccount, Role, bindings and cluster grants', async () => {
-  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId));
+  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId, 'online'));
   const accessKinds = [
     ['serviceaccount', accessUids.serviceaccount],
     ['role', accessUids.role],

@@ -61,7 +61,11 @@ const runRuntimeChild = async (
     });
     cancellation.signal.throwIfAborted();
     if (inputs) {
-      await stageComputeInputs(config, session.compute, inputs, cancellation.signal);
+      await stageComputeInputs(
+        config,
+        { allocation: session.compute, directory: inputs },
+        cancellation.signal,
+      );
     }
   }
   const { compute } = session;

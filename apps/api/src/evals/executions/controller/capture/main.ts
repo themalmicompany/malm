@@ -203,7 +203,7 @@ export const captureControllerAttempt = async (
   const root = controllerAttemptDirectory(config, scope);
   const captured = await measureControllerPhase(
     'collection',
-    () => collectControllerCapture(config, pool, scope, signal),
+    () => collectControllerCapture(config, capture, signal),
     scope,
   );
   const attempt: CaptureAttempt = { ...capture, config, signal, root, captured };

@@ -1,8 +1,10 @@
 """The environment's `child` profile and the helper's child operations; no cluster access."""
 
 import copy
+import hashlib
 import io
 import json
+import tarfile
 import unittest
 import uuid
 from importlib.util import module_from_spec, spec_from_file_location
@@ -456,29 +458,37 @@ class ChildExecTest(unittest.TestCase):
             env = environment(directory=directory)
             env.uid = str(uuid.uuid4())
             Path(directory, "input.json").write_text("{}")
-            invocation = Path(directory, "invocation.json")
-            invocation.write_text("{}")
             commands = self.commands(env.stage_child, env) + self.commands(
-                lambda: env.invoke_child("controller-report.js", str(invocation)), env
+                lambda: env.invoke_child("controller-report.js", "{}\n"), env
             )
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["input.json"])
         self.assertEqual(len(commands), 3)
         for command in commands:
             self.assertIn(f'"$MALM_RUNTIME_POD_UID" = {env.uid}', command)
 
-    def test_invoke_refuses_an_invocation_outside_the_child_directory(self):
-        with TemporaryDirectory() as directory, TemporaryDirectory() as elsewhere:
+    def test_stage_skips_a_pending_export_left_by_a_killed_helper(self):
+        with TemporaryDirectory() as directory:
             env = environment(directory=directory)
             env.uid = str(uuid.uuid4())
-            Path(elsewhere, "token").write_text("secret")
-            with self.assertRaisesRegex(ValueError, "child's own directory"):
-                env.invoke_child("controller-report.js", elsewhere + "/token")
+            Path(directory, "input.json").write_text("{}")
+            Path(directory, f".report.html.{uuid.uuid4()}.pending").write_text("stale")
+            members = []
+
+            def execute(command, stdin_file=None, **_):
+                with tarfile.open(fileobj=stdin_file) as archive:
+                    members.extend(archive.getnames())
+                return ExecResult(stdout="", stderr="", return_code=0)
+
+            with patch.object(env, "_execute", execute):
+                self.assertEqual(env.stage_child(), {"staged_bytes": 2})
+        self.assertEqual(members, ["input.json"])
 
     def test_each_entry_runs_only_in_its_own_profile(self):
         offline, inspector = environment(), environment("inspector")
         for env, entry in ((offline, "linear-inspector.js"), (inspector, "controller-report.js")):
             env.uid = str(uuid.uuid4())
             with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, "Unsupported child entry"):
-                env.invoke_child(entry, "/dev/null")
+                env.invoke_child(entry, "{}")
 
 
 class ChildExportTest(unittest.TestCase):
@@ -547,6 +557,28 @@ class ChildExportTest(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     env.export_child(path, 8, False)
 
+    def test_export_publishes_nothing_that_differs_from_its_declaration(self):
+        with TemporaryDirectory() as directory:
+            env = environment(directory=directory)
+            env.uid = str(uuid.uuid4())
+            Path(directory, "out.json").write_bytes(b"old")
+
+            def execute(command, stdout_file=None, limit=None):
+                stdout_file.write(b"3\nabc")
+                return ExecResult(stdout="", stderr="", return_code=0)
+
+            good = hashlib.sha256(b"abc").hexdigest()
+            with patch.object(env, "_execute", execute):
+                for bytes_, sha in ((3, "0" * 64), (4, good)):
+                    with self.subTest(bytes=bytes_, sha=sha), self.assertRaisesRegex(
+                        RuntimeError, "CHILD_OUTPUT_RETAINED"
+                    ):
+                        env.export_child("out.json", 8, False, bytes_, sha)
+                self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["out.json"])
+                self.assertEqual(Path(directory, "out.json").read_bytes(), b"old")
+                self.assertEqual(env.export_child("out.json", 8, False, 3, good)["sha256"], good)
+            self.assertEqual(Path(directory, "out.json").read_bytes(), b"abc")
+
     def test_export_refuses_a_symlinked_parent(self):
         with TemporaryDirectory() as directory, TemporaryDirectory() as elsewhere:
             env = environment(directory=directory)
@@ -576,7 +608,7 @@ class ChildHelperRequestTest(unittest.TestCase):
         env = environment()
         env.uid = str(uuid.uuid4())
         with self.assertRaisesRegex(ValueError, "Unsupported child entry"):
-            env.invoke_child("../../bin/sh", "/dev/null")
+            env.invoke_child("../../bin/sh", "{}")
 
     def test_export_takes_no_caller_target(self):
         request = {

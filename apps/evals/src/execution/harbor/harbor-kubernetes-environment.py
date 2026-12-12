@@ -56,6 +56,7 @@ CHILD_ENTRIES = (
     "linear-inspector.js",
 )
 CHILD_INVOCATION = "/tmp/malm-invocation.json"
+CHILD_PENDING = re.compile(r"\..+\.[0-9a-f-]{36}\.pending")
 # A child directory is mounted over this path in the pod: never over the image's own files.
 CHILD_IMAGE_ROOTS = (
     "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc",
@@ -1792,7 +1793,8 @@ class KubernetesEnvironment(BaseEnvironment):
         source = Path(self.child["directory"])
         if source.is_symlink() or not source.is_dir():
             raise ValueError("Child staging requires its regular unit directory.")
-        paths = sorted(source.rglob("*"))
+        # A helper killed mid-export leaves its pending file; it is never the next pod's input.
+        paths = sorted(p for p in source.rglob("*") if not CHILD_PENDING.fullmatch(p.name))
         if any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in paths):
             raise ValueError("Child staging requires a tree of regular files.")
         expected = sum(p.stat().st_size for p in paths if p.is_file())
@@ -1818,19 +1820,21 @@ class KubernetesEnvironment(BaseEnvironment):
             )
         return {"staged_bytes": expected}
 
-    def invoke_child(self, entry, invocation_file):
-        """Upload the invocation as a file, then run the sealed entry once with it as input."""
+    def invoke_child(self, entry, invocation):
+        """Upload the invocation as a file, then run the sealed entry once with it as input.
+
+        The invocation arrives on the helper's stdin and only touches an unlinked
+        temporary file here, so a read token never rests on the controller's disk.
+        """
         inspector = self.child["profile"] == "inspector"
         if entry not in CHILD_ENTRIES or (entry == "linear-inspector.js") != inspector:
             raise ValueError("Unsupported child entry for this pod profile.")
+        if not isinstance(invocation, str):
+            raise ValueError("The invocation must be its JSON text.")
         uid = shlex.quote(self.uid)
-        if not os.path.realpath(invocation_file).startswith(
-            os.path.realpath(self.child["directory"]) + "/"
-        ):
-            raise ValueError("The invocation must be a file in the child's own directory.")
-        fd = os.open(invocation_file, os.O_RDONLY | os.O_NOFOLLOW)
-        with os.fdopen(fd, "rb") as body:
-            size = os.fstat(body.fileno()).st_size
+        with tempfile.TemporaryFile() as body:
+            size = body.write(invocation.encode())
+            body.seek(0)
             uploaded = self._execute(
                 f'set -eu; test "$MALM_RUNTIME_POD_UID" = {uid}; umask 077; set -C; '
                 f"head -c {size} > {CHILD_INVOCATION}; "
@@ -1848,11 +1852,12 @@ class KubernetesEnvironment(BaseEnvironment):
         )
         return {"code": result.return_code, "stdout": result.stdout, "stderr": result.stderr}
 
-    def export_child(self, path, max_bytes, optional):
+    def export_child(self, path, max_bytes, optional, expected_bytes=None, expected_sha256=None):
         """Stream one declared output into the unit directory within its byte bound.
 
-        Bytes land in a pending file that is renamed only after the count is proven,
-        so an interrupted export never leaves a partial output at its final name.
+        Bytes land in a pending file that is renamed only after the count and any
+        declared size and SHA-256 are proven, so an unproven output never reaches
+        its final name.
         """
         if (
             not isinstance(path, str)
@@ -1864,6 +1869,11 @@ class KubernetesEnvironment(BaseEnvironment):
             raise ValueError("Child output path escapes its private directory.")
         if type(max_bytes) is not int or max_bytes < 0 or type(optional) is not bool:
             raise ValueError("Child output requires its byte bound.")
+        if not (expected_bytes is None or type(expected_bytes) is int) or not (
+            expected_sha256 is None
+            or (isinstance(expected_sha256, str) and re.fullmatch(r"[a-f0-9]{64}", expected_sha256))
+        ):
+            raise ValueError("Child output declares an invalid size or SHA-256.")
         root = Path(os.path.realpath(self.child["directory"]))
         target = root / path
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1888,6 +1898,14 @@ class KubernetesEnvironment(BaseEnvironment):
                 sink = ChildOutputSink(body, max_bytes, optional)
                 result = self._execute(command, stdout_file=sink, limit=max_bytes + 4096)
                 exported = sink.result(result.return_code)
+                if exported["state"] == "present" and (
+                    expected_bytes not in (None, exported["bytes"])
+                    or expected_sha256 not in (None, exported["sha256"])
+                ):
+                    raise RuntimeError(
+                        "CHILD_OUTPUT_RETAINED: the child output differs from its declared"
+                        " byte count or SHA-256."
+                    )
                 body.flush()
                 os.fsync(body.fileno())
             if exported["state"] == "present":

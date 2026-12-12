@@ -2,7 +2,7 @@ import type { ControllerAgentActivity } from '@malm/eval-contracts';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { canonicalJson, toJsonValue } from '@malm/contracts';
+import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
 import {
   controllerComputeTokenPath,
   controllerComputeWorkspace,
@@ -49,36 +49,66 @@ const nextReply = async (
   return result.done ? undefined : result.value;
 };
 
+type RuntimeInvocation = ReturnType<typeof controllerRuntimeInvocationSchema.parse>;
+type ControllerStdio = ReturnType<typeof readStdio>;
+type ControllerChannel = ReturnType<typeof controllerChannel>;
+type ComputeScope = Awaited<ReturnType<typeof computeGreeting>>;
+
+const readInvocation = async (stdio: ControllerStdio | undefined) => {
+  const firstLine = stdio ? await nextReply(stdio.replies) : await readLegacyInvocation();
+  if (typeof firstLine !== 'string' || Buffer.byteLength(firstLine) > 1024 ** 2) {
+    throw new Error('Kubernetes assignment exceeds its input allowance.');
+  }
+  return controllerRuntimeInvocationSchema.parse(parseJson(firstLine));
+};
+
+const assertComputeInvocation = (
+  invocation: RuntimeInvocation,
+  compute: boolean,
+  computeScope: ComputeScope | undefined,
+) => {
+  if (compute !== Boolean(invocation.compute)) {
+    throw new Error('Compute placement must use the pod-bound controller stream.');
+  }
+  if (invocation.compute?.artifact_sha256 !== computeScope?.release) {
+    throw new Error('Compute invocation requires its original sealed release.');
+  }
+};
+
 const main = async () => {
   const compute = process.argv[2] === '--compute-stdio';
   const stdio = compute || process.argv[2] === '--controller-stdio' ? readStdio() : undefined;
   try {
     const computeScope = compute ? await computeGreeting(import.meta.url) : undefined;
-    const firstLine = stdio ? await nextReply(stdio.replies) : await readLegacyInvocation();
-    if (typeof firstLine !== 'string' || Buffer.byteLength(firstLine) > 1024 ** 2) {
-      throw new Error('Kubernetes assignment exceeds its input allowance.');
-    }
-    const invocation = controllerRuntimeInvocationSchema.parse(JSON.parse(firstLine));
-    if (compute !== Boolean(invocation.compute)) {
-      throw new Error('Compute placement must use the pod-bound controller stream.');
-    }
-    if (invocation.compute?.artifact_sha256 !== computeScope?.release) {
-      throw new Error('Compute invocation requires its original sealed release.');
-    }
+    const invocation = await readInvocation(stdio);
+    assertComputeInvocation(invocation, compute, computeScope);
     await run(invocation, stdio, computeScope);
   } finally {
     stdio?.close();
   }
 };
 
-const run = async (
-  input: ReturnType<typeof controllerRuntimeInvocationSchema.parse>,
-  stdio: ReturnType<typeof readStdio> | undefined,
-  computeScope: Awaited<ReturnType<typeof computeGreeting>> | undefined,
+const scopesMatchAssignment = (
+  input: RuntimeInvocation,
+  scopes: NonNullable<RuntimeInvocation['runtime_group']>,
 ) => {
-  const socketPath = input.socket_path;
-  const compute = input.compute;
-  if (Boolean(stdio) === Boolean(socketPath)) {
+  const { assignment } = input;
+  const primary = canonicalJson(toJsonValue(input.scope)).hash;
+  return (
+    scopes.some((scope) => canonicalJson(toJsonValue(scope)).hash === primary) &&
+    scopes.length === assignment.attempts.length &&
+    scopes.every(
+      (scope) =>
+        scope.execution_id === assignment.execution_id &&
+        assignment.attempts.some(
+          (trial) => trial.trial_id === scope.trial_id && trial.attempt === scope.attempt,
+        ),
+    )
+  );
+};
+
+const assertAssignedScopes = (input: RuntimeInvocation, stdio: ControllerStdio | undefined) => {
+  if (Boolean(stdio) === Boolean(input.socket_path)) {
     throw new Error('Kubernetes runtime invocation differs from its controller transport.');
   }
   const assignment = input.assignment;
@@ -86,39 +116,34 @@ const run = async (
     throw new Error('Managed Kubernetes work requires its controller process contract.');
   }
   const scopes = input.runtime_group ?? [input.scope];
-  const primary = canonicalJson(toJsonValue(input.scope)).hash;
-  if (
-    !scopes.some((scope) => canonicalJson(toJsonValue(scope)).hash === primary) ||
-    scopes.length !== assignment.attempts.length ||
-    !scopes.every(
-      (scope) =>
-        scope.execution_id === assignment.execution_id &&
-        assignment.attempts.some(
-          (trial) => trial.trial_id === scope.trial_id && trial.attempt === scope.attempt,
-        ),
-    )
-  ) {
+  if (!scopesMatchAssignment(input, scopes)) {
     throw new Error('Controller scopes differ from the assigned trials.');
   }
   if (!assignment.task_enforcement || !isAbsolute(assignment.directory)) {
     throw new Error('Kubernetes execution requires a bounded controller assignment.');
   }
-  if (compute) {
-    if (
-      !stdio ||
-      process.getuid?.() !== 2000 ||
-      process.env['MALM_RUNTIME_POD_UID'] !== compute.pod_uid ||
-      process.env['MALM_RUNTIME_NODE_NAME'] !== compute.node_name ||
-      process.env['MALM_RUNTIME_NAMESPACE'] !== assignment.kubernetes.namespace ||
-      assignment.kubernetes.kubeconfig !== controllerComputeTokenPath ||
-      assignment.directory !== join(controllerComputeWorkspace, 'run')
-    ) {
-      throw new Error(
-        'Compute runtime differs from its recorded pod, workspace or sealed release.',
-      );
-    }
+  return { scopes, enforcement: assignment.task_enforcement };
+};
+
+const computePodMatches = ({ compute, assignment }: RuntimeInvocation) =>
+  process.getuid?.() === 2000 &&
+  process.env['MALM_RUNTIME_POD_UID'] === compute?.pod_uid &&
+  process.env['MALM_RUNTIME_NODE_NAME'] === compute?.node_name &&
+  process.env['MALM_RUNTIME_NAMESPACE'] === assignment.kubernetes.namespace;
+
+const computeWorkspaceMatches = ({ assignment }: RuntimeInvocation) =>
+  assignment.kubernetes.kubeconfig === controllerComputeTokenPath &&
+  assignment.directory === join(controllerComputeWorkspace, 'run');
+
+const assertComputeRuntime = (input: RuntimeInvocation, stdio: ControllerStdio | undefined) => {
+  if (input.compute && (!stdio || !computePodMatches(input) || !computeWorkspaceMatches(input))) {
+    throw new Error('Compute runtime differs from its recorded pod, workspace or sealed release.');
   }
-  const { cgroup, bounds } = computeScope ?? (await boundedRuntimeScope());
+};
+
+/** Publish the exclusive fence on disk before any task can start. */
+const publishLaunchFence = async (input: RuntimeInvocation) => {
+  const { assignment, compute } = input;
   const parent = dirname(assignment.directory);
   await durableDirectory(parent);
   const fingerprint = canonicalJson(
@@ -127,7 +152,6 @@ const run = async (
       assignment: { ...assignment, environment: {} },
     }),
   ).hash;
-  // Publish the exclusive fence on disk before any task can start.
   await atomicFile(
     join(parent, `${basename(assignment.directory)}.launch.json`),
     JSON.stringify({
@@ -139,54 +163,91 @@ const run = async (
       created_at: new Date().toISOString(),
     }),
   );
+};
+
+const reportOutcome = async (
+  input: RuntimeInvocation,
+  outcome: Record<string, unknown>,
+  resultPrefix: string,
+) => {
+  if ((input.runtime_group ?? [input.scope]).length > 1) {
+    const attempts = (await readTrialRecords(input.assignment.directory)).flatMap((trial) => {
+      const { status, trial_id, attempt } = trial;
+      return status === 'completed' || status === 'failed' || status === 'cancelled'
+        ? [{ status, trial_id, attempt }]
+        : [];
+    });
+    console.log(
+      resultPrefix +
+        JSON.stringify(controllerRuntimeGroupResultSchema.parse({ ...outcome, attempts })),
+    );
+  } else {
+    console.log(resultPrefix + JSON.stringify(outcome));
+  }
+};
+
+const reportAgentActivity = (event: ControllerAgentActivity) => {
+  process.stdout.write('telemetry ' + JSON.stringify(event) + '\n');
+};
+
+const openController = async (
+  input: RuntimeInvocation,
+  stdio: ControllerStdio | undefined,
+  cancellation: AbortController,
+) => {
+  const scopes = input.runtime_group ?? [input.scope];
+  const transport =
+    stdio ??
+    (input.socket_path ? await connectController(input.socket_path, cancellation) : undefined);
+  return transport ? controllerChannel(transport, cancellation, scopes) : undefined;
+};
+
+type EvaluationOptions = NonNullable<Parameters<typeof executeAssignedEvaluation>[1]>;
+type RuntimeResources = Parameters<ControllerChannel['complete']>[1];
+
+const controllerHooks = (
+  controller: ControllerChannel | undefined,
+  reportsCompletions: boolean,
+  readResources: () => Promise<RuntimeResources>,
+): Pick<EvaluationOptions, 'onTrialStart' | 'onTrialCompleted'> => ({
+  ...(controller
+    ? { onTrialStart: async (value) => toJsonValue(await controller.start(value)) }
+    : {}),
+  ...(controller && reportsCompletions
+    ? { onTrialCompleted: async (trial) => controller.complete(trial, await readResources()) }
+    : {}),
+});
+
+const run = async (
+  input: RuntimeInvocation,
+  stdio: ControllerStdio | undefined,
+  computeScope: ComputeScope | undefined,
+) => {
+  const { scopes, enforcement } = assertAssignedScopes(input, stdio);
+  assertComputeRuntime(input, stdio);
+  const { cgroup, bounds } = computeScope ?? (await boundedRuntimeScope());
+  await publishLaunchFence(input);
   const cancellation = new AbortController();
   const abort = () => {
     cancellation.abort();
   };
   process.once('SIGTERM', abort);
   process.once('SIGINT', abort);
-  const transport =
-    stdio ?? (socketPath ? await connectController(socketPath, cancellation) : undefined);
-  const controller = transport ? controllerChannel(transport, cancellation, scopes) : undefined;
-  const resultPrefix = stdio ? 'result ' : '';
+  const controller = await openController(input, stdio, cancellation);
   const readResources = async () => ({
     ...bounds,
     memory_peak: (await readFile(join(cgroup, 'memory.peak'), 'utf8')).trim(),
   });
   try {
-    const result = await executeAssignedEvaluation(assignment, {
+    const result = await executeAssignedEvaluation(input.assignment, {
       signal: cancellation.signal,
-      effectiveConcurrency: assignment.task_enforcement.effective_concurrency,
-      ...(stdio
-        ? {
-            onAgentActivity: (event: ControllerAgentActivity) => {
-              process.stdout.write('telemetry ' + JSON.stringify(event) + '\n');
-            },
-          }
-        : {}),
-      ...(controller
-        ? { onTrialStart: async (value) => toJsonValue(await controller.start(value)) }
-        : {}),
-      ...(controller && (scopes.length > 1 || compute)
-        ? { onTrialCompleted: async (trial) => controller.complete(trial, await readResources()) }
-        : {}),
+      effectiveConcurrency: enforcement.effective_concurrency,
+      ...(stdio ? { onAgentActivity: reportAgentActivity } : {}),
+      ...controllerHooks(controller, scopes.length > 1 || Boolean(input.compute), readResources),
     });
     const resources = await readResources();
     const outcome = { execution_id: result.execution_id, status: result.status, resources };
-    if (scopes.length > 1) {
-      const attempts = (await readTrialRecords(assignment.directory)).flatMap((trial) => {
-        const { status, trial_id, attempt } = trial;
-        return status === 'completed' || status === 'failed' || status === 'cancelled'
-          ? [{ status, trial_id, attempt }]
-          : [];
-      });
-      console.log(
-        resultPrefix +
-          JSON.stringify(controllerRuntimeGroupResultSchema.parse({ ...outcome, attempts })),
-      );
-    } else {
-      console.log(resultPrefix + JSON.stringify(outcome));
-    }
+    await reportOutcome(input, outcome, stdio ? 'result ' : '');
     if (result.status !== 'completed') {
       process.exitCode = 1;
     }

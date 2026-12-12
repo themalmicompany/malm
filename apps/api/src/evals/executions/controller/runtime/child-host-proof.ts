@@ -184,7 +184,7 @@ const stoppedChildIdentity = async (
     );
   }
   // A crash between the pod stop and its grant release leaves the grants journaled.
-  await releaseChildAccess(config, journal, space, created.name);
+  await releaseChildAccess(config, journal, { namespace: space, name: created.name });
   return stopped.identity;
 };
 

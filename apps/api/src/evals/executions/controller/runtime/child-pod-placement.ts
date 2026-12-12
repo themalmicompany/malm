@@ -7,8 +7,7 @@ import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerKubectl } from '../control.ts';
 import { saveControllerFact } from '../state.ts';
 import { ChildPodError } from './child-access.ts';
-import { childPodServiceAccount, childServiceAccountMount } from './child-pod-manifests.ts';
-import type { ChildPodProfile } from './child-pod-names.ts';
+import { childServiceAccountMount } from './child-pod-manifests.ts';
 import { nodeSchema, readyNode } from './compute.schema.ts';
 import {
   childConfigzSchema,
@@ -25,27 +24,17 @@ type ChildPodExpectation = {
   intent: string;
   image: string;
   pids: ChildPidsLimit;
-  profile: ChildPodProfile;
 };
 
 type ChildPodObservation = ReturnType<typeof childPodObservationSchema.parse>;
 
-/** Field paths of the token mount and volume that differ from the child's profile. */
+/** Field paths of the online child's token mount and volume that differ from its grant. */
 const childTokenDrift = (
   parsed: ChildPodObservation,
-  online: boolean,
   differs: (field: string, matches: boolean) => void,
 ) => {
   const container = parsed.spec.containers[0];
   const access = parsed.spec.volumes.find((volume) => volume.name === 'api-access');
-  if (!online) {
-    differs('spec.volumes.api-access', access === undefined);
-    differs(
-      'spec.containers[0].volumeMounts',
-      !container.volumeMounts.some((mount) => mount.mountPath === childServiceAccountMount),
-    );
-    return;
-  }
   const expectedSources = [
     { serviceAccountToken: { path: 'token', expirationSeconds: 3600 } },
     {
@@ -80,7 +69,6 @@ const childTokenDrift = (
 const childPodDrift = (parsed: ChildPodObservation, expected: ChildPodExpectation) => {
   const container = parsed.spec.containers[0];
   const pids = String(expected.pids);
-  const online = expected.profile === 'online';
   const drift: string[] = [];
   const differs = (field: string, matches: boolean) => {
     if (!matches) {
@@ -119,14 +107,11 @@ const childPodDrift = (parsed: ChildPodObservation, expected: ChildPodExpectatio
     !parsed.spec.volumes.some(
       (volume) =>
         volume.persistentVolumeClaim !== undefined ||
-        (volume.projected !== undefined && (!online || volume.name !== 'api-access')),
+        (volume.projected !== undefined && volume.name !== 'api-access'),
     ),
   );
-  differs(
-    'spec.serviceAccountName',
-    parsed.spec.serviceAccountName === childPodServiceAccount(expected.profile, expected.name),
-  );
-  childTokenDrift(parsed, online, differs);
+  differs('spec.serviceAccountName', parsed.spec.serviceAccountName === expected.name);
+  childTokenDrift(parsed, differs);
   return drift;
 };
 
@@ -201,28 +186,26 @@ export const observeChildPlacement = async (
   }
 };
 
+type ChildNodePidsInput = {
+  node: { name: string; uid: string };
+  journal: string;
+  expected?: ChildPidsLimit;
+};
+
 /**
  * Refuse unless the scheduled node's kubelet proves the exact pid policy for this
  * kind. A refusal records the node, observed limit and time before it is thrown.
  */
-export const verifyChildNodePids = async (
-  config: ExecutionControllerConfig,
-  input: { node: { name: string; uid: string }; journal: string; expected?: ChildPidsLimit },
+export const checkChildNodePids = async (
+  input: ChildNodePidsInput & { observed: string | number | null },
 ) => {
-  const { node, journal, expected = 192 } = input;
-  const response = await controllerKubectl(config, [
-    'get',
-    '--raw',
-    '/api/v1/nodes/' + node.name + '/proxy/configz',
-  ]);
-  const configz = childConfigzSchema.parse(parseJson(response.stdout));
-  const limit = Number(configz.kubeletconfig.podPidsLimit);
-  if (limit !== expected) {
+  const { node, journal, expected = 192, observed } = input;
+  if (Number(observed) !== expected) {
     await saveControllerFact(
       join(journal, 'node-pids-refused-' + randomUUID() + '.json'),
       childNodePidsRefusedSchema.parse({
         node_name: node.name,
-        observed_pod_pids_limit: configz.kubeletconfig.podPidsLimit ?? null,
+        observed_pod_pids_limit: observed,
         observed_at: new Date().toISOString(),
       }),
     );
@@ -237,4 +220,18 @@ export const verifyChildNodePids = async (
     node_uid: node.uid,
     pod_pids_limit: expected,
   });
+};
+
+/** Read the scheduled node's kubelet configuration, then check its pid policy. */
+export const verifyChildNodePids = async (
+  config: ExecutionControllerConfig,
+  input: ChildNodePidsInput,
+) => {
+  const response = await controllerKubectl(config, [
+    'get',
+    '--raw',
+    '/api/v1/nodes/' + input.node.name + '/proxy/configz',
+  ]);
+  const configz = childConfigzSchema.parse(parseJson(response.stdout));
+  return checkChildNodePids({ ...input, observed: configz.kubeletconfig.podPidsLimit ?? null });
 };
