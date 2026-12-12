@@ -1,12 +1,11 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
+import { canonicalJson, kubernetesSandboxProvider, parseJson, toJsonValue } from '@malm/contracts';
 import type { ObjectStore } from '@malm/object-storage';
 import type { Database } from '../../../../database/connection.ts';
 import {
   controllerPreparationInvocationSchema,
   controllerPreparationRequest,
-  kubernetesSandboxKind,
   preparationOptionsFromRequest,
   preparedRegistryImageSchema,
 } from '@malm/eval-contracts';
@@ -125,7 +124,7 @@ const launchPreparation = async (context: PreparationContext, launch: Launch) =>
           evalConfig: work.config,
           inputManifest: work.input_manifest,
           // Step 4b passes the organization's sandbox choice here.
-          sandbox: { kind: kubernetesSandboxKind },
+          sandbox: { provider: kubernetesSandboxProvider },
         },
         context.signal,
       );

@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import type { ProviderPreparedImage } from '@malm/eval-contracts';
 import { ChildPodError } from '../runtime/child-pod.ts';
 import { runBuilderPreparation } from './builder.ts';
 import {
@@ -65,7 +66,7 @@ test('the kubernetes sandbox builds in-cluster with the unchanged builder inputs
 
   const result = await runCandidatePreparation(
     config,
-    { ...build, sandbox: { kind: 'kubernetes' } },
+    { ...build, sandbox: { provider: 'kubernetes' } },
     AbortSignal.timeout(1000),
   );
 
@@ -79,7 +80,7 @@ test('a provider sandbox refuses instead of building in the cluster', async () =
   const refused = await refusal(
     runCandidatePreparation(
       config,
-      { ...build, sandbox: { kind: 'example-sandbox' } },
+      { ...build, sandbox: { provider: 'e2b' } },
       AbortSignal.timeout(1000),
     ),
   );
@@ -92,14 +93,14 @@ test('a provider sandbox refuses instead of building in the cluster', async () =
 test('a provider build that succeeds is refused until Malm can record its image', async () => {
   const image = {
     protocol: 'provider_prepared_image_v1' as const,
-    provider: 'example-sandbox',
+    provider: 'e2b',
     image: 'example-image',
     image_id: 'example-image-id',
     dockerfile_sha256: 'd'.repeat(64),
     dockerfile_bytes: 2048,
     context_sha256: 'e'.repeat(64),
     platform: 'linux/arm64' as const,
-  };
+  } satisfies ProviderPreparedImage;
 
   expect(
     await refusal(
@@ -107,7 +108,7 @@ test('a provider build that succeeds is refused until Malm can record its image'
         config,
         {
           ...build,
-          sandbox: { kind: 'example-sandbox' },
+          sandbox: { provider: 'e2b' },
           providerImageBuild: () => Promise.resolve(image),
         },
         AbortSignal.timeout(1000),
@@ -115,25 +116,14 @@ test('a provider build that succeeds is refused until Malm can record its image'
     ),
   ).toStrictEqual({
     code: 'PREPARATION_PROVIDER_IMAGE_UNRECORDED',
-    message:
-      'The example-sandbox provider built example-image, but Malm cannot record a provider image yet.',
+    message: 'The e2b provider built example-image, but Malm cannot record a provider image yet.',
   });
-});
-
-test('a sandbox kind the contract does not allow is refused before any build', async () => {
-  await expect(
-    runCandidatePreparation(
-      config,
-      { ...build, sandbox: { kind: 'Not a kind' } },
-      AbortSignal.timeout(1000),
-    ),
-  ).rejects.toThrow();
 });
 
 test('a provider image has no record shape Malm can keep yet', () => {
   const error = unrecordedProviderImage({
     protocol: 'provider_prepared_image_v1',
-    provider: 'example-sandbox',
+    provider: 'e2b',
     image: 'example-image',
     image_id: 'example-image-id',
     dockerfile_sha256: 'd'.repeat(64),
@@ -143,7 +133,7 @@ test('a provider image has no record shape Malm can keep yet', () => {
   });
 
   expect(error.code).toBe('PREPARATION_PROVIDER_IMAGE_UNRECORDED');
-  expect(error.message).toContain('example-sandbox provider built example-image');
+  expect(error.message).toContain('e2b provider built example-image');
 });
 
 test('the provider refusal names the next step users can take', () => {
@@ -154,7 +144,7 @@ test('the unavailable provider build rejects with its own stable code', async ()
   expect(
     await refusal(
       providerImageBuildUnavailable({
-        provider: 'example-sandbox',
+        provider: 'e2b',
         build,
         signal: AbortSignal.timeout(1000),
       }),

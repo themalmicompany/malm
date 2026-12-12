@@ -10,7 +10,6 @@ import {
   kubernetesPodIdentitySchema,
   kubernetesPodPlanSchema,
   kubernetesReleaseProofSchema,
-  kubernetesSandboxKind,
   kubernetesStopProofSchema,
   type KubernetesControlRequest,
   type KubernetesLaunchIntent,
@@ -25,7 +24,7 @@ import { kubernetesControl } from '../control.ts';
 import { ControllerOperationError } from '../diagnostics.ts';
 import type { SandboxAdapter, SandboxObservation } from './adapter.ts';
 
-const kind = kubernetesSandboxKind;
+const kind = 'kubernetes';
 const releaseWithoutAcknowledgementSchema = kubernetesReleaseProofSchema
   .omit({ acknowledgement_sha256: true })
   .strict();

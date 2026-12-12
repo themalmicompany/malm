@@ -3,7 +3,7 @@ import { providerPreparedImageSchema } from './provider-image.schema.ts';
 
 const record = {
   protocol: 'provider_prepared_image_v1' as const,
-  provider: 'example-sandbox',
+  provider: 'e2b',
   image: 'example-template:2026-12-12',
   image_id: 'example-image-id',
   dockerfile_sha256: 'a'.repeat(64),

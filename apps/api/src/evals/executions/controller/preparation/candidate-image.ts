@@ -5,7 +5,7 @@ import type {
   PreparationOptions,
   ProviderPreparedImage,
 } from '@malm/eval-contracts';
-import { kubernetesSandboxKind, sandboxKindSchema } from '@malm/eval-contracts';
+import { kubernetesSandboxProvider, sandboxProviderSchema } from '@malm/contracts';
 import type { z } from 'zod';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { ChildPodError } from '../runtime/child-pod.ts';
@@ -26,7 +26,7 @@ type CandidateBuildInput = {
 
 /** A candidate image build, the sandbox choice that picks where it happens, and the provider's build. */
 export type CandidateImageBuildInput = CandidateBuildInput & {
-  sandbox: { kind: z.infer<typeof sandboxKindSchema> };
+  sandbox: { provider: z.infer<typeof sandboxProviderSchema> };
   /** Absent until step 4b supplies the Harbor and storage wiring. */
   providerImageBuild?: ProviderImageBuild | undefined;
 };
@@ -67,10 +67,10 @@ export const runCandidatePreparation = async (
   signal: AbortSignal,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> => {
   const { sandbox, providerImageBuild = providerImageBuildUnavailable, ...build } = input;
-  const kind = sandboxKindSchema.parse(sandbox.kind);
-  if (kind === kubernetesSandboxKind) {
+  const provider = sandboxProviderSchema.parse(sandbox.provider);
+  if (provider === kubernetesSandboxProvider) {
     return runBuilderPreparation(config, build, signal);
   }
-  const image = await providerImageBuild({ provider: kind, build, signal });
+  const image = await providerImageBuild({ provider, build, signal });
   throw unrecordedProviderImage(image);
 };
