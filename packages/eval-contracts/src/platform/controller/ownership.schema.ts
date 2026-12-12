@@ -17,7 +17,10 @@ export const controllerScopeSchema = z
 export type ControllerScope = z.infer<typeof controllerScopeSchema>;
 export const controllerClaimSchema = controllerScopeSchema.omit({ controller_epoch: true });
 
-const sandboxKindSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/u);
+/** The sandbox kind Malm builds and runs in its own cluster. */
+export const kubernetesSandboxKind = 'kubernetes';
+/** A sandbox provider's kind, `kubernetes` included. */
+export const sandboxKindSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/u);
 /** Every sandbox carries its launch intent's id under this label, so recovery can find it. */
 export const sandboxIntentLabel = 'malm.io/intent';
 const sandboxLabelsSchema = z.record(z.string().min(1).max(253), z.string().max(63));

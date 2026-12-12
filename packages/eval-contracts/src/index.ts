@@ -66,6 +66,7 @@ export * from './platform/task-admission/stop.schema.ts';
 export * from './platform/task-admission/resources/profile.schema.ts';
 export * from './platform/preparation/owner.schema.ts';
 export * from './platform/preparation/image.schema.ts';
+export * from './platform/preparation/provider-image.schema.ts';
 export * from './platform/controller/results.schema.ts';
 export * from './platform/preparation/request.ts';
 export * from './platform/controller/action.schema.ts';
