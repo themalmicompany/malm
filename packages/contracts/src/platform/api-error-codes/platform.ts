@@ -93,6 +93,26 @@ export const platformErrorCodes = {
     status: 409,
     meaning: 'No verified stopped attempt evidence is available for review.',
   },
+  SANDBOX_PROVIDER_UNKNOWN: {
+    status: 400,
+    meaning: 'Harbor does not offer this sandbox provider.',
+  },
+  SANDBOX_SECRET_DISABLED: {
+    status: 409,
+    meaning: 'The sandbox secret is disabled.',
+  },
+  SANDBOX_SECRET_REQUIRED: {
+    status: 409,
+    meaning: 'A provider sandbox needs the name of a sandbox secret.',
+  },
+  SANDBOX_SECRET_UNEXPECTED: {
+    status: 400,
+    meaning: 'Kubernetes takes no sandbox secret.',
+  },
+  SANDBOX_SECRET_USE_INVALID: {
+    status: 409,
+    meaning: 'The selected secret is not a sandbox secret.',
+  },
   SECRET_AUTHORIZATION_FAILED: { status: 409, meaning: 'Secret authorization failed.' },
   SECRET_CHANGED: {
     status: 409,

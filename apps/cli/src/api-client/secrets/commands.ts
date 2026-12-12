@@ -188,6 +188,9 @@ const savedNext = (
   if (action === 'delete') {
     return 'Run malm secrets list to check the remaining secrets.';
   }
+  if (result.use === 'sandbox') {
+    return `Run malm sandboxes use <provider> --secret ${result.name} to run trials on a provider.`;
+  }
   if (result.use !== 'trial') {
     return 'eval.json cannot reference this secret. Run malm secrets list to check it.';
   }

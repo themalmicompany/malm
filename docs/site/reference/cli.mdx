@@ -483,6 +483,34 @@ Options:
 | ---------------- | -------- | ------------------------------------------------- | ------- |
 | `--version <id>` | No       | Read a retained price version from a usage record |         |
 
+## `malm sandboxes`
+
+Choose where trials run: Kubernetes or a Harbor sandbox provider
+
+Subcommands: `malm sandboxes list`, `malm sandboxes use`.
+
+### `malm sandboxes list`
+
+List the sandbox providers and where this organization runs trials
+
+No arguments or options.
+
+### `malm sandboxes use`
+
+Choose where this organization’s trials run
+
+Arguments:
+
+| Argument     | Required | Description                                        |
+| ------------ | -------- | -------------------------------------------------- |
+| `<provider>` | Yes      | kubernetes, or a provider from malm sandboxes list |
+
+Options:
+
+| Option            | Required | Description                                                                   | Default |
+| ----------------- | -------- | ----------------------------------------------------------------------------- | ------- |
+| `--secret <name>` | No       | Name of the sandbox secret holding the provider API key; never the key itself |         |
+
 ## `malm secrets`
 
 Manage encrypted organization secrets for CLI, MCP and plugin evals

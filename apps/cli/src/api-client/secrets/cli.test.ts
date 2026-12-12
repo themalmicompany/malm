@@ -58,6 +58,7 @@ const secret = (name: string, revision: number) =>
     checked_at: null,
   });
 const modelSecret = { ...secret('model-key', 1), use: 'model', destinations: [] };
+const sandboxSecret = { ...secret('e2b-key', 1), use: 'sandbox', destinations: [] };
 let directory: string;
 
 beforeEach(async () => {
@@ -305,6 +306,22 @@ test('a saved trial secret names its eval.json reference', async () => {
   const printed = write.mock.calls.map(([text]) => String(text)).join('');
   expect(JSON.parse(printed)).toMatchObject({
     next: 'Reference it in eval.json as { "secret": "example-api" }, then rerun eval setup.',
+  });
+});
+
+test('a saved sandbox secret points at choosing a sandbox', async () => {
+  process.env['MALM_TEST_VALUE'] = 'synthetic-value';
+  const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  try {
+    boundary.request.mockResolvedValueOnce({ items: [], next_cursor: null });
+    boundary.request.mockResolvedValueOnce(sandboxSecret);
+    await run('add', 'e2b-key', '--use', 'sandbox', '--from-env', 'MALM_TEST_VALUE');
+  } finally {
+    delete process.env['MALM_TEST_VALUE'];
+  }
+  const printed = write.mock.calls.map(([text]) => String(text)).join('');
+  expect(JSON.parse(printed)).toMatchObject({
+    next: 'Run malm sandboxes use <provider> --secret e2b-key to run trials on a provider.',
   });
 });
 
