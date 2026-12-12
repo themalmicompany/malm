@@ -281,11 +281,17 @@
   "apps/api/src/evals/executions/controller/work.ts": {
     "coding-agent": 2
   },
+  "apps/api/src/evals/executions/history/status.execution.test.ts": {
+    "coding-agent": 4
+  },
+  "apps/api/src/evals/executions/history/status.fixture.ts": {
+    "coding-agent": 3
+  },
   "apps/api/src/evals/executions/history/status.interrupted.test.ts": {
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/history/status.test.ts": {
-    "coding-agent": 17
+    "coding-agent": 10
   },
   "apps/api/src/evals/executions/history/trials.ts": {
     "coding-agent": 3
@@ -1236,12 +1242,23 @@
     "judge": 6,
     "judge-type": 2
   },
-  "tests/kubernetes/downloads.integration.test.ts": {
-    "coding-agent": 6,
-    "judge": 5
+  "tests/kubernetes/downloads.parent.ts": {
+    "judge": 2
+  },
+  "tests/kubernetes/downloads.rerun.ts": {
+    "coding-agent": 3
   },
   "tests/kubernetes/downloads.schema.ts": {
     "judge": 1
+  },
+  "tests/kubernetes/downloads.session.ts": {
+    "judge": 3
+  },
+  "tests/kubernetes/downloads.submission.ts": {
+    "coding-agent": 1
+  },
+  "tests/kubernetes/downloads.trial.ts": {
+    "coding-agent": 2
   },
   "tests/kubernetes/model-gateway-reviews.integration.test.ts": {
     "coding-agent": 2,

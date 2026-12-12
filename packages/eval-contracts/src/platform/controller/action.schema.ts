@@ -8,7 +8,7 @@ import {
   controllerPreparationPodAbsentHostSchema,
   controllerPreparationPodHostSchema,
   controllerSystemdHostSchema,
-} from './runtime.schema.ts';
+} from './runtime-host.schema.ts';
 import {
   preparationFinishedSchema,
   preparationPodFinishedSchema,

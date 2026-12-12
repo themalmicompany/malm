@@ -358,18 +358,14 @@ describe.skipIf(!dbUrl)('large selections and admission on actual PostgreSQL', (
 
   const cancel = (fixture: Awaited<ReturnType<typeof seed>>) =>
     tenant(fixture, (tx, org) =>
-      cancelExecution(
-        tx,
-        org,
-        { kind: 'api-key', id: 'fixture-key' },
-        {
-          params: {
-            orgId: fixture.org,
-            evaluationId: fixture.evaluation,
-            executionId: fixture.execution,
-          },
+      cancelExecution(tx, org, {
+        actor: { kind: 'api-key', id: 'fixture-key' },
+        params: {
+          orgId: fixture.org,
+          evaluationId: fixture.evaluation,
+          executionId: fixture.execution,
         },
-      ),
+      }),
     );
 
   test('cancelling a queued run no controller has claimed ends it cancelled, a claimed one stopping', async () => {
@@ -390,18 +386,14 @@ describe.skipIf(!dbUrl)('large selections and admission on actual PostgreSQL', (
       api,
       { actor: { kind: 'api-key', id: 'fixture-key' }, org_id: fixture.identityOrgId },
       (tx, org) =>
-        cancelExecution(
-          tx,
-          org,
-          { kind: 'api-key', id: 'fixture-key' },
-          {
-            params: {
-              orgId: fixture.org,
-              evaluationId: fixture.evaluation,
-              executionId: fixture.execution,
-            },
+        cancelExecution(tx, org, {
+          actor: { kind: 'api-key', id: 'fixture-key' },
+          params: {
+            orgId: fixture.org,
+            evaluationId: fixture.evaluation,
+            executionId: fixture.execution,
           },
-        ),
+        }),
       true,
     );
     expect(cancelled.status).toBe('cancelled');

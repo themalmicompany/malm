@@ -37,6 +37,33 @@ const control = async (
   return result;
 };
 
+/** Poll the trial action until the interrupted reviewer is unknown, or verified after a resume. */
+const waitForHeldAction = async (
+  admin: Database,
+  scope: z.infer<typeof controllerActionClaimSchema>,
+  resume: { receipt: unknown; workerResumed: unknown },
+) => {
+  const deadline = Date.now() + 120000;
+  let held;
+  for (;;) {
+    held = (
+      await admin.execute(
+        sql`SELECT state,checkpoint,reviewer->'identity' AS identity,reviewer->'release_proof' AS release_proof FROM malm.trial_actions WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id} AND request_id=${scope.request_id}`,
+      )
+    ).rows;
+    if (
+      held[0]?.['state'] === 'unknown' ||
+      (resume.receipt && resume.workerResumed && held[0]?.['state'] === 'verified')
+    ) {
+      break;
+    }
+    expect(held.length).toBe(1);
+    expect(Date.now()).toBeLessThan(deadline);
+    await delay(500);
+  }
+  return held;
+};
+
 export const interruptReviewer = async (
   input: Parameters<typeof verifyControllerSavedActions>[0],
   admin: Database,
@@ -49,24 +76,10 @@ export const interruptReviewer = async (
   expect(before['node_unavailable']).toBe(true);
   expect(before['requests']).toBeGreaterThan(0);
   expect(before['requests']).toBeLessThanOrEqual(16);
-  const deadline = Date.now() + 120000;
-  let held;
-  for (;;) {
-    held = (
-      await admin.execute(
-        sql`SELECT state,checkpoint,reviewer->'identity' AS identity,reviewer->'release_proof' AS release_proof FROM malm.trial_actions WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id} AND request_id=${scope.request_id}`,
-      )
-    ).rows;
-    if (
-      held[0]?.['state'] === 'unknown' ||
-      (input.resumeReceipt && before['worker_resumed'] && held[0]?.['state'] === 'verified')
-    ) {
-      break;
-    }
-    expect(held.length).toBe(1);
-    expect(Date.now()).toBeLessThan(deadline);
-    await delay(500);
-  }
+  const held = await waitForHeldAction(admin, scope, {
+    receipt: input.resumeReceipt,
+    workerResumed: before['worker_resumed'],
+  });
   expect.assert(held[0]);
   const verified = held[0]['state'] === 'verified';
   expect(held).toStrictEqual([

@@ -99,7 +99,7 @@ const readRoutes = (api: FastifyInstance, withTenant: WithTenant) => {
     async (request) => {
       const params = await executionParams(request);
       return withTenant(request, (client, org, actor) =>
-        cancelExecution(client, org, actor, { params }),
+        cancelExecution(client, org, { actor, params }),
       );
     },
   );

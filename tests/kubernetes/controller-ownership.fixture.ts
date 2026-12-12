@@ -201,14 +201,10 @@ export const cancel = (scope: Pick<ControllerScope, 'execution_id'>) =>
     api,
     { actor: { kind: 'api-key', id: 'fixture-key' }, org_id: org },
     (tx, organization) =>
-      cancelExecution(
-        tx,
-        organization,
-        { kind: 'api-key', id: 'fixture-key' },
-        {
-          params: { orgId: org, evaluationId: evaluation, executionId: scope.execution_id },
-        },
-      ),
+      cancelExecution(tx, organization, {
+        actor: { kind: 'api-key', id: 'fixture-key' },
+        params: { orgId: org, evaluationId: evaluation, executionId: scope.execution_id },
+      }),
     true,
   );
 
