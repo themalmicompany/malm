@@ -29,7 +29,8 @@
     "test": "vitest run --exclude '**/*.browser.ts'",
     "test:coverage": "pnpm test --coverage",
     "test:watch": "vitest --exclude '**/*.browser.ts'",
-    "test:browser": "vitest run apps/evals/src/results/html/report-app/report.browser.ts apps/evals/src/results/html/report-app/reader.browser.ts"
+    "test:browser": "vitest run apps/evals/src/results/html/report-app/report.browser.ts apps/evals/src/results/html/report-app/reader.browser.ts",
+    "suite:sandbox": "node --experimental-strip-types tests/acceptance/sandbox-suite/main.ts"
   },
   "devDependencies": {
     "@asamarts/alint": "0.23.0",
