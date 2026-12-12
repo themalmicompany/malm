@@ -9,6 +9,31 @@ breaks an existing setup. See [Versioning and stability](/project/versioning).
 
 New releases are added here automatically.
 
+## [0.3.0](https://github.com/themalmicompany/malm/compare/v0.2.9...v0.3.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* one value per secret and eval.json { "secret": name } ([#331](https://github.com/themalmicompany/malm/issues/331))
+
+### Features
+
+* **evals:** load plugins from a pinned Git commit, a Claude Code marketplace or an uploaded folder ([#307](https://github.com/themalmicompany/malm/issues/307)) ([3f0795a](https://github.com/themalmicompany/malm/commit/3f0795a7b1ea6497f1c3ebf160fd9e4a0cc7feb0))
+* one value per secret and eval.json { "secret": name } ([#331](https://github.com/themalmicompany/malm/issues/331)) ([d52d68c](https://github.com/themalmicompany/malm/commit/d52d68c8051b0d012a0b9f4a800167b939163777))
+* rename connections to secrets ([#329](https://github.com/themalmicompany/malm/issues/329)) ([e6b1713](https://github.com/themalmicompany/malm/commit/e6b171330c487b2779b981bdc1c929c69ad5d440))
+* run Codex on a ChatGPT plan ([#306](https://github.com/themalmicompany/malm/issues/306)) ([ff7c57b](https://github.com/themalmicompany/malm/commit/ff7c57b01356862697e77af55458ae0513d1464a))
+* split the connections module for lint and give each connection a use ([#320](https://github.com/themalmicompany/malm/issues/320)) ([e187002](https://github.com/themalmicompany/malm/commit/e187002d3f35b9f9165a82002ecd1d3a99b7dab5))
+
+
+### Bug Fixes
+
+* **api:** admit a preparation without reserving disk ([#318](https://github.com/themalmicompany/malm/issues/318)) ([0fed1e6](https://github.com/themalmicompany/malm/commit/0fed1e6ef299ea70f72ae1ae34ae0f312aad11ec)), closes [#258](https://github.com/themalmicompany/malm/issues/258)
+* **api:** bound compute-pod trial admission by the controller's own memory ([#309](https://github.com/themalmicompany/malm/issues/309)) ([18f0702](https://github.com/themalmicompany/malm/commit/18f0702f4a6644bace8b117a20538f1fdf2f9707))
+* **api:** end a trial whose compute pod was never placed instead of retrying forever ([#304](https://github.com/themalmicompany/malm/issues/304)) ([d49ccf9](https://github.com/themalmicompany/malm/commit/d49ccf90e742efad5feb73dc9b2a2d29de7cd91f))
+* **cli:** count the Claude plan in the Reviews line and flag an unedited starter eval.json ([#317](https://github.com/themalmicompany/malm/issues/317)) ([5c97fb4](https://github.com/themalmicompany/malm/commit/5c97fb474b0a9b96e2281d13794ccd00fdd5e9f7))
+* **cli:** skip generated and credential files when uploading a plugin folder ([#315](https://github.com/themalmicompany/malm/issues/315)) ([0f591bd](https://github.com/themalmicompany/malm/commit/0f591bd467e73de170b0c5388a81b9c5d7694feb))
+* use the published logo in docs and a reserved domain in fixtures for logo_url ([#313](https://github.com/themalmicompany/malm/issues/313)) ([752d407](https://github.com/themalmicompany/malm/commit/752d40736c1f4fba3bc93c50e3c8dc6afe667568))
+
 ## [0.2.9](https://github.com/themalmicompany/malm/compare/v0.2.8...v0.2.9) (2026-12-10)
 
 
