@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { isJsonObject, parseJson } from '@malm/contracts';
 import { evaluationSetupConfigSchema, hostedEvalConfigSchema } from '@malm/eval-contracts';
 import { expect, test } from 'vitest';
+import { docsPrompts } from './malm-on-malm/docs-prompts.ts';
 
 const root = 'tests/acceptance/canary/evals';
 const names = (await readdir(root)).sort();
@@ -76,39 +77,50 @@ test('the two must-fail evals breach a call limit and a sequence', async () => {
   );
 });
 
-test('the malm-on-malm eval runs all three agents on the published CLI', async () => {
+test('the malm-on-malm eval runs Claude Code on the published CLI', async () => {
   const raw = parseJson(await readFile('tests/acceptance/malm-on-malm/eval.json', 'utf8'));
   expect.assert(isJsonObject(raw));
   const config = evaluationSetupConfigSchema.parse(raw);
   expect(
     hostedEvalConfigSchema.parse({ ...config, evaluation_id: crypto.randomUUID() }),
   ).toBeDefined();
+  // The eval pins the CLI version this repository ships; release-please bumps both together.
+  const cli = parseJson(await readFile('apps/cli/package.json', 'utf8'));
+  expect.assert(isJsonObject(cli));
+  const cliVersion = cli['version'];
   expect({
     source: config.source,
     agents: config.agents.map((agent) => agent.kind),
     scenarios: config.scenarios.map((scenario) => scenario.id),
   }).toStrictEqual({
-    source: { kind: 'npm', package: '@malmhq/malm', version: '0.2.0' },
-    agents: ['claude', 'codex', 'opencode'],
+    source: { kind: 'npm', package: '@malmhq/malm', version: cliVersion },
+    agents: ['claude'],
     scenarios: [
       'author-vitest-eval',
       'answer-from-docs',
       'help-before-acting',
-      'first-run-onboarding',
+      'onboarding-snippet',
       'no-server-recovery',
-      'server-lifecycle',
       'set-up-ai-providers',
       'readiness-check',
       'fix-broken-config',
-      'story-1-docs-eval',
-      'story-2-must-pass-suite',
-      'story-3-measure-mcp',
-      'story-4-with-and-without',
-      'story-5-order-and-cap',
-      'story-6-build-and-run-app',
-      'docs-prompt-set-up-an-eval',
-      'docs-prompt-secrets',
-      'docs-prompt-troubleshooting',
+      'skills-agent-experience',
+      'cli-agent-experience',
+      'mcp-agent-experience',
+      'docs-agent-experience',
+      'whole-product-eval',
+      'secrets-for-mcp-api-key',
+      'troubleshoot-origin-required',
     ],
   });
+  // The docs own the setup prompt; the eval must paste it word for word.
+  const expected = await docsPrompts();
+  expect(
+    Object.fromEntries(
+      config.scenarios
+        .filter((scenario) => scenario.id in expected)
+        .map((scenario) => [scenario.id, scenario.prompt]),
+    ),
+    'A docs prompt changed: run pnpm acceptance:sync-prompts',
+  ).toStrictEqual(expected);
 });

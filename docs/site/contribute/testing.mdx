@@ -59,8 +59,9 @@ Never run them in CI.
   cluster, runs the committed evals and prints a pass or fail table. It takes
   over 30 minutes. See the
   [canary README](https://github.com/themalmicompany/malm/tree/main/tests/acceptance/canary).
-- **Malm on Malm:** one eval where Claude Code, Codex and OpenCode run 13
-  scenarios against the Malm CLI. With a local server running:
+- **Malm on Malm:** one eval where Claude Code runs 15 scenarios against the
+  Malm CLI: product questions, five user stories on real open-source products
+  and two docs-page questions. With a local server running:
 
   ```sh
   malm eval setup --config tests/acceptance/malm-on-malm/eval.json
