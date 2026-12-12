@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { z } from 'zod';
 import type { Database } from '../../../../database/connection.ts';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
-import { evalAgentCredentialEnv } from '@malm/eval-contracts';
+import { agentPlan, evalAgentCredentialEnv } from '@malm/eval-contracts';
 import type { ControllerScope, EvalAgent, kubernetesStopProofSchema } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { rehearsalModelFixture } from '../config.schema.ts';
@@ -11,6 +11,7 @@ import { controllerTrialLeaseMs } from '../lease.ts';
 import { controllerModelCredential, groupedRehearsalNonce } from '../model.ts';
 import { controllerTargetCredentials } from '../credentials.ts';
 import { readControllerWork } from '../work.ts';
+import { executionPlans } from '../work.schema.ts';
 import type { placeControllerTrial } from './placement.ts';
 
 // Head start for requesting a stop. Kubernetes may take longer to confirm termination.
@@ -57,11 +58,14 @@ const readMemberWork = async (setup: MemberSetup, owned: ControllerScope, root: 
   await mkdir(join(root, 'control'), { mode: 0o750, recursive: true });
   await chmod(join(root, 'control'), 0o700);
   const work = await readControllerWork(setup.pool, owned);
-  if (work.plan_auth === true && setup.config.LOCAL_PLAN_SECRETS !== '1') {
+  if (
+    (work.plan_auth === true || work.chatgpt_plan === true) &&
+    setup.config.LOCAL_PLAN_SECRETS !== '1'
+  ) {
     throw new ApiError(
       409,
       'TRIAL_PLAN_UNSUPPORTED',
-      'This controller does not allow Claude plan Secrets; start the local server with malm server up or connect an API key.',
+      'This controller does not allow plan Secrets; start the local server with malm server up or connect an API key.',
     );
   }
   const agent = work.config.agents[work.attempt.coding_agent_index];
@@ -102,7 +106,7 @@ const memberCredentials = async (
     agent,
     directory: root,
     existingOnly: false,
-    planAuth: work.plan_auth === true,
+    planAuth: executionPlans(work).some((plan) => plan === agentPlan(agent)),
   });
   if (group && rehearsalModelFixture(config)) {
     model.nonce = groupedRehearsalNonce(model.nonce, owned);

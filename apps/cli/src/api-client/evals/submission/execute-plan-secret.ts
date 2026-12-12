@@ -1,9 +1,13 @@
 import { CliError } from '../../../errors.ts';
-import { claudePlanProfile } from '../../../ai-providers/claude-plan.ts';
-import { claudePlanSecretExists } from '../../../ai-providers/plan-secret.ts';
-import { readClaudeContainerTokenForRun } from '../../../claude-plan/container-token.ts';
+import type { EvalAgent, ExecutionPlan } from '@malm/eval-contracts';
+import { agentPlan, modelRouteForAgent } from '@malm/eval-contracts';
+import { chatgptPlanAuthJson, readChatgptLogin } from '../../../ai-providers/chatgpt-login.ts';
+import { readChatgptPlanModels } from '../../../ai-providers/chatgpt-plan-models.ts';
 import { readModelConfigSecret } from '../../../server/lifecycle/secrets/model-config.ts';
 import { readServerState } from '../../../server/state.ts';
+import { claudePlanProfile } from '../../../ai-providers/claude-plan.ts';
+import { claudePlanModels, claudePlanSecretExists } from '../../../ai-providers/plan-secret.ts';
+import { readClaudeContainerTokenForRun } from '../../../claude-plan/container-token.ts';
 import { controllerNamespace, k3dTarget } from '../../../server/lifecycle.ts';
 import type { runProcess } from '../../../server/process.ts';
 import type { accountOptionsSchema } from '../../account.schema.ts';
@@ -17,6 +21,7 @@ import {
   deletePlanSecret,
   removePlanSecretRecord,
   writePlanSecretRecord,
+  type PlanCredentials,
 } from './plan-secret.ts';
 
 type AccountOptions = z.infer<typeof accountOptionsSchema>;
@@ -24,47 +29,134 @@ type PlanSecretUpload = {
   accountOptions: AccountOptions;
   submission: Submission;
   executionId: string;
-  token: string;
+  credentials: PlanCredentials;
   run: typeof runProcess;
 };
 type Cluster = { target: ReturnType<typeof k3dTarget>; namespace: string };
 
-/**
- * Whether Claude Code agents run on the Claude plan: the local server has the
- * plan added and no Anthropic key, which would otherwise win.
- */
-export const claudePlanSelected = async (
+/** The plans connected on the local server and the models its provider keys serve, read once per submission. */
+export type ConnectedPlans = {
+  claude: boolean;
+  chatgptModels: string[] | undefined;
+  keyModels: string[];
+};
+
+/** The plans this machine's local server has added, and the models its keys serve. */
+export const connectedPlans = async (
   accountOptions: AccountOptions,
   { resume, run }: { resume: string | undefined; run: typeof runProcess },
-): Promise<boolean> => {
+): Promise<ConnectedPlans> => {
   // A resumed request keeps its saved auth and never creates a plan Secret again.
   if (resume !== undefined || !(await selectedLocalServer(accountOptions))) {
-    return false;
+    return { claude: false, chatgptModels: undefined, keyModels: [] };
   }
-  // The cluster Secret, not the token file, says the plan is added; an Anthropic key wins over it.
-  if (!(await claudePlanSecretExists(run))) {
-    return false;
-  }
-  if ((await readServerState())?.model_config_secret_created === true) {
-    const { providers } = await readModelConfigSecret(run, k3dTarget());
-    if (providers.some((route) => route.provider === 'anthropic')) {
-      return false;
-    }
-  }
-  return true;
+  // The cluster Secret and ConfigMap, not this machine's files, say a plan is added.
+  const keys =
+    (await readServerState())?.model_config_secret_created === true
+      ? (await readModelConfigSecret(run, k3dTarget())).providers
+      : [];
+  return {
+    claude: await claudePlanSecretExists(run),
+    chatgptModels: await readChatgptPlanModels(run),
+    keyModels: keys.flatMap((route) => route.allowedModels),
+  };
 };
 
 /**
- * The token only for a new request that runs on the plan, so an eval with no
- * Claude Code agent never needs the token file.
+ * The plans an evaluation runs on. A connected plan carries every agent of its kind, and a model
+ * it does not accept is refused; a provider key never stands in for it.
  */
-export const readPlanToken = async (
-  claudePlan: boolean,
-  request: { auth?: { method: string } | undefined },
-): Promise<string | undefined> =>
-  claudePlan && request.auth?.method === 'claude-plan'
-    ? readClaudeContainerTokenForRun(claudePlanProfile)
-    : undefined;
+export const evaluationPlans = (
+  connected: ConnectedPlans,
+  agents: readonly EvalAgent[],
+): ExecutionPlan[] => {
+  const covered = [
+    {
+      plan: 'claude-plan',
+      label: 'Claude plan',
+      agent: 'Claude Code',
+      models: connected.claude ? claudePlanModels : undefined,
+    },
+    {
+      plan: 'chatgpt-plan',
+      label: 'ChatGPT plan',
+      agent: 'Codex',
+      models: connected.chatgptModels,
+    },
+  ] as const;
+  const plans: ExecutionPlan[] = [];
+  for (const { plan, label, agent, models } of covered) {
+    const planned = agents.filter((entry) => agentPlan(entry) === plan);
+    if (models === undefined || planned.length === 0) {
+      continue;
+    }
+    // The CLI owns this check: the API has no account model list to check a plan against.
+    const refused = [
+      ...new Set(
+        planned
+          .map((entry) => modelRouteForAgent(entry).model)
+          .filter((model) => !models.includes(model)),
+      ),
+    ];
+    if (refused.length > 0) {
+      throw new CliError({
+        code: 'PLAN_MODEL_UNSUPPORTED',
+        message: `The ${label} does not accept ${refused.join(', ')}, and it runs every ${agent} agent. It accepts: ${models.join(', ')}.`,
+        hint: `Pick a model the ${label} accepts in eval.json and run malm eval setup again, or remove the plan with malm ai-providers remove ${plan}.`,
+        details: { plan, models: models.join(',') },
+      });
+    }
+    plans.push(plan);
+  }
+  return plans;
+};
+
+/**
+ * What a dry run says about the plans it would use. It reads the ChatGPT login, with no network
+ * call, so a stale login fails here rather than after submit.
+ */
+export const planNote = async (
+  connected: ConnectedPlans,
+  plans: readonly ExecutionPlan[],
+): Promise<string | undefined> => {
+  if (plans.includes('chatgpt-plan')) {
+    await readChatgptLogin();
+  }
+  // As the API decides: an Anthropic key keeps the reviews.
+  const planReviews =
+    plans.includes('claude-plan') &&
+    !connected.keyModels.some((model) => model.startsWith('claude-'));
+  const notes = [
+    ...(plans.includes('claude-plan') ? ['Claude Code agents run on the Claude plan.'] : []),
+    ...(plans.includes('chatgpt-plan') ? ['Codex agents run on the ChatGPT plan.'] : []),
+    planReviews
+      ? 'AI reviews, and analysis of Claude Code agents, run on the Claude plan.'
+      : 'AI reviews use provider keys.',
+    'Plan runs count against the plan usage limits.',
+  ];
+  return plans.length > 0 ? notes.join(' ') : undefined;
+};
+
+/** The credentials for the request's plans; none on a resumed request, which connects no plan. */
+export const readPlanCredentials = async (
+  connected: ConnectedPlans,
+  request: { auth?: { plans: readonly ExecutionPlan[] } | undefined },
+): Promise<PlanCredentials | undefined> => {
+  const plans = (request.auth?.plans ?? []).filter((plan) =>
+    plan === 'claude-plan' ? connected.claude : connected.chatgptModels !== undefined,
+  );
+  if (plans.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(plans.includes('claude-plan')
+      ? { claudeToken: await readClaudeContainerTokenForRun(claudePlanProfile) }
+      : {}),
+    ...(plans.includes('chatgpt-plan')
+      ? { chatgptAuthJson: chatgptPlanAuthJson(await readChatgptLogin()) }
+      : {}),
+  };
+};
 
 const planSecretHint = (
   { cancelled, removed }: { cancelled: boolean; removed: boolean },
@@ -106,7 +198,7 @@ const planSecretFailure = async (upload: PlanSecretUpload, cluster: Cluster): Pr
   ].join(' ');
   return new CliError({
     code: 'AI_PROVIDER_SECRET_FAILED',
-    message: 'The execution was accepted but its Claude plan Secret could not be created.',
+    message: 'The execution was accepted but its plan Secret could not be created.',
     hint: planSecretHint({ cancelled, removed }, cancelCommand),
     details: { execution_id: executionId, request_id: submission.receipt.request.request_id },
   });
@@ -114,7 +206,7 @@ const planSecretFailure = async (upload: PlanSecretUpload, cluster: Cluster): Pr
 
 /** Create the execution's plan Secret when its request runs on the plan. */
 export const storePlanSecret = async (upload: PlanSecretUpload): Promise<void> => {
-  const { accountOptions, submission, executionId, token, run } = upload;
+  const { accountOptions, submission, executionId, credentials, run } = upload;
   if (submission.receipt.request.auth === undefined) {
     return;
   }
@@ -139,7 +231,7 @@ export const storePlanSecret = async (upload: PlanSecretUpload): Promise<void> =
       ...cluster,
       executionId,
       orgId: submission.binding.organization_id,
-      token,
+      credentials,
     });
   } catch {
     throw await planSecretFailure(upload, cluster);

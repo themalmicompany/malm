@@ -39,11 +39,13 @@ describe('server status', () => {
 
   // A server with no provider: nothing served, reviews off.
   const noProviders = {
-    providers: ['anthropic', 'openai', 'deepseek', 'claude-plan'].map((provider) => ({
-      provider,
-      state: 'not_configured',
-      models: [],
-    })),
+    providers: ['anthropic', 'openai', 'deepseek', 'claude-plan', 'chatgpt-plan'].map(
+      (provider) => ({
+        provider,
+        state: 'not_configured',
+        models: [],
+      }),
+    ),
     review_models: [],
   };
 
@@ -64,7 +66,7 @@ describe('server status', () => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: releaseList };
       }
-      if (argv.includes('malm-claude-plan')) {
+      if (['malm-claude-plan', 'malm-chatgpt-plan'].some((name) => argv.includes(name))) {
         return { stdout: '' };
       }
       const reads: Record<string, string> = { pods, nodes: JSON.stringify({ items: [] }) };
@@ -105,6 +107,15 @@ describe('server status', () => {
         '--ignore-not-found',
         '--output',
         'name',
+      ],
+      [
+        ...kubectlBase(),
+        'get',
+        'configmap',
+        'malm-chatgpt-plan',
+        '--ignore-not-found',
+        '--output',
+        'jsonpath={.data.models}',
       ],
     ]);
     expect(serverStatusResultSchema.parse(result)).toStrictEqual(result);
@@ -231,6 +242,9 @@ describe('server status', () => {
     const { run } = runner((argv) => {
       if (argv.includes(helmImage) && argv.includes('list')) {
         return { stdout: pending };
+      }
+      if (argv.includes('malm-chatgpt-plan')) {
+        return { stdout: '' };
       }
       if (argv.includes(kubectlEntrypoint) && argv.includes('get')) {
         return { stdout: argv.includes('nodes') ? JSON.stringify({ items: [] }) : podJson([]) };

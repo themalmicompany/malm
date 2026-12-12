@@ -231,6 +231,15 @@ describe('model gateway install', () => {
         '--output',
         'name',
       ],
+      [
+        ...kubectlBase(),
+        'get',
+        'configmap',
+        'malm-chatgpt-plan',
+        '--ignore-not-found',
+        '--output',
+        'jsonpath={.data.models}',
+      ],
     ]);
     expect(calls.filter((argv) => argv[3] === dockerIpFormat)).toStrictEqual(
       Object.keys(dockerAddresses).map((name) => [

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { claudeCode210308Body } from '../fixtures/claude-code-2.1.308-body.ts';
-import { codex0164FirstBody, codex0164ToolSearchBody } from '../fixtures/codex-0.164.0-body.ts';
+import { codex0177FirstBody } from '../fixtures/codex-0.177.1-body.ts';
+import { codex0177ToolSearchBody } from '../fixtures/codex-0.177.1-tool-search.ts';
 import { prepareModelBody } from './prepare.ts';
 
 type Scope = Parameters<typeof prepareModelBody>[1];
@@ -38,7 +39,7 @@ describe('Claude Code /v1/messages bodies', () => {
   });
 });
 
-describe('Codex 0.164.0 /v1/responses bodies', () => {
+describe('Codex 0.177.1 /v1/responses bodies', () => {
   const responsesScope = {
     ...scope,
     provider: 'openai' as const,
@@ -47,8 +48,8 @@ describe('Codex 0.164.0 /v1/responses bodies', () => {
   };
 
   test.each([
-    ['first request with the client tool_search tool', codex0164FirstBody],
-    ['request carrying tool_search_call and tool_search_output', codex0164ToolSearchBody],
+    ['first request with the client tool_search tool', codex0177FirstBody],
+    ['request carrying tool_search_call and tool_search_output', codex0177ToolSearchBody],
   ])('passes the captured %s unchanged', (_name, body) => {
     expect(JSON.parse(prepare(body, responsesScope).body)).toStrictEqual(body);
   });
@@ -56,11 +57,11 @@ describe('Codex 0.164.0 /v1/responses bodies', () => {
   // The operator key is shared, so the provider never stores a trial's response.
   test('forces store off', () => {
     expect(
-      JSON.parse(prepare({ ...codex0164FirstBody, store: true }, responsesScope).body),
-    ).toStrictEqual(codex0164FirstBody);
+      JSON.parse(prepare({ ...codex0177FirstBody, store: true }, responsesScope).body),
+    ).toStrictEqual(codex0177FirstBody);
   });
 
   test('rejects another model than the grant', () => {
-    expect(() => prepare({ ...codex0164FirstBody, model: 'gpt-5.4' }, responsesScope)).toThrow();
+    expect(() => prepare({ ...codex0177FirstBody, model: 'gpt-5.4' }, responsesScope)).toThrow();
   });
 });

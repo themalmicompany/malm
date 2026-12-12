@@ -13,17 +13,21 @@ import { createModelGateway } from './gateway.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 import { ModelError } from './limits.ts';
 
+const anyFunction: unknown = expect.any(Function);
+const anySignal: unknown = expect.any(AbortSignal);
 const host = vi.hoisted(() => ({
   resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
   begin: vi.fn<(pool: unknown, claims: unknown) => Promise<() => Promise<void>>>(),
   plan: vi.fn<
     (
-      grant: string,
-      authorization: string,
-      anthropic: { version: string; beta?: string },
-      source: Readable,
-      signal: AbortSignal,
+      provider: string,
+      request: {
+        credential: Record<string, string>;
+        body: string;
+        stream: boolean;
+        signal: AbortSignal;
+      },
     ) => Promise<{ status: number; contentType: string; body: Readable }>
   >(),
   forward: vi.fn<() => Promise<never>>(),
@@ -81,8 +85,7 @@ const gateway = createModelGateway(
       },
     ],
   },
-  undefined,
-  pool,
+  { controllerPool: pool },
 );
 
 let directory: string;
@@ -139,18 +142,19 @@ const get = (port: number, path: string): Promise<{ status: number; body: string
 const post = (
   port: number,
   headers: Record<string, string>,
+  { path = '/v1/messages', payload = body }: { path?: string; payload?: string } = {},
 ): Promise<{ status: number; body: string }> =>
   new Promise((resolve, reject) => {
     const outgoing = request(
       {
         hostname: '127.0.0.1',
         port,
-        path: '/v1/messages',
+        path,
         method: 'POST',
         ca,
         headers: {
           'content-type': 'application/json',
-          'content-length': Buffer.byteLength(body),
+          'content-length': Buffer.byteLength(payload),
           ...headers,
         },
       },
@@ -166,7 +170,7 @@ const post = (
       },
     );
     outgoing.on('error', reject);
-    outgoing.end(body);
+    outgoing.end(payload);
   });
 
 beforeAll(async () => {
@@ -253,7 +257,7 @@ test('the handler refuses the plan route while the setting is off', async () => 
   expectRefusal(response, {
     status: 400,
     code: 'TRIAL_PLAN_UNSUPPORTED',
-    message: 'Claude plan forwarding is disabled; start the local server with malm server up.',
+    message: 'Plan forwarding is disabled; start the local server with malm server up.',
     hint: 'Correct the request fields or upload size indicated by this error before submitting again.',
   });
   expect(host.plan).not.toHaveBeenCalled();
@@ -273,14 +277,20 @@ test('the handler forwards the caller header and trial grant unchanged on the pl
   expect(host.plan).toHaveBeenCalledTimes(1);
   const call = host.plan.mock.calls[0];
   expect(host.resolve.mock.calls[0]?.[1]).toStrictEqual(grant);
-  expect(call?.[0]).toStrictEqual(bearer);
-  expect(JSON.parse(call?.[1] ?? '{}')).toStrictEqual(JSON.parse(body));
-  expect(call?.[2]).toStrictEqual({
-    stream: false,
-    version: '2023-06-01',
-    beta: 'oauth-2025-04-20',
-  });
-  expect(call?.[3]).toBeInstanceOf(AbortSignal);
+  expect(call).toStrictEqual([
+    'anthropic',
+    {
+      credential: {
+        authorization: bearer,
+        'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'oauth-2025-04-20',
+      },
+      body,
+      stream: false,
+      signal: anySignal,
+      accounting: { chunk: anyFunction, finish: anyFunction },
+    },
+  ]);
   // The stored call row is built only from the grant scope, never the header.
   expect(host.begin.mock.calls[0]?.[1]).toStrictEqual(scope);
   expect(JSON.stringify(host.begin.mock.calls)).not.toContain(bearer);
@@ -296,10 +306,39 @@ test('a plan request without a bearer is refused with a stable code', async () =
   expectRefusal(response, {
     status: 401,
     code: 'MODEL_GRANT_INVALID',
-    message: 'A Claude plan bearer credential is required.',
+    message: 'A plan bearer credential is required.',
     hint: 'Read the current assignment and obtain a grant for that authorized attempt. Do not reuse a stale grant.',
   });
   expect(host.plan).not.toHaveBeenCalled();
+  expect(output.join('')).not.toContain(bearer);
+});
+
+test('the handler forwards a Codex ChatGPT plan call with its account on the responses route', async () => {
+  host.resolve.mockResolvedValue({
+    ...scope,
+    provider: 'openai',
+    operation: 'responses',
+    model: 'gpt-5.6-luna',
+  });
+  const responses = '{"model":"gpt-5.6-luna","input":[],"stream":true}';
+  const port = await start(true);
+  const response = await post(
+    port,
+    { authorization: bearer, 'x-malm-model-grant': grant, 'chatgpt-account-id': 'account-1' },
+    { path: '/v1/responses', payload: responses },
+  );
+  expect(response.status).toStrictEqual(200);
+  expect(host.forward).not.toHaveBeenCalled();
+  expect(host.plan.mock.calls[0]).toStrictEqual([
+    'openai',
+    {
+      credential: { authorization: bearer, 'chatgpt-account-id': 'account-1' },
+      body: responses,
+      stream: true,
+      signal: anySignal,
+      accounting: { chunk: anyFunction, finish: anyFunction },
+    },
+  ]);
   expect(output.join('')).not.toContain(bearer);
 });
 
@@ -311,7 +350,7 @@ test('an upstream plan rejection keeps its stable code and hides the bearer', as
     status: 401,
     code: 'PLAN_AUTH_REJECTED',
     message: 'Request could not be processed.',
-    hint: 'Reconnect the Claude plan with malm plan connect claude --container-token, then retry the attempt.',
+    hint: 'Reconnect the plan with malm ai-providers add claude-plan, or run codex login for the ChatGPT plan, then run the evaluation again.',
   });
   expect(response.body).not.toContain(bearer);
 });

@@ -313,7 +313,8 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         verifyBuiltInApiKey: () => {
           if (++verifications > 1 && status !== 404) {
             throw status === 429
-              ? new ApiError(429, 'RATE_LIMITED', 'Identity verification is busy.', {
+              ? new ApiError(429, 'RATE_LIMITED', {
+                  message: 'Identity verification is busy.',
                   hint: 'Wait for identity verification capacity.',
                 })
               : new Error('fixture-private-upstream-secret');

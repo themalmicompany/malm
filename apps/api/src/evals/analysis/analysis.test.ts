@@ -112,7 +112,10 @@ const reviewer = {
 };
 
 const analystFor = (plan: boolean, served: readonly string[] | undefined) =>
-  analysisReviewerFor({ agents: [reviewer] }, 0, plan, served);
+  analysisReviewerFor(
+    { config: { agents: [reviewer] }, reviewerIndex: 0, reviewModels: served },
+    plan,
+  );
 
 test('a plan analysis of a Claude agent runs on the plan; a key analysis on a served model', () => {
   expect(analystFor(true, ['gpt-5.5'])).toStrictEqual(reviewer);
@@ -137,7 +140,7 @@ test('analysis is refused only when the gateway serves no review model', () => {
     model: 'gpt-5.5',
     auth: { kind: 'api-key' as const, key_env: 'OPENAI_API_KEY' },
   };
-  expect(() => analysisReviewerFor({ agents: [codex] }, 0, true, [])).toThrow(
-    expect.objectContaining({ code: 'TRIAL_PLAN_REVIEW_UNSUPPORTED', status: 400 }),
-  );
+  expect(() =>
+    analysisReviewerFor({ config: { agents: [codex] }, reviewerIndex: 0, reviewModels: [] }, true),
+  ).toThrow(expect.objectContaining({ code: 'TRIAL_PLAN_REVIEW_UNSUPPORTED', status: 400 }));
 });

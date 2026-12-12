@@ -62,15 +62,25 @@ malm ai-providers add anthropic
 - The key is read at a hidden prompt, or from `<PROVIDER>_API_KEY` with `--from-env`. It never appears in arguments, logs or output.
 - The first `add` installs the trial controller. The images your agents run in then download in the background, and your first eval waits only for the ones it uses.
 - `add <provider> --model <id>` also serves another priced model. Run `add` again to replace a key. `malm ai-providers remove <provider>` removes one.
-- `malm server status` shows each provider, the review model and the Claude plan state.
+- `malm server status` shows each provider and plan, and the review model.
 
 ## Claude plan
 
-Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. AI reviews and the analysis of a Claude Code agent's run also use the plan and count against its limits, so no provider key is needed for them. Codex and OpenCode in the same eval still use API keys.
+Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. Claude Code agents then run on the plan, even beside an Anthropic key. AI reviews and the analysis of a Claude Code agent's run use the Anthropic key if there is one. Without one, they use the plan and count against its limits. Codex and OpenCode in the same eval use their own plan or API keys.
+
+## ChatGPT plan
+
+Codex can run on your ChatGPT plan instead of an OpenAI key. Sign in on this machine with `codex login` and choose to sign in with ChatGPT. Then run `malm ai-providers add chatgpt-plan`. Malm reads the login Codex saved in `~/.codex/auth.json` (or under `CODEX_HOME`), and the server serves the models your account lists. Run `add` again to refresh that list, and `malm ai-providers remove chatgpt-plan` to stop using the plan.
+
+- Each run sends that execution only the current access token and account ID. The refresh token stays in your Codex login, and Malm never refreshes or stores it.
+- A run needs at least 12 hours left on the login, or it stops with `CHATGPT_PLAN_LOGIN_STALE`. Run `codex login` again, then run the eval again.
+- `PLAN_RATE_LIMITED` means the plan reached its usage limit. AI reviews and analysis on a ChatGPT plan run still need a provider key.
+- The access token a trial holds gives full access to your ChatGPT account, not just Codex, for up to about 10 days.
 
 <Warning>
-  On a plan, each trial holds your Claude token. Anything that runs in the trial, including the
-  package under test and what the agent installs, could send it out. Only test packages you trust.
+  On a plan, each trial holds your plan token: the Claude token, or the ChatGPT access token.
+  Anything that runs in the trial, including the package under test and what the agent installs,
+  could send it out. Only test packages you trust.
 </Warning>
 
 ## Trial network

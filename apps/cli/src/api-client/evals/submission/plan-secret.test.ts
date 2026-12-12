@@ -69,8 +69,24 @@ const runner = () => {
   return { calls, run };
 };
 
-test('the Secret manifest carries the token only in data', () => {
-  expect(planSecretManifest({ executionId, orgId, token })).toStrictEqual({
+test('the Secret manifest carries each plan credential only in data', () => {
+  const authJson = '{"tokens":{"access_token":"fake-access","refresh_token":""}}';
+  expect(
+    planSecretManifest({ executionId, orgId, credentials: { chatgptAuthJson: authJson } }).data,
+  ).toStrictEqual({ 'auth.json': Buffer.from(authJson, 'utf8').toString('base64') });
+  expect(
+    planSecretManifest({
+      executionId,
+      orgId,
+      credentials: { claudeToken: token, chatgptAuthJson: authJson },
+    }).data,
+  ).toStrictEqual({
+    'oauth-token': Buffer.from(token, 'utf8').toString('base64'),
+    'auth.json': Buffer.from(authJson, 'utf8').toString('base64'),
+  });
+  expect(
+    planSecretManifest({ executionId, orgId, credentials: { claudeToken: token } }),
+  ).toStrictEqual({
     apiVersion: 'v1',
     kind: 'Secret',
     metadata: {
@@ -108,7 +124,7 @@ test('creating a Secret sends the token over stdin, never argv', async () => {
     namespace: 'malm-trials',
     executionId,
     orgId,
-    token,
+    credentials: { claudeToken: token },
   });
   expect(calls).toHaveLength(1);
   expect(JSON.stringify(calls[0]?.argv)).not.toContain(token);

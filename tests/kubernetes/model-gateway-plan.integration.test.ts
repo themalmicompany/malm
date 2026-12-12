@@ -24,7 +24,7 @@ describe.skipIf(!dbUrl)('real controller gateway, SQL and TLS: plan route', () =
     expectPlanRefusal(result, {
       status: 400,
       code: 'TRIAL_PLAN_UNSUPPORTED',
-      message: 'Claude plan forwarding is disabled; start the local server with malm server up.',
+      message: 'Plan forwarding is disabled; start the local server with malm server up.',
       hint: 'Correct the request fields or upload size indicated by this error before submitting again.',
     });
     expect(result.body).not.toContain('fake-plan-bearer');

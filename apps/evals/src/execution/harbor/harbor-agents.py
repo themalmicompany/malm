@@ -40,6 +40,26 @@ def plan_agent_binding(planned_agent, binding, environ=None):
     return agent
 
 
+def codex_plan_agent_binding(planned_agent, binding, environ=None):
+    """Point a planned ChatGPT plan Codex agent at the gateway without saving its grant."""
+    source = os.environ if environ is None else environ
+    if not source.get(binding['credential_env'], ''):
+        raise RuntimeError('The ChatGPT plan gateway grant is unavailable')
+    agent = planned_agent.model_copy(deep=True)
+    agent.env['OPENAI_BASE_URL'] = binding['base_url'].rstrip('/') + '/v1'
+    # Only the grant's env var name is saved; the agent reads it at exec time.
+    agent.kwargs['plan_grant_env'] = binding['credential_env']
+    return agent
+
+
+def with_mounted_codex_auth(path, command):
+    """Link Codex's auth.json to the mounted plan file; its content never enters argv, env or stdin."""
+    return (
+        'if [ -d "$CODEX_HOME" ]; then ln -sf ' + shlex.quote(path) + ' "$CODEX_HOME/auth.json"; fi; '
+        + command
+    )
+
+
 def direct_agent_environment(import_path, target, base_url):
     """The endpoint env a direct agent gets from its TypeScript-written binding.
 
@@ -214,10 +234,34 @@ class DirectClaudeCode(DirectModelCredential, ClaudeCode):
             raise RuntimeError('Prepared Claude Code version differs from the requested version. Run malm eval setup again.')
 
 
+PLAN_GRANT_ENV = 'MALM_MODEL_GRANT'
+
+
 class PreparedCodex(DirectModelCredential, Codex):
-    def __init__(self, *args, mcp_env_vars=None, **kwargs):
+    def __init__(self, *args, mcp_env_vars=None, mounted_auth_json_path=None, plan_grant_env=None, **kwargs):
+        # A ChatGPT plan run reads the access-token-only auth.json mounted in the pod.
+        self._mounted_auth_json_path = mounted_auth_json_path
+        # Only the gateway grant's env var name is saved, never the grant itself.
+        self._plan_grant_env = plan_grant_env
         super().__init__(*args, **kwargs)
         self.mcp_env_vars = mcp_env_vars or []
+
+    async def _exec(self, environment, command, user=None, env=None, cwd=None, timeout_sec=None):
+        if self._mounted_auth_json_path is None:
+            return await super()._exec(environment, command, user=user, env=env, cwd=cwd, timeout_sec=timeout_sec)
+        # Harbor's API-key setup links a placeholder auth.json; every later command
+        # relinks the mounted plan file first, so `codex exec` reads the plan login.
+        command = with_mounted_codex_auth(self._mounted_auth_json_path, command)
+        if self._plan_grant_env is None:
+            return await super()._exec(environment, command, user=user, env=env, cwd=cwd, timeout_sec=timeout_sec)
+        grant = os.environ.get(self._plan_grant_env)
+        if not grant:
+            raise RuntimeError('The ChatGPT plan gateway grant is unavailable.')
+        # Codex sends it as the x-malm-model-grant header (env_http_headers); it
+        # never enters the trial's saved AgentConfig.env.
+        env = {**(env or {}), PLAN_GRANT_ENV: grant}
+        with environment.scoped_exec_env({PLAN_GRANT_ENV: grant}):
+            return await super()._exec(environment, command, user=user, env=env, cwd=cwd, timeout_sec=timeout_sec)
 
     async def setup(self, environment):
         if environment.type() != 'malm-kubernetes':
@@ -236,12 +280,19 @@ class PreparedCodex(DirectModelCredential, Codex):
             # Pinned Codex ignores OPENAI_BASE_URL; use its native HTTP provider config.
             config.pop('openai_base_url', None)
             config['model_provider'] = 'malm'
-            config.setdefault('model_providers', {})['malm'] = {
+            provider = {
                 'name': 'Malm model gateway', 'base_url': openai_base_url,
-                'env_key': 'OPENAI_API_KEY', 'wire_api': 'responses',
-                'supports_websockets': False, 'request_max_retries': 0,
-                'stream_max_retries': 0,
+                'wire_api': 'responses', 'supports_websockets': False,
+                'request_max_retries': 0, 'stream_max_retries': 0,
             }
+            if self._mounted_auth_json_path is None:
+                provider['env_key'] = 'OPENAI_API_KEY'
+            else:
+                # The ChatGPT login sends its bearer and account header; the grant
+                # travels beside them in its own header.
+                provider['requires_openai_auth'] = True
+                provider['env_http_headers'] = {'x-malm-model-grant': PLAN_GRANT_ENV}
+            config.setdefault('model_providers', {})['malm'] = provider
         for server in self.mcp_servers:
             entry = config['mcp_servers'][server.name]
             entry['required'] = True

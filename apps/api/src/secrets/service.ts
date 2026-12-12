@@ -96,19 +96,16 @@ type SecretChange = {
 /** Only a trial secret is sent to destinations, and it needs at least one. */
 const requireDestinations = (input: SecretCreate['input']) => {
   if ((input.use === 'trial') !== input.destinations.length > 0) {
-    throw new ApiError(
-      400,
-      'SECRET_DESTINATION_INVALID',
-      input.use === 'trial'
-        ? 'A trial secret needs at least one approved destination origin.'
-        : `A ${input.use} secret takes no destinations; only trial secrets are sent to destination origins.`,
-      {
-        hint:
-          input.use === 'trial'
-            ? 'Add the secret again with --destination <https-origin> for each origin the value may be sent to.'
-            : 'Add the secret again without --destination.',
-      },
-    );
+    throw new ApiError(400, 'SECRET_DESTINATION_INVALID', {
+      message:
+        input.use === 'trial'
+          ? 'A trial secret needs at least one approved destination origin.'
+          : `A ${input.use} secret takes no destinations; only trial secrets are sent to destination origins.`,
+      hint:
+        input.use === 'trial'
+          ? 'Add the secret again with --destination <https-origin> for each origin the value may be sent to.'
+          : 'Add the secret again without --destination.',
+    });
   }
 };
 const requireResourceInScope = (input: SecretCreate['input']) => {

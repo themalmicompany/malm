@@ -32,6 +32,15 @@ placements = {}
 PLAN_CLAUDE_VOLUME = "plan-claude"
 PLAN_CLAUDE_MOUNT_PATH = "/run/malm-plan/claude"
 PLAN_CLAUDE_TOKEN_FILE = "oauth-token"
+PLAN_CODEX_VOLUME = "plan-codex"
+PLAN_CODEX_MOUNT_PATH = "/run/malm-plan/codex"
+PLAN_CODEX_AUTH_FILE = "auth.json"
+# A plan pod mounts one key of the plan Secret: the Claude plan token for Claude
+# Code, the ChatGPT plan auth.json for Codex.
+PLAN_MOUNTS = {
+    "claude-plan": (PLAN_CLAUDE_VOLUME, PLAN_CLAUDE_MOUNT_PATH, PLAN_CLAUDE_TOKEN_FILE),
+    "chatgpt-plan": (PLAN_CODEX_VOLUME, PLAN_CODEX_MOUNT_PATH, PLAN_CODEX_AUTH_FILE),
+}
 PLAN_SECRET_WAIT_SECONDS = 60
 PLAN_SECRET_MANAGED_BY = "malm-cli"
 # Staging is a few exec uploads and one touch once the init container runs, so it
@@ -150,6 +159,31 @@ def delete_retained_disk(api, ownership):
     )
 
 
+def plan_mount(plan_auth, controller_managed):
+    """The one plan mount a controller-managed pod's Secret reference names."""
+    plans = plan_auth.get("plans") if isinstance(plan_auth, dict) else None
+    if (
+        not isinstance(plan_auth, dict)
+        or set(plan_auth) - {"analysis_id"} != {"execution_id", "org_id", "plans"}
+        or not isinstance(plans, list)
+        or len(plans) != 1
+        or plans[0] not in PLAN_MOUNTS
+        or ("analysis_id" in plan_auth and plans[0] != "claude-plan")
+        or any(
+            not isinstance(value, str)
+            or not re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                value,
+            )
+            for key, value in plan_auth.items()
+            if key != "plans"
+        )
+        or not controller_managed
+    ):
+        raise ValueError("Invalid plan Secret reference.")
+    return PLAN_MOUNTS[plans[0]]
+
+
 class KubernetesEnvironment(BaseEnvironment):
     def __init__(self, *args, malm_kubernetes, **kwargs):
         if set(malm_kubernetes) - {
@@ -200,24 +234,12 @@ class KubernetesEnvironment(BaseEnvironment):
             self.candidate_environment[name] = os.environ[name]
         self.namespace = self.runtime["namespace"]
         self.image = self.runtime["image"]
-        self.plan_auth = None
-        plan_auth = self.runtime.get("plan_auth")
-        if plan_auth is not None:
-            if (
-                not isinstance(plan_auth, dict)
-                or set(plan_auth) - {"analysis_id"} != {"execution_id", "org_id"}
-                or any(
-                    not isinstance(value, str)
-                    or not re.fullmatch(
-                        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-                        value,
-                    )
-                    for value in plan_auth.values()
-                )
-                or not self.runtime.get("controller_managed")
-            ):
-                raise ValueError("Invalid Claude plan Secret reference.")
-            self.plan_auth = plan_auth
+        self.plan_auth = self.runtime.get("plan_auth")
+        self.plan_mount = (
+            None
+            if self.plan_auth is None
+            else plan_mount(self.plan_auth, self.runtime.get("controller_managed"))
+        )
         self.enforcement = self.runtime.get("resources")
         self.reviewer = self.runtime.get("purpose") == "reviewer"
         self.stdio_probe = self.runtime.get("stdio_probe")
@@ -346,7 +368,7 @@ class KubernetesEnvironment(BaseEnvironment):
 
     def plan_secret_name(self):
         if self.plan_auth is None:
-            raise RuntimeError("This trial does not use a Claude plan Secret.")
+            raise RuntimeError("This trial does not use a plan Secret.")
         if "analysis_id" in self.plan_auth:
             return "malm-analysis-plan-" + self.plan_auth["analysis_id"]
         return "malm-plan-" + self.plan_auth["execution_id"]
@@ -385,11 +407,11 @@ class KubernetesEnvironment(BaseEnvironment):
                 except ApiException as error:
                     if error.status != 404:
                         raise RuntimeError(
-                            "TRIAL_PLAN_SECRET_READ_FAILED: the Claude plan Secret could not be read."
+                            "TRIAL_PLAN_SECRET_READ_FAILED: the plan Secret could not be read."
                         ) from error
                     if time.monotonic() >= deadline:
                         raise RuntimeError(
-                            "TRIAL_PLAN_SECRET_MISSING: the CLI did not create the Claude plan Secret in time."
+                            "TRIAL_PLAN_SECRET_MISSING: the CLI did not create the plan Secret in time."
                         )
                     time.sleep(1)
                     continue
@@ -397,20 +419,25 @@ class KubernetesEnvironment(BaseEnvironment):
                     # A timeout or transport failure is not an ApiException; fail
                     # closed with the same stable code instead of a bare traceback.
                     raise RuntimeError(
-                        "TRIAL_PLAN_SECRET_READ_FAILED: the Claude plan Secret could not be read."
+                        "TRIAL_PLAN_SECRET_READ_FAILED: the plan Secret could not be read."
                     ) from error
                 break
         labels = dict(secret.metadata.labels or {})
         data = secret.data or {}
-        if labels != expected_labels or set(data) != {PLAN_CLAUDE_TOKEN_FILE} or not data[PLAN_CLAUDE_TOKEN_FILE]:
+        key = self.plan_mount[2]
+        if (
+            labels != expected_labels
+            or not set(data) <= {PLAN_CLAUDE_TOKEN_FILE, PLAN_CODEX_AUTH_FILE}
+            or not data.get(key)
+        ):
             raise RuntimeError(
-                "TRIAL_PLAN_SECRET_INVALID: the Claude plan Secret must carry the exact CLI labels and one oauth-token key."
+                f"TRIAL_PLAN_SECRET_INVALID: the plan Secret must carry the exact CLI labels and a {key} key."
             )
 
     def _owned(self, api):
         pod = api.read_namespaced_pod(self.name, self.namespace, _request_timeout=15)
         expected_volumes = {"disk"} | (
-            {PLAN_CLAUDE_VOLUME} if self.plan_auth is not None else set()
+            {self.plan_mount[0]} if self.plan_auth is not None else set()
         )
         volumes = {volume.name: volume for volume in pod.spec.volumes or []}
         plan_volume_ok = True
@@ -420,12 +447,12 @@ class KubernetesEnvironment(BaseEnvironment):
                 [
                     mount
                     for mount in pod.spec.containers[0].volume_mounts or []
-                    if mount.name == PLAN_CLAUDE_VOLUME
+                    if mount.name == self.plan_mount[0]
                 ]
                 if len(pod.spec.containers) == 1
                 else []
             )
-            secret = volumes.get(PLAN_CLAUDE_VOLUME)
+            secret = volumes.get(self.plan_mount[0])
             secret = getattr(secret, "secret", None) if secret is not None else None
             plan_volume_ok = (
                 secret is not None
@@ -581,8 +608,8 @@ class KubernetesEnvironment(BaseEnvironment):
         plan_mounts = (
             [
                 {
-                    "name": PLAN_CLAUDE_VOLUME,
-                    "mountPath": PLAN_CLAUDE_MOUNT_PATH,
+                    "name": self.plan_mount[0],
+                    "mountPath": self.plan_mount[1],
                     "readOnly": True,
                 }
             ]
@@ -592,12 +619,12 @@ class KubernetesEnvironment(BaseEnvironment):
         plan_volumes = (
             [
                 {
-                    "name": PLAN_CLAUDE_VOLUME,
+                    "name": self.plan_mount[0],
                     "secret": {
                         "secretName": self.plan_secret_name(),
                         "defaultMode": 0o400,
                         "items": [
-                            {"key": PLAN_CLAUDE_TOKEN_FILE, "path": PLAN_CLAUDE_TOKEN_FILE}
+                            {"key": self.plan_mount[2], "path": self.plan_mount[2]}
                         ],
                     },
                 }

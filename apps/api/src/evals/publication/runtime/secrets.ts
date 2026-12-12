@@ -37,14 +37,10 @@ type ExecutionRecord = z.infer<typeof runRecordSchema>;
 type CaptureManifest = z.infer<typeof workerCaptureManifestSchema>;
 
 const unavailable = () =>
-  new ApiError(
-    409,
-    'PUBLICATION_SECRETS_UNAVAILABLE',
-    'Original publication credential checks are unavailable.',
-    {
-      hint: 'Restore access to the original approved credential version in the Malm store, or use evidence with verified temporary-credential provenance. Then retry publication of the existing evaluation.',
-    },
-  );
+  new ApiError(409, 'PUBLICATION_SECRETS_UNAVAILABLE', {
+    message: 'Original publication credential checks are unavailable.',
+    hint: 'Restore access to the original approved credential version in the Malm store, or use evidence with verified temporary-credential provenance. Then retry publication of the existing evaluation.',
+  });
 
 const executionPrefix = (scope: ExecutionScope) =>
   `orgs/${scope.orgId}/evaluations/${scope.evaluationId}/executions/${scope.executionId}`;

@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import type { Database } from '../../../database/connection.ts';
 import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
 import {
+  agentPlan,
   modelRouteForAgent,
   kubernetesEnvironmentSchema,
   modelGatewayComponent,
@@ -105,13 +106,13 @@ export const readControllerModelCa = async (configured: string) => {
   }
 };
 
-/** The plan applies per agent: only Claude Code attempts get a plan scope; others use their provider route. */
+/** The plan applies per agent: only a Claude Code or Codex attempt on its plan gets a plan scope. */
 export const controllerModelScope = (owner: Owner, agent: EvalAgent, planAuth: boolean) =>
   controllerModelScopeSchema.parse({
     runtime: 'kubernetes_v1',
     ...owner,
     ...modelRouteForAgent(agent),
-    ...(planAuth && agent.kind === 'claude' ? { plan_auth: true as const } : {}),
+    ...(planAuth && agentPlan(agent) !== undefined ? { plan_auth: true as const } : {}),
   });
 
 type ModelCredentialRequest = {

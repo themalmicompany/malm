@@ -47,6 +47,9 @@ const kubectlGetReplies: Array<[string, string]> = [
 ];
 
 const kubectlStdout = (argv: string[]): string => {
+  if (argv.includes('malm-chatgpt-plan')) {
+    return '';
+  }
   if (argv.some((arg) => arg.startsWith('jsonpath='))) {
     return `${apiImageRepository}:${contentTag}`;
   }

@@ -14,6 +14,13 @@ import {
   validConfig,
 } from './config-errors.fixture.ts';
 
+const invalidRequest = {
+  status: 400,
+  code: 'INVALID_REQUEST',
+  requestId: 'request-1',
+  safeRead: false,
+};
+
 afterEach(removeScratch);
 
 const configWithoutEnv = (): Record<string, unknown> => {
@@ -296,9 +303,9 @@ test.each(cases)('$name is actionable locally and through the API', async ({ con
     path: scratchEvalPath(),
     fields,
   });
-  expect(
-    apiErrorResponse(schemaError(config), 400, 'INVALID_REQUEST', 'request-1', false).error.details,
-  ).toStrictEqual({ fields });
+  expect(apiErrorResponse(schemaError(config), invalidRequest).error.details).toStrictEqual({
+    fields,
+  });
 });
 
 test('a credential-looking environment name never appears in schema diagnostics', async () => {
@@ -318,13 +325,7 @@ test('a credential-looking environment name never appears in schema diagnostics'
   const local = await rejectedConfig(config);
   expect(local.details).toStrictEqual({ path: scratchEvalPath(), fields });
   expect(JSON.stringify(local)).not.toContain(token);
-  const response = apiErrorResponse(
-    schemaError(config),
-    400,
-    'INVALID_REQUEST',
-    'request-1',
-    false,
-  );
+  const response = apiErrorResponse(schemaError(config), invalidRequest);
   expect(response.error.details).toStrictEqual({ fields });
   expect(JSON.stringify(response)).not.toContain(token);
 });
@@ -334,9 +335,7 @@ test('a nested plain union expands to its closest branch', () => {
   if (result.success) {
     throw new Error('Expected the invalid configuration to be rejected.');
   }
-  expect(
-    apiErrorResponse(result.error, 400, 'INVALID_REQUEST', 'request-1', false).error.details,
-  ).toStrictEqual({
+  expect(apiErrorResponse(result.error, invalidRequest).error.details).toStrictEqual({
     fields: [{ path: ['c'], code: 'invalid_value', message: 'Invalid input: expected 1 | 2' }],
   });
 });
@@ -346,9 +345,7 @@ test('a merged literal union keeps a shared custom message', () => {
   if (result.success) {
     throw new Error('Expected the invalid configuration to be rejected.');
   }
-  expect(
-    apiErrorResponse(result.error, 400, 'INVALID_REQUEST', 'request-1', false).error.details,
-  ).toStrictEqual({
+  expect(apiErrorResponse(result.error, invalidRequest).error.details).toStrictEqual({
     fields: [{ path: [], code: 'invalid_value', message: 'Choose a supported number.' }],
   });
 });
@@ -360,13 +357,7 @@ test('a large issue set is capped below the CLI response budget', () => {
   for (let index = 0; index < 17; index += 1) {
     env[`K${String(index)}`] = 123;
   }
-  const response = apiErrorResponse(
-    schemaError(withEnv(env)),
-    400,
-    'INVALID_REQUEST',
-    'request-1',
-    false,
-  );
+  const response = apiErrorResponse(schemaError(withEnv(env)), invalidRequest);
   const fields = Array.from({ length: 16 }, (_unused, index) => ({
     path: ['env', `K${String(index)}`],
     code: 'invalid_type',
@@ -383,13 +374,7 @@ test('a very large issue set still fits the CLI response budget', () => {
   for (let index = 0; index < 300; index += 1) {
     env[`K${String(index)}`] = 123;
   }
-  const response = apiErrorResponse(
-    schemaError(withEnv(env)),
-    400,
-    'INVALID_REQUEST',
-    'request-1',
-    false,
-  );
+  const response = apiErrorResponse(schemaError(withEnv(env)), invalidRequest);
   expect(response.error.details).toMatchObject({ truncated: true, omitted: 284 });
   expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(64 * 1024);
 });

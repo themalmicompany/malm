@@ -25,7 +25,7 @@ You need:
 - Node.js 22.14+
 - Git
 - Docker with Buildx and 6 GiB of memory
-- An Anthropic, OpenAI or DeepSeek API key, or a Claude plan, before your first run
+- An Anthropic, OpenAI or DeepSeek API key, or a Claude or ChatGPT plan, before your first run
 
 Install the CLI and start a local server:
 
@@ -38,7 +38,7 @@ malm server up
 
 `server up` asks nothing. It prints the web UI password for `admin@malm.local` once. Save it: Malm can't show it again. The CLI is ready to use.
 
-Before your first run, add a provider: `malm ai-providers add anthropic`. It also accepts `openai`, `deepseek` and `claude-plan`.
+Before your first run, add a provider: `malm ai-providers add anthropic`. It also accepts `openai`, `deepseek`, `claude-plan` and `chatgpt-plan` (after `codex login`).
 
 **Linux:** Ubuntu's apt Node is too old: use [nodejs.org](https://nodejs.org)
 or nvm, and run `sudo apt install libatomic1 docker.io docker-buildx`. Then run

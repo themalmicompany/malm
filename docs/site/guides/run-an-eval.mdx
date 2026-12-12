@@ -42,16 +42,20 @@ First [set up the eval](/guides/set-up-an-eval) and note its eval ID.
   </Step>
 </Steps>
 
-## Run on a Claude plan
+## Run on a plan
 
-On a local server you can use a Claude Pro or Max plan instead of an API key.
+On a local server, Claude Code can run on a Claude Pro or Max plan and Codex on a ChatGPT plan instead of an API key.
 
 ```bash
 malm ai-providers add claude-plan   # runs claude setup-token, then asks you to paste the token
+codex login                         # sign in with ChatGPT on this machine
+malm ai-providers add chatgpt-plan  # reads that login and serves the models your account lists
 malm eval execute --evaluation EVAL_ID
 ```
 
-A Claude Code agent uses the plan when the server has no Anthropic key. To skip the prompt, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env`; in a script with no terminal, that is the only way. Codex and OpenCode agents in the same eval use their provider API keys. AI reviews and the analysis of a Claude Code agent's run also use the plan and count against its limits, so they need no provider key. The dry run says so.
+Once a plan is added, every agent it covers runs on it, even if the server also has that provider's key. OpenCode agents keep using their API key. For the Claude plan, set `CLAUDE_CODE_OAUTH_TOKEN` and add `--from-env` to skip the prompt; in a script with no terminal, that is the only way. AI reviews and the analysis of a Claude Code agent's run use the Anthropic key when the server has one. Without one, they use the Claude plan and count against its limits. The dry run says which plans a run uses. On the ChatGPT plan, reviews and analysis still need a provider key.
+
+An agent model the plan doesn't accept is refused before the run starts with `PLAN_MODEL_UNSUPPORTED`, which lists the models the plan accepts. Pick one of them, or remove the plan to use the key. Each ChatGPT plan run takes the current access token from your Codex login. Your refresh token never leaves this machine, and Malm never refreshes the login. If the login expires within 12 hours, the run stops with `CHATGPT_PLAN_LOGIN_STALE`: run `codex login` again.
 
 ## Options
 

@@ -1,11 +1,9 @@
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { Transaction } from '../../database/connection.ts';
-import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
+import { ApiError } from '@malm/contracts';
 import {
   analystSettings,
-  analysisInputLimits,
   analysisPreviewSchema,
-  analysisRequestSchema,
   analysisSourceIdentity,
   analysisStatusSchema,
   analysisOverviewSchema,
@@ -18,13 +16,7 @@ import type {
 } from '@malm/eval-contracts';
 import { noReviewModelMessage } from '../executions/admission.ts';
 import type { z } from 'zod';
-import {
-  analysisInventoryDigest,
-  analysisInventoryErrorMessage,
-  type AnalysisSelection,
-} from './selection.ts';
 import type { ReadyAnalysisSelection } from './ready.ts';
-import { selectReadyAnalysis, storedReadySource } from './ready.ts';
 import { analysisSourceCurrent } from './source.ts';
 import { analyses } from '../database/tables/analyses.ts';
 import {
@@ -32,10 +24,7 @@ import {
   analysisStatusRowSchema,
   analysisSourceQueryRowSchema,
   type AnalysisFinalizedSource,
-  type AnalysisStoredSource,
 } from './analysis.schema.ts';
-
-type Source = AnalysisStoredSource;
 
 const analysisNotChecked = [
   'Live model/provider access',
@@ -43,8 +32,11 @@ const analysisNotChecked = [
   'Actual retained file readability',
 ] as const;
 
+/** The organization, evaluation and execution an analysis belongs to. */
+export type AnalysisExecutionScope = { org: string; evaluation: string; execution: string };
+
 /** The routes pass the agent resolved by `analysisReviewer`; without one, the chosen agent itself. */
-const analystAgent = (
+export const analystAgent = (
   config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>,
   reviewerIndex: number,
   analyst?: EvalAgent,
@@ -71,8 +63,13 @@ const previewReviewer = (reviewer: EvalAgent) => {
 export const previewAnalysis = (
   source: AnalysisFinalizedSource,
   reviewerIndex: number,
-  inventory?: z.infer<typeof analysisInventorySchema>,
-  analyst?: EvalAgent,
+  {
+    inventory,
+    analyst,
+  }: {
+    inventory?: z.infer<typeof analysisInventorySchema> | undefined;
+    analyst?: EvalAgent | undefined;
+  } = {},
 ) => {
   const reviewer = previewReviewer(analystAgent(source.config, reviewerIndex, analyst));
   return analysisPreviewSchema.parse({
@@ -94,12 +91,11 @@ export const previewAnalysis = (
  * `baseline_sha256` is the ready-selection digest so the preview names its exact evidence.
  */
 export const previewReadyAnalysis = (
-  config: ReadyAnalysisSelection['config'],
+  ready: Pick<ReadyAnalysisSelection, 'config' | 'scope' | 'selection'>,
   reviewerIndex: number,
-  ready: Pick<ReadyAnalysisSelection, 'scope' | 'selection'>,
   analyst?: EvalAgent,
 ) => {
-  const reviewer = previewReviewer(analystAgent(config, reviewerIndex, analyst));
+  const reviewer = previewReviewer(analystAgent(ready.config, reviewerIndex, analyst));
   return analysisPreviewSchema.parse({
     evaluation_id: ready.scope.evaluation_id,
     execution_id: ready.scope.execution_id,
@@ -131,9 +127,7 @@ export const readAnalysis = (client: Transaction, org: string, id: string) =>
 /** The client's request id is the idempotency key per (org_id, execution_id). */
 export const readAnalysisByRequest = (
   client: Transaction,
-  org: string,
-  evaluation: string,
-  execution: string,
+  { org, evaluation, execution }: AnalysisExecutionScope,
   requestId: string,
 ) =>
   foundAnalysis(
@@ -201,18 +195,24 @@ export const newerAnalysisStatuses = async (
       ORDER BY a.created_at DESC, a.id DESC`)
   ).rows.map((entry) => analysisStatusSchema.shape.status.parse(entry['status']));
 
+/** The saved execution's agents, the chosen reviewer index and the review models the gateway serves. */
+type ReviewerChoice = {
+  config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>;
+  reviewerIndex: number;
+  reviewModels: readonly string[] | undefined;
+};
+
 /**
  * The agent that runs an analysis: the chosen agent itself when it is served and not on the plan,
  * else the first served review model. Refused only when the gateway serves no review model.
  */
-export const analysisReviewerFor = (
-  config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>,
-  reviewerIndex: number,
-  usesPlanAuth: boolean,
-  reviewModels: readonly string[] | undefined,
-) => {
-  const agent = analystAgent(config, reviewerIndex);
-  const reviewer = resolveReviewAgent(agent, reviewModels, usesPlanAuth && agent.kind === 'claude');
+export const analysisReviewerFor = (choice: ReviewerChoice, usesPlanAuth: boolean) => {
+  const agent = analystAgent(choice.config, choice.reviewerIndex);
+  const reviewer = resolveReviewAgent(
+    agent,
+    choice.reviewModels,
+    usesPlanAuth && agent.kind === 'claude',
+  );
   if (!reviewer) {
     throw new ApiError(400, 'TRIAL_PLAN_REVIEW_UNSUPPORTED', noReviewModelMessage('analysis'));
   }
@@ -221,195 +221,15 @@ export const analysisReviewerFor = (
 
 export const analysisReviewer = async (
   client: Transaction,
-  org: string,
-  execution: string,
-  config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>,
-  reviewerIndex: number,
-  reviewModels: readonly string[] | undefined,
+  { org, execution }: Pick<AnalysisExecutionScope, 'org' | 'execution'>,
+  choice: ReviewerChoice,
 ) => {
   const [row] = (
     await client.execute(
       sql`SELECT uses_plan_auth FROM malm.executions WHERE org_id=${org}::uuid AND id=${execution}::uuid`,
     )
   ).rows;
-  return analysisReviewerFor(config, reviewerIndex, row?.['uses_plan_auth'] === true, reviewModels);
-};
-
-/** Serialize on the organization before checking bounds and idempotency. Never update execution heads. */
-export const admitAnalysis = async (
-  client: Transaction,
-  org: string,
-  source: Source,
-  raw: z.infer<typeof analysisRequestSchema>,
-  selection?: AnalysisSelection,
-  analyst?: EvalAgent,
-) => {
-  const request = analysisRequestSchema.parse(raw);
-  const reviewer = analystAgent(source.config, request.reviewer_index, analyst);
-  const preview =
-    'kind' in source
-      ? previewReadyAnalysis(source.config, request.reviewer_index, source, reviewer)
-      : previewAnalysis(source, request.reviewer_index, undefined, reviewer);
-  const scope = { org, evaluation: preview.evaluation_id, execution: preview.execution_id };
-  const hash = canonicalJson(toJsonValue({ ...scope, ...request })).hash;
-  const organization = await client.execute(
-    sql`SELECT id FROM malm.organizations WHERE id=${org}::uuid AND status='active' FOR NO KEY UPDATE`,
-  );
-  if (!organization.rows[0]) {
-    throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
-  }
-  const existing = await client
-    .select()
-    .from(analyses)
-    .where(
-      and(
-        eq(analyses.org_id, org),
-        eq(analyses.execution_id, scope.execution),
-        eq(analyses.request_id, request.request_id),
-      ),
-    );
-  if (existing[0]) {
-    const original = analysisRowSchema.parse(existing[0]);
-    if (original.request_sha256 !== hash) {
-      throw new ApiError(
-        409,
-        'ANALYSIS_REQUEST_CONFLICT',
-        'This analysis request ID was already used with different inputs.',
-      );
-    }
-    return publicAnalysis(client, original);
-  }
-  if (
-    request.baseline_sha256 !== preview.baseline_sha256 ||
-    request.settings_sha256 !== preview.settings_sha256
-  ) {
-    throw new ApiError(
-      409,
-      'ANALYSIS_SOURCE_STALE',
-      'Evidence or analyst settings changed. Preview again; no analysis was submitted.',
-    );
-  }
-  let stored: Source = source;
-  if ('kind' in source) {
-    if (source.selection.selected < 1) {
-      throw new ApiError(
-        409,
-        'ANALYSIS_SELECTION_INVALID',
-        analysisInventoryErrorMessage.noCaptured,
-      );
-    }
-    // Recheck cancellation and new evidence inside the allocation transaction; the stored
-    // source must equal the selection this caller previewed.
-    const current = await selectReadyAnalysis(client, org, scope.evaluation, scope.execution);
-    if (
-      current.scope.request_id !== source.scope.request_id ||
-      current.selection.sha256 !== source.selection.sha256
-    ) {
-      throw new ApiError(
-        409,
-        'ANALYSIS_SOURCE_STALE',
-        'Evidence changed. Preview again; no analysis was submitted.',
-      );
-    }
-    stored = storedReadySource(current.config, current.selection, current.rows, current.scope);
-  } else {
-    if (
-      !selection ||
-      selection.inventory.source_sha256 !== source.checkpoint.sha256 ||
-      selection.inventory.captured_attempts !== selection.trials.length ||
-      selection.inventory.unavailable_attempts !== selection.unavailable.length ||
-      selection.inventory.captured_attempts + selection.inventory.unavailable_attempts !==
-        source.manifest.result_entries ||
-      selection.inventory.captured_attempts < 1 ||
-      selection.inventory.captured_attempts > analysisInputLimits.attempts ||
-      selection.inventory.bytes > analysisInputLimits.bytes ||
-      selection.inventory.files !==
-        selection.trials.reduce((count, trial) => count + trial.files.length, 0) ||
-      selection.inventory.bytes !==
-        selection.trials.reduce(
-          (total, trial) => total + trial.files.reduce((sum, file) => sum + file.bytes, 0),
-          0,
-        ) ||
-      selection.inventory.sha256 !==
-        analysisInventoryDigest(selection.trials, selection.unavailable)
-    ) {
-      throw new ApiError(
-        409,
-        'ANALYSIS_SELECTION_INVALID',
-        'The verified analysis inventory does not match the selected source. Preview again.',
-      );
-    }
-    const execution =
-      await client.execute(sql`SELECT e.config AS config_snapshot,st.result_head,r.request AS work_request
-      FROM malm.executions e
-      JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id
-      LEFT JOIN malm.execution_states st ON st.org_id=e.org_id AND st.execution_id=e.id
-      WHERE e.org_id=${org} AND e.evaluation_id=${scope.evaluation} AND e.id=${scope.execution} FOR SHARE OF e`);
-    const current = analysisSourceQueryRowSchema.parse(execution.rows[0]);
-    if (
-      current.result_head?.manifest_sha256 !== source.checkpoint.sha256 ||
-      current.work_request.request_id !== source.manifest.request_id
-    ) {
-      throw new ApiError(
-        409,
-        'ANALYSIS_SOURCE_STALE',
-        'The selected checkpoint is no longer current. Preview again.',
-      );
-    }
-  }
-  const blocked = await client
-    .select({ id: analyses.id })
-    .from(analyses)
-    .where(
-      and(
-        eq(analyses.org_id, org),
-        eq(analyses.execution_id, scope.execution),
-        sql`(${analyses.status} IN ('queued','preparing','running','recovery_required') OR (${analyses.reviewer} IS NOT NULL AND ${analyses.released_at} IS NULL))`,
-      ),
-    )
-    .limit(1);
-  if (blocked.length) {
-    throw new ApiError(
-      409,
-      'ANALYSIS_ACTIVE',
-      'An analysis is active or requires recovery. Inspect it before submitting another request.',
-    );
-  }
-  if (canonicalJson(toJsonValue(stored)).bytes.length > 2 * 1024 ** 2) {
-    throw new ApiError(
-      409,
-      'ANALYSIS_QUEUE_FULL',
-      'The analysis source metadata allowance is full. Preserve existing work and try later.',
-    );
-  }
-  const reused =
-    !('kind' in source) && !request.replaces_existing
-      ? await client
-          .select()
-          .from(analyses)
-          .where(
-            and(
-              eq(analyses.org_id, org),
-              eq(analyses.execution_id, scope.execution),
-              eq(analyses.status, 'completed'),
-              eq(analyses.settings_sha256, preview.settings_sha256),
-              sql`${analyses.source}->'checkpoint'->>'sha256'=${source.checkpoint.sha256} AND ${analyses.released_at} IS NOT NULL`,
-            ),
-          )
-          .orderBy(sql`${analyses.created_at} DESC`)
-          .limit(1)
-      : [];
-  const previous = reused[0] ? analysisRowSchema.parse(reused[0]) : null;
-  const now = new Date();
-  const inserted = await client.execute(sql`INSERT INTO malm.analyses(
-    org_id,execution_id,request_id,request_sha256,source,reviewer_index,reviewer_agent,replaces_existing,settings_sha256,
-    status,output,input_sha256,reused_analysis_id,finished_at,released_at)
-    VALUES(${org},${scope.execution},${request.request_id},${hash},${toJsonValue(stored)}::jsonb,
-      ${request.reviewer_index},${JSON.stringify(reviewer)}::jsonb,${request.replaces_existing},${preview.settings_sha256},
-      ${previous ? 'completed' : 'queued'},${previous?.output ? toJsonValue(previous.output) : null}::jsonb,
-      ${previous?.input_sha256 ?? null},${previous ? (previous.reused_analysis_id ?? previous.id) : null},
-      ${previous ? now : null},${previous ? now : null}) RETURNING *`);
-  return publicAnalysis(client, analysisRowSchema.parse(inserted.rows[0]));
+  return analysisReviewerFor(choice, row?.['uses_plan_auth'] === true);
 };
 
 export const cancelAnalysis = async (
@@ -434,9 +254,7 @@ export const cancelAnalysis = async (
 /** Failed attempts do not hide an earlier success for the current evidence and settings. */
 export const analysisOverview = async (
   client: Transaction,
-  org: string,
-  evaluation: string,
-  execution: string,
+  { org, evaluation, execution }: AnalysisExecutionScope,
 ) => {
   const latest = await client.execute(sql`${analysisSelect}
     WHERE a.org_id=${org} AND e.evaluation_id=${evaluation} AND a.execution_id=${execution}

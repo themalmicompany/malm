@@ -24,6 +24,9 @@ const budgetCleanupPath = fileURLToPath(
 const droppedBudgetsPath = fileURLToPath(
   new URL('../../apps/api/migrations-next/0009_drop_model_budgets.sql', import.meta.url),
 );
+const planAuthPath = fileURLToPath(
+  new URL('../../apps/api/migrations-next/0013_chatgpt_plan.sql', import.meta.url),
+);
 /** Migrations 0007, 0010 and 0011 shape the secrets table; 0011 renames it from connections. */
 const secretMigrationPaths = [
   '0007_controller_oauth_refresh.sql',
@@ -163,6 +166,7 @@ export const useBaselineDatabase = () => {
     for (const path of secretMigrationPaths) {
       await admin.$client.query(await readFile(path, 'utf8'));
     }
+    await admin.$client.query(await readFile(planAuthPath, 'utf8'));
     for (const statement of organizations.flatMap(seedStatements)) {
       await admin.execute(statement);
     }

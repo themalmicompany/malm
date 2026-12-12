@@ -60,6 +60,7 @@ const analysisModel = async (
     execution_id: job.row.execution_id,
     org_id: job.row.org_id,
     analysis_id: job.row.id,
+    plans: ['claude-plan' as const],
   };
   return planAuth ? { ...model, network: { ...model.network, plan_auth } } : model;
 };

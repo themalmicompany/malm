@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { toJsonValue, canonicalJson, ApiError } from '@malm/contracts';
-import { admitAnalysis, readAnalysis } from '../../../apps/api/src/evals/analysis/admission.ts';
+import { readAnalysis } from '../../../apps/api/src/evals/analysis/admission.ts';
+import { admitAnalysis } from '../../../apps/api/src/evals/analysis/admit.ts';
 import { readControllerExecutionResultRow } from '../../../apps/api/src/evals/results/controller-execution.ts';
 import {
   finalizedReportExists,
@@ -87,7 +88,7 @@ describe.skipIf(!dbUrl)(
         },
       ]);
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, prepared.source, prepared.request),
+        admitAnalysis(client, fixture.org, { source: prepared.source, request: prepared.request }),
       );
       expect({
         status: accepted.status,
@@ -118,10 +119,10 @@ describe.skipIf(!dbUrl)(
       });
       const prepared = await readyPrepared(fixture);
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, prepared.source, prepared.request),
+        admitAnalysis(client, fixture.org, { source: prepared.source, request: prepared.request }),
       );
       const replayed = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, prepared.source, prepared.request),
+        admitAnalysis(client, fixture.org, { source: prepared.source, request: prepared.request }),
       );
       expect(replayed).toStrictEqual(accepted);
       expect({
@@ -213,7 +214,10 @@ describe.skipIf(!dbUrl)(
       });
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(client, fixture.org, prepared.source, prepared.request),
+          admitAnalysis(client, fixture.org, {
+            source: prepared.source,
+            request: prepared.request,
+          }),
         ),
       ).rejects.toMatchObject({ code: 'ANALYSIS_SOURCE_STALE' });
       expect(await analysisCount(fixture)).toBe(0);
@@ -248,7 +252,10 @@ describe.skipIf(!dbUrl)(
       });
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(client, fixture.org, prepared.source, prepared.request),
+          admitAnalysis(client, fixture.org, {
+            source: prepared.source,
+            request: prepared.request,
+          }),
         ),
       ).rejects.toMatchObject({ code: 'ANALYSIS_SOURCE_STALE' });
       expect(await analysisCount(fixture)).toBe(0);
@@ -270,7 +277,7 @@ describe.skipIf(!dbUrl)(
       const prepared = await readyPrepared(first);
       await expect(
         second.tenant((client) =>
-          admitAnalysis(client, first.org, prepared.source, prepared.request),
+          admitAnalysis(client, first.org, { source: prepared.source, request: prepared.request }),
         ),
       ).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
       expect(await analysisCount(first)).toBe(0);
@@ -295,7 +302,10 @@ describe.skipIf(!dbUrl)(
       );
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(client, fixture.org, prepared.source, prepared.request),
+          admitAnalysis(client, fixture.org, {
+            source: prepared.source,
+            request: prepared.request,
+          }),
         ),
       ).rejects.toMatchObject({
         status: 409,

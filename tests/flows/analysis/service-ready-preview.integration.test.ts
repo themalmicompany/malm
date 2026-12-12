@@ -42,7 +42,7 @@ describe.skipIf(!dbUrl)(
       ).rows;
       const calls = forwarded;
       const ready = await readyOf(fixture);
-      const preview = previewReadyAnalysis(ready.config, 0, ready);
+      const preview = previewReadyAnalysis(ready, 0);
       expect(preview.ready_selection).toStrictEqual({
         source: 'ready',
         selected: 1,
@@ -171,7 +171,7 @@ describe.skipIf(!dbUrl)(
         checkpoint_sha256: 'f'.repeat(64),
       });
       const before = await readyOf(fixture);
-      const first = previewReadyAnalysis(before.config, 0, before);
+      const first = previewReadyAnalysis(before, 0);
       await insertGrade(fixture, {
         trial_id: entry.trial_id,
         attempt: entry.attempt,
@@ -180,7 +180,7 @@ describe.skipIf(!dbUrl)(
         action_revision: 2,
       });
       const after = await readyOf(fixture);
-      const second = previewReadyAnalysis(after.config, 0, after);
+      const second = previewReadyAnalysis(after, 0);
       expect(first.ready_selection?.trials[0]?.grading_checkpoint_sha256).toBe('f'.repeat(64));
       expect(second.ready_selection?.trials[0]?.grading_checkpoint_sha256).toBe('e'.repeat(64));
       expect(second.ready_selection?.sha256).not.toBe(first.ready_selection?.sha256);

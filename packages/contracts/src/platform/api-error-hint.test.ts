@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import { apiRecoveryHint } from './api-error.ts';
 
-test.each(['TRIAL_PLAN_SECRET_INVALID', 'TRIAL_PLAN_SECRET_MISSING'])(
-  '%s points at reconnecting the Claude plan',
+test.each(['TRIAL_PLAN_SECRET_INVALID', 'TRIAL_PLAN_SECRET_MISSING', 'PLAN_AUTH_REJECTED'])(
+  '%s points at reconnecting the plan',
   (code) => {
     expect(apiRecoveryHint(409, code)).toStrictEqual(
-      'Reconnect the Claude plan with malm plan connect claude --container-token, then retry the attempt.',
+      'Reconnect the plan with malm ai-providers add claude-plan, or run codex login for the ChatGPT plan, then run the evaluation again.',
     );
   },
 );

@@ -119,7 +119,14 @@ beforeEach(async () => {
     profile: 'local',
     identity: { organization: { id: org } },
   });
-  boundary.definition.mockResolvedValue({ revision: 7, config: { agents: [{ kind: 'claude' }] } });
+  boundary.definition.mockResolvedValue({
+    revision: 7,
+    config: {
+      agents: [
+        { kind: 'claude', model: 'claude-sonnet-5-5', auth: { kind: 'api-key', key_env: 'K' } },
+      ],
+    },
+  });
   boundary.read.mockResolvedValue({
     key: 'inputs',
     sha256: 'a'.repeat(64),

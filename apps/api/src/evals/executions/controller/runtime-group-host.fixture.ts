@@ -10,7 +10,7 @@ export const host: {
     (input: {
       scope: ControllerScope;
       contextId: string;
-      environment: { apparmor?: string; network?: string };
+      environment: { apparmor?: string; network?: string; plan_auth?: { plans?: string[] } };
     }) => Promise<unknown>
   >;
   runBoundedChild: Mock<

@@ -21,14 +21,10 @@ const trialUse = (row: Pick<typeof secrets.$inferSelect, 'use'>) => row.use === 
 /** Refuses a pinned row that exists but is not a `trial` secret, naming it and its use. */
 const requireTrialUse = (row: Pick<typeof secrets.$inferSelect, 'name' | 'use'> | undefined) => {
   if (row && !trialUse(row)) {
-    throw new ApiError(
-      409,
-      'SECRET_USE_NOT_ALLOWED',
-      `Secret ${row.name} has use ${row.use}. eval.json may reference only trial secrets.`,
-      {
-        hint: 'Add a trial secret with malm secrets add --use trial, reference it in eval.json, then rerun eval setup.',
-      },
-    );
+    throw new ApiError(409, 'SECRET_USE_NOT_ALLOWED', {
+      message: `Secret ${row.name} has use ${row.use}. eval.json may reference only trial secrets.`,
+      hint: 'Add a trial secret with malm secrets add --use trial, reference it in eval.json, then rerun eval setup.',
+    });
   }
 };
 export const observationSecretMatches = (

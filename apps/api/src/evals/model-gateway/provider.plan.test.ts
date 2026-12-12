@@ -27,6 +27,7 @@ vi.mock('@malm/http-client', async (importOriginal) => ({
 const bearer = 'Bearer fake-plan-bearer-sentinel';
 const body = '{"model":"claude-sonnet-5-5","max_tokens":16,"messages":[]}';
 const signal = new AbortController().signal;
+const anthropicCredential = { authorization: bearer, 'anthropic-version': '2023-06-01' };
 
 const upstream = (status: number, text: string, contentType = 'application/json'): Upstream => ({
   status,
@@ -53,12 +54,16 @@ beforeEach(() => {
 
 test('a plan call goes only to the fixed Anthropic messages host with the caller header', async () => {
   request.mockResolvedValueOnce(upstream(200, '{"id":"message"}'));
-  const response = await forwardPlanProvider(
-    bearer,
-    body,
-    { stream: false, version: '2023-06-01', beta: 'oauth-2025-04-20' },
+  const response = await forwardPlanProvider('anthropic', {
+    credential: {
+      authorization: bearer,
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': 'oauth-2025-04-20',
+    },
+    body: body,
+    stream: false,
     signal,
-  );
+  });
   expect(createHttpClient.mock.calls).toStrictEqual([['https://api.anthropic.com']]);
   expect(request.mock.calls).toStrictEqual([
     [
@@ -85,7 +90,12 @@ test('a plan call goes only to the fixed Anthropic messages host with the caller
 
 test('the plan request never adds an operator key, the grant header or a provider key', async () => {
   request.mockResolvedValueOnce(upstream(200, '{}'));
-  await forwardPlanProvider(bearer, body, { stream: false, version: '2023-06-01' }, signal);
+  await forwardPlanProvider('anthropic', {
+    credential: anthropicCredential,
+    body: body,
+    stream: false,
+    signal,
+  });
   const headers = request.mock.calls[0]?.[1].headers;
   expect(headers).toStrictEqual({
     'content-type': 'application/json',
@@ -97,11 +107,59 @@ test('the plan request never adds an operator key, the grant header or a provide
   expect(JSON.stringify(request.mock.calls)).not.toContain('operator-key');
 });
 
+test('a ChatGPT plan call goes only to the fixed Codex responses host with the caller headers', async () => {
+  request.mockResolvedValueOnce(upstream(200, '{"id":"response"}'));
+  const responses = '{"model":"gpt-5.6-luna","input":[]}';
+  const credential = { authorization: bearer, 'chatgpt-account-id': 'account-1' };
+  const response = await forwardPlanProvider('openai', {
+    credential: credential,
+    body: responses,
+    stream: false,
+    signal,
+  });
+  expect(createHttpClient.mock.calls).toStrictEqual([['https://chatgpt.com']]);
+  expect(request.mock.calls).toStrictEqual([
+    [
+      '/backend-api/codex/responses',
+      {
+        method: 'POST',
+        signal,
+        timeoutMs: null,
+        body: responses,
+        maxRequestBytes: Buffer.byteLength(responses),
+        headers: { 'content-type': 'application/json', ...credential },
+      },
+    ],
+  ]);
+  response.body.destroy();
+});
+
+test('a ChatGPT plan usage limit becomes the plan rate-limit code without the upstream body', async () => {
+  request.mockResolvedValueOnce(
+    upstream(429, '{"error":{"type":"usage_limit_reached","plan_type":"free"}}'),
+  );
+  const error = await refusal(
+    forwardPlanProvider('openai', {
+      credential: { authorization: bearer, 'chatgpt-account-id': 'account-1' },
+      body: '{"model":"gpt-5.6-luna"}',
+      stream: false,
+      signal,
+    }),
+  );
+  expect(error.code).toStrictEqual('PLAN_RATE_LIMITED');
+  expect(JSON.stringify(error)).not.toContain('usage_limit_reached');
+});
+
 test('a plan 401 becomes an actionable reconnect code without the upstream body', async () => {
   const leak = 'upstream-body-with-' + bearer;
   request.mockResolvedValueOnce(upstream(401, leak));
   const error = await refusal(
-    forwardPlanProvider(bearer, body, { stream: false, version: '2023-06-01' }, signal),
+    forwardPlanProvider('anthropic', {
+      credential: anthropicCredential,
+      body: body,
+      stream: false,
+      signal,
+    }),
   );
   expect(error.code).toStrictEqual('PLAN_AUTH_REJECTED');
   expect(`${error.message} ${String(error)}`).not.toContain('upstream-body');
@@ -111,7 +169,12 @@ test('a plan 401 becomes an actionable reconnect code without the upstream body'
 test('a plan 429 becomes an actionable rate-limit code', async () => {
   request.mockResolvedValueOnce(upstream(429, '{"error":"limited"}'));
   const error = await refusal(
-    forwardPlanProvider(bearer, body, { stream: false, version: '2023-06-01' }, signal),
+    forwardPlanProvider('anthropic', {
+      credential: anthropicCredential,
+      body: body,
+      stream: false,
+      signal,
+    }),
   );
   expect(error.code).toStrictEqual('PLAN_RATE_LIMITED');
 });
@@ -132,12 +195,16 @@ const route: {
 const ordinary = (
   status: number,
   text: string,
-  headers: Record<string, string> = {},
-  provider: Partial<typeof route> = {},
+  overrides: { headers?: Record<string, string>; route?: Partial<typeof route> } = {},
 ) => {
   const response = upstream(status, text);
-  request.mockResolvedValueOnce({ ...response, headers: { ...response.headers, ...headers } });
-  return refusal(forwardProvider({ ...route, ...provider }, body, { stream: false }, signal));
+  request.mockResolvedValueOnce({
+    ...response,
+    headers: { ...response.headers, ...overrides.headers },
+  });
+  return refusal(
+    forwardProvider({ ...route, ...overrides.route }, { body, stream: false, signal }),
+  );
 };
 
 test('a rejected operator key fails at once without echoing the upstream message', async () => {
@@ -153,12 +220,9 @@ test('a rejected operator key fails at once without echoing the upstream message
 });
 
 test('a 403 says the key lacks permission and names no key variable as invalid', async () => {
-  const error = await ordinary(
-    403,
-    '{"error":{"message":"no access"}}',
-    {},
-    { provider: 'openai' },
-  );
+  const error = await ordinary(403, '{"error":{"message":"no access"}}', {
+    route: { provider: 'openai' },
+  });
   expect(error.code).toStrictEqual('MODEL_PROVIDER_PERMISSION_DENIED');
   expect(error.provider).toStrictEqual({
     status: 403,
@@ -168,7 +232,7 @@ test('a 403 says the key lacks permission and names no key variable as invalid',
 });
 
 test('the 401 hint names the variable of the configured provider', async () => {
-  const error = await ordinary(401, '{}', {}, { provider: 'openai' });
+  const error = await ordinary(401, '{}', { route: { provider: 'openai' } });
   expect(error.provider?.message).toContain('OPENAI_API_KEY');
 });
 
@@ -182,19 +246,15 @@ test.each([
   const error = await ordinary(
     429,
     JSON.stringify({ error: { message: 'billing', type: 'billing_error', code } }),
-    {},
-    { provider: 'openai' },
+    { route: { provider: 'openai' } },
   );
   expect(error.code).toStrictEqual('MODEL_PROVIDER_CREDIT_EXHAUSTED');
 });
 
 test('insufficient_quota is credit exhausted as error.type alone', async () => {
-  const error = await ordinary(
-    429,
-    '{"error":{"message":"quota","type":"insufficient_quota"}}',
-    {},
-    { provider: 'openai' },
-  );
+  const error = await ordinary(429, '{"error":{"message":"quota","type":"insufficient_quota"}}', {
+    route: { provider: 'openai' },
+  });
   expect(error.code).toStrictEqual('MODEL_PROVIDER_CREDIT_EXHAUSTED');
 });
 
@@ -212,7 +272,7 @@ test('Anthropic spend limits are credit exhausted, but a 429 with retry-after is
   const limited = await ordinary(
     429,
     '{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}',
-    { 'retry-after': '5' },
+    { headers: { 'retry-after': '5' } },
   );
   expect(limited.code).toStrictEqual('MODEL_UNAVAILABLE');
   // A proxy may strip retry-after; an ordinary rate limit must still retry.
@@ -236,7 +296,7 @@ test('a stalled error body times out into the retryable refusal', async () => {
       headers: { 'content-type': 'text/plain' },
       body: new Readable({ read: () => undefined }),
     });
-    const pending = refusal(forwardProvider(route, body, { stream: false }, signal));
+    const pending = refusal(forwardProvider(route, { body, stream: false, signal }));
     await vi.advanceTimersByTimeAsync(3500);
     expect((await pending).code).toStrictEqual('MODEL_UNAVAILABLE');
   } finally {

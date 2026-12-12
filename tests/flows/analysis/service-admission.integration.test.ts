@@ -3,12 +3,13 @@ import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { toJsonValue } from '@malm/contracts';
 import {
-  admitAnalysis,
+  analysisReviewer,
   cancelAnalysis,
   publicAnalysis,
   readAnalysis,
   readAnalysisStatus,
 } from '../../../apps/api/src/evals/analysis/admission.ts';
+import { admitAnalysis } from '../../../apps/api/src/evals/analysis/admit.ts';
 import {
   analysisControllerScope,
   analysisRestartInterimMessage,
@@ -90,6 +91,31 @@ describe.skipIf(!dbUrl)(
         ...queued.slice(0, 6),
       ]);
     });
+    test('the analysis reviewer follows the plan auth stored on the execution', async () => {
+      const fixture = await seed();
+      const reviewerIndex = fixture.source.config.agents.findIndex(
+        (agent) => agent.kind === 'claude',
+      );
+      const claude = fixture.source.config.agents[reviewerIndex];
+      expect.assert(claude);
+      const reviewer = () =>
+        fixture.tenant((client) =>
+          analysisReviewer(
+            client,
+            { org: fixture.org, execution: fixture.execution },
+            { config: fixture.source.config, reviewerIndex, reviewModels: ['gpt-5.2'] },
+          ),
+        );
+      expect(await reviewer()).toStrictEqual({
+        kind: 'codex',
+        model: 'gpt-5.2',
+        auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
+      });
+      await admin.execute(
+        sql`UPDATE malm.executions SET uses_plan_auth=true WHERE id=${fixture.execution}`,
+      );
+      expect(await reviewer()).toStrictEqual(claude);
+    });
     test('status and cancel still work on a row whose controller columns no longer parse', async () => {
       const fixture = await seed();
       const id = randomUUID();
@@ -128,36 +154,40 @@ describe.skipIf(!dbUrl)(
       const fixture = await seed();
       const original = await executionRows(fixture);
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       const replayed = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       expect(replayed).toStrictEqual(accepted);
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(
-            client,
-            fixture.org,
-            fixture.source,
-            { ...fixture.request, replaces_existing: true },
-            fixture.selection,
-          ),
+          admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: { ...fixture.request, replaces_existing: true },
+            selection: fixture.selection,
+          }),
         ),
       ).rejects.toMatchObject({ code: 'ANALYSIS_REQUEST_CONFLICT' });
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(
-            client,
-            fixture.org,
-            fixture.source,
-            {
+          admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: {
               ...fixture.request,
               request_id: randomUUID(),
               settings_sha256: '0'.repeat(64),
             },
-            fixture.selection,
-          ),
+            selection: fixture.selection,
+          }),
         ),
       ).rejects.toMatchObject({ code: 'ANALYSIS_SOURCE_STALE' });
       expect(
@@ -199,19 +229,21 @@ describe.skipIf(!dbUrl)(
       );
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+          admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: fixture.request,
+            selection: fixture.selection,
+          }),
         ),
       ).rejects.toMatchObject({ code: 'ORG_SUSPENDED' });
       await expect(
         model.transaction(async (client) => {
           await client.execute(sql`SELECT set_config('malm.org_id', ${randomUUID()}, true)`);
-          return admitAnalysis(
-            client,
-            fixture.org,
-            fixture.source,
-            fixture.request,
-            fixture.selection,
-          );
+          return admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: fixture.request,
+            selection: fixture.selection,
+          });
         }),
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
       expect(
@@ -225,7 +257,11 @@ describe.skipIf(!dbUrl)(
         sql`UPDATE malm.organizations SET status='active' WHERE id=${fixture.org}`,
       );
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       expect(accepted.id).not.toBe(fixture.request.request_id);
       expect(
@@ -246,7 +282,11 @@ describe.skipIf(!dbUrl)(
       );
       const original = await executionRows(fixture);
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       const row = await fixture.tenant((client) => readAnalysis(client, fixture.org, accepted.id));
       const requested = async () =>
@@ -276,7 +316,11 @@ describe.skipIf(!dbUrl)(
       const attemptsBeforeReplay = await attempts();
       expect(attemptsBeforeReplay.count).toBe(1);
       const retried = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       expect({
         id: retried.id,
@@ -289,13 +333,11 @@ describe.skipIf(!dbUrl)(
       });
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(
-            client,
-            fixture.org,
-            fixture.source,
-            { ...fixture.request, request_id: randomUUID() },
-            fixture.selection,
-          ),
+          admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: { ...fixture.request, request_id: randomUUID() },
+            selection: fixture.selection,
+          }),
         ),
       ).rejects.toMatchObject({ code: 'ANALYSIS_ACTIVE' });
       expect(

@@ -1,22 +1,21 @@
 import { z } from 'zod';
-import { actorSchema, resourceIdSchema, traceparentSchema } from '@malm/contracts';
+import { resourceIdSchema } from '@malm/contracts';
 import { trialSelectionManifestSchema } from './selection/manifest.schema.ts';
 import { executionIssues } from './execution-issues.ts';
 import { hostedEvalConfigSchema } from './evaluation.schema.ts';
-import {
-  inputReferenceSchema,
-  sha256Schema,
-  checkpointReferenceSchema,
-  inputPathSchema,
-} from './inputs.schema.ts';
-
-import { gradeSchema } from '../results/grade.schema.ts';
+import { inputReferenceSchema, sha256Schema } from './inputs.schema.ts';
 import { trialRecordSchema } from '../execution/trial-record.schema.ts';
 import {
   executionStatusSchema,
   executionTrialProgressSchema,
   kubernetesExecutionStatusSchema,
 } from './execution-status.schema.ts';
+import { trialSelectionSchema } from './trial-selection.schema.ts';
+import { workRequestSchema } from './work-request.schema.ts';
+
+export * from './execution-status.schema.ts';
+export * from './trial-selection.schema.ts';
+export * from './work-request.schema.ts';
 
 export const executionSelectionSchema = z
   .object({
@@ -28,7 +27,20 @@ export const executionSelectionSchema = z
  * of a submission; a local CLI-owned Secret carries it and the controller
  * derives that Secret's name from the execution id.
  */
-export const executionAuthSchema = z.object({ method: z.literal('claude-plan') }).strict();
+export const executionPlanSchema = z.enum(['claude-plan', 'chatgpt-plan']);
+export type ExecutionPlan = z.infer<typeof executionPlanSchema>;
+/** The plan an agent runs on when it is added: Claude Code on a Claude plan, Codex on a ChatGPT plan. */
+export const agentPlan = (agent: { kind: string }): ExecutionPlan | undefined =>
+  agent.kind === 'claude' ? 'claude-plan' : agent.kind === 'codex' ? 'chatgpt-plan' : undefined;
+/** The plans this execution runs on: Claude Code agents on a Claude plan, Codex agents on a ChatGPT plan. */
+export const executionAuthSchema = z
+  .object({
+    plans: z
+      .array(executionPlanSchema)
+      .min(1)
+      .refine((plans) => new Set(plans).size === plans.length, 'Each plan may appear once.'),
+  })
+  .strict();
 export const executionSubmissionSchema = executionSelectionSchema
   .extend({
     evaluation_id: resourceIdSchema,
@@ -36,15 +48,6 @@ export const executionSubmissionSchema = executionSelectionSchema
     expected_revision: z.number().int().positive(),
     input_sha256: sha256Schema,
     auth: executionAuthSchema.optional(),
-  })
-  .strict();
-export const trialSelectionSchema = z
-  .object({
-    trial_id: z.string(),
-    scenario_id: z.string(),
-    coding_agent_index: z.number().int().nonnegative(),
-    repetition: z.number().int().positive(),
-    attempt: z.number().int().positive(),
   })
   .strict();
 export const executionGradeRequestSchema = z
@@ -71,95 +74,6 @@ export const executionRenderRequestSchema = executionGradeRequestSchema.extend({
       'Select each saved trial only once.',
     ),
 });
-const workRequestBaseSchema = z
-  .object({
-    request_id: resourceIdSchema,
-    request_hash: sha256Schema,
-    action_revision: z.number().int().positive(),
-    state: z.enum(['queued', 'assigned', 'started', 'finished', 'failed', 'cancelled']),
-    requested_by: actorSchema,
-    requested_at: z.iso.datetime(),
-    traceparent: traceparentSchema.optional(),
-  })
-  .strict();
-export const executeWorkRequestSchema = workRequestBaseSchema
-  .extend({ action: z.literal('execute') })
-  .strict();
-export const gradeWorkRequestSchema = workRequestBaseSchema
-  .extend({
-    action: z.literal('grade'),
-    baseline: z
-      .object({ manifest_sha256: sha256Schema, checkpoint: checkpointReferenceSchema })
-      .strict(),
-    grading_revisions: z
-      .array(
-        trialRecordSchema
-          .pick({ trial_id: true, attempt: true })
-          .extend({
-            grade_id: gradeSchema.shape.grade_id,
-            created_at: gradeSchema.shape.created_at,
-          })
-          .strict(),
-      )
-      .min(1)
-
-      .refine(
-        (trials) =>
-          new Set(trials.map((trial) => trial.trial_id)).size === trials.length &&
-          new Set(trials.map((trial) => trial.grade_id)).size === trials.length,
-        'Grading requires unique trials and grade revisions.',
-      ),
-  })
-  .strict();
-export const renderWorkRequestSchema = gradeWorkRequestSchema
-  .extend({
-    action: z.literal('render'),
-    grading_revisions: z.array(gradeWorkRequestSchema.shape.grading_revisions.element).max(0),
-  })
-  .strict();
-export const judgeWorkRequestSchema = gradeWorkRequestSchema
-  .extend({
-    action: z.literal('judge'),
-    grading_revisions: z
-      .array(
-        gradeWorkRequestSchema.shape.grading_revisions.element
-          .extend({
-            source_state: z.object({ path: inputPathSchema, sha256: sha256Schema }).strict(),
-          })
-          .strict(),
-      )
-      .min(1)
-
-      .refine(
-        (trials) =>
-          new Set(trials.map((trial) => trial.trial_id)).size === trials.length &&
-          new Set(trials.map((trial) => trial.grade_id)).size === trials.length,
-        'Judging requires unique trials and grade revisions.',
-      ),
-  })
-  .strict();
-export const rerunWorkRequestSchema = workRequestBaseSchema
-  .extend({
-    action: z.literal('rerun'),
-    baseline: gradeWorkRequestSchema.shape.baseline,
-    rerun_trials: z
-      .array(trialSelectionSchema.extend({ attempt: z.number().int().min(2).max(2147483647) }))
-      .min(1)
-
-      .refine(
-        (trials) => new Set(trials.map((trial) => trial.trial_id)).size === trials.length,
-        'Select each rerun trial only once.',
-      ),
-  })
-  .strict();
-
-export const workRequestSchema = z.discriminatedUnion('action', [
-  executeWorkRequestSchema,
-  gradeWorkRequestSchema,
-  renderWorkRequestSchema,
-  judgeWorkRequestSchema,
-  rerunWorkRequestSchema,
-]);
 export const executionResourcesSchema = z
   .object({
     concurrency: z.number().int().positive(),

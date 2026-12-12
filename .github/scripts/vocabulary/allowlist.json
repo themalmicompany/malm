@@ -1034,11 +1034,6 @@
   "packages/eval-contracts/src/platform/execution-issues.ts": {
     "coding-agent": 3
   },
-  "packages/eval-contracts/src/platform/execution.schema.ts": {
-    "coding-agent": 1,
-    "judge": 3,
-    "judge-type": 1
-  },
   "packages/eval-contracts/src/platform/grading/validate.ts": {
     "judge": 6
   },
@@ -1057,6 +1052,13 @@
   },
   "packages/eval-contracts/src/platform/saved/request.ts": {
     "judge": 1
+  },
+  "packages/eval-contracts/src/platform/trial-selection.schema.ts": {
+    "coding-agent": 1
+  },
+  "packages/eval-contracts/src/platform/work-request.schema.ts": {
+    "judge": 3,
+    "judge-type": 1
   },
   "packages/eval-contracts/src/preparation/prepared-eval-candidate.schema.ts": {
     "coding-agent": 1

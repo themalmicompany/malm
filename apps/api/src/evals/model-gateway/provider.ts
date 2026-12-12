@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import type { z } from 'zod';
 import type { modelProviderConfigSchema } from '@malm/eval-contracts';
 import { modelChunkSchema, providerErrorSchema } from './gateway.schema.ts';
+import { parseJson } from '@malm/contracts';
 import { ModelError, modelFailure } from './limits.ts';
 
 type Accounting = {
@@ -59,6 +60,32 @@ const openAiBillingCodes = new Set([
   'organization_usage_limit_exceeded',
 ]);
 
+/** The provider's error document, or undefined when the body is not one. */
+const parsedProviderError = (text: string) => {
+  try {
+    return providerErrorSchema.safeParse(parseJson(text)).data?.error;
+  } catch {
+    // Not JSON: only a bare 402 can still be credit.
+    return undefined;
+  }
+};
+
+const providerErrorFields = (text: string) => {
+  const error = parsedProviderError(text);
+  return { message: error?.message ?? '', type: error?.type ?? '', code: error?.code ?? '' };
+};
+
+const spendLimitText = /spend limit|usage limits/iu;
+
+type UpstreamRefusal = { status: number; headers: Record<string, unknown> };
+
+/** Anthropic's tier spend cap: a 429 without `retry-after` that names the limit. */
+const anthropicSpendCap = (upstream: UpstreamRefusal, message: string, provider: string) =>
+  provider === 'anthropic' &&
+  upstream.status === 429 &&
+  upstream.headers['retry-after'] === undefined &&
+  spendLimitText.test(message);
+
 /**
  * Anthropic answers an empty account with 400 "Your credit balance is too low",
  * a 400 at an organization or workspace spend limit, and a 429 without
@@ -66,39 +93,31 @@ const openAiBillingCodes = new Set([
  * and DeepSeek 402 "Insufficient Balance". A 429 with `retry-after`, 503 or
  * 529 is transient and stays retryable.
  */
+const creditExhausted = (
+  upstream: UpstreamRefusal,
+  error: ReturnType<typeof providerErrorFields>,
+  provider: string,
+) =>
+  upstream.status === 402 ||
+  openAiBillingCodes.has(error.type) ||
+  openAiBillingCodes.has(error.code) ||
+  (upstream.status === 400 &&
+    /credit balance is too low|spend limit|usage limits/iu.test(error.message)) ||
+  anthropicSpendCap(upstream, error.message, provider);
+
+/** The sanitized credit explanation for a provider refusal, or undefined when it is not one. */
 const creditMessage = (
-  status: number,
-  text: string,
+  upstream: { status: number; text: string; headers: Record<string, unknown> },
   route: { provider: string; providerKey: string },
-  headers: Record<string, unknown>,
 ): string | undefined => {
-  let message = '';
-  let type = '';
-  let code = '';
-  try {
-    const { error } = providerErrorSchema.parse(JSON.parse(text));
-    message = error.message ?? '';
-    type = error.type ?? '';
-    code = error.code ?? '';
-  } catch {
-    // Not a provider error document: only a bare 402 can still be credit.
-  }
-  const exhausted =
-    status === 402 ||
-    openAiBillingCodes.has(type) ||
-    openAiBillingCodes.has(code) ||
-    (status === 400 && /credit balance is too low|spend limit|usage limits/iu.test(message)) ||
-    (route.provider === 'anthropic' &&
-      status === 429 &&
-      headers['retry-after'] === undefined &&
-      /spend limit|usage limits/iu.test(message));
-  if (!exhausted) {
+  const error = providerErrorFields(upstream.text);
+  if (!creditExhausted(upstream, error, route.provider)) {
     return undefined;
   }
   // Provider text is untrusted: drop control characters, redact our key, cap the size.
-  const clean = message
+  const clean = error.message
     .replaceAll(route.providerKey, '[redacted]')
-    .replace(/\p{Cc}/gu, ' ')
+    .replaceAll(/\p{Cc}/gu, ' ')
     .slice(0, creditMessageLimit);
   return clean || 'The provider account has no remaining credit.';
 };
@@ -119,61 +138,76 @@ const forwardedType = (response: ProviderResponse, stream: boolean) => {
     : undefined;
 };
 
-/** Validate and wrap one upstream response as the gateway's own response stream. */
-const streamResponse = async (
-  response: ProviderResponse,
-  request: { stream: boolean },
-  signal: AbortSignal,
-  accounting?: Accounting,
+/** How the gateway classifies and relays one upstream call. */
+type UpstreamCall = {
+  stream: boolean;
+  signal: AbortSignal;
+  accounting?: Accounting | undefined;
   /** Plan calls map a few upstream refusals to actionable stable codes. */
-  planAuth = false,
+  planAuth: boolean;
   /** The operator route, so an echoed key never reaches an error message. */
-  route?: { provider: string; providerKey: string },
-) => {
-  const contentType = forwardedType(response, request.stream);
-  if (!contentType) {
-    if (!planAuth && route?.providerKey && response.status !== 200) {
-      const status = response.status;
-      if (status === 401 || status === 403) {
-        response.body.destroy();
-        const variable = providerKeyVariables[route.provider] ?? 'the provider API key variable';
-        // Never copy the upstream message: OpenAI echoes a masked part of the key.
-        throw new ModelError(
-          status === 401 ? 'MODEL_PROVIDER_AUTH_REJECTED' : 'MODEL_PROVIDER_PERMISSION_DENIED',
-          {
-            provider: {
-              status,
-              message:
-                status === 401
-                  ? `The model provider rejected the configured API key (HTTP 401). Check ${variable}, then run malm server down and malm server up.`
-                  : `The configured API key lacks permission for this model or workspace (HTTP 403). Use a key with access, then run malm server down and malm server up.`,
-            },
-          },
-        );
-      }
-      const credit = creditMessage(
+  route?: { provider: string; providerKey: string } | undefined;
+};
+
+/** The operator key's own 401 or 403, reported without the upstream message. */
+const providerKeyRefusal = (status: number, provider: string) => {
+  const variable = providerKeyVariables[provider] ?? 'the provider API key variable';
+  // Never copy the upstream message: OpenAI echoes a masked part of the key.
+  return new ModelError(
+    status === 401 ? 'MODEL_PROVIDER_AUTH_REJECTED' : 'MODEL_PROVIDER_PERMISSION_DENIED',
+    {
+      provider: {
         status,
-        await readErrorBody(response.body),
-        route,
-        response.headers,
-      );
-      if (credit) {
-        throw new ModelError('MODEL_PROVIDER_CREDIT_EXHAUSTED', {
-          provider: { status, message: credit },
-        });
-      }
-    }
+        message:
+          status === 401
+            ? `The model provider rejected the configured API key (HTTP 401). Check ${variable}, then run malm server down and malm server up.`
+            : `The configured API key lacks permission for this model or workspace (HTTP 403). Use a key with access, then run malm server down and malm server up.`,
+      },
+    },
+  );
+};
+
+/** Classify a failed operator-key call: a rejected key or exhausted credit, else undefined. */
+const operatorRefusal = async (
+  response: ProviderResponse,
+  route: { provider: string; providerKey: string },
+) => {
+  const status = response.status;
+  if (status === 401 || status === 403) {
     response.body.destroy();
-    // Never copy the upstream body into the error: it can echo the caller's credential.
-    const code =
-      planAuth && response.status === 401
-        ? 'PLAN_AUTH_REJECTED'
-        : planAuth && response.status === 429
-          ? 'PLAN_RATE_LIMITED'
-          : 'MODEL_UNAVAILABLE';
-    throw new ModelError(code);
+    return providerKeyRefusal(status, route.provider);
   }
-  const upstream = response.body;
+  const text = await readErrorBody(response.body);
+  const credit = creditMessage({ status, text, headers: response.headers }, route);
+  return credit
+    ? new ModelError('MODEL_PROVIDER_CREDIT_EXHAUSTED', { provider: { status, message: credit } })
+    : undefined;
+};
+
+/** A plan call's 401 and 429 get actionable codes; anything else is unavailable. */
+const planRefusalCode = (status: number) =>
+  status === 401
+    ? 'PLAN_AUTH_REJECTED'
+    : status === 429
+      ? 'PLAN_RATE_LIMITED'
+      : 'MODEL_UNAVAILABLE';
+
+/** The error for an upstream response the gateway does not forward. */
+const refusedResponse = async (response: ProviderResponse, call: UpstreamCall) => {
+  if (!call.planAuth && call.route?.providerKey && response.status !== 200) {
+    const refusal = await operatorRefusal(response, call.route);
+    if (refusal) {
+      return refusal;
+    }
+  }
+  response.body.destroy();
+  // Never copy the upstream body into the error: it can echo the caller's credential.
+  return new ModelError(call.planAuth ? planRefusalCode(response.status) : 'MODEL_UNAVAILABLE');
+};
+
+/** Relay the upstream body chunk by chunk, settling usage once and following the caller's abort. */
+const relayBody = (upstream: Readable, call: Pick<UpstreamCall, 'signal' | 'accounting'>) => {
+  const { signal, accounting } = call;
   let settling: Promise<void> | undefined;
   const settle = (complete: boolean) => {
     settling ??= (accounting?.finish(complete) ?? Promise.resolve()).catch(() => {
@@ -216,16 +250,34 @@ const streamResponse = async (
   if (signal.aborted) {
     abort();
   }
-  return { status: response.status, contentType, body: output };
+  return output;
 };
+
+/** Validate and wrap one upstream response as the gateway's own response stream. */
+const streamResponse = async (response: ProviderResponse, call: UpstreamCall) => {
+  const contentType = forwardedType(response, call.stream);
+  if (!contentType) {
+    throw await refusedResponse(response, call);
+  }
+  return { status: response.status, contentType, body: relayBody(response.body, call) };
+};
+
+/** Any failure other than a classified model error becomes the caller's abort or a transient failure. */
+const classifiedFailure = (error: unknown, signal: AbortSignal) =>
+  error instanceof ModelError ? error : modelFailure(signal);
 
 export const forwardProvider = async (
   config: z.infer<typeof modelProviderConfigSchema>,
-  body: string,
-  request: { stream: boolean; version?: string; beta?: string },
-  signal: AbortSignal,
-  accounting?: Accounting,
+  request: {
+    body: string;
+    stream: boolean;
+    version?: string | undefined;
+    beta?: string | undefined;
+    signal: AbortSignal;
+    accounting?: Accounting | undefined;
+  },
 ) => {
+  const { body, signal } = request;
   try {
     const response = await createHttpClient(new URL(config.providerUrl).origin)(
       new URL(config.providerUrl).pathname + new URL(config.providerUrl).search,
@@ -248,50 +300,51 @@ export const forwardProvider = async (
         },
       },
     );
-    return await streamResponse(response, request, signal, accounting, false, config);
+    return await streamResponse(response, { ...request, planAuth: false, route: config });
   } catch (error) {
-    if (error instanceof ModelError) {
-      throw error;
-    }
-    throw modelFailure(signal);
+    throw classifiedFailure(error, signal);
   }
 };
 
-/** The fixed Anthropic messages host for a Claude plan passthrough. */
-const planProviderOrigin = 'https://api.anthropic.com';
-const planProviderPath = '/v1/messages';
+/** The one fixed host and path each plan passthrough reaches: Claude plan messages, ChatGPT plan Codex responses. */
+const planProviders = {
+  anthropic: { origin: 'https://api.anthropic.com', path: '/v1/messages' },
+  openai: { origin: 'https://chatgpt.com', path: '/backend-api/codex/responses' },
+} as const;
 
 /**
- * Forward a plan call to the one fixed Anthropic host with the caller's own
- * credential. It never adds the operator key and never reads a host or path
- * from the request or configuration.
+ * Forward a plan call to its plan's one fixed host with the caller's own
+ * credential headers. It never adds the operator key and never reads a host or
+ * path from the request or configuration.
  */
 export const forwardPlanProvider = async (
-  authorization: string,
-  body: string,
-  request: { stream: boolean; version: string; beta?: string },
-  signal: AbortSignal,
-  accounting?: Accounting,
+  provider: keyof typeof planProviders,
+  request: {
+    credential: Record<string, string>;
+    body: string;
+    stream: boolean;
+    signal: AbortSignal;
+    accounting?: Accounting | undefined;
+  },
 ) => {
+  const { credential, body, signal } = request;
   try {
-    const response = await createHttpClient(planProviderOrigin)(planProviderPath, {
+    const target = planProviders[provider];
+    const response = await createHttpClient(target.origin)(target.path, {
       method: 'POST',
       signal,
       timeoutMs: null,
       body,
       maxRequestBytes: Buffer.byteLength(body),
-      headers: {
-        'content-type': 'application/json',
-        authorization,
-        'anthropic-version': request.version,
-        ...(request.beta ? { 'anthropic-beta': request.beta } : {}),
-      },
+      headers: { 'content-type': 'application/json', ...credential },
     });
-    return await streamResponse(response, request, signal, accounting, true);
+    return await streamResponse(response, {
+      stream: request.stream,
+      signal,
+      accounting: request.accounting,
+      planAuth: true,
+    });
   } catch (error) {
-    if (error instanceof ModelError) {
-      throw error;
-    }
-    throw modelFailure(signal);
+    throw classifiedFailure(error, signal);
   }
 };

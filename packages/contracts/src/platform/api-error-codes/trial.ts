@@ -30,20 +30,20 @@ export const trialErrorCodes = {
   },
   TRIAL_PLAN_SECRET_INVALID: {
     status: 409,
-    meaning: 'The Claude plan Secret does not carry the exact CLI labels and one oauth-token key.',
+    meaning: "The plan Secret does not carry the exact CLI labels and the trial agent's plan key.",
   },
   TRIAL_PLAN_SECRET_MISSING: {
     status: 409,
-    meaning: 'The CLI did not create the Claude plan Secret before the trial started.',
+    meaning: 'The CLI did not create the plan Secret before the trial started.',
   },
   TRIAL_PLAN_SECRET_READ_FAILED: {
     status: 409,
-    meaning: 'The controller could not read the Claude plan Secret.',
+    meaning: 'The controller could not read the plan Secret.',
   },
   TRIAL_PLAN_UNSUPPORTED: {
     status: 400,
     meaning:
-      'Claude plan authentication needs a local Malm server started by malm server up and a Claude Code agent.',
+      'Plan authentication needs a local Malm server started by malm server up and an agent its plan covers: Claude Code for a Claude plan, Codex for a ChatGPT plan.',
   },
   TRIAL_RELEASE_CONFLICT: {
     status: 409,

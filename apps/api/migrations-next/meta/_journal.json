@@ -92,6 +92,13 @@
       "when": 1797092958253,
       "tag": "0012_one_value_per_secret",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797092959253,
+      "tag": "0013_chatgpt_plan",
+      "breakpoints": true
     }
   ]
 }

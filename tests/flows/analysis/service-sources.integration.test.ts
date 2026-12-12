@@ -7,13 +7,13 @@ import { sql } from 'drizzle-orm';
 import type { ObjectStore } from '@malm/object-storage';
 import { analysisStatusSchema } from '@malm/eval-contracts';
 import {
-  admitAnalysis,
   analysisOverview,
   newerAnalysisStatuses,
   publicAnalysis,
   readAnalysis,
   readAnalysisByRequest,
 } from '../../../apps/api/src/evals/analysis/admission.ts';
+import { admitAnalysis } from '../../../apps/api/src/evals/analysis/admit.ts';
 import { selectAnalysisInventory } from '../../../apps/api/src/evals/analysis/selection.ts';
 import {
   analysisControllerScope,
@@ -54,7 +54,11 @@ describe.skipIf(!dbUrl)(
       const replies = await Promise.all(
         [1, 2].map(() =>
           fixture.tenant((client) =>
-            admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+            admitAnalysis(client, fixture.org, {
+              source: fixture.source,
+              request: fixture.request,
+              selection: fixture.selection,
+            }),
           ),
         ),
       );
@@ -62,9 +66,7 @@ describe.skipIf(!dbUrl)(
       const original = await fixture.tenant((client) =>
         readAnalysisByRequest(
           client,
-          fixture.org,
-          fixture.evaluation,
-          fixture.execution,
+          { org: fixture.org, evaluation: fixture.evaluation, execution: fixture.execution },
           fixture.request.request_id,
         ),
       );
@@ -159,16 +161,14 @@ describe.skipIf(!dbUrl)(
         reserved_operations: 0,
       });
       const reused = await fixture.tenant((client) =>
-        admitAnalysis(
-          client,
-          fixture.org,
-          fixture.source,
-          {
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: {
             ...fixture.request,
             request_id: randomUUID(),
           },
-          fixture.selection,
-        ),
+          selection: fixture.selection,
+        }),
       );
       expect(reused.released_at).not.toBeNull();
       expect({
@@ -184,17 +184,15 @@ describe.skipIf(!dbUrl)(
         output_committed_at: reusedRow.output_committed_at,
       }).toStrictEqual({ claimed_at: null, launch_granted_at: null, output_committed_at: null });
       const fresh = await fixture.tenant((client) =>
-        admitAnalysis(
-          client,
-          fixture.org,
-          fixture.source,
-          {
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: {
             ...fixture.request,
             request_id: randomUUID(),
             replaces_existing: true,
           },
-          fixture.selection,
-        ),
+          selection: fixture.selection,
+        }),
       );
       const row = await fixture.tenant((client) => readAnalysis(client, fixture.org, fresh.id));
       const failed = await claimAnalysis(controller, row, fixture.controller, 'f'.repeat(64));
@@ -212,7 +210,11 @@ describe.skipIf(!dbUrl)(
         output_committed_at: failedRow.output_committed_at,
       }).toStrictEqual({ claimed: true, launch_granted_at: null, output_committed_at: null });
       const overview = await fixture.tenant((client) =>
-        analysisOverview(client, fixture.org, fixture.evaluation, fixture.execution),
+        analysisOverview(client, {
+          org: fixture.org,
+          evaluation: fixture.evaluation,
+          execution: fixture.execution,
+        }),
       );
       expect({
         latest: overview.latest?.id,
@@ -232,7 +234,11 @@ describe.skipIf(!dbUrl)(
         sql`UPDATE malm.execution_states SET result_head=jsonb_build_object('manifest_sha256',${'0'.repeat(64)}::text) WHERE org_id=${fixture.org} AND execution_id=${fixture.execution}`,
       );
       const stale = await fixture.tenant((client) =>
-        analysisOverview(client, fixture.org, fixture.evaluation, fixture.execution),
+        analysisOverview(client, {
+          org: fixture.org,
+          evaluation: fixture.evaluation,
+          execution: fixture.execution,
+        }),
       );
       expect({
         sourceCurrent: stale.latest?.is_source_current,
@@ -243,17 +249,25 @@ describe.skipIf(!dbUrl)(
       const fixture = await seed();
       await expect(
         fixture.tenant((client) =>
-          admitAnalysis(client, fixture.org, fixture.source, fixture.request, {
-            ...fixture.selection,
-            inventory: {
-              ...fixture.selection.inventory,
-              source_sha256: '0'.repeat(64),
+          admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: fixture.request,
+            selection: {
+              ...fixture.selection,
+              inventory: {
+                ...fixture.selection.inventory,
+                source_sha256: '0'.repeat(64),
+              },
             },
           }),
         ),
       ).rejects.toMatchObject({ code: 'ANALYSIS_SELECTION_INVALID' });
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       const row = await fixture.tenant((client) => readAnalysis(client, fixture.org, accepted.id));
       const claimed = await claimAnalysis(controller, row, fixture.controller, 'f'.repeat(64));

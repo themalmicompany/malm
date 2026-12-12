@@ -1,6 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { CliError } from '../../../errors.ts';
 import { writeFileAtomic } from '../../../files.ts';
 import type { z } from 'zod';
 import { parseJson } from '@malm/contracts';
@@ -24,10 +25,15 @@ export const planSecretName = (executionId: string): string => `malm-plan-${exec
 const managedByLabel = 'app.kubernetes.io/managed-by=malm-cli';
 const planSecretLabelSelector = managedByLabel + ',malm.dev/execution-id';
 
+/** One key per plan the execution runs on: the Claude plan token, the ChatGPT plan auth.json. */
+export type PlanCredentials = { claudeToken?: string; chatgptAuthJson?: string };
+
+const base64 = (value: string) => Buffer.from(value, 'utf8').toString('base64');
+
 export const planSecretManifest = (input: {
   executionId: string;
   orgId: string;
-  token: string;
+  credentials: PlanCredentials;
 }) => ({
   apiVersion: 'v1',
   kind: 'Secret',
@@ -40,7 +46,14 @@ export const planSecretManifest = (input: {
     },
   },
   type: 'Opaque',
-  data: { 'oauth-token': Buffer.from(input.token, 'utf8').toString('base64') },
+  data: {
+    ...(input.credentials.claudeToken !== undefined
+      ? { 'oauth-token': base64(input.credentials.claudeToken) }
+      : {}),
+    ...(input.credentials.chatgptAuthJson !== undefined
+      ? { 'auth.json': base64(input.credentials.chatgptAuthJson) }
+      : {}),
+  },
 });
 
 type PlanSecretTarget = {
@@ -50,12 +63,12 @@ type PlanSecretTarget = {
 };
 
 /**
- * Create the Secret over stdin, so the token never appears in argv or on disk.
- * `create` (never `apply`) keeps the token out of the last-applied annotation,
+ * Create the Secret over stdin, so no credential appears in argv or on disk.
+ * `create` (never `apply`) keeps it out of the last-applied annotation,
  * and an existing Secret is a failure: a later submission never overwrites one.
  */
 export const createPlanSecret = async (
-  input: PlanSecretTarget & { executionId: string; orgId: string; token: string },
+  input: PlanSecretTarget & { executionId: string; orgId: string; credentials: PlanCredentials },
 ) => {
   const run = input.run ?? runProcess;
   const manifest = planSecretManifest(input);
@@ -69,7 +82,11 @@ export const createPlanSecret = async (
     { input: `${JSON.stringify(manifest)}\n` },
   );
   if (result.code !== 0) {
-    throw new Error('The Claude plan Secret could not be created.');
+    throw new CliError({
+      code: 'AI_PROVIDER_SECRET_FAILED',
+      message: 'The plan Secret could not be created.',
+      hint: 'Check the cluster connection, then run the evaluation again.',
+    });
   }
 };
 
@@ -119,7 +136,7 @@ const malmHome = (): string => resolve(process.env['MALM_HOME'] ?? join(homedir(
 const planSecretRecordPath = (executionId: string): string =>
   join(malmHome(), 'server', 'plan-secrets', `${executionId}.json`);
 
-/** Metadata only: the token is never written here or anywhere else on disk. */
+/** Metadata only: no plan credential is ever written here or anywhere else on disk. */
 export const writePlanSecretRecord = async (record: PlanSecretRecord): Promise<void> => {
   const path = planSecretRecordPath(record.execution_id);
   await writeFileAtomic(path, `${JSON.stringify(record, null, 2)}\n`);

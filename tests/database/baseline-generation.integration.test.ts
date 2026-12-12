@@ -74,6 +74,7 @@ describe('the baseline is generated from the next/ schemas', () => {
         .replace('\t"capacity_wait" jsonb,\n', '')
         .replace('\t"review_agents" jsonb DEFAULT \'[]\'::jsonb NOT NULL,\n', '')
         .replace('\t"reviewer_agent" jsonb NOT NULL,\n', '')
+        .replaceAll(/\t"uses_(chatgpt|claude)_plan" boolean DEFAULT false NOT NULL,\n/gu, '')
         .replace('\t"use" text NOT NULL,\n', '')
         .replace(
           `\tCONSTRAINT "connections_use_check" CHECK ("use" IN ('trial', 'model', 'sandbox')),\n`,

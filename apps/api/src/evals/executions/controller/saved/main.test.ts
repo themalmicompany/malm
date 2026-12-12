@@ -333,7 +333,12 @@ test('a plan execution plans its reviewer on the plan token and the plan Secret'
   expect(host.controllerModelCredential.mock.lastCall?.[0]).toMatchObject({ planAuth: true });
   expect(host.planControllerReviewer.mock.lastCall?.[2]).toMatchObject({
     network: {
-      plan_auth: { execution_id: scope.execution_id, org_id: scope.org_id, analysis_id: gradeId },
+      plan_auth: {
+        execution_id: scope.execution_id,
+        org_id: scope.org_id,
+        analysis_id: gradeId,
+        plans: ['claude-plan'],
+      },
     },
   });
 });

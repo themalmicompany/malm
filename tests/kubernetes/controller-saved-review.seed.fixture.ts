@@ -318,6 +318,7 @@ export const seedNativeCapture = async (seed: NativeCaptureSeed) => {
       candidate,
       prepared_image: null,
       plan_auth: null,
+      chatgpt_plan: null,
     },
     hash: nativeHash,
     uploaded,

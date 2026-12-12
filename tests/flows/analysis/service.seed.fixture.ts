@@ -78,7 +78,7 @@ export const seed = async (options: { ready?: boolean; actionRevision?: number }
     source,
     new AbortController().signal,
   );
-  const preview = previewAnalysis(source, 0, selection.inventory);
+  const preview = previewAnalysis(source, 0, { inventory: selection.inventory });
   const request = {
     request_id: randomUUID(),
     baseline_sha256: preview.baseline_sha256,
@@ -292,7 +292,7 @@ export const readyOf = (fixture: Seeded) =>
   );
 export const readyPrepared = async (fixture: Seeded) => {
   const ready = await readyOf(fixture);
-  const preview = previewReadyAnalysis(ready.config, 0, ready);
+  const preview = previewReadyAnalysis(ready, 0);
   return {
     ready,
     preview,

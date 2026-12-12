@@ -64,12 +64,10 @@ const claimRuntimeCompanions = async (
 ) => {
   const { config, pool, scopes, parentActions } = loop;
   const companions: ClaimedTrial[] = [];
-  for (const next of await pendingControllerAttempts(
-    pool,
-    config.CONTROLLER_ID,
-    scope.execution_id,
-    extra,
-  )) {
+  for (const next of await pendingControllerAttempts(pool, config.CONTROLLER_ID, {
+    executionId: scope.execution_id,
+    perExecution: extra,
+  })) {
     if (
       !config.CONTROLLER_COMPUTE_IMAGE &&
       !(await controllerHasHeadroom(config, pool, {

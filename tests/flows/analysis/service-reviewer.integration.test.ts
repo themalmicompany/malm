@@ -13,11 +13,8 @@ import {
   kubernetesReviewerResources,
   modelRouteForAgent,
 } from '@malm/eval-contracts';
-import {
-  admitAnalysis,
-  cancelAnalysis,
-  readAnalysis,
-} from '../../../apps/api/src/evals/analysis/admission.ts';
+import { cancelAnalysis, readAnalysis } from '../../../apps/api/src/evals/analysis/admission.ts';
+import { admitAnalysis } from '../../../apps/api/src/evals/analysis/admit.ts';
 import {
   analysisControllerScope,
   analysisReviewerContext,
@@ -65,7 +62,11 @@ describe.skipIf(!dbUrl)(
     test('analyst nonce has its own model scope, one launch and acknowledged stop-before-release', async () => {
       const fixture = await seed();
       const accepted = await fixture.tenant((client) =>
-        admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+        admitAnalysis(client, fixture.org, {
+          source: fixture.source,
+          request: fixture.request,
+          selection: fixture.selection,
+        }),
       );
       const row = await fixture.tenant((client) => readAnalysis(client, fixture.org, accepted.id));
       const claimed = await claimAnalysis(controller, row, fixture.controller, 'f'.repeat(64));
@@ -236,20 +237,16 @@ describe.skipIf(!dbUrl)(
             },
           ],
         },
-        undefined,
-        model,
+        { controllerPool: model },
       );
       const payload = JSON.stringify({
         model: 'model-a',
         input: 'Analyze saved evidence',
         max_output_tokens: 32,
       });
-      const response = await gateway.forward(
-        nonce,
-        Readable.from([Buffer.from(payload)]),
-        undefined,
-        'responses',
-      );
+      const response = await gateway.forward(nonce, Readable.from([Buffer.from(payload)]), {
+        operation: 'responses',
+      });
       let body = '';
       for await (const chunk of response.body) {
         body += String(chunk);
@@ -261,8 +258,7 @@ describe.skipIf(!dbUrl)(
       const pendingResponse = await gateway.forward(
         nonce,
         Readable.from([Buffer.from(payload.replace('evidence', 'other evidence'))]),
-        undefined,
-        'responses',
+        { operation: 'responses' },
       );
       await finished(pendingResponse.body.resume());
       const cancellation = await fixture.tenant(async (client) =>
@@ -273,8 +269,7 @@ describe.skipIf(!dbUrl)(
         gateway.forward(
           nonce,
           Readable.from([Buffer.from(payload.replace('evidence', 'new evidence'))]),
-          undefined,
-          'responses',
+          { operation: 'responses' },
         ),
       ).rejects.toMatchObject({ code: 'MODEL_SCOPE_INVALID' });
       const proof = {
@@ -333,7 +328,11 @@ describe.skipIf(!dbUrl)(
       const prepareRequestedReviewer = async () => {
         const fixture = await seed();
         const accepted = await fixture.tenant((client) =>
-          admitAnalysis(client, fixture.org, fixture.source, fixture.request, fixture.selection),
+          admitAnalysis(client, fixture.org, {
+            source: fixture.source,
+            request: fixture.request,
+            selection: fixture.selection,
+          }),
         );
         const row = await fixture.tenant((client) =>
           readAnalysis(client, fixture.org, accepted.id),

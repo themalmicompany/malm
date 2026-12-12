@@ -8,7 +8,7 @@ import { closeSavedTrial, type SavedTrialSite } from './context.ts';
 
 type SavedAgent = NonNullable<SavedTrialSite['work']['review_agents'][number]>;
 
-/** Only a Claude reviewer on a plan execution runs on the plan token. */
+/** Only a Claude reviewer of an execution whose reviews run on the plan uses the plan token. */
 const usesPlan = (site: SavedTrialSite, agent: SavedAgent) =>
   site.work.plan_auth === true && agent.kind === 'claude';
 
@@ -54,6 +54,7 @@ const planReviewer = (
               execution_id: scope.execution_id,
               org_id: scope.org_id,
               analysis_id: trial.grade_id,
+              plans: ['claude-plan'],
             },
           }
         : model.network,

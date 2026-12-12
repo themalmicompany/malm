@@ -56,7 +56,7 @@ class PlanSecretTest(unittest.TestCase):
             return PlanSecretTest.Environment(dict(self.kwargs['malm_kubernetes']))
 
     def test_a_non_plan_agent_pod_loses_the_plan_secret_without_touching_the_shared_config(self):
-        shared = self.Environment({'namespace': 'ns', 'plan_auth': {'execution_id': 'e', 'org_id': 'o'}})
+        shared = self.Environment({'namespace': 'ns', 'plan_auth': {'execution_id': 'e', 'org_id': 'o', 'plans': ['claude-plan']}})
         stripped = module.without_plan_secret(shared)
         self.assertEqual(stripped.kwargs, {'malm_kubernetes': {'namespace': 'ns'}})
         self.assertIn('plan_auth', shared.kwargs['malm_kubernetes'])

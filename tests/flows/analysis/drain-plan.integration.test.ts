@@ -108,7 +108,7 @@ describe.skipIf(drainServicesMissing)('an analysis runs on the auth of its execu
     expect(results).toStrictEqual(
       results.map(({ ids }, index) => ({
         status: 'completed',
-        pod_plan_auth: [ids],
+        pod_plan_auth: [{ ...ids, plans: ['claude-plan'] }],
         secrets_while_running: [analystSecret(ids, tokens[index] ?? '')],
         secrets_after: [],
         grant_plan_auth: [true],

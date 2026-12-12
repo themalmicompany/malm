@@ -106,25 +106,54 @@ export const finishInputUpload = async (
     .for('update');
   const state = rows[0]?.state;
   if (state?.id === params.planId) {
-    const plan = inputUploadPlanSchema.parse(state);
-    const updated = markInputFileComplete(plan, params.index);
-    if (updated === plan) {
-      return;
-    }
-    if (!plan.completed.includes(params.index)) {
-      await reserveTransfer(
-        client,
-        org.id,
-        params.planId,
-        plan.files[params.index]?.bytes ?? 0,
-        context.transfer,
-      );
-    }
-    await client
-      .update(uploads)
-      .set({ state: updated })
-      .where(and(eq(uploads.org_id, org.id), eq(uploads.id, params.planId)));
+    await completeInputFile(client, org, { ...context, plan: inputUploadPlanSchema.parse(state) });
   }
+};
+
+/** Reserve the file's transfer once, then record it complete; repeats change nothing. */
+const completeInputFile = async (
+  client: Transaction,
+  org: Organization,
+  context: {
+    params: z.infer<typeof uploadParamsSchema>;
+    transfer: string;
+    plan: z.infer<typeof inputUploadPlanSchema>;
+  },
+) => {
+  const { params, plan } = context;
+  const updated = markInputFileComplete(plan, params.index);
+  if (updated === plan) {
+    return;
+  }
+  if (!plan.completed.includes(params.index)) {
+    await reserveTransfer(
+      client,
+      org.id,
+      params.planId,
+      plan.files[params.index]?.bytes ?? 0,
+      context.transfer,
+    );
+  }
+  await client
+    .update(uploads)
+    .set({ state: updated })
+    .where(and(eq(uploads.org_id, org.id), eq(uploads.id, params.planId)));
+};
+
+/** The declared file of an unfinished upload plan, else NOT_FOUND. */
+const declaredInputFile = (
+  upload: { state: unknown; completed_at: Date | null } | undefined,
+  params: z.infer<typeof uploadParamsSchema>,
+) => {
+  if (!upload?.state) {
+    throw new ApiError(404, 'NOT_FOUND', 'Declared file not found.');
+  }
+  const plan = inputUploadPlanSchema.parse(upload.state);
+  const entry = plan.files[params.index];
+  if (upload.completed_at || !entry || plan.id !== params.planId) {
+    throw new ApiError(404, 'NOT_FOUND', 'Declared file not found.');
+  }
+  return { plan, entry };
 };
 
 export const reserveInputUpload = async (
@@ -151,12 +180,7 @@ export const reserveInputUpload = async (
       ),
     )
     .for('update');
-  const upload = uploadsRows[0];
-  const plan = upload?.state && inputUploadPlanSchema.parse(upload.state);
-  const entry = plan?.files[params.index];
-  if (!upload || upload.completed_at || !plan || !entry || plan.id !== params.planId) {
-    throw new ApiError(404, 'NOT_FOUND', 'Declared file not found.');
-  }
+  const { plan, entry } = declaredInputFile(uploadsRows[0], params);
   if (
     plan.state !== 'open' ||
     Date.parse(plan.expires_at) <= Date.now() ||
@@ -199,7 +223,8 @@ export const createInputPlan = async (
     ({ state }) => state?.state === 'open' && Date.parse(state.expires_at) > Date.now(),
   );
   if (active?.state) {
-    throw new ApiError(409, 'EVALUATION_UPLOAD_ACTIVE', 'Finish the current upload plan first.', {
+    throw new ApiError(409, 'EVALUATION_UPLOAD_ACTIVE', {
+      message: 'Finish the current upload plan first.',
       details: { upload_id: active.state.id },
     });
   }

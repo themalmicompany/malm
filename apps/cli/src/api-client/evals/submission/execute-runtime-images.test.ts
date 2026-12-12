@@ -25,7 +25,9 @@ vi.mock('../setup/definition.ts', () => ({
     Promise.resolve({ config: { agents: [{ kind: 'claude' }, { kind: 'codex' }] } }),
 }));
 vi.mock('../../../server/runtime-images.ts', () => ({ ensureEvalRuntimeImages: mocks.ensure }));
-vi.mock('./execute-plan-secret.ts', () => ({ claudePlanSelected: () => Promise.resolve(false) }));
+vi.mock('./execute-plan-secret.ts', () => ({
+  connectedPlans: () => Promise.resolve({ claude: false, chatgptModels: undefined, keyModels: [] }),
+}));
 vi.mock('./execute-request.ts', () => ({
   parseExecuteOptions: (raw: object) => raw,
   selectionFor: () => undefined,
