@@ -167,11 +167,18 @@ const memoryRequired = async (
   );
 };
 
+/**
+ * A preparation reserves no disk: its `disk_mib` is only the runaway limit the build enforces,
+ * so it starts on whatever is free and fails if the disk runs out.
+ */
+const reservedDiskMib = ({ phase, resources }: { phase: string; resources: ActionResources }) =>
+  phase === 'preparation' || phase === 'trials' ? 0 : resources.disk_mib;
+
 const diskRequired = (actions: ParentReservation[], next: ControllerDemand['next']) =>
   BigInt(
     actions.reduce(
-      (total, action) => total + action.resources.disk_mib,
-      next?.resources.disk_mib ?? 0,
+      (total, action) => total + reservedDiskMib(action),
+      next ? reservedDiskMib(next) : 0,
     ),
   ) * MiB;
 
