@@ -52,6 +52,22 @@ beforeEach(() => {
   mocks.localOrigin.mockResolvedValue(origin);
 });
 
+test('an eval on the local server waits for the images of its own agents before the receipt', async () => {
+  await expect(execute()).rejects.toMatchObject({ message: 'stop' });
+  expect(mocks.ensure).toHaveBeenCalledWith(
+    expect.any(Function),
+    ['claude', 'codex'],
+    expect.any(Function),
+  );
+  expect(mocks.order).toStrictEqual(['images', 'receipt']);
+});
+
+test('an eval on another server waits for nothing', async () => {
+  mocks.localOrigin.mockResolvedValue('http://127.0.0.1:9999');
+  await expect(execute()).rejects.toMatchObject({ message: 'stop' });
+  expect(mocks.order).toStrictEqual(['receipt']);
+});
+
 test('a failure that is not a CliError becomes SERVER_IMAGE_PULL_FAILED', async () => {
   mocks.ensure.mockRejectedValue(new Error('spawn docker ENOENT'));
   await expect(execute()).rejects.toMatchObject({
