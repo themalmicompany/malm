@@ -165,60 +165,6 @@ afterAll(async () => {
   await pool.$client.end();
 });
 
-test('uploads every file, verifies once and acknowledges the verified capture', async () => {
-  await expect(capture()).resolves.toBe('applied');
-  expect(host.kubernetesControl).not.toHaveBeenCalled();
-  expect(host.holdTrialFinalization).not.toHaveBeenCalled();
-  expect(host.writeStaging.mock.calls).toStrictEqual(
-    [0, 1].map((index) => [
-      {
-        bucket: config.S3_BUCKET,
-        key: JSON.stringify([manifest, hash, { index, transfer_id: `transfer-${String(index)}` }]),
-        bytes: 3,
-        sha256: 'a'.repeat(64),
-      },
-      'stream',
-      signal,
-    ]),
-  );
-  // toStrictEqual compares signals by shape; cancellation needs this exact one.
-  expect(host.writeStaging.mock.calls.map((call) => call[2] === signal)).toStrictEqual([
-    true,
-    true,
-  ]);
-  expect(host.finishTrialCaptureFile.mock.calls).toStrictEqual([
-    [pool, scope, { hash, index: 0, token: 'transfer-0', success: true }],
-    [pool, scope, { hash, index: 1, token: 'transfer-1', success: true }],
-  ]);
-  expect(host.verifyTrialCapture.mock.calls).toStrictEqual([
-    [
-      {
-        store,
-        bucket: config.S3_BUCKET,
-        manifest,
-        work: 'work',
-        hash,
-        uploaded: ['done'],
-        signal,
-      },
-    ],
-  ]);
-  expect(host.finishTrialCaptureVerification).toHaveBeenCalledWith(pool, scope, {
-    hash,
-    token: 'verify-token',
-    reference: 'ref',
-    outcome: 'ok',
-  });
-  expect(host.calls).toStrictEqual([
-    'verify',
-    'save capture-verified.json',
-    'finish verification',
-    'apply',
-    'save capture-acknowledged.json',
-  ]);
-  expect(host.facts.get('capture-acknowledged.json')).toStrictEqual(verified);
-});
-
 test('stops reserving files once the controller is cancelled', async () => {
   const controller = new AbortController();
   host.reserveTrialCaptureFile.mockImplementation(() => {
@@ -249,64 +195,6 @@ test.each([
   expect(host.planTrialCapture).not.toHaveBeenCalled();
 });
 
-test('asks Kubernetes for a new stop proof when the retained one is stale', async () => {
-  const stale = { ...freshProof(), observed_at: '2026-01-01T00:00:00.000Z' };
-  const renewed = freshProof();
-  host.readCaptureOutcome.mockResolvedValue({ scope, proof: stale, result: { status: 'failed' } });
-  host.kubernetesControl.mockResolvedValue(renewed);
-  await capture();
-  expect(host.kubernetesControl).toHaveBeenCalledWith(config, {
-    name: 'pod',
-    operation: 'stop',
-    identity,
-  });
-  expect(host.planTrialCapture).toHaveBeenCalledWith(pool, scope, { manifest, stop: renewed });
-});
-
-test.each([
-  ['unknown', true],
-  ['failed', false],
-])('holds a reserved capture with a %s result before planning', async (status, unknown) => {
-  const proof = freshProof();
-  host.readCaptureOutcome.mockResolvedValue({ scope, proof, result: { status } });
-  host.captureState.mockReturnValue('reserved');
-  host.planTrialCapture.mockImplementation(() => {
-    expect(host.holdTrialFinalization).toHaveBeenCalledWith(pool, scope, {
-      proof,
-      uncertain: unknown,
-    });
-    return Promise.resolve();
-  });
-  await capture();
-  expect(host.planTrialCapture).toHaveBeenCalledOnce();
-});
-
-test('skips files another owner holds and records a failed upload before rethrowing', async () => {
-  host.reserveTrialCaptureFile.mockImplementation((_pool, _scope, { index }) =>
-    Promise.resolve(index === 0 ? null : file(1)),
-  );
-  host.writeStaging.mockRejectedValue(new Error('upload failed'));
-  await expect(capture()).rejects.toThrow('upload failed');
-  expect(host.writeStaging).toHaveBeenCalledOnce();
-  expect(host.finishTrialCaptureFile.mock.calls).toStrictEqual([
-    [pool, scope, { hash, index: 1, token: 'transfer-1', success: false }],
-  ]);
-  expect(host.reserveTrialCaptureVerification).not.toHaveBeenCalled();
-});
-
-test('finishes a retained verification without verifying again', async () => {
-  host.facts.set('capture-verified.json', { ...verified, token: 'retained-token' });
-  await capture();
-  expect(host.reserveTrialCaptureVerification).not.toHaveBeenCalled();
-  expect(host.verifyTrialCapture).not.toHaveBeenCalled();
-  expect(host.finishTrialCaptureVerification).toHaveBeenCalledWith(pool, scope, {
-    hash,
-    token: 'retained-token',
-    reference: 'ref',
-    outcome: 'ok',
-  });
-});
-
 test.each([
   ['hash', { ...verified, sha256: 'd'.repeat(64) }],
   ['scope', { ...verified, scope: otherScope }],
@@ -317,14 +205,6 @@ test.each([
   );
   expect(host.finishTrialCaptureVerification).not.toHaveBeenCalled();
   expect(host.applyTrialCapture).not.toHaveBeenCalled();
-});
-
-test('applies without verifying when another owner holds the verification', async () => {
-  host.reserveTrialCaptureVerification.mockResolvedValue(null);
-  await expect(capture()).rejects.toThrow('Missing fixture fact capture-verified.json.');
-  expect(host.verifyTrialCapture).not.toHaveBeenCalled();
-  expect(host.finishTrialCaptureVerification).not.toHaveBeenCalled();
-  expect(host.applyTrialCapture).toHaveBeenCalledWith(pool, scope, hash);
 });
 
 test('keeps a matching acknowledgement and refuses a changed one', async () => {

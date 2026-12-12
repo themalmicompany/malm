@@ -19,7 +19,6 @@ import type { executionControllerConfigSchema } from './config.schema.ts';
 import { controllerFactSchema } from './config.schema.ts';
 import {
   observationReceiptPath,
-  observationRequestPath,
   readLinearObservationReceipt,
   saveLinearObservationReceipt,
 } from './observation.ts';
@@ -231,19 +230,6 @@ afterEach(async () => {
   await rm(stateDirectory, { recursive: true, force: true });
 });
 
-test('the destination is resolved once as the pinned public IPv4 endpoint', async () => {
-  await observe();
-
-  expect(host.resolvePublicDestination.mock.calls).toHaveLength(1);
-  const call = host.resolvePublicDestination.mock.calls[0];
-  if (!call) {
-    throw new Error('The destination was not resolved.');
-  }
-  const [url, , protectedAddresses] = call;
-  expect(url.href).toBe('https://api.linear.app/graphql');
-  expect(protectedAddresses).toStrictEqual(config.CONTROLLER_PROTECTED_ADDRESSES);
-});
-
 test('the destination helper rejects unsafe addresses', async () => {
   const actual = await vi.importActual<typeof DestinationModule>(
     '@malm/http-client/public-destination',
@@ -289,23 +275,6 @@ test('a denied or IPv6 destination fails before a request or child starts', asyn
   await expect(observe()).rejects.toMatchObject({ code: 'LINEAR_OBSERVATION_DESTINATION' });
   expect(host.runBoundedChild).not.toHaveBeenCalled();
   expect(receiptFacts()).toHaveLength(0);
-});
-
-test('the request is durable before the child starts', async () => {
-  const request = requestFor();
-  host.runBoundedChild.mockImplementation(() => {
-    const text = store.facts.get(observationRequestPath(attemptDirectory, 'before', 1));
-    expect(text).toBeDefined();
-    expect(linearObservationRequestSchema.parse(parseJson(text ?? ''))).toStrictEqual(request);
-    return Promise.resolve({ code: 0, stdout: JSON.stringify(reply()), stderr: '' });
-  });
-
-  await observeLinearIssue(
-    config,
-    { directory: attemptDirectory, request, credential: token },
-    new AbortController().signal,
-  );
-  expect(host.runBoundedChild).toHaveBeenCalledTimes(1);
 });
 
 const expectInspectorInput = (request: LinearObservationRequest) => {

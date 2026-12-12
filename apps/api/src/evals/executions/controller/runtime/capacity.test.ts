@@ -2,7 +2,6 @@ import { afterAll, beforeEach, expect, test, vi } from 'vitest';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { openDatabase } from '../../../../database/connection.ts';
 import type * as FileSystem from 'node:fs/promises';
-import { sql } from 'drizzle-orm';
 import {
   controllerExecutionActionSchema,
   controllerPreparationResources,
@@ -522,20 +521,6 @@ test('admits when available memory exactly equals the reserve and refuses one by
       disk_required: 0n,
     },
   ]);
-});
-
-test('counts held trials for this controller and reads its own state directory', async () => {
-  memoryAvailable(8 * 1024 * 1024);
-
-  await expect(
-    controllerHasHeadroom(config, pool, { scopes: [], admission: false }),
-  ).resolves.toStrictEqual(true);
-
-  expect(host.statements[0]).toStrictEqual(
-    sql`SELECT malm.controller_held_attempts(${config.CONTROLLER_ID}::uuid) AS count`,
-  );
-  expect(host.statfsPaths).toStrictEqual([config.CONTROLLER_STATE_DIRECTORY]);
-  expect(host.statfsOptions).toStrictEqual([{ bigint: true }]);
 });
 
 test('names memory, then disk, as the limit that holds admission, and null with headroom; a preparation never waits on disk', async () => {

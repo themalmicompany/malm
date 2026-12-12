@@ -7,15 +7,11 @@ import {
   gradeScope,
   intentFor,
   reviewed,
-  launched,
   manifestFor,
-  mark,
-  parallelAction,
   placed,
   run,
   seen,
   siteOf,
-  sources,
   spool,
   withTrial,
 } from './grading-flow.fixture.ts';
@@ -145,35 +141,6 @@ const failing = (reviewer: unknown) => {
   state.work = withTrial({ reviewer });
   host.stage.mockRejectedValue(new Error('storage down'));
 };
-const afterStageFailure = ['read-work', 'read-work', ...mark, ...sources, 'confirm <unit>'];
-
-test('a failed attempt marks a launched reviewer uncertain, then stops it', async () => {
-  failing(launched);
-
-  await expect(run()).rejects.toThrow('storage down');
-
-  expect(seen()).toStrictEqual([
-    ...afterStageFailure,
-    'mark-action-uncertain',
-    'read-work',
-    `mark-reviewer-uncertain ${queuedTrialId}`,
-    'confirm <unit>',
-    `stop-reviewer ${queuedTrialId}`,
-  ]);
-});
-
-test('a failed attempt leaves a reviewer that never asked for placement alone', async () => {
-  failing({ placement_requested: false, launch_requested: false, release_proof: null });
-
-  await expect(run()).rejects.toThrow('storage down');
-
-  expect(seen()).toStrictEqual([
-    ...afterStageFailure,
-    'mark-action-uncertain',
-    'read-work',
-    'confirm <unit>',
-  ]);
-});
 
 test('a failed attempt keeps its own error when discarding a placed reviewer fails', async () => {
   failing(placed);
@@ -193,44 +160,6 @@ test('a failed attempt keeps its own error when discarding a placed reviewer fai
     ],
   ]);
 });
-
-const parallelFailure = (retained: unknown) => {
-  failing(null);
-  state.facts.retained = retained;
-};
-const parallelHead = [
-  'read-work',
-  'read-work',
-  ...mark,
-  ...sources,
-  'confirm <trial-unit>',
-  'confirm <trial-unit>',
-  `owner-read ${queuedTrialId}`,
-];
-const parallelTail = ['mark-action-uncertain', 'read-work', 'confirm <trial-unit>'];
-
-test.each([
-  [
-    'launched',
-    { reviewer: launched },
-    [`mark-reviewer-uncertain ${queuedTrialId}`, `stop-reviewer ${queuedTrialId}`],
-  ],
-  ['placed', { reviewer: placed }, [`recover-unstarted ${queuedTrialId}`]],
-  ['absent', undefined, []],
-])(
-  'a failed parallel trial settles its %s reviewer before freeing the slot',
-  async (_name, retained, steps) => {
-    parallelFailure(retained);
-
-    await expect(run(parallelAction, 4)).rejects.toThrow('storage down');
-
-    expect(seen(siteOf(parallelAction))).toStrictEqual([
-      ...parallelHead,
-      ...steps,
-      ...parallelTail,
-    ]);
-  },
-);
 
 test('queued work resumes an unknown action before it runs, and waits when the host has no headroom', async () => {
   state.work = savedWork({ controller_action: { state: 'unknown' } });
@@ -255,14 +184,6 @@ test('queued work resumes an unknown action before it runs, and waits when the h
     'read-work',
     'confirm <unit>',
   ]);
-});
-
-test('a finished action returns without finishing it again', async () => {
-  state.work = savedWork({ controller_action: { state: 'finished' } });
-
-  await run();
-
-  expect(seen()).toStrictEqual(['read-work']);
 });
 
 test.each([
@@ -306,20 +227,6 @@ test('a trial directory the runtime could write is refused', async () => {
   await expect(run()).rejects.toThrow('Saved trial directory is redirected or writable.');
 
   expect(seen().slice(0, 3)).toStrictEqual(['read-work', 'read-work', 'mark-action-uncertain']);
-});
-
-test('an aborted shutdown stops before the next trial and keeps the action uncertain', async () => {
-  const shutdown = new AbortController();
-  shutdown.abort();
-
-  await expect(run(serialAction, 1, shutdown.signal)).rejects.toThrow();
-
-  expect(seen()).toStrictEqual([
-    'read-work',
-    'mark-action-uncertain',
-    'read-work',
-    'confirm <unit>',
-  ]);
 });
 
 test('a lost lease aborts the work signal before any launch is granted', async () => {

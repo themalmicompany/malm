@@ -91,9 +91,6 @@
   "apps/api/src/evals/executions/controller/capture/receipts.ts": {
     "judge": 1
   },
-  "apps/api/src/evals/executions/controller/capture/release.observation.test.ts": {
-    "coding-agent": 1
-  },
   "apps/api/src/evals/executions/controller/capture/release.ts": {
     "judge": 1
   },
@@ -222,10 +219,6 @@
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/runtime/paths.ts": {
-    "runs-path": 1
-  },
-  "apps/api/src/evals/executions/controller/runtime/placement.test.ts": {
-    "coding-agent": 1,
     "runs-path": 1
   },
   "apps/api/src/evals/executions/controller/saved/failure.ts": {

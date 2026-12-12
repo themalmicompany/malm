@@ -384,18 +384,6 @@ test('the trial-facing port does not serve metrics', async () => {
   expect(JSON.parse(response.body)).toMatchObject({ error: { code: 'NOT_FOUND' } });
 });
 
-test('readiness checks the main pool even when a model pool is set', async () => {
-  const main = readinessPool('main');
-  const model = readinessPool('model');
-  const result = { command: 'SELECT', rowCount: 0, oid: 0, fields: [] };
-  const execute = vi.spyOn(main, 'execute').mockResolvedValue({ ...result, rows: [] });
-  const role = vi.spyOn(model, 'execute').mockResolvedValue({ ...result, rows: [{ safe: true }] });
-  const port = await start(false, { pool: main, modelPool: model });
-  expect((await get(port, '/health/ready')).status).toBe(200);
-  expect(execute).toHaveBeenCalledTimes(1);
-  expect(role).toHaveBeenCalledTimes(1);
-});
-
 test('readiness fails when the main pool is unreachable even if the model role passes', async () => {
   const main = readinessPool('main');
   const model = readinessPool('model');

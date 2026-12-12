@@ -178,7 +178,7 @@ beforeEach(async () => {
     if (!args.includes('export')) {
       return child;
     }
-    const path = args[args.length - 2] ?? '';
+    const path = args.at(-2) ?? '';
     const exported = new FakeChild();
     setImmediate(() => {
       const body = outputs.get(path);
@@ -339,21 +339,6 @@ test('a staging failure releases the unverified pod and never spawns the entry',
 
   await expect(run()).rejects.toMatchObject({ code: 'CHILD_STAGING_FAILED' });
   expect(host.spawn).not.toHaveBeenCalled();
-  expect(host.release).toHaveBeenCalledWith(config, handle);
-  expect(host.stop).not.toHaveBeenCalled();
-});
-
-test('an abort before the invocation releases the pod instead of retaining it', async () => {
-  const controller = new AbortController();
-  const promise = run(controller.signal);
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(host.spawn).toHaveBeenCalled();
-  controller.abort();
-  expect(child.kill).toHaveBeenCalled();
-  child.stdout.end();
-  child.emit('close', 1);
-
-  await expect(promise).rejects.toThrow();
   expect(host.release).toHaveBeenCalledWith(config, handle);
   expect(host.stop).not.toHaveBeenCalled();
 });

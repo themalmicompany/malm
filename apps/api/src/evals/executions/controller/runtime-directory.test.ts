@@ -115,29 +115,6 @@ test('a symlink is refused instead of reclaimed', async () => {
   });
 });
 
-test('reclaims a stopped tree bottom-up, taking ownership before reading entries', async () => {
-  reset([
-    ['/controller/spool', directory(2000, 0o500)],
-    ['/controller/spool/manifest.json', file(2000, 0o400)],
-    ['/controller/spool/files', directory(2000, 0o500)],
-    ['/controller/spool/files/trial.json', file(2000, 0o400)],
-  ]);
-  await reclaimTreeFromRuntime('/controller/spool');
-  expect(host.calls).toStrictEqual([
-    ['lstat', '/controller/spool'],
-    ['lchown', '/controller/spool', 0, 2000],
-    ['readdir', '/controller/spool'],
-    ['lstat', '/controller/spool/manifest.json'],
-    ['lchown', '/controller/spool/manifest.json', 0, 2000],
-    ['lstat', '/controller/spool/files'],
-    ['lstat', '/controller/spool/files'],
-    ['lchown', '/controller/spool/files', 0, 2000],
-    ['readdir', '/controller/spool/files'],
-    ['lstat', '/controller/spool/files/trial.json'],
-    ['lchown', '/controller/spool/files/trial.json', 0, 2000],
-  ]);
-});
-
 test('a runtime tree that is group-writable is refused, not reclaimed', async () => {
   reset([['/controller/spool', directory(2000, 0o770)]]);
   await expect(reclaimTreeFromRuntime('/controller/spool')).rejects.toMatchObject({

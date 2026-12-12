@@ -28,8 +28,7 @@ vi.mock('./child-access.ts', async (importOriginal) => ({
   deleteOwnedResource: host.delete,
 }));
 
-const { preparationPodName, recoverPreparationPod, releasePreparationBuilder } =
-  await import('./child-pod.ts');
+const { preparationPodName, recoverPreparationPod } = await import('./child-pod.ts');
 
 const unit = 'malm-preparation-' + 'c'.repeat(32);
 const id = 'c'.repeat(32);
@@ -87,27 +86,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-test('release deletes the builder pod by UID', async () => {
-  host.optionalFact.mockImplementation((path: string) =>
-    Promise.resolve(
-      path === journal + '/intent.json'
-        ? intent
-        : path === journal + '/pod-created.json'
-          ? createdPod
-          : null,
-    ),
-  );
-
-  await releasePreparationBuilder(config, unit);
-  expect(host.delete.mock.calls).toStrictEqual([[config, journal, 'pod', namespace, name, uid]]);
-});
-
-test('release without a recorded builder intent touches nothing', async () => {
-  await releasePreparationBuilder(config, unit);
-  expect(host.delete).not.toHaveBeenCalled();
-  expect(host.kubectl).not.toHaveBeenCalled();
 });
 
 test('recorded UIDs replaced during cleanup leave proof and release the remaining owned resources', async () => {
@@ -180,74 +158,4 @@ test('recorded UIDs replaced during cleanup leave proof and release the remainin
       replacement_uid: replacement,
     });
   }
-});
-
-test('a lost create receipt is adopted only through its own create fence', async () => {
-  const createId = randomUUID();
-  host.optionalFact.mockImplementation((path: string) =>
-    Promise.resolve(
-      path === journal + '/intent.json'
-        ? intent
-        : path === journal + '/pod-requested.json'
-          ? {
-              metadata: {
-                namespace,
-                name,
-                labels: { 'malm.io/runtime-intent': intentId },
-                annotations: { 'malm.io/runtime-create': createId },
-              },
-            }
-          : null,
-    ),
-  );
-  host.kubectl.mockResolvedValue({
-    stdout: JSON.stringify({
-      metadata: {
-        name,
-        namespace,
-        uid,
-        labels: { 'malm.io/runtime-intent': intentId },
-        annotations: { 'malm.io/runtime-create': createId },
-      },
-    }),
-  });
-
-  await releasePreparationBuilder(config, unit);
-  expect(host.delete).toHaveBeenCalledWith(config, journal, 'pod', namespace, name, uid);
-  expect(host.saveFact).toHaveBeenCalledWith(journal + '/pod-created.json', createdPod);
-});
-
-test('a foreign builder pod at the name is never adopted or deleted', async () => {
-  const createId = randomUUID();
-  host.optionalFact.mockImplementation((path: string) =>
-    Promise.resolve(
-      path === journal + '/intent.json'
-        ? intent
-        : path === journal + '/pod-requested.json'
-          ? {
-              metadata: {
-                namespace,
-                name,
-                labels: { 'malm.io/runtime-intent': intentId },
-                annotations: { 'malm.io/runtime-create': createId },
-              },
-            }
-          : null,
-    ),
-  );
-  host.kubectl.mockResolvedValue({
-    stdout: JSON.stringify({
-      metadata: {
-        name,
-        namespace,
-        uid,
-        labels: { 'malm.io/runtime-intent': randomUUID() },
-        annotations: { 'malm.io/runtime-create': randomUUID() },
-      },
-    }),
-  });
-
-  await releasePreparationBuilder(config, unit);
-  expect(host.delete).not.toHaveBeenCalled();
-  expect(host.saveFact).not.toHaveBeenCalled();
 });

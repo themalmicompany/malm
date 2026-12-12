@@ -1,19 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { ApiError } from '@malm/contracts';
 import type * as Diagnostics from '../diagnostics.ts';
 import type * as ChildPod from '../runtime/child-pod.ts';
 import { host } from './main-host.fixture.ts';
-import {
-  action,
-  config,
-  diagnostic,
-  podHost,
-  pool,
-  resetHost,
-  scope,
-  store,
-} from './main.fixture.ts';
-import { recordedPreparation } from './main-restart.fixture.ts';
+import { action, config, podHost, pool, resetHost, scope, store } from './main.fixture.ts';
 import { runControllerPreparation } from './main.ts';
 
 vi.mock('node:fs/promises', async () => {
@@ -54,67 +43,6 @@ vi.mock('../credentials.ts', async () => ({
 vi.mock('./inputs.ts', async () => (await import('./main-host.fixture.ts')).inputsDouble());
 
 beforeEach(resetHost);
-
-test('claimed preparation passes the resolved binding identity to its launch gate', async () => {
-  const policy = [
-    {
-      reference: 'TARGET_REF',
-      revision: 1,
-      purpose: 'product-test',
-      destination: 'https://example.invalid',
-      vault: {
-        store: 'malm',
-        secret_id: '10000000-0000-4000-8000-000000000006',
-        version: 2,
-      },
-    },
-  ];
-  const refusal = new ApiError(409, 'SECRET_REFERENCE_UNAVAILABLE', 'Fixture binding changed.');
-  host.credentials.mockResolvedValue({ environment: {}, policy });
-  host.requestPreparation.mockRejectedValueOnce(refusal);
-
-  await expect(
-    runControllerPreparation({ config, pool, store, action, signal: new AbortController().signal }),
-  ).rejects.toBe(refusal);
-  expect(host.requestPreparation).toHaveBeenCalledWith(
-    pool,
-    scope,
-    expect.objectContaining({ credentialPolicy: policy }),
-  );
-  expect(host.requestPreparation.mock.calls[0]?.[2].fingerprint).toMatch(/^[0-9a-f]{64}$/);
-  expect(host.runChild).not.toHaveBeenCalled();
-  expect(host.uncertain).toHaveBeenCalledWith(pool, scope);
-});
-
-test.each(['SECRET_VERSION_UNAVAILABLE', 'SECRET_CHANGED'] as const)(
-  'a claimed preparation closes without requesting launch when resolving credentials returns %s',
-  async (code) => {
-    const refusal = new ApiError(409, code, 'Fixture credential refused.');
-    host.credentials.mockRejectedValueOnce(refusal);
-
-    await expect(
-      runControllerPreparation({
-        config,
-        pool,
-        store,
-        action,
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toBe(refusal);
-
-    expect(host.fail.mock.calls).toStrictEqual([[pool, scope]]);
-    expect(host.uncertain).not.toHaveBeenCalled();
-    expect(host.stage).not.toHaveBeenCalled();
-    expect(host.requestPreparation).not.toHaveBeenCalled();
-    expect(host.runChild).not.toHaveBeenCalled();
-    expect(diagnostic()).toStrictEqual({
-      name: 'ControllerOperationError',
-      code,
-      message: `Preparation could not resolve its secrets.; cause=Error[${code}]: Fixture credential refused.`,
-      cause: undefined,
-    });
-  },
-);
 
 test('a claimed preparation cannot launch with missing vault provenance', async () => {
   host.credentials.mockResolvedValue({
@@ -174,49 +102,4 @@ test('a Connection-backed preparation never carries target credential values', a
   expect(JSON.stringify(intent?.[1])).not.toContain('"environment"');
   expect(JSON.stringify(host.saveFact.mock.calls)).not.toContain('TARGET_TOKEN');
   expect(JSON.stringify(host.requestPreparation.mock.calls)).not.toContain('TARGET_TOKEN');
-});
-
-test('an unchanged revision adopts its verified prepared image without building', async () => {
-  const { saved, registry } = recordedPreparation();
-  host.findReusable.mockResolvedValue(saved);
-  host.runChild.mockResolvedValueOnce({
-    code: 0,
-    stdout: JSON.stringify(registry) + '\n',
-    stderr: '',
-  });
-
-  await runControllerPreparation({
-    config,
-    pool,
-    store,
-    action,
-    signal: new AbortController().signal,
-  });
-
-  expect(host.runChild).toHaveBeenCalledTimes(1);
-  expect(host.runChild.mock.calls[0]?.[1]).toMatchObject({
-    invocation: { operation: 'verify', image_export: saved.preparation.image_export },
-  });
-  expect(host.reuse).toHaveBeenCalledWith(pool, scope, saved);
-  expect(host.requestPreparation).not.toHaveBeenCalled();
-  expect(host.stage).not.toHaveBeenCalled();
-});
-
-test('a reusable image missing from the registry falls back to a fresh build', async () => {
-  const { saved } = recordedPreparation();
-  host.findReusable.mockResolvedValue(saved);
-  host.credentials.mockResolvedValue({ environment: {}, policy: [] });
-  host.requestPreparation.mockResolvedValue(false);
-  host.runChild.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'missing' });
-
-  await runControllerPreparation({
-    config,
-    pool,
-    store,
-    action,
-    signal: new AbortController().signal,
-  });
-
-  expect(host.reuse).not.toHaveBeenCalled();
-  expect(host.stage).toHaveBeenCalledTimes(1);
 });

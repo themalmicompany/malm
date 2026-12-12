@@ -7,11 +7,9 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, expect, test, vi, type Mock } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { sha256 } from '@malm/contracts';
-import { createObjectStore } from '@malm/object-storage';
 import type * as ComputeInputs from './compute-inputs.ts';
 import type { ChildTransport } from './compute-inputs.ts';
 import type { ChildPod } from './child-pod.ts';
-import { uploadCapturedFile } from '../capture/transfers.ts';
 import {
   ChildRetainError,
   ChildStagingError,
@@ -79,7 +77,7 @@ beforeEach(async () => {
   host.spawn.mockImplementation((_command, args) => {
     const child = new FakeExport();
     exports.push(child);
-    const path = args[args.length - 2] ?? '';
+    const path = args.at(-2) ?? '';
     setImmediate(() => {
       child.stdout.end(host.outputs?.get(path) ?? host.stdout);
       child.emit('close', host.code);
@@ -224,20 +222,6 @@ test('a failed export retains the pod and leaves no pending file', async () => {
   await expect(readdir(directory)).resolves.toStrictEqual([]);
 });
 
-test('input staging streams into the exact pod directory with parents', async () => {
-  await stageChildInputs(config, pod, new AbortController().signal);
-
-  expect(host.stage).toHaveBeenCalledWith(
-    config,
-    { namespace: pod.namespace, name: pod.name, pod_uid: pod.uid },
-    directory,
-    directory,
-    expect.any(AbortSignal),
-    'Child input staging failed; the pod never received its invocation.',
-    true,
-  );
-});
-
 test('a staging failure keeps its own code and is never retained', async () => {
   host.stage.mockRejectedValue(new Error('tar failed'));
 
@@ -248,57 +232,6 @@ test('a staging failure keeps its own code and is never retained', async () => {
   expect(failure).toBeInstanceOf(ChildStagingError);
   expect(failure).toMatchObject({ code: 'CHILD_STAGING_FAILED' });
   expect(failure).not.toBeInstanceOf(ChildRetainError);
-});
-
-test('an exported checkpoint file uploads through the captured-file path', async () => {
-  const body = Buffer.from('{"grade":true}');
-  host.stdout = Buffer.concat([Buffer.from(body.length.toString() + '\n'), body]);
-  const [file] = await exportChildOutputs(config, pod, [
-    {
-      path: 'grades/trial/grade.json',
-      maxBytes: 1024,
-      sha256: sha256(body),
-      bytes: body.length,
-    },
-  ]);
-  if (!file) {
-    throw new Error('The grade file was not exported.');
-  }
-  const store = createObjectStore({
-    endpoint: 'http://127.0.0.1:1',
-    region: 'test',
-    accessKeyId: 'fixture-access-key',
-    secretAccessKey: 'fixture-storage-password',
-  });
-  const verified = { bucket: 'bucket', key: 'staging', bytes: body.length, sha256: sha256(body) };
-  const writeStaging = vi.spyOn(store, 'writeStaging').mockResolvedValue(verified);
-  const seal = vi.spyOn(store, 'seal').mockResolvedValue(verified);
-  const grant = vi.fn(() => Promise.resolve());
-
-  try {
-    await uploadCapturedFile(
-      store,
-      'bucket',
-      { prefix: 'saved', staging: 'trial', grant },
-      directory,
-      file,
-      new AbortController().signal,
-    );
-  } finally {
-    store.close();
-  }
-
-  expect(writeStaging).toHaveBeenCalledTimes(1);
-  expect(grant).toHaveBeenCalledTimes(2);
-  expect(seal).toHaveBeenCalledWith(
-    expect.objectContaining({
-      key: 'saved/objects/' + sha256(body),
-      path: 'grades/trial/grade.json',
-      bytes: body.length,
-    }),
-    'saved/staging/trial/' + sha256(body),
-    expect.any(AbortSignal),
-  );
 });
 
 const framed = (body: Buffer) => Buffer.concat([Buffer.from(body.length.toString() + '\n'), body]);

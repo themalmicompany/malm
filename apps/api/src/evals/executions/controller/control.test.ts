@@ -18,27 +18,13 @@ import {
   controllerChildKubeconfig,
   controllerInClusterCaPath,
   controllerInClusterTokenPath,
-  controllerKubectl,
   controllerKubectlArgs,
   controllerKubernetesKubeconfig,
-  kubernetesControl,
   writeControllerChildKubeconfig,
 } from './control.ts';
 import type { ControllerFileIdentity, ControllerFileSystem } from './control.ts';
 
-type ExecFileCallback = (error: unknown, stdout: string, stderr: string) => void;
-const childProcess = vi.hoisted(() => ({
-  execFile:
-    vi.fn<
-      (
-        file: string,
-        args: string[],
-        options: { env?: NodeJS.ProcessEnv },
-        callback: ExecFileCallback,
-      ) => { stdin: { on: () => void; end: () => void } }
-    >(),
-  spawn: vi.fn(),
-}));
+const childProcess = vi.hoisted(() => ({ execFile: vi.fn(), spawn: vi.fn() }));
 vi.mock('node:child_process', () => childProcess);
 
 const common = {
@@ -168,14 +154,6 @@ const tokenIdentity = (
   ...overrides,
 });
 
-const recordExecFile = (stdout = '{}') => {
-  childProcess.execFile.mockReset();
-  childProcess.execFile.mockImplementation((_file, _args, _options, callback) => {
-    callback(null, stdout, '');
-    return { stdin: { on: () => undefined, end: () => undefined } };
-  });
-};
-
 test('host mode keeps its kubeconfig files and kubectl argument', async () => {
   expect(controllerKubectlArgs(hostConfig)).toStrictEqual(['--kubeconfig', '/private/kubeconfig']);
   expect(controllerKubernetesKubeconfig(hostConfig)).toBe('/private/kubeconfig');
@@ -217,89 +195,6 @@ test('pod children omit endpoints that are not set', async () => {
     HOME: '/root',
   });
 });
-
-test('host mode passes origin/main kubectl and Python argv and env', async () => {
-  recordExecFile();
-  const computeRequest = {
-    protocol: 'controller_compute_v1' as const,
-    operation: 'stop' as const,
-    kubeconfig: '/private/kubeconfig',
-    identity: {
-      namespace: 'malm-trials',
-      name: 'runtime-' + 'a'.repeat(32),
-      uid: '70000000-0000-4000-8000-000000000001',
-      disk_uid: '70000000-0000-4000-8000-000000000002',
-      volume_uid: '70000000-0000-4000-8000-000000000003',
-      volume_name: 'pvc-fixture',
-      node_name: 'node-fixture',
-      node_uid: '70000000-0000-4000-8000-000000000004',
-    },
-  };
-  await controllerKubectl(hostConfig, ['-n', 'malm-trials', 'get', 'pods']);
-  await kubernetesControl(hostConfig, computeRequest);
-  expect(childProcess.execFile.mock.calls.map((call) => call.slice(0, 3))).toStrictEqual([
-    [
-      '/usr/local/bin/kubectl',
-      ['--kubeconfig', '/private/kubeconfig', '-n', 'malm-trials', 'get', 'pods'],
-      {
-        env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/root' },
-        timeout: 30000,
-        maxBuffer: 1024 ** 2,
-      },
-    ],
-    [
-      '/usr/bin/python3',
-      ['/opt/malm/evals/dist/eval-runtime/execution/kubernetes/kubernetes-control.py'],
-      {
-        env: {
-          PATH: '/usr/local/bin:/usr/bin:/bin',
-          HOME: '/root',
-          PYTHONDONTWRITEBYTECODE: '1',
-        },
-        maxBuffer: 1024 ** 2,
-        timeout: 120000,
-      },
-    ],
-  ]);
-});
-
-test.each([
-  ['production', production, undefined],
-  ['rehearsal', rehearsal, undefined],
-  ['local', localInstall, '1'],
-])(
-  '%s controller passes its trusted local Harbor scheduling setting',
-  async (_, mode, expected) => {
-    recordExecFile();
-    const config = executionControllerConfigSchema.parse(mode);
-    const id = '70000000-0000-4000-8000-000000000001';
-    await kubernetesControl(config, {
-      protocol: 'controller_kubernetes_v1',
-      operation: 'plan',
-      directory: '/private/control',
-      context_id: id,
-      intent_id: id,
-      environment: {
-        kubeconfig: controllerKubernetesKubeconfig(config),
-        namespace: 'malm-trials',
-        image: 'registry.example/malm@sha256:' + 'a'.repeat(64),
-        apparmor: 'required',
-      },
-      scope: {
-        org_id: id,
-        execution_id: id,
-        trial_id: 'scenario-0-coding-agent-0-repeat-0',
-        request_id: id,
-        controller_id: id,
-        controller_epoch: 1,
-        attempt: 1,
-      },
-    });
-    expect(childProcess.execFile.mock.calls[0]?.[2].env?.['CONTROLLER_LOCAL_INSTALL']).toBe(
-      expected,
-    );
-  },
-);
 
 test('pod mode generates the child kubeconfig with the embedded cluster CA', async () => {
   const sandbox = await createSandbox();

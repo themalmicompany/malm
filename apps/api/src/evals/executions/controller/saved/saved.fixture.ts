@@ -1,4 +1,4 @@
-import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
+import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerExecutionActionSchema,
   controllerSavedIdentity,
@@ -55,9 +55,7 @@ export const action = controllerExecutionActionSchema.parse({
   },
   lease_expires_at: new Date(Date.now() + 120000).toISOString(),
 });
-export const trialId = '10000000-0000-4000-8000-000000000006';
 export const { unit } = controllerSavedIdentity(action);
-export const trialUnit = unit + '-' + sha256(Buffer.from(trialId)).slice(0, 32);
 /** Concurrency 1 runs every trial under the parent unit, as the saved serial path does. */
 export const serialAction = controllerExecutionActionSchema.parse({
   ...action,

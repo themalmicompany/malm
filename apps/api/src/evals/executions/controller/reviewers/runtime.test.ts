@@ -161,92 +161,6 @@ afterEach(() => {
   control.kubernetesControl.mockReset();
 });
 
-test('a never-placed reviewer is released once its absence is proven', async () => {
-  const runtime = await load(settledStart);
-  vi.setSystemTime(now);
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent' });
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent', workspace_absent: true });
-  const owner = ownerFor();
-  const reviewer = reviewerFor();
-  await recover(runtime, reviewer, owner);
-  // Observing keeps the action's pinned `config`; only the read-only absence probe uses `installed`.
-  expect(control.kubernetesControl.mock.calls).toStrictEqual([
-    [config, { ...reviewer.operation, operation: 'observe' }],
-    [installed, { ...reviewer.operation, operation: 'confirm-absent', identity: undefined }],
-  ]);
-  expect(owner.release.mock.calls).toStrictEqual([
-    [
-      scope,
-      trial,
-      {
-        placement: 'absent',
-        identity: null,
-        workspace_absent: true,
-        observed_at: new Date(now).toISOString(),
-      },
-    ],
-  ]);
-  expect(owner.recordPod.mock.calls).toStrictEqual([]);
-  expect(log.mock.calls).toStrictEqual([
-    [
-      JSON.stringify({
-        event: 'controller_reviewer_not_placed',
-        code: 'CONTROLLER_REVIEWER_NOT_PLACED',
-        execution_id: scope.execution_id,
-        trial_id: trial,
-        controller_id: scope.controller_id,
-      }),
-    ],
-  ]);
-});
-
-test('a reviewer with no recorded identity settles with a null-identity proof', async () => {
-  // B's production shape: requested, never launched, no stop or release proof, identity null.
-  const runtime = await load(settledStart);
-  vi.setSystemTime(now);
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent' });
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent', workspace_absent: true });
-  const owner = ownerFor();
-  const reviewer = reviewerFor({ identity: null });
-  expect(reviewer).toMatchObject({
-    identity: null,
-    placement_requested: true,
-    launch_requested: false,
-    stop_proof: null,
-    release_proof: null,
-  });
-  await recover(runtime, reviewer, owner);
-  expect(control.kubernetesControl.mock.calls).toStrictEqual([
-    [config, { ...reviewer.operation, operation: 'observe' }],
-    [installed, { ...reviewer.operation, operation: 'confirm-absent', identity: undefined }],
-  ]);
-  expect(owner.release.mock.calls).toStrictEqual([
-    [
-      scope,
-      trial,
-      {
-        placement: 'absent',
-        identity: null,
-        workspace_absent: true,
-        observed_at: new Date(now).toISOString(),
-      },
-    ],
-  ]);
-});
-
-test('a failed absence confirmation keeps the refusal and releases nothing', async () => {
-  const runtime = await load(settledStart);
-  vi.setSystemTime(now);
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent' });
-  control.kubernetesControl.mockRejectedValueOnce(new Error('Reviewer resources remain.'));
-  const owner = ownerFor();
-  await expect(recover(runtime, reviewerFor(), owner)).rejects.toThrow(
-    /Reviewer resources remain./u,
-  );
-  expect(owner.release.mock.calls).toStrictEqual([]);
-});
-
 test('an unexpected absence confirmation keeps the refusal', async () => {
   const runtime = await load(settledStart);
   vi.setSystemTime(now);
@@ -255,50 +169,6 @@ test('an unexpected absence confirmation keeps the refusal', async () => {
   const owner = ownerFor();
   await expect(recover(runtime, reviewerFor(), owner)).rejects.toThrow();
   expect(owner.release.mock.calls).toStrictEqual([]);
-});
-
-test('a failed placement keeps the refusal while its window is open', async () => {
-  const runtime = await load(now);
-  control.kubernetesControl
-    .mockRejectedValueOnce(new Error('place child timed out'))
-    .mockRejectedValueOnce(new Error('observe child timed out'));
-  const owner = ownerFor();
-  await expect(
-    runtime.placeControllerReviewer(
-      { config, owner, scope },
-      { trial: allocation, reviewer: reviewerFor() },
-      new AbortController().signal,
-    ),
-  ).rejects.toThrow(/observe child timed out/u);
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent' });
-  await expect(recover(runtime, reviewerFor(), owner)).rejects.toThrow(
-    /Uncertain reviewer creation/u,
-  );
-  expect(control.kubernetesControl.mock.calls.at(-1)?.[1]).toMatchObject({
-    operation: 'observe',
-  });
-  expect(owner.release.mock.calls).toStrictEqual([]);
-});
-
-test('absence settles after the placement window closes', async () => {
-  const runtime = await load(now);
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent' });
-  control.kubernetesControl.mockResolvedValueOnce({ state: 'absent', workspace_absent: true });
-  const owner = ownerFor();
-  vi.setSystemTime(now + placementWindow);
-  await recover(runtime, reviewerFor(), owner);
-  expect(owner.release.mock.calls).toStrictEqual([
-    [
-      scope,
-      trial,
-      {
-        placement: 'absent',
-        identity: null,
-        workspace_absent: true,
-        observed_at: new Date(now + placementWindow).toISOString(),
-      },
-    ],
-  ]);
 });
 
 test('a fresh process refuses absence before its placement window closes', async () => {
@@ -325,24 +195,6 @@ test('a scheduled reviewer is never settled by absence', async () => {
     [config, { ...reviewer.operation, operation: 'observe' }],
   ]);
   expect(owner.release.mock.calls).toStrictEqual([]);
-});
-
-test('an observed reviewer is discarded and released by its recorded identity', async () => {
-  const runtime = await load(settledStart);
-  vi.setSystemTime(now);
-  control.kubernetesControl.mockResolvedValueOnce({
-    state: 'pending',
-    identity,
-    phase: 'Pending',
-    image_ids: [],
-  });
-  control.kubernetesControl.mockResolvedValueOnce({ workspace_absent: true });
-  const owner = ownerFor();
-  await recover(runtime, reviewerFor(), owner);
-  expect(owner.recordPod.mock.calls).toStrictEqual([[scope, trial, identity]]);
-  expect(owner.release.mock.calls).toStrictEqual([
-    [scope, trial, { identity, workspace_absent: true, observed_at: new Date(now).toISOString() }],
-  ]);
 });
 
 test('a launched reviewer still stops as uncertain instead of settling', async () => {

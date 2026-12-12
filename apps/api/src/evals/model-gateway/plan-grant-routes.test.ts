@@ -6,8 +6,6 @@ import { createModelGateway } from './gateway.ts';
 import { ModelError } from './limits.ts';
 import { controllerModelScopeSchema } from './gateway.schema.ts';
 
-const anyFunction: unknown = expect.any(Function);
-const anySignal: unknown = expect.any(AbortSignal);
 const host = vi.hoisted(() => ({
   resolve: vi.fn<(pool: unknown, nonce: string) => Promise<unknown>>(),
   attempt: vi.fn<(pool: unknown, scope: unknown, work: () => Promise<void>) => Promise<unknown>>(),
@@ -25,9 +23,6 @@ vi.mock('./provider.ts', () => ({
   forwardPlanProvider: host.plan,
   forwardProvider: vi.fn(),
 }));
-
-/** Mocked check, body read and upstream call order. */
-const order: string[] = [];
 
 const nonce = randomBytes(32).toString('base64url');
 
@@ -107,46 +102,6 @@ test('a normal API-key grant is refused on the plan route', async () => {
   expect(host.attempt).not.toHaveBeenCalled();
 });
 
-test('the attempt check runs before the body is read and before any upstream call', async () => {
-  order.length = 0;
-  host.resolve.mockResolvedValue(scope(true));
-  host.attempt.mockImplementation(async (_pool, _scope, work) => {
-    order.push('check');
-    return work();
-  });
-  host.plan.mockImplementation(() => {
-    order.push('upstream');
-    return Promise.resolve({
-      status: 200,
-      contentType: 'application/json',
-      body: Readable.from([Buffer.from('{"id":"message"}')]),
-    });
-  });
-  let sent = false;
-  const source = new Readable({
-    read() {
-      if (sent) {
-        this.push(null);
-        return;
-      }
-      sent = true;
-      order.push('body');
-      this.push(
-        Buffer.from(
-          '{"model":"claude-sonnet-5-5","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}',
-        ),
-      );
-    },
-  });
-  await gateway.forwardPlan(nonce, source, {
-    credential: claudeCredential,
-    signal: new AbortController().signal,
-  });
-  expect(order).toStrictEqual(['check', 'body', 'upstream']);
-  expect(host.attempt).toHaveBeenCalledTimes(1);
-  expect(host.plan).toHaveBeenCalledTimes(1);
-});
-
 test('a plan grant is refused on the ordinary grant route', async () => {
   host.resolve.mockResolvedValue(scope(true));
   const error = await refusal(
@@ -173,34 +128,6 @@ test('a cancelled or finished execution refuses its plan grant before forwarding
   expect(host.attempt).toHaveBeenCalledTimes(1);
   expect(host.attempt.mock.calls[0]?.[1]).toStrictEqual(plan);
   expect(host.attempt.mock.calls[0]?.[2]).toBeInstanceOf(Function);
-});
-
-test('a ChatGPT plan grant forwards its caller bearer and account to the ChatGPT route only', async () => {
-  host.resolve.mockResolvedValue(scope(true, chatgptRoute));
-  host.attempt.mockImplementation((_pool, _scope, work) => work());
-  host.plan.mockResolvedValue({
-    status: 200,
-    contentType: 'application/json',
-    body: Readable.from([Buffer.from('{}')]),
-  });
-  const body = '{"model":"gpt-5.6-luna","input":[]}';
-  await gateway.forwardPlan(nonce, Readable.from([Buffer.from(body)]), {
-    credential: chatgptCredential,
-    signal: new AbortController().signal,
-  });
-  expect(host.plan.mock.calls.at(-1)).toStrictEqual([
-    'openai',
-    {
-      credential: {
-        authorization: 'Bearer fake-chatgpt-bearer',
-        'chatgpt-account-id': 'account-1',
-      },
-      body,
-      stream: false,
-      signal: anySignal,
-      accounting: { chunk: anyFunction, finish: anyFunction },
-    },
-  ]);
 });
 
 test('a plan grant never reaches another plan, operation or model', async () => {

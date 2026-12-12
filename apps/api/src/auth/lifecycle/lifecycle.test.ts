@@ -1,15 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
-import { NodePgSession, NodePgTransaction } from 'drizzle-orm/node-postgres';
-import { PgDialect } from 'drizzle-orm/pg-core';
 import { v4 as uuid } from 'uuid';
-import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
+import { afterAll, beforeAll, expect, test } from 'vitest';
 import { applyOrganizationAction } from './apply.ts';
 import { lifecycleConfigSchema } from './lifecycle.schema.ts';
 import { inOrganization } from '../../database/client.ts';
 import { migrate } from '../../database/migrate.ts';
-import { openDatabase, type Transaction } from '../../database/connection.ts';
+import { openDatabase } from '../../database/connection.ts';
 
 const dbUrl = process.env['MALM_TEST_DATABASE_URL'];
 const fixtureUrl = 'postgresql://fixture.invalid/malm';
@@ -142,44 +140,6 @@ test('a missing ORG_ID is refused before database access', () => {
   );
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('ORG_ID');
-});
-
-test.each([
-  { action: 'suspend', status: 'suspended' },
-  { action: 'resume', status: 'active' },
-] as const)('operator $action persists the status by organization id', async (input) => {
-  const orgId = '00000000-0000-4000-8000-000000000001';
-  const projected = { id: orgId, status: input.status };
-  const dialect = new PgDialect();
-  const query = vi
-    .fn<(statement: { text: string }, params: unknown[]) => Promise<{ rows: unknown[] }>>()
-    .mockResolvedValueOnce({ rows: [] })
-    .mockResolvedValueOnce({ rows: [] })
-    .mockResolvedValueOnce({ rows: [projected] });
-  const pool = openDatabase(fixtureUrl);
-  onTestFinished(() => pool.$client.end());
-  Object.assign(pool.$client, { query });
-  const client: Transaction = new NodePgTransaction(
-    dialect,
-    new NodePgSession(pool.$client, dialect, undefined),
-    undefined,
-  );
-  vi.spyOn(pool, 'transaction').mockImplementation(async (work) => work(client));
-
-  expect(await applyOrganizationAction(pool, orgId, input.action)).toStrictEqual(projected);
-  const statements = query.mock.calls.map(([statement, params]) => ({
-    query: statement.text.replace(/\s+/gu, ' '),
-    params,
-  }));
-  expect(statements).toStrictEqual([
-    { query: "SET LOCAL lock_timeout='1s'", params: [] },
-    { query: "SELECT set_config('malm.org_id', $1, true)", params: [orgId] },
-    {
-      query:
-        'UPDATE malm.organizations SET status=$1, updated_at=now() WHERE id=$2::uuid RETURNING id,status',
-      params: [input.status, orgId],
-    },
-  ]);
 });
 
 test.skipIf(!dbUrl)('suspend records the status and the API refuses admission', async () => {

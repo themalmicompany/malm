@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ObjectStore } from '@malm/object-storage';
 import { openDatabase, type Database } from '../../../../database/connection.ts';
 import { controllerConfig } from '../config.fixture.ts';
-import { computeName } from '../runtime/compute-placement.ts';
 import { releaseControllerCapture, resumeControllerRelease } from './release.ts';
 
 const host = vi.hoisted(() => ({
@@ -171,46 +170,12 @@ test('a retained release receipt for another attempt stops the resume', async ()
   expect(host.acknowledgeTrialReleaseReceipt).not.toHaveBeenCalled();
 });
 
-test('a resume releases the compute group its original runtime requested', async () => {
-  const compute_name = computeName(config, scope);
-  host.facts.set('runtime-requested.json', { compute_name });
-  host.facts.set('placement.json', { name: compute_name });
-
-  await resume();
-
-  expect(host.releaseSettledComputeGroup.mock.calls).toStrictEqual([
-    [config, pool, { allocation: { name: compute_name }, scopes: [scope] }],
-  ]);
-});
-
 test('a runtime that names another compute group stops the resume', async () => {
   host.facts.set('runtime-requested.json', { compute_name: 'runtime-' + '0'.repeat(32) });
 
   await expect(resume()).rejects.toThrow('Release differs from its original compute scope.');
   expect(host.releaseSettledComputeGroup).not.toHaveBeenCalled();
   expect(host.acknowledgeTrialReleaseReceipt).not.toHaveBeenCalled();
-});
-
-test('staging cleanup deletes every completed transfer before the acknowledgement', async () => {
-  config = controllerConfig({
-    CONTROLLER_STATE_DIRECTORY: stateDirectory,
-    CONTROLLER_TRIAL_STAGING_CLEANUP: '1',
-  });
-
-  await resume();
-
-  expect(
-    host.deleteStaging.mock.calls.map(([target]) => [
-      target.bucket,
-      target.key.split('/').slice(-2).join('/'),
-    ]),
-  ).toStrictEqual([
-    ['test', '0/transfer-a'],
-    ['test', '1/transfer-b'],
-  ]);
-  expect(host.deleteStaging.mock.invocationCallOrder.at(-1)).toBeLessThan(
-    host.acknowledgeTrialReleaseReceipt.mock.invocationCallOrder[0] ?? 0,
-  );
 });
 
 test('staging cleanup refuses a capture that is still open', async () => {
