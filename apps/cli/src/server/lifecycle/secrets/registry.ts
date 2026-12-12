@@ -1,7 +1,7 @@
 import { redactToolOutput, serverError } from '../../failures.ts';
 import { ensureServerPki, redactPem, registrySecretsManifest } from '../../pki.ts';
 import type { runProcess } from '../../process.ts';
-import type { ServerState } from '../../server.schema.ts';
+import type { K3dServerState } from '../../server.schema.ts';
 import { writeServerState } from '../../state.ts';
 import { ownershipLabel, ownershipValue, serverNamespace, type ToolTarget } from '../names.ts';
 import { createServerNamespace, kubectlContainer, serverNamespaceExists } from '../tools.ts';
@@ -15,16 +15,16 @@ import { createServerNamespace, kubectlContainer, serverNamespaceExists } from '
 export const prepareRegistrySecrets = async (options: {
   run: typeof runProcess;
   target: ToolTarget;
-  record: ServerState;
+  record: K3dServerState;
   /** The chart's namespace already exists when the model gateway step created it. */
   namespaceCreated: boolean;
-}): Promise<ServerState> => {
+}): Promise<K3dServerState> => {
   const { run, target } = options;
   const { pki } = await ensureServerPki();
   // The files exist now, so claim them before any cluster work: `down` removes
   // the directory, and a failed apply below still leaves the Secrets it may
   // have created owned by the record.
-  let record: ServerState = { ...options.record, pki_created: true };
+  let record: K3dServerState = { ...options.record, pki_created: true };
   await writeServerState(record);
   if (!options.namespaceCreated && !(await serverNamespaceExists(run, target))) {
     await createServerNamespace(run, target);

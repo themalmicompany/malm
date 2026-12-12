@@ -27,9 +27,6 @@ export const serverAdminSchema = z.strictObject({
     .optional(),
 });
 
-/** The only local runtime: Docker with k3d. */
-const serverRuntimeSchema = z.literal('k3d');
-
 export const dockerContainerIdSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 
 export const createdRegistrySchema = z.object({
@@ -37,11 +34,11 @@ export const createdRegistrySchema = z.object({
   binds: z.array(z.string()).nullable(),
 });
 
-/** The CLI-owned record of the local server, its runtime and its `local` profile. */
-export const serverStateSchema = z
+/** The Kubernetes (k3d) record `malm server up` used before Compose. */
+export const k3dServerStateSchema = z
   .strictObject({
     schema_version: z.literal(2),
-    runtime: serverRuntimeSchema,
+    runtime: z.literal('k3d'),
     cluster: z.literal('malm'),
     registry: z.literal('malm-registry'),
     registry_created: z.boolean(),
@@ -113,6 +110,38 @@ export const serverStateSchema = z
     }
   });
 
+export type K3dServerState = z.infer<typeof k3dServerStateSchema>;
+
+/** The compose record: Malm's services on the user's Docker, with no cluster. */
+export const composeServerStateSchema = z.strictObject({
+  schema_version: z.literal(2),
+  runtime: z.literal('compose'),
+  // `in_progress` is written before the project starts, so `down` and a rerun
+  // of a failed `up` can act on it.
+  status: z.enum(['in_progress', 'ready']),
+  port: z.number().int().min(1024).max(65535),
+  origin: z.url(),
+  profile: z.literal('local'),
+  admin: serverAdminSchema.optional(),
+  // The images this install runs, so `down --remove-images` deletes what it
+  // pulled or built and nothing else. The record never holds credentials.
+  images: z
+    .strictObject({
+      api: z.string().min(1),
+      controller: z.string().min(1),
+      compute: z.string().min(1),
+    })
+    .optional(),
+});
+
+export type ComposeServerState = z.infer<typeof composeServerStateSchema>;
+
+/** The CLI-owned record of the local server: how it runs, and its `local` profile. */
+export const serverStateSchema = z.discriminatedUnion('runtime', [
+  composeServerStateSchema,
+  k3dServerStateSchema,
+]);
+
 export type ServerState = z.infer<typeof serverStateSchema>;
 
 export const serverUpOptionsSchema = z.object({
@@ -157,7 +186,8 @@ const serverReadinessSchema = z.strictObject({
 
 /** The stable JSON result of `malm server status`. */
 export const serverStatusSchema = z.strictObject({
-  runtime: z.union([serverRuntimeSchema, z.null()]),
+  // The Kubernetes report: an older install is the only thing it describes.
+  runtime: z.union([z.literal('k3d'), z.null()]),
   state: z.union([
     z.strictObject({ exists: z.literal(false) }),
     z.strictObject({

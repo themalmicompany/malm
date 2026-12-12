@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { HostPlatform } from '../../platform.ts';
 import type { ModelGatewayConfig, ModelProviderKeys } from '../../model-gateway.ts';
 import type { runProcess } from '../../process.ts';
-import type { ServerState, serverUpOptionsSchema } from '../../server.schema.ts';
+import type { K3dServerState, serverUpOptionsSchema } from '../../server.schema.ts';
 import type { enginePlatformImages } from '../../server-images.ts';
 import type { ServerAdminIdentity } from '../admin.ts';
 import type { verifyLocalTrialApparmor } from '../node-health.ts';
@@ -42,7 +42,7 @@ export type InstallContext = {
   options: z.infer<typeof serverUpOptionsSchema>;
   admin: ServerAdminIdentity;
   source: string;
-  existing: ServerState | undefined;
+  existing: K3dServerState | undefined;
   port: number;
   socket: string;
   target: ToolTarget;
@@ -55,7 +55,7 @@ export type TrialApparmor = Awaited<ReturnType<typeof verifyLocalTrialApparmor>>
 
 /** What a run knows once the cluster exists and its images are published. */
 export type InstallState = {
-  record: ServerState;
+  record: K3dServerState;
   tag: string;
   gatewayConfig: ModelGatewayConfig | undefined;
   apparmor: TrialApparmor | undefined;

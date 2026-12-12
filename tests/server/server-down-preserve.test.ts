@@ -2,7 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { pathExists } from '../../apps/cli/src/files.ts';
 import { describe, expect, test } from 'vitest';
 import { serverDown } from '../../apps/cli/src/server/lifecycle.ts';
-import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
+import { k3dServerStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import { serverApiKeyPath } from '../../apps/cli/src/server/api-key-file.ts';
 import {
   serverKubeconfigPath,
@@ -68,7 +68,9 @@ describe('server down preserves state', () => {
       await seedApiKey();
       await seedKubeconfig();
       await mkdir(serverPkiDirectory(), { recursive: true });
-      const state = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
+      const state = k3dServerStateSchema.parse(
+        JSON.parse(await readFile(serverStatePath(), 'utf8')),
+      );
       await writeServerState({ ...state, registry_secrets_created: true });
       const record = await readFile(serverStatePath(), 'utf8');
       const { calls, run } = runner((argv) => {
@@ -96,7 +98,9 @@ describe('server down preserves state', () => {
   ])('leaves %s untouched', async (_description, id, hasRecordedId) => {
     await seedState();
     if (!hasRecordedId) {
-      const state = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
+      const state = k3dServerStateSchema.parse(
+        JSON.parse(await readFile(serverStatePath(), 'utf8')),
+      );
       delete state.registry_container_id;
       await writeServerState(state);
     }

@@ -45,7 +45,7 @@ const adminErrorFrom = (stderr: string) => {
   }
 };
 
-const adminResultFrom = (stdout: string) => {
+export const adminResultFrom = (stdout: string) => {
   const line = stdout.trim().split('\n').findLast(Boolean);
   try {
     const parsed = adminCreateResultSchema.safeParse(parseJson(line ?? ''));
@@ -55,13 +55,13 @@ const adminResultFrom = (stdout: string) => {
   }
 };
 
-const adminCreateFailure = (result: Awaited<ReturnType<typeof runProcess>>) => {
+export const adminCreateFailure = (result: Awaited<ReturnType<typeof runProcess>>) => {
   const stderr = redactToolOutput(result.stderr);
   if (/(?:Cannot find (?:module|package)|MODULE_NOT_FOUND)/u.test(result.stderr)) {
     return serverError(
       'ADMIN_ENTRY_MISSING',
       'The API image does not contain the built-in admin command.',
-      'Add admin to the API build entries, rebuild the image, and run malm server up again. The cluster was left running.',
+      'Add admin to the API build entries, rebuild the image, and run malm server up again. The local server was left running.',
       stderr ? { stderr } : undefined,
     );
   }

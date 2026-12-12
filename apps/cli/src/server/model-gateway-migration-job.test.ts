@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { helmImage, kubectlEntrypoint } from './images.ts';
-import { readServerState } from './state.ts';
+import { readK3dServerState } from './state.ts';
 import {
   useGatewayEnvironment,
   anthropicKey,
@@ -180,7 +180,7 @@ describe('model gateway migration Job retry', () => {
         ]);
       }
 
-      expect(await readServerState()).toMatchObject({ controller_id: controllerId });
+      expect(await readK3dServerState()).toMatchObject({ controller_id: controllerId });
       expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
       const deletes = calls.flatMap((argv, index) =>
         argv.includes('delete') && !argv.includes(modelGatewayTlsSecretName) ? [index] : [],

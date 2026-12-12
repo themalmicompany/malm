@@ -10,7 +10,7 @@ import {
   evalRuntimeImages,
 } from './runtime-images.ts';
 import { serverDirectory, writeServerState } from './state.ts';
-import type { ServerState } from './server.schema.ts';
+import type { K3dServerState } from './server.schema.ts';
 
 const hex = (character: string) => character.repeat(64);
 const image = (kind: 'agent' | 'reviewer', installations: string[], seed: string) => ({
@@ -206,7 +206,7 @@ describe('ensureRuntimeImages', () => {
 });
 
 describe('startRuntimeDownload', () => {
-  const record = (runtime: boolean): ServerState => ({
+  const record = (runtime: boolean): K3dServerState => ({
     schema_version: 2,
     runtime: 'k3d',
     cluster: 'malm',

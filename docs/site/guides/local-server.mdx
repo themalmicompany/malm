@@ -10,47 +10,68 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
   prompt="Check my local Malm server. Run malm server status and, if something is wrong, malm server logs api. Explain the problem and propose the fix. Ask me before running malm server up or down, because down deletes all data."
 />
 
-`malm server up` runs Malm on your machine in a small k3d cluster inside Docker. Nothing else is installed on your machine.
+`malm server up` runs Malm on your machine with Docker Compose. It starts the API, the trial controller, Postgres and the object store, and puts nothing else on your machine.
 
 ## Requirements
 
-| Need       | Details                                                                           |
-| ---------- | --------------------------------------------------------------------------------- |
-| OS         | macOS or glibc Linux                                                              |
-| Docker     | Docker Desktop or Docker Engine, and at least 6 GiB of memory (8 GiB recommended) |
-| Free ports | 3100 (API), 6445 (Kubernetes API), 5001 (image registry), all on loopback         |
+| Need   | Details                                                                              |
+| ------ | ------------------------------------------------------------------------------------ |
+| OS     | macOS or Linux                                                                       |
+| Docker | Docker Desktop, OrbStack or Colima, and at least 6 GiB of memory (8 GiB recommended) |
+| Port   | 3100 (API), on loopback                                                              |
 
-`malm server up` pulls the prebuilt images instead of building them. The one exception is the small AppArmor node image on Linux hosts with AppArmor, which it builds locally with `docker build`.
+Docker Desktop shares your home directory with its virtual machine, and OrbStack and Colima do the same. Malm mounts `~/.malm` into the controller at the same absolute path, so it finds the files it writes there.
 
 ## Commands
 
-| Command                         | What it does                                                                                                     |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `malm server up`                | Pull the images, install and start the server. On the first run it creates the admin and an API key for the CLI. |
-| `malm server status`            | Show the server, its pods, whether the API answers, and trial readiness (admin, trials, nodes, Claude plan).     |
-| `malm server logs api --follow` | Stream API logs. Also `logs controller` and `logs trial <id>`.                                                   |
-| `malm server down`              | Delete the cluster, the registry and all data. Add `--remove-images` to delete the Docker images too.            |
+| Command                         | What it does                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `malm server up`                | Pull the images, start the services. On the first run it creates the admin and an API key for the CLI.   |
+| `malm server status`            | Show the services Docker reports, whether the API answers, and what to run next.                         |
+| `malm server logs api --follow` | Stream one service's logs. Also `controller`, `postgresql`, `object-store` and `report-publisher`.       |
+| `malm server down`              | Stop the services, delete their volumes and credentials. Add `--remove-images` to delete the images too. |
 
-Run `up` again at any time: it upgrades in place and keeps your data.
+Run `up` again at any time: it upgrades in place and keeps your data, because Postgres and the object store keep it in named Docker volumes.
 
-To upgrade, run `malm update` (it updates the npm-installed CLI), then `malm server up`. An upgrade does not wait for running executions. If it replaces the controller release, the new controller ends each execution still pinned to the old release as failed with `CONTROLLER_RELEASE_REPLACED` and deletes its pods and disks. Run those evaluations again.
-
-A cluster created before 0.1.1 may not come back after a host reboot. If so, run `malm server down`, then `malm server up` once. `down` deletes the server's data (see [Remove the server](#remove-the-server)), so copy anything you need first.
+To upgrade, run `malm update` (it updates the npm-installed CLI), then `malm server up`.
 
 The API listens on `http://127.0.0.1:3100`.
+
+## What `up` writes
+
+`up` keeps its state in `~/.malm/server/`:
+
+| Path                       | What it is                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| `compose/compose.yaml`     | The services the CLI runs. It is rewritten on every `up`.                        |
+| `compose/malm.env`         | The database passwords, the object-store keys and the sign-in secret, mode 0600. |
+| `compose/secret-keys.json` | The key the API encrypts stored secrets with, mode 0600.                         |
+| `controller`               | The controller's own state.                                                      |
+
+`up` refuses to run when another user can read `malm.env`: the error names the file, and `chmod 600` fixes it. Malm never prints these values, and a server that lost them is never given new ones, because the database keeps the passwords it was created with.
 
 ## Admin account
 
 The first `up` creates an organization and the admin `admin@malm.local` with a generated password. It prints the password once, on stderr only and never in `--json`. Save it for the web UI: Malm can't show it again, and a new one needs `malm server reset`, which deletes all data.
 
-The CLI doesn't sign in to this server. `up` saves an organization API key in a file only you can read, under `~/.malm/server/`, and the CLI reads it for the local server. `malm logout` deletes it and the next `server up` saves a new one; `down` and `reset` remove it too. `malm status` also checks this sign-in and the Node.js runtime. Other servers use `malm login`.
+The CLI doesn't sign in to this server. `up` saves a URL-scoped organization API key in a file only you can read, under `~/.malm/server/`, and the CLI reads it for the local server. `malm logout` deletes it and the next `server up` saves a new one; `down` and `reset` remove it too. `malm status` also checks this sign-in and the Node.js runtime. Other servers use `malm login`.
+
+## Docker access
+
+The trial controller mounts the Docker socket, so a trial it starts runs on the same daemon as your own containers.
+
+<Warning>
+  Run evaluations of code you do not trust on a hosted sandbox provider, not on your own Docker.
+</Warning>
+
+`up` takes the socket from `DOCKER_HOST` when it is set, and otherwise from the runtime it finds: OrbStack's or Colima's socket under your home directory, or Docker's own `/var/run/docker.sock` for Docker Desktop and Docker Engine. A `DOCKER_HOST` that names a TCP address is refused, because the controller can only mount a Unix socket.
 
 ## Model keys
 
-`server up` asks for nothing. Add a key for each agent's model once the server is up:
+`server up` asks for nothing. Add a key for each agent's model as a `model` secret:
 
 ```bash
-malm ai-providers add anthropic
+malm secrets add anthropic --use model --from-env ANTHROPIC_API_KEY
 ```
 
 | Agent       | Provider    |
@@ -59,23 +80,8 @@ malm ai-providers add anthropic
 | Codex       | `openai`    |
 | OpenCode    | `deepseek`  |
 
-- The key is read at a hidden prompt, or from `<PROVIDER>_API_KEY` with `--from-env`. It never appears in arguments, logs or output.
-- The first `add` installs the trial controller. The images your agents run in then download in the background, and your first eval waits only for the ones it uses.
-- `add <provider> --model <id>` also serves another priced model. Run `add` again to replace a key. `malm ai-providers remove <provider>` removes one.
-- `malm server status` shows each provider, the review model and the Claude plan state.
-
-## Claude plan
-
-Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. AI reviews and the analysis of a Claude Code agent's run also use the plan and count against its limits, so no provider key is needed for them. Codex and OpenCode in the same eval still use API keys.
-
-<Warning>
-  On a plan, each trial holds your Claude token. Anything that runs in the trial, including the
-  package under test and what the agent installs, could send it out. Only test packages you trust.
-</Warning>
-
-## Trial network
-
-Trials reach public internet addresses on ports 443 and 80. Private and internal ranges and the server's own addresses stay blocked. Packages can send data out, so only test packages you trust.
+- The value is read from the environment variable you name, or from an approved stdin pipe. It never appears in arguments, logs or output, and Malm never shows it again.
+- `malm secrets list` shows each secret's use without its value. `malm secrets replace <name>` changes one and `malm secrets delete <name>` removes it.
 
 ## Sign in with an API key
 
@@ -91,19 +97,15 @@ malm whoami
 
 An admin creates keys after `malm login` with `malm api-keys create`, and manages them with `malm api-keys list` and `malm api-keys delete`.
 
-## AppArmor
-
-AppArmor is a Linux kernel feature that limits which files, programs and system calls each process may use. If your Docker host has it (`docker info --format '{{.SecurityOptions}}'` lists `name=apparmor`), including Colima, `up` loads the Malm trial profiles itself and trials run under them. You run nothing with `sudo`.
-
-If the host can't use AppArmor, `up` still finishes and prints a warning that names the reason and what to do. Docker Desktop on macOS and Windows has no AppArmor, for example. Trials then run without that extra layer. They keep the rest of their isolation: a non-root user, the default seccomp filter, dropped capabilities, a read-only root filesystem, network policies and resource limits. `malm server status` repeats the warning.
-
 ## Remove the server
 
 <Warning>
-  `down` deletes the database (accounts, organizations, evals) and object storage. Copy anything you
-  need first.
+  `down` deletes the database (accounts, organizations, evals), object storage and the generated
+  credentials. Copy anything you need first.
 </Warning>
 
-`down` keeps the Docker images `up` pulled, which can take several GB. `malm server down --remove-images` deletes the Malm server images too; an image Docker still needs stays, with a warning. On Linux with AppArmor, remove the node image with `docker image rm malm-local/k3s:apparmor`.
+`down` stops the Compose project with its volumes, so nothing keeps running and the data is gone. It removes only what Malm created: the project, the files under `~/.malm/server/`, and the saved API key.
 
-`down` removes only what Malm created. `up` keeps its state in `~/.malm/server/`. Error codes are in [Error codes](/reference/error-codes).
+`down` keeps the Docker images `up` pulled, which can take several GB. `malm server down --remove-images` also deletes the API, controller and compute images; the Postgres and object-store images stay, because other projects may use them. An image Docker still needs stays, with a warning.
+
+Error codes are in [Error codes](/reference/error-codes).

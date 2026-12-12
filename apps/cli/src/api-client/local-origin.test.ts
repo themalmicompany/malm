@@ -8,8 +8,8 @@ import { inspectEvaluation } from './management/evaluation.ts';
 import { createCli } from '../cli.ts';
 import { resolveApiOrigin, selectedLocalServer } from './origin.ts';
 import {
-  serverKubeconfigPath,
   readServerState,
+  serverDirectory,
   serverStatePath,
   writeServerState,
 } from '../server/state.ts';
@@ -190,7 +190,7 @@ test('an unreadable record is an error, not the hosted API', async () => {
   expect(await rejection(resolveApiOrigin({ allowLoopbackHttp: false }))).toStrictEqual({
     code: 'SERVER_STATE_INVALID',
     message: 'The local server record is unreadable.',
-    hint: `Inspect ${serverStatePath()}. If no local server is running, remove that file together with ${serverKubeconfigPath()} and remove any leftover k3d-malm containers with Docker. Or pass --api-origin to use another server.`,
+    hint: `Inspect ${serverStatePath()}. If no local server is running, remove the file and the rest of ${serverDirectory()}, then run malm server up. Or pass --api-origin to use another server.`,
   });
   expect(await resolveApiOrigin({ apiOrigin: otherOrigin, allowLoopbackHttp: false })).toBe(
     otherOrigin,

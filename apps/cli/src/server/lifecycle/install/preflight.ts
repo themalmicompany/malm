@@ -14,7 +14,7 @@ import { runProcess } from '../../process.ts';
 import { serverUpOptionsSchema } from '../../server.schema.ts';
 import { enginePlatformImages, readServerImages, releaseSource } from '../../server-images.ts';
 import { requireServerSource } from '../../source.ts';
-import { readServerState } from '../../state.ts';
+import { readK3dServerState } from '../../state.ts';
 import { serverAdminFor } from '../admin.ts';
 import { assertPortFree } from '../cluster.ts';
 import {
@@ -181,7 +181,7 @@ export const preflight = async (
   const options = parseOptions(raw);
   progress('preflight');
   const source = await resolveSource(options, dependencies);
-  const existing = await readServerState();
+  const existing = await readK3dServerState();
   const admin = serverAdminFor(existing);
   await assertDockerMemory(run, platform);
   const released = await releasedImages(run, dependencies.packageRoot);

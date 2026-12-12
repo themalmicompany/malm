@@ -9,7 +9,7 @@ import {
 import { modelConfigSchema } from '@malm/eval-contracts';
 import { modelConfigManifestSchema } from './model-gateway.fixture.schema.ts';
 import { helmImage, kubectlEntrypoint } from './images.ts';
-import { readServerState, serverStatePath } from './state.ts';
+import { readK3dServerState, serverStatePath } from './state.ts';
 import {
   useGatewayEnvironment,
   anthropicKey,
@@ -109,7 +109,7 @@ describe('model gateway secret', () => {
       expect(stdout.join('')).not.toContain(secret);
       expect(stderr.join('')).not.toContain(secret);
     }
-    const recorded = await readServerState();
+    const recorded = await readK3dServerState();
     expect(recorded?.controller_id).toMatch(/^[a-f0-9-]{36}$/u);
     expect(JSON.parse(await readFile(serverStatePath(), 'utf8'))).toStrictEqual({
       schema_version: 2,
@@ -365,7 +365,7 @@ describe('model gateway secret', () => {
     );
     // Both phases keep the gateway address before the first controller activation.
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
-    const recorded = await readServerState();
+    const recorded = await readK3dServerState();
     expect(helmCalls).toStrictEqual([
       helmCommand([...baseValues, ...configuredValues, ...storedRevisionValues], {
         network: 'k3d-malm',

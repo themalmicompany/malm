@@ -33,12 +33,7 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     See [Run the local server](/guides/local-server) and [Error codes](/reference/error-codes).
   </Accordion>
   <Accordion title="AI_PROVIDER_MISSING: the eval has no provider key">
-    The server serves no models yet. Run `malm ai-providers add <anthropic|openai|deepseek|claude-plan>`, then run the eval again.
-  </Accordion>
-  <Accordion title="Trials run without AppArmor">
-    `up` and `malm server status` warn when the Docker host can't use AppArmor, and the warning names the specific reason.
-    Trials still run, without that extra layer, and keep their other isolation.
-    To turn AppArmor on, follow the warning's last sentence. If a cluster created by an older Malm lacks the AppArmor parser, back up anything you need, then run `malm server down` and `malm server up`. `down` deletes the server's data.
+    The server has no model key. Add one as a `model` secret with `malm secrets add <name> --use model --from-env <VARIABLE>`, then run the eval again.
   </Accordion>
   <Accordion title="SERVER_NOT_READY: login or another command won't use the local server">
     The recorded local server hasn't finished starting, or a previous `up` stopped early.
@@ -50,27 +45,27 @@ import { AgentPrompt } from '/snippets/agent-prompt.jsx';
     Update the CLI with `npm install -g @malmhq/malm` and run `malm server up` without `--source`.
     If you do pass `--source`, point it at a current clone of the repository. A checkout missing files the server needs, such as one from before 0.1.0, fails the same way: update or clone it again.
   </Accordion>
-  <Accordion title="SERVER_IMAGES_INVALID or SERVER_IMAGE_PULL_FAILED: server images">
-    `SERVER_IMAGES_INVALID`: the image list bundled with the CLI is unreadable or is for another release. Reinstall with `npm install -g @malmhq/malm`.
-    `SERVER_IMAGE_PULL_FAILED`: an image couldn't be pulled from `ghcr.io` or copied to the local registry. Check your network connection and that Docker is running, then run the command again. Background downloads log to `~/.malm/server/runtime-images.log`.
+  <Accordion title="SERVER_IMAGES_INVALID: the image list bundled with the CLI">
+    The image list is unreadable or is for another release. Reinstall with `npm install -g @malmhq/malm` and run `malm server up` again.
   </Accordion>
-  <Accordion title="up stops before it starts: Docker, memory, ports, existing cluster">
+  <Accordion title="up stops before it starts: Docker, memory, ports, credentials">
     - `DOCKER_UNAVAILABLE`: install Docker and start it, then run `up` again.
+    - `DOCKER_SOCKET_UNSUPPORTED`: `DOCKER_HOST` names a TCP address, which the controller cannot mount. Unset it, or point it at a `unix://` socket.
     - `LOW_MEMORY`: give Docker at least 6 GiB of memory.
-    - `PORT_IN_USE`: another program uses a port the server needs. Stop it or pick another port. `PORT_MISMATCH`: the running server uses a different port, so run `malm server down` and then `up` with the new port.
-    - `CLUSTER_EXISTS` and `REGISTRY_EXISTS`: a k3d cluster named `malm` or a registry named `malm-registry` exists that Malm didn't create. Malm never deletes it. Remove it with Docker if you don't need it. If Malm created the registry but can't verify it, check the Docker context and run `up` again.
-    - `SERVER_CLUSTER_OUTDATED`: the cluster lacks a node pool this version needs. Run `malm server down`, which deletes data, then `malm server up`.
+    - `PORT_IN_USE`: another program uses the port the API needs. Stop it or pass `--port`. `PORT_MISMATCH`: the running server uses a different port, so run `malm server down` and then `up` with the new port.
+    - `SERVER_RUNTIME_REPLACED`: this machine records a Kubernetes local server from an older Malm release. Run `malm server down`, which removes it and its data, then `malm server up`.
+    - `SERVER_SECRETS_PERMISSIONS`: another user can read the generated values under `~/.malm/server/compose/`. Run `chmod 600` on the file the error names.
+    - `SERVER_SECRETS_INVALID`: the generated values are unreadable. Restore them from a copy, or run `malm server down` and `malm server up` to start again.
     - `SERVER_MUTATION_BUSY`: another `malm server` command is running. Wait for it, then retry.
     - `SERVER_STATE_INVALID`: the local server record is unreadable. The error names the file to inspect.
-    - `RUNTIME_UNSUPPORTED`: the server runs only on Docker with k3d. Leave out `--runtime`.
   </Accordion>
-  <Accordion title="up fails while installing: images, cluster, registry, gateway, admin">
-    Every other code from `server up` and `server status` marks a failed step. Run `malm server up` again: it resumes and keeps your data. If it fails again, read the message and `malm server logs api`, and report the code and correlation ID.
-    - Images: `IMAGE_BUILD_FAILED`, `IMAGE_IMPORT_FAILED`, `CONTROLLER_IMAGE_BUILD_FAILED`, `CONTROLLER_IMAGE_PUSH_FAILED`, `COMPUTE_IMAGE_BUILD_FAILED`, `COMPUTE_IMAGE_PUSH_FAILED`, `PREPARATION_BUILDER_BUILD_FAILED`, `PREPARATION_BUILDER_IMAGE_PUSH_FAILED`.
-    - Cluster and registry: `CLUSTER_CREATE_FAILED`, `KUBECONFIG_GET_FAILED`, `KUBECONFIG_INVALID`, `NAMESPACE_CREATE_FAILED`, `NAMESPACE_QUERY_FAILED`, `REGISTRY_CREATE_FAILED`, `REGISTRY_PKI_FAILED`, `REGISTRY_PKI_MISSING`, `PODS_STATUS_FAILED`, `PODS_STATUS_INVALID`, `NODES_STATUS_FAILED`, `NODES_STATUS_INVALID`, `HELM_STATUS_FAILED`, `HELM_STATUS_INVALID`, `INSTALL_FAILED`.
-    - Trials: `CONTROLLER_QUERY_FAILED`, `CONTROLLER_QUERY_INVALID`, `LOCAL_TRIAL_ADDRESS_INVALID`, `MODEL_CONFIG_INVALID`, `MODEL_CONFIG_QUERY_FAILED`, `MODEL_CONFIG_WRITE_FAILED`, `MODEL_GATEWAY_ADDRESS_INVALID`, `MODEL_GATEWAY_QUERY_FAILED`, `MODEL_GATEWAY_TLS_QUERY_FAILED`, `MODEL_GATEWAY_TLS_DELETE_FAILED`, `SECRET_KEYS_INVALID`, `SECRET_KEYS_QUERY_FAILED`, `SECRET_KEYS_WRITE_FAILED`.
-    - First admin: `ADMIN_ENTRY_MISSING`, `ADMIN_CREATE_FAILED`, `ADMIN_RESPONSE_INVALID`.
-    - `MODEL_CONFIG_SECRET_EXISTS` and `MODEL_GATEWAY_TLS_NOT_OWNED`: a Secret with that name exists that Malm didn't create. Remove it, or use a clean cluster.
+  <Accordion title="up fails while starting: compose, images, admin">
+    - `COMPOSE_UP_FAILED`: Docker Compose could not start the services. The message carries Docker's own lines; if it names an image, check the network connection and that Docker can pull from `ghcr.io`.
+    - `COMPOSE_API_UNREACHABLE`: the services started but the API never answered. Run `malm server logs api` to read why, then run `up` again.
+    - `COMPOSE_TEMPLATE_MISSING`: the CLI package has no compose files. Reinstall the CLI.
+    - `ADMIN_ENTRY_MISSING`, `ADMIN_CREATE_FAILED`, `ADMIN_RESPONSE_INVALID`: creating the first admin failed. Read the reported lines, then run `malm server up` again; it keeps the running services.
+    - `SECRET_KEYS_INVALID`: the encryption key file under `~/.malm/server/compose/` is unreadable. Restore it from a copy; a new key would make every stored secret unreadable.
+    - `SECRET_KEYS_MISSING`, `SERVER_SECRETS_MISSING`: the server exists but its key file or `malm.env` is gone. Restore it from a copy; PostgreSQL keeps the passwords it was created with, so `up` will not generate new ones.
   </Accordion>
   <Accordion title="malm login fails">
     - `DEVICE_CODE_EXPIRED`, `LOGIN_CANCELLED`, `DEVICE_LOGIN_DENIED`: run `malm login` again and approve the code in your browser before it expires.

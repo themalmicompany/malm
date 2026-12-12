@@ -1,7 +1,7 @@
 import { isIPv4 } from 'node:net';
 import { serverError } from './failures.ts';
 import { localRegistryAddress, registryCaSecretName, registryPushSecretName } from './pki.ts';
-import type { ServerState } from './server.schema.ts';
+import type { K3dServerState } from './server.schema.ts';
 
 export const trialAddress = (code: number, stdout: string, label: string): string => {
   const address = stdout.trim();
@@ -51,7 +51,7 @@ const preparationValues = (
 };
 
 export const localControllerValues = (options: {
-  images: ServerState['controller_images'];
+  images: K3dServerState['controller_images'];
   gatewayAddress: string | undefined;
   /** The models the gateway serves; the API tells preview and submit about them. */
   models: readonly string[];
@@ -59,7 +59,7 @@ export const localControllerValues = (options: {
   reviewModels: readonly string[];
   controller?: {
     id: string;
-    apparmor: NonNullable<ServerState['trial_apparmor']>;
+    apparmor: NonNullable<K3dServerState['trial_apparmor']>;
     addresses: {
       server: string;
       agent: string;

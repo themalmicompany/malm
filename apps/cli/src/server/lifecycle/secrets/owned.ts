@@ -2,7 +2,7 @@ import { redactToolOutput } from '../../failures.ts';
 import { registryCaSecretName, registryPushSecretName } from '../../pki.ts';
 import { modelConfigSecretName } from '../../model-gateway.ts';
 import type { runProcess } from '../../process.ts';
-import type { ServerState } from '../../server.schema.ts';
+import type { K3dServerState } from '../../server.schema.ts';
 import { planSecretSelector, serverNamespace, type ToolTarget } from '../names.ts';
 import { controllerNamespace, kubectlContainer } from '../tools.ts';
 
@@ -13,7 +13,7 @@ type Cleanup = {
 };
 
 /** Every Secret the record can claim belongs in this list. */
-const recordedSecretNames = (state: ServerState): string[] => [
+const recordedSecretNames = (state: K3dServerState): string[] => [
   ...(state.model_config_secret_created === true
     ? [state.model_config_secret ?? modelConfigSecretName]
     : []),
@@ -53,7 +53,7 @@ const deleteNamedSecrets = async ({ run, target, warnings }: Cleanup, names: str
 const planSecretNamespace = async (
   run: typeof runProcess,
   target: ToolTarget,
-  state: ServerState,
+  state: K3dServerState,
 ) => {
   const gatewayRecorded =
     state.model_config_secret_created === true || state.model_gateway_address !== undefined;
@@ -98,7 +98,7 @@ export const deleteOwnedSecrets = async ({
   target,
   state,
   warnings,
-}: Cleanup & { state: ServerState }): Promise<boolean> => {
+}: Cleanup & { state: K3dServerState }): Promise<boolean> => {
   const cleanup = { run, target, warnings };
   const namedRemoved = await deleteNamedSecrets(cleanup, recordedSecretNames(state));
   const namespace = await planSecretNamespace(run, target, state);

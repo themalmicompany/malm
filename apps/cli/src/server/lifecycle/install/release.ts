@@ -1,7 +1,7 @@
 import { serverError } from '../../failures.ts';
 import { apiImageRepository } from '../../images.ts';
 import type { ModelGatewayConfig } from '../../model-gateway.ts';
-import type { ServerState } from '../../server.schema.ts';
+import type { K3dServerState } from '../../server.schema.ts';
 import { writeServerState } from '../../state.ts';
 import { importApiImage } from '../docker-images.ts';
 import { prepareSecretKeys } from '../secrets/secret-keys.ts';
@@ -67,7 +67,7 @@ const findRelease = async (
     : undefined;
 };
 
-const canResume = (record: ServerState, recordedActivation: boolean, release: Release) =>
+const canResume = (record: K3dServerState, recordedActivation: boolean, release: Release) =>
   recordedActivation && release !== undefined && record.model_gateway_address !== undefined;
 
 const verifyTeardown = async (
@@ -92,7 +92,7 @@ const needsReplace = async (
   (await missingBootstrapPrerequisites(run, target));
 
 const dropBootstrapAddress = async (
-  record: ServerState,
+  record: K3dServerState,
   recordedActivation: boolean,
   resumeController: boolean,
 ) => {
@@ -124,7 +124,7 @@ export const planBootstrap = async (
 };
 
 type GatewaySecret = {
-  record: ServerState;
+  record: K3dServerState;
   namespaceCreated: boolean;
   secretCreated: boolean;
   config: ModelGatewayConfig | undefined;
@@ -132,7 +132,7 @@ type GatewaySecret = {
 };
 
 export type PreparedSecrets = {
-  record: ServerState;
+  record: K3dServerState;
   gatewaySecretCreated: boolean;
   servedConfig: ModelGatewayConfig | undefined;
   configRevision: string | undefined;

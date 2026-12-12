@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, k3sImage, kubectlEntrypoint } from './images.ts';
-import { readServerState } from './state.ts';
+import { readK3dServerState } from './state.ts';
 import {
   useGatewayEnvironment,
   anthropicKey,
@@ -82,7 +82,7 @@ describe('model gateway install', () => {
         '/sys/kernel/security:/sys/kernel/security:ro@server:0;agent:0;agent:1',
       );
       expect(calls[cluster]).toContain('malm-local/k3s:apparmor');
-      expect((await readServerState())?.trial_apparmor).toBe('required');
+      expect((await readK3dServerState())?.trial_apparmor).toBe('required');
     },
   );
 
@@ -123,7 +123,7 @@ describe('model gateway install', () => {
       ),
     ).rejects.toMatchObject({ code: 'CONTROLLER_IMAGE_PUSH_FAILED' });
     expect(calls.some((argv) => argv.includes('--runtime-images'))).toBe(false);
-    expect((await readServerState())?.controller_images).toBeUndefined();
+    expect((await readK3dServerState())?.controller_images).toBeUndefined();
   });
 
   test('refuses to enable the controller when CoreDNS has no ready IPv4 endpoint', async () => {
@@ -138,7 +138,7 @@ describe('model gateway install', () => {
       ),
     ).rejects.toMatchObject({ code: 'LOCAL_TRIAL_ADDRESS_INVALID' });
     expect(calls.some((argv) => argv.includes('controller.enabled=true'))).toBe(false);
-    expect((await readServerState())?.controller_id).toBeUndefined();
+    expect((await readK3dServerState())?.controller_id).toBeUndefined();
   });
 
   test('installs the gateway values, then upgrades with the Service address', async () => {
@@ -160,7 +160,7 @@ describe('model gateway install', () => {
     ).toStrictEqual([
       ['docker', 'exec', 'k3d-malm-server-0', 'cat', '/sys/module/apparmor/parameters/enabled'],
     ]);
-    const recorded = await readServerState();
+    const recorded = await readK3dServerState();
     expect(recorded?.controller_id).toMatch(/^[a-f0-9-]{36}$/u);
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
     expect(helmCalls).toStrictEqual([
@@ -253,7 +253,7 @@ describe('model gateway install', () => {
         providerKeys: { anthropic: anthropicKey },
         run: async (argv, options) => {
           if (argv.includes('controller.enabled=true')) {
-            const record = await readServerState();
+            const record = await readK3dServerState();
             ownerBeforeUpgrade = record?.controller_id;
             expect(record).toMatchObject({
               status: 'in_progress',
@@ -293,7 +293,7 @@ describe('model gateway install', () => {
         controller: controllerValues(ownerBeforeUpgrade),
       }),
     ]);
-    expect((await readServerState())?.controller_id).toBe(ownerBeforeUpgrade);
+    expect((await readK3dServerState())?.controller_id).toBe(ownerBeforeUpgrade);
   });
 
   test('an overlapping activation cannot replace the retained volume owner', async () => {
@@ -347,7 +347,7 @@ describe('model gateway install', () => {
       });
       expect(tools.calls).toHaveLength(callsBefore);
       expect(volumeOwner?.slice('controller.id='.length)).toBe(
-        (await readServerState())?.controller_id,
+        (await readK3dServerState())?.controller_id,
       );
     } finally {
       finishUpgrade.resolve(undefined);
@@ -366,7 +366,7 @@ describe('model gateway install', () => {
     expect(upgrades).toHaveLength(1);
     expect(upgrades[0]).toContain(volumeOwner);
     expect(volumeOwner?.slice('controller.id='.length)).toBe(
-      (await readServerState())?.controller_id,
+      (await readK3dServerState())?.controller_id,
     );
   });
 

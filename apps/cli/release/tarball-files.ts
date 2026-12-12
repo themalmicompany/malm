@@ -15,6 +15,7 @@ const allowedPrefixes = [
   'package/.codex-plugin/',
   'package/charts/malm/',
   'package/dist/',
+  'package/infra/compose/',
   'package/infra/kubernetes/trials/',
   'package/skills/',
 ];

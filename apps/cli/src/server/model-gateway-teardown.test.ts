@@ -7,7 +7,7 @@ import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, k3dImage, kubectlEntrypoint } from './images.ts';
 import { runProcess } from './process.ts';
-import { readServerState, serverDirectory, serverStatePath } from './state.ts';
+import { readK3dServerState, serverDirectory, serverStatePath } from './state.ts';
 import {
   useGatewayEnvironment,
   anthropicKey,
@@ -119,7 +119,7 @@ describe('model gateway teardown', () => {
         serverReset({ yes: true, source: join(source, 'missing') }, { run }),
       ).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
       expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
-      expect((await readServerState())?.status).toBe('ready');
+      expect((await readK3dServerState())?.status).toBe('ready');
     },
   );
 
@@ -151,7 +151,7 @@ describe('model gateway teardown', () => {
     expect(
       calls.filter((argv) => argv.includes(helmImage) && !argv.includes('list')),
     ).toStrictEqual([]);
-    expect((await readServerState())?.status).toBe('ready');
+    expect((await readK3dServerState())?.status).toBe('ready');
   });
 
   test('a keyless reset of an activated install reinstalls with the controller off', async () => {

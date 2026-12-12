@@ -44,6 +44,11 @@ export const cliErrorCodes = {
   CLUSTER_EXISTS: 'A k3d cluster named malm exists that this CLI did not create.',
   CLUSTER_NODE_UNHEALTHY:
     'A local cluster node is stopped or restarting, so the server cannot start.',
+  COMPOSE_API_UNREACHABLE: 'The local server API did not answer after Docker Compose started it.',
+  COMPOSE_DOWN_FAILED: 'Docker Compose could not stop and remove the local server.',
+  COMPOSE_STATUS_FAILED: 'Docker Compose returned local server data the CLI cannot read.',
+  COMPOSE_TEMPLATE_MISSING: 'The compose files the local server runs are missing from this CLI.',
+  COMPOSE_UP_FAILED: 'Docker Compose could not start the local server.',
   COMPUTE_IMAGE_BUILD_FAILED: 'Building the local server compute image failed.',
   COMPUTE_IMAGE_PUSH_FAILED: 'The local server compute image could not be pushed to the registry.',
   CONTROLLER_IMAGE_BUILD_FAILED: 'Building the local server controller image failed.',
@@ -61,6 +66,8 @@ export const cliErrorCodes = {
   DEVICE_LOGIN_DENIED: 'The login was denied in the browser.',
   DEVICE_LOGIN_REJECTED: 'The API refused this device login.',
   DEVICE_LOGIN_UNAVAILABLE: 'The API could not complete the device login.',
+  DOCKER_SOCKET_UNSUPPORTED:
+    'DOCKER_HOST names a Docker daemon the controller cannot reach through a Unix socket.',
   DOCKER_UNAVAILABLE: 'Docker is not available for the local server.',
   DOWNLOAD_INCOMPLETE: 'The evidence download did not complete.',
   DOWNLOAD_OPTIONS_INVALID: 'The evidence-download options are invalid.',
@@ -204,7 +211,7 @@ export const cliErrorCodes = {
   RESULT_OPTIONS_INVALID: 'The result-read options are invalid.',
   RESULT_SCOPE_INVALID: 'The result evidence does not match the selected execution or attempt.',
   RUNTIME_UNSUPPORTED:
-    'The requested local server runtime is not supported; malm server up runs only on Docker with k3d.',
+    'The requested local server runtime is not supported; malm server up runs only on Docker Compose.',
   SAVED_OPTIONS_INVALID: 'The saved-action options are invalid.',
   SAVED_SELECTION_INVALID: 'The selected trials are not valid for the frozen checkpoint.',
   SECRET_DESTINATION_INVALID:
@@ -216,6 +223,7 @@ export const cliErrorCodes = {
   SECRET_INPUT_TOO_LARGE: 'The secret credential input exceeds 64 KiB.',
   SECRET_KEYS_INVALID:
     'The secret keys Secret does not hold a key file the local server API can read.',
+  SECRET_KEYS_MISSING: 'The local server exists, but the encryption key file it needs is gone.',
   SECRET_KEYS_QUERY_FAILED: 'kubectl could not check the local server secret keys Secret.',
   SECRET_KEYS_WRITE_FAILED: 'The local server secret keys Secret could not be created.',
   SECRET_NOT_FOUND: 'The named secret was not found in this organization.',
@@ -233,6 +241,11 @@ export const cliErrorCodes = {
     'A release image for the local server could not be pulled from ghcr.io or copied to the local registry.',
   SERVER_MUTATION_BUSY: 'Another local server command is already running.',
   SERVER_NOT_READY: 'The local server record is not ready.',
+  SERVER_RUNTIME_REPLACED:
+    'This machine records a Kubernetes local server, which this version no longer runs.',
+  SERVER_SECRETS_INVALID: 'The local server compose values are unreadable.',
+  SERVER_SECRETS_MISSING: 'The local server exists, but the values it was installed with are gone.',
+  SERVER_SECRETS_PERMISSIONS: 'The local server compose values are readable by other users.',
   SERVER_STATE_INVALID: 'The local server record is unreadable.',
   SETUP_CANCELLED: 'Credential setup was cancelled.',
   SETUP_CONFLICT: 'The cloud definition changed while setup was storing its receipt.',

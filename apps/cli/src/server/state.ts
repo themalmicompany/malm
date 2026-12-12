@@ -5,10 +5,10 @@ import { CliError } from '../errors.ts';
 import { writeFileAtomic } from '../files.ts';
 import { parseJson } from '@malm/contracts';
 import { errorCode } from '@malm/os-compat';
-import { serverStateSchema, type ServerState } from './server.schema.ts';
+import { serverStateSchema, type K3dServerState, type ServerState } from './server.schema.ts';
 
 /** Same CLI state root as the credential profile index; no second store. */
-const malmHome = (): string => resolve(process.env['MALM_HOME'] ?? join(homedir(), '.malm'));
+export const malmHome = (): string => resolve(process.env['MALM_HOME'] ?? join(homedir(), '.malm'));
 
 /**
  * Hold a process-scoped write lock from the first state read through the last
@@ -109,9 +109,18 @@ export const readServerState = async (): Promise<ServerState | undefined> => {
     throw new CliError({
       code: 'SERVER_STATE_INVALID',
       message: 'The local server record is unreadable.',
-      hint: `Inspect ${serverStatePath()}. If no local server is running, remove that file together with ${serverKubeconfigPath()} and remove any leftover k3d-malm containers with Docker.`,
+      hint: `Inspect ${serverStatePath()}. If no local server is running, remove the file and the rest of ${serverDirectory()}, then run malm server up.`,
     });
   }
+};
+
+/**
+ * The Kubernetes record, or undefined when this machine records another
+ * runtime. The k3d path reads only a record it understands.
+ */
+export const readK3dServerState = async (): Promise<K3dServerState | undefined> => {
+  const state = await readServerState();
+  return state?.runtime === 'k3d' ? state : undefined;
 };
 
 export const writeServerState = async (state: ServerState): Promise<void> =>

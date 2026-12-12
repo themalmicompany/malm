@@ -8,7 +8,7 @@ import type { runProcess } from './process.ts';
 import { copyReleaseImage } from './release-images.ts';
 import type { PlatformImages } from './server-images.ts';
 import { prepareBlobCache, skopeoInspectRegistry } from './skopeo.ts';
-import { openLock, readServerState, serverDirectory } from './state.ts';
+import { openLock, readK3dServerState, serverDirectory } from './state.ts';
 
 type Run = typeof runProcess;
 type RuntimeImage = PlatformImages['runtime_images'][number];
@@ -122,7 +122,7 @@ export const ensureRuntimeImages = async (
 
 /** The release runtime images the local server records; a source build pushed its own and records none. */
 const recordedRuntimeImages = async (): Promise<RuntimeImage[]> =>
-  (await readServerState())?.controller_images?.runtime_images ?? [];
+  (await readK3dServerState())?.controller_images?.runtime_images ?? [];
 
 /** Before an eval on the local server: wait only for the runtime images it uses. */
 export const ensureEvalRuntimeImages = async (

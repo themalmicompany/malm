@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
 import { serverUp } from '../../apps/cli/src/server/lifecycle.ts';
-import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
+import { k3dServerStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import { serverStatePath, writeServerState } from '../../apps/cli/src/server/state.ts';
 import { localApi } from '../../apps/cli/src/server/registry.fixture.ts';
 
@@ -38,7 +38,9 @@ describe('server up', () => {
     'refuses registry reuse with recorded ID present = %s',
     async (recorded) => {
       await seedState();
-      const state = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
+      const state = k3dServerStateSchema.parse(
+        JSON.parse(await readFile(serverStatePath(), 'utf8')),
+      );
       if (!recorded) {
         delete state.registry_container_id;
         await writeServerState(state);

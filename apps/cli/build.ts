@@ -39,6 +39,9 @@ export const buildCliArtifact = async (outputDirectory: string) => {
   ]) {
     await cp(join(root, trials, file), join(output, trials, file));
   }
+  // `malm server up` renders this project from the package, so a release needs no checkout.
+  await rm(join(output, 'infra/compose'), { recursive: true, force: true });
+  await cp(join(root, 'infra/compose'), join(output, 'infra/compose'), { recursive: true });
   await mkdir(join(output, 'dist'), { recursive: true });
   const result = await build({
     entryPoints: {

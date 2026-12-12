@@ -10,7 +10,7 @@ import {
 } from '../../apps/cli/src/server/secret-keys.schema.ts';
 import { secretKeysSecretName } from '../../apps/cli/src/server/secret-keys.ts';
 import { keyFileSchema } from '../../apps/api/src/secrets/secrets.schema.ts';
-import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
+import { k3dServerStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import {
   helmImage,
   k3dImage,
@@ -77,7 +77,7 @@ describe('k3d registry TLS and the child-pod pool', () => {
     const currentBinds = registryCreateBinds(calls);
     expect(currentBinds.slice(0, -1)).toStrictEqual(replacementBinds.slice(0, -1));
     expect(currentBinds.at(-1)).not.toBe(replacementBinds.at(-1));
-    const state = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
+    const state = k3dServerStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
     expect(state.registry_container_id).toBeUndefined();
     expect(calls).toStrictEqual([
       ['docker', 'info', '--format', '{{.MemTotal}}'],

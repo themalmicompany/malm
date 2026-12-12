@@ -7,7 +7,7 @@ import { serverStatus } from '../../apps/cli/src/server/operations.ts';
 import { readServerApiKey } from '../../apps/cli/src/server/api-key-file.ts';
 import { fixtureAdminApiKey } from '../../apps/cli/src/server/registry.fixture.ts';
 import { secretKeysSecretName } from '../../apps/cli/src/server/secret-keys.ts';
-import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
+import { k3dServerStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import {
   apiBuildImage,
   computeBuildImage,
@@ -293,9 +293,11 @@ describe('server up', () => {
       { source },
       { run: runner(defaultRespond).run, portInUse: () => Promise.resolve(false) },
     );
-    const recorded = serverStateSchema.parse(JSON.parse(await readFile(serverStatePath(), 'utf8')));
+    const recorded = k3dServerStateSchema.parse(
+      JSON.parse(await readFile(serverStatePath(), 'utf8')),
+    );
     const tampered = (images: Record<string, string>) =>
-      serverStateSchema.safeParse({
+      k3dServerStateSchema.safeParse({
         ...recorded,
         controller_images: { ...recorded.controller_images, ...images },
       }).success;

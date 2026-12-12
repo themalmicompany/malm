@@ -2,7 +2,7 @@ import { pricePageSchema, priceQuerySchema } from '@malm/eval-contracts';
 import { loadAccount } from '../api-client/account.ts';
 import { readApiJson } from '../api-client/client.ts';
 import { serverError } from '../server/failures.ts';
-import type { ServerState } from '../server/server.schema.ts';
+import type { K3dServerState } from '../server/server.schema.ts';
 import { k3dTarget } from '../server/lifecycle/names.ts';
 import { readModelConfigSecret } from '../server/lifecycle/secrets/model-config.ts';
 import type { runProcess } from '../server/process.ts';
@@ -18,7 +18,7 @@ import {
  * its calls are metered. Errors never echo the value, which may be a mistyped key.
  */
 export const requirePricedModels = async (
-  record: ServerState,
+  record: K3dServerState,
   provider: AiProvider,
   models: readonly string[],
 ) => {
@@ -61,7 +61,7 @@ export type AddSource = {
 export const keyFor = async (
   provider: AiProvider,
   source: AddSource,
-  stored: { run: typeof runProcess; record: ServerState },
+  stored: { run: typeof runProcess; record: K3dServerState },
 ) => {
   if (source.models.length > 0 && source.fromEnv === undefined) {
     const current =

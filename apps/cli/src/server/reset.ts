@@ -1,4 +1,3 @@
-import { confirm } from '@clack/prompts';
 import type { z } from 'zod';
 import {
   assertRegistryIdentity,
@@ -18,12 +17,17 @@ import {
 import { runProcess } from './process.ts';
 import { releaseSource } from './server-images.ts';
 import { requireServerSource } from './source.ts';
-import { serverResetOptionsSchema, type ServerState } from './server.schema.ts';
+import { serverResetOptionsSchema, type K3dServerState } from './server.schema.ts';
 import { removeServerApiKey } from './api-key-file.ts';
-import { readServerState, withServerMutationLock } from './state.ts';
+import { readK3dServerState, withServerMutationLock } from './state.ts';
+import { confirmReset, resetConfirmationMessage } from './reset-confirm.ts';
 import { wipeServer, type HelmRelease, type ResetContext } from './reset-teardown.ts';
 
+export { resetConfirmationMessage };
+
 const contentTagPattern = /^sha-[a-f0-9]{12}$/u;
+
+type ResetOptions = z.infer<typeof serverResetOptionsSchema>;
 
 type ResetDependencies = {
   run?: typeof runProcess;
@@ -32,41 +36,6 @@ type ResetDependencies = {
   packageRoot?: string;
   progress?: (phase: ServerPhase) => void;
   log?: (message: string) => void;
-};
-
-type ResetOptions = z.infer<typeof serverResetOptionsSchema>;
-
-/** The prompt names everything the reset destroys, not just "the data". */
-export const resetConfirmationMessage =
-  'Reset deletes the local database (accounts, organizations, evaluations), object storage, controller state and generated credentials, then reinstalls. Continue?';
-
-const confirmReset = async (
-  dependencies: { confirm?: () => Promise<boolean>; stdinIsTty?: boolean },
-  yes: boolean,
-): Promise<boolean> => {
-  if (yes) {
-    return true;
-  }
-  const interactive = dependencies.stdinIsTty ?? process.stdin.isTTY;
-  if (!interactive) {
-    throw serverError(
-      'RESET_CONFIRMATION_REQUIRED',
-      'Resetting the local Malm server deletes its data and needs confirmation.',
-      'Run malm server reset --yes in a non-interactive context.',
-    );
-  }
-  const approved = await (
-    dependencies.confirm ??
-    (async () => (await confirm({ message: resetConfirmationMessage })) === true)
-  )();
-  if (!approved) {
-    throw serverError(
-      'RESET_CANCELLED',
-      'Reset was cancelled; the local server was left untouched.',
-      'Run malm server reset again and confirm, or pass --yes.',
-    );
-  }
-  return true;
 };
 
 const currentImageTag = async (run: typeof runProcess, target: ToolTarget): Promise<string> => {
@@ -95,8 +64,8 @@ const currentImageTag = async (run: typeof runProcess, target: ToolTarget): Prom
 const isPendingRelease = (status: string): boolean => status.startsWith('pending-');
 
 /** The record the reset acts on, checked before anything is touched. */
-const resetRecord = async (): Promise<ServerState> => {
-  const state: ServerState | undefined = await readServerState();
+const resetRecord = async (): Promise<K3dServerState> => {
+  const state: K3dServerState | undefined = await readK3dServerState();
   if (!state) {
     throw serverError(
       'RESET_NOT_OWNED',

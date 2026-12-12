@@ -10,7 +10,7 @@ import {
   serverRegistry,
 } from '../pki.ts';
 import type { runProcess } from '../process.ts';
-import type { ServerState } from '../server.schema.ts';
+import type { K3dServerState } from '../server.schema.ts';
 import { hasServerKubeconfig, writeServerKubeconfig, writeServerState } from '../state.ts';
 import type { ServerAdminIdentity } from './admin.ts';
 import { createdRegistryId } from './docker.ts';
@@ -46,7 +46,7 @@ const rewriteKubeconfig = (contents: string): string => {
 };
 
 /** The model gateway claims a re-run keeps, so a later `down` still deletes only what Malm created. */
-const keptModelGateway = (existing: ServerState | undefined): Partial<ServerState> => ({
+const keptModelGateway = (existing: K3dServerState | undefined): Partial<K3dServerState> => ({
   ...(existing?.model_config_secret === undefined
     ? {}
     : { model_config_secret: existing.model_config_secret }),
@@ -56,7 +56,7 @@ const keptModelGateway = (existing: ServerState | undefined): Partial<ServerStat
     : { model_gateway_address: existing.model_gateway_address }),
 });
 
-const keptRegistryAndImages = (existing: ServerState | undefined): Partial<ServerState> => ({
+const keptRegistryAndImages = (existing: K3dServerState | undefined): Partial<K3dServerState> => ({
   ...(existing?.pki_created === true ? { pki_created: true } : {}),
   ...(existing?.registry_secrets_created === true ? { registry_secrets_created: true } : {}),
   // Reset reuses the recorded images, so it keeps the digests a successful
@@ -66,7 +66,7 @@ const keptRegistryAndImages = (existing: ServerState | undefined): Partial<Serve
     : { controller_images: existing.controller_images }),
 });
 
-const keptController = (existing: ServerState | undefined): Partial<ServerState> => ({
+const keptController = (existing: K3dServerState | undefined): Partial<K3dServerState> => ({
   ...(existing?.controller_id === undefined ? {} : { controller_id: existing.controller_id }),
   ...(existing?.trial_apparmor === undefined ? {} : { trial_apparmor: existing.trial_apparmor }),
   ...(existing?.trial_apparmor_warning === undefined
@@ -78,9 +78,9 @@ const recordBase = (options: {
   port: number;
   tag?: string | undefined;
   admin: ServerAdminIdentity | undefined;
-  existing?: ServerState | undefined;
-  extra?: Partial<ServerState>;
-}): ServerState => {
+  existing?: K3dServerState | undefined;
+  extra?: Partial<K3dServerState>;
+}): K3dServerState => {
   const { existing } = options;
   const identity = options.admin ?? existing?.admin;
   return {
@@ -110,7 +110,7 @@ type ActivateOptions = {
   run: typeof runProcess;
   socket: string;
   port: number;
-  existing: ServerState | undefined;
+  existing: K3dServerState | undefined;
   clusterExists: boolean;
   registryExists: boolean;
   nodeImage: string;
@@ -122,9 +122,9 @@ type ActivateOptions = {
 };
 
 const registryFields = (
-  existing: ServerState | undefined,
+  existing: K3dServerState | undefined,
   registryExists: boolean,
-): Partial<ServerState> =>
+): Partial<K3dServerState> =>
   registryExists
     ? {
         registry_created: existing?.registry_created === true,
@@ -134,7 +134,7 @@ const registryFields = (
       }
     : { registry_created: true };
 
-const initialRecord = (options: ActivateOptions): ServerState => {
+const initialRecord = (options: ActivateOptions): K3dServerState => {
   const { port, existing, registryExists, tag, admin } = options;
   const record = recordBase({
     port,
@@ -271,7 +271,7 @@ const saveKubeconfig = async (run: typeof runProcess, socket: string) => {
  * The record is written with `status: in_progress` and completed once the
  * cluster and kubeconfig exist.
  */
-export const activateCluster = async (options: ActivateOptions): Promise<ServerState> => {
+export const activateCluster = async (options: ActivateOptions): Promise<K3dServerState> => {
   const { run, socket, port, clusterExists, registryExists, nodeImage, pki } = options;
   const record = initialRecord(options);
   await writeServerState(record);

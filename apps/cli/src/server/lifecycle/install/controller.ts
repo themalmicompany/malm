@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { claudePlanModels, claudePlanSecretExists } from '../../../ai-providers/plan-secret.ts';
 import { localControllerValues } from '../../local-controller.ts';
 import type { ModelGatewayConfig } from '../../model-gateway.ts';
-import type { ServerState } from '../../server.schema.ts';
+import type { K3dServerState } from '../../server.schema.ts';
 import { writeServerState } from '../../state.ts';
 import { installChart } from '../chart.ts';
 import {
@@ -15,7 +15,7 @@ import type { InstallContext, InstallState } from './context.ts';
 type Controller = NonNullable<Parameters<typeof localControllerValues>[0]['controller']>;
 
 export type GatewayActivation = {
-  record: ServerState;
+  record: K3dServerState;
   gatewayAddress: string | undefined;
   controller: Controller | undefined;
 };
@@ -43,8 +43,8 @@ const recordController = async (
   { record, apparmor }: InstallState,
   controller: Controller,
   gatewayAddress: string,
-): Promise<ServerState> => {
-  const updated: ServerState = {
+): Promise<K3dServerState> => {
+  const updated: K3dServerState = {
     ...record,
     controller_id: controller.id,
     trial_apparmor: controller.apparmor,
@@ -86,7 +86,7 @@ export const activateGateway = async (
   return { record, gatewayAddress, controller };
 };
 
-const recordGatewayAddress = async (record: ServerState, gatewayAddress: string) => {
+const recordGatewayAddress = async (record: K3dServerState, gatewayAddress: string) => {
   if (record.model_gateway_address === gatewayAddress) {
     return record;
   }
@@ -95,7 +95,7 @@ const recordGatewayAddress = async (record: ServerState, gatewayAddress: string)
   return updated;
 };
 
-const clearGatewayRecord = async (record: ServerState) => {
+const clearGatewayRecord = async (record: K3dServerState) => {
   if (record.model_gateway_address === undefined && record.trial_apparmor === undefined) {
     return;
   }
@@ -106,7 +106,7 @@ const clearGatewayRecord = async (record: ServerState) => {
 };
 
 const controllerActivation = (
-  record: ServerState,
+  record: K3dServerState,
   served: { activation: GatewayActivation; servedConfig: ModelGatewayConfig | undefined },
   planModels: readonly string[],
 ) => {
@@ -132,7 +132,7 @@ export const applyActivation = async (
     servedConfig: ModelGatewayConfig | undefined;
     configRevision: string | undefined;
   },
-): Promise<{ record: ServerState; warning: string | undefined }> => {
+): Promise<{ record: K3dServerState; warning: string | undefined }> => {
   const { record, gatewayAddress } = served.activation;
   const planModels =
     gatewayAddress && (await claudePlanSecretExists(context.run)) ? claudePlanModels : [];

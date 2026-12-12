@@ -11,13 +11,13 @@ const build = () => {
 test('server commands carry no stability label', async () => {
   const program = build();
   const server = program.commands.find((command) => command.name() === 'server');
-  expect(server?.description()).toStrictEqual('Run a local Malm server on Docker/k3d');
+  expect(server?.description()).toStrictEqual('Run a local Malm server in Docker');
   expect(program.helpInformation()).not.toMatch(/\[(?:experimental|beta)\]/u);
   const page = (await renderReferencePages()).find((entry) => entry.path.endsWith('/cli.mdx'));
   expect(page?.contents).not.toContain('**Stability:**');
 });
 
-test('server up help shows k3d and omits retired runtimes and options', async () => {
+test('server up help names no runtime, cluster or chart option', async () => {
   const program = build();
   const server = program.commands.find((command) => command.name() === 'server');
   const up = server?.commands.find((command) => command.name() === 'up');
@@ -33,8 +33,8 @@ test('server up help shows k3d and omits retired runtimes and options', async ()
   ).rejects.toMatchObject({
     code: 'commander.helpDisplayed',
   });
-  expect(help).toMatch(/--runtime <runtime>\s+Local runtime \(k3d\)/u);
-  expect(help).not.toMatch(/k3s|existing\s+cluster|Helm chart/iu);
+  expect(help).toMatch(/Docker Compose/u);
+  expect(help).not.toMatch(/k3s|existing\s+cluster|Helm chart|--runtime/iu);
   for (const retired of ['--yes', '--kubeconfig', '--context', '--image-registry']) {
     expect(help).not.toContain(retired);
   }
@@ -53,6 +53,7 @@ test.each([
   ['up', '--kubeconfig', '/fixture'],
   ['up', '--context', 'fixture'],
   ['up', '--image-registry', 'fixture.invalid'],
+  ['up', '--runtime', 'k3s'],
   ['down', '--force-forget'],
 ])('server %s rejects the retired %s option', async (...args) => {
   await expect(build().parseAsync(['server', ...args], { from: 'user' })).rejects.toMatchObject({
@@ -60,13 +61,9 @@ test.each([
   });
 });
 
-test.each(['k3s', 'existing'])(
-  'server up rejects runtime %s and points to malm server up',
-  async (runtime) => {
-    const result = await build()
-      .parseAsync(['server', 'up', '--runtime', runtime], { from: 'user' })
-      .catch((error: unknown) => error);
-    expect(result).toHaveProperty('code', 'RUNTIME_UNSUPPORTED');
-    expect(result).toHaveProperty('hint', expect.stringContaining('malm server up'));
-  },
-);
+test('server logs refuses a target that is not a service', async () => {
+  const result = await build()
+    .parseAsync(['server', 'logs', 'trial'], { from: 'user' })
+    .catch((error: unknown) => error);
+  expect(result).toHaveProperty('code', 'INVALID_ARGUMENTS');
+});

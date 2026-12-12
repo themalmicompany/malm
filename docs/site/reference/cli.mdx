@@ -560,30 +560,29 @@ Options:
 
 ## `malm server`
 
-Run a local Malm server on Docker/k3d
+Run a local Malm server in Docker
 
 Subcommands: `malm server down`, `malm server logs`, `malm server reset`, `malm server status`, `malm server up`.
 
 ### `malm server down`
 
-Delete the local Malm server resources this CLI created
+Stop the local server and delete its data, volumes and credentials
 
 Options:
 
 | Option            | Required | Description                                            | Default |
 | ----------------- | -------- | ------------------------------------------------------ | ------- |
-| `--remove-images` | No       | Also delete the Docker images the server build created |         |
+| `--remove-images` | No       | Also delete the Malm images the server pulled or built |         |
 
 ### `malm server logs`
 
-Stream API, controller or trial pod logs
+Stream one service’s logs
 
 Arguments:
 
-| Argument   | Required | Description                           |
-| ---------- | -------- | ------------------------------------- |
-| `<target>` | Yes      | api, controller or trial              |
-| `[id]`     | No       | Trial runtime id (required for trial) |
+| Argument   | Required | Description                                                   |
+| ---------- | -------- | ------------------------------------------------------------- |
+| `<target>` | Yes      | api, controller, postgresql, object-store or report-publisher |
 
 Options:
 
@@ -594,32 +593,31 @@ Options:
 
 ### `malm server reset`
 
-Wipe local Malm data and reinstall the server from the current images
+Wipe local Malm data and install the server again
 
 Options:
 
-| Option                 | Required | Description                                                                          | Default |
-| ---------------------- | -------- | ------------------------------------------------------------------------------------ | ------- |
-| `--source <directory>` | No       | Malm source checkout with the chart (default: nearest parent containing charts/malm) |         |
-| `--yes`                | No       | Skip the confirmation prompt                                                         |         |
+| Option                 | Required | Description                               | Default |
+| ---------------------- | -------- | ----------------------------------------- | ------- |
+| `--source <directory>` | No       | Malm source checkout to build images from |         |
+| `--yes`                | No       | Skip the confirmation prompt              |         |
 
 ### `malm server status`
 
-Report the local server, release, pods, API reachability and trial readiness
+Report the local server, its services and whether the API answers
 
 No arguments or options.
 
 ### `malm server up`
 
-Build, install and expose a local Malm server on 127.0.0.1
+Start Malm’s services on Docker Compose and expose the API on 127.0.0.1
 
 Options:
 
-| Option                 | Required | Description                                                                    | Default  |
-| ---------------------- | -------- | ------------------------------------------------------------------------------ | -------- |
-| `--source <directory>` | No       | Malm source checkout to build (default: nearest parent containing charts/malm) |          |
-| `--port <port>`        | No       | Loopback port for the API                                                      | `"3100"` |
-| `--runtime <runtime>`  | No       | Local runtime (k3d)                                                            |          |
+| Option                 | Required | Description                               | Default  |
+| ---------------------- | -------- | ----------------------------------------- | -------- |
+| `--source <directory>` | No       | Malm source checkout to build images from |          |
+| `--port <port>`        | No       | Loopback port for the API                 | `"3100"` |
 
 ## `malm skills`
 

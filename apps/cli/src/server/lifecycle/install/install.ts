@@ -1,8 +1,7 @@
 import type { z } from 'zod';
-import type { serverUpOptionsSchema, ServerState } from '../../server.schema.ts';
-import { apiKeySchema } from '../../../api-client/account.schema.ts';
-import { ApiHttpError, readIdentity } from '../../../api-client/client.ts';
-import { readServerApiKey, writeServerApiKey } from '../../api-key-file.ts';
+import type { serverUpOptionsSchema, K3dServerState } from '../../server.schema.ts';
+import { writeServerApiKey } from '../../api-key-file.ts';
+import { passwordNotShown, savedKeyState } from '../../sign-in.ts';
 import { withServerMutationLock, writeServerState } from '../../state.ts';
 import { createAdmin, generateAdminPassword, resumeOrganization } from '../admin.ts';
 import { installChart, type ModelGatewayChartValues } from '../chart.ts';
@@ -88,30 +87,6 @@ const installRelease = async (context: InstallContext, state: InstallState) => {
   });
 };
 
-const passwordNotShown = [
-  'The admin already has a password, and Malm cannot show it again. If you lost it, run malm server reset.',
-];
-
-/** Refused for a missing, malformed or refused key (expired, deleted, or a rebuilt database); inactive for a suspended organization. */
-const savedKeyState = async (port: number) => {
-  const key = await readServerApiKey();
-  if (key === undefined || !apiKeySchema.safeParse(key).success) {
-    return 'refused';
-  }
-  try {
-    await readIdentity(serverOrigin(port), key);
-    return 'accepted';
-  } catch (error) {
-    if (error instanceof ApiHttpError && error.status === 401) {
-      return 'refused';
-    }
-    if (error instanceof ApiHttpError && error.code === 'ORG_SUSPENDED') {
-      return 'inactive';
-    }
-    throw error;
-  }
-};
-
 /**
  * The admin and its one printed password, or nothing when the admin already has a
  * sign-in. The organization API key the CLI signs in with is saved before the
@@ -139,7 +114,7 @@ const createFirstAdmin = async (context: InstallContext) => {
 
 const finishInstall = async (
   context: InstallContext,
-  installed: { record: ServerState; warning: string | undefined },
+  installed: { record: K3dServerState; warning: string | undefined },
 ) => {
   const { target, port } = context;
   const { record, warning } = installed;
@@ -197,7 +172,7 @@ export const installServer = async (
  * The caller holds the local server mutation lock.
  */
 export const installController = async (
-  record: ServerState,
+  record: K3dServerState,
   dependencies: Omit<InstallDependencies, 'imageTag'>,
 ) => {
   const context = await preflight(

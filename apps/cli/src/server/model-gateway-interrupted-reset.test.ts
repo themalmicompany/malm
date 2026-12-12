@@ -3,7 +3,7 @@ import { modelGatewayTlsSecretName, serverUp } from './lifecycle.ts';
 import { serverReset } from './operations.ts';
 import { modelConfigSecretName } from './model-gateway.ts';
 import { helmImage, kubectlEntrypoint } from './images.ts';
-import { readServerState } from './state.ts';
+import { readK3dServerState } from './state.ts';
 import {
   useGatewayEnvironment,
   anthropicKey,
@@ -203,7 +203,7 @@ const interruptReset = async ({ teardown, calls, run }: Scenario) => {
   } else {
     await expect(reset).rejects.toThrow(exitBeforeMarker);
   }
-  expect(await readServerState()).toMatchObject({
+  expect(await readK3dServerState()).toMatchObject({
     status: 'in_progress',
     controller_id: controllerId,
     trial_apparmor: 'local-unavailable',
@@ -218,7 +218,7 @@ const retryFailsBeforeResuming = async ({ teardown, release, calls, retry }: Sce
   }
   await expect(retry()).rejects.toMatchObject({ code: 'INSTALL_FAILED' });
   expect(release.state.bootstrapped).toBe(false);
-  await expect(readServerState()).resolves.toMatchObject({ controller_id: controllerId });
+  await expect(readK3dServerState()).resolves.toMatchObject({ controller_id: controllerId });
   release.state.bootstrapLeftovers = true;
   const beforeRefusal = calls.length;
   await expect(retry()).rejects.toMatchObject({
@@ -234,7 +234,7 @@ const retryFailsBeforeResuming = async ({ teardown, release, calls, retry }: Sce
 const retryResumesInstall = async (scenario: Scenario) => {
   const { release, calls, retry } = scenario;
   await retryFailsBeforeResuming(scenario);
-  expect((await readServerState())?.model_gateway_address).toBeUndefined();
+  expect((await readK3dServerState())?.model_gateway_address).toBeUndefined();
   await retry();
   expect(calls.filter((argv) => argv.includes(helmImage) && argv.includes('/chart'))).toStrictEqual(
     [
@@ -252,7 +252,10 @@ const retryResumesInstall = async (scenario: Scenario) => {
       }),
     ],
   );
-  expect(await readServerState()).toMatchObject({ status: 'ready', controller_id: controllerId });
+  expect(await readK3dServerState()).toMatchObject({
+    status: 'ready',
+    controller_id: controllerId,
+  });
   expect(calls.some((argv) => argv.includes('uninstall'))).toBe(false);
   expect(calls.filter((argv) => argv.includes('delete'))).toStrictEqual([
     [...kubectlBase(), 'delete', 'secret', '--ignore-not-found', modelGatewayTlsSecretName],
@@ -272,7 +275,7 @@ const retryRefusesLeftovers = async ({ teardown, release, calls, retry }: Scenar
   });
   await expect(refused).rejects.toHaveProperty('hint', expect.stringContaining('malm server down'));
   expect(calls.some((argv) => argv.includes('upgrade') || argv.includes('delete'))).toBe(false);
-  expect(await readServerState()).toMatchObject({
+  expect(await readK3dServerState()).toMatchObject({
     controller_id: controllerId,
     trial_apparmor: 'local-unavailable',
   });
@@ -283,7 +286,10 @@ const retryRefusesLeftovers = async ({ teardown, release, calls, retry }: Scenar
     calls.length = 0;
     release.state.leftovers = false;
     await retry();
-    expect(await readServerState()).toMatchObject({ status: 'ready', controller_id: controllerId });
+    expect(await readK3dServerState()).toMatchObject({
+      status: 'ready',
+      controller_id: controllerId,
+    });
   }
 };
 

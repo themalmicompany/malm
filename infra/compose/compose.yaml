@@ -1,0 +1,222 @@
+# Malm's own services on Docker Compose.
+#
+# `malm server up` copies this file into ~/.malm/server/compose, writes the
+# values it interpolates into malm.env beside it, and runs
+# `docker compose --project-directory ... --env-file ... up -d`. Every image is
+# pinned by digest; every password, the object-store keys and the sign-in
+# secret come from malm.env, which only the installing user can read.
+#
+# The controller mounts the host's Docker socket because it starts trial
+# sandboxes on the user's own Docker. Anything it runs in a sandbox can reach
+# that daemon, so untrusted evaluations belong on a hosted provider.
+name: malm-server
+
+services:
+  postgresql:
+    image: ${MALM_POSTGRES_IMAGE}
+    environment:
+      POSTGRES_USER: malm_migrator
+      POSTGRES_DB: malm
+      POSTGRES_PASSWORD: ${MALM_POSTGRES_MIGRATOR_PASSWORD}
+      # The bundled database creates the API role with this password on first
+      # start; migrations create the other roles without a login.
+      API_DB_PASSWORD: ${MALM_API_DATABASE_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgresql-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # A TCP check: the temporary init server answers on the socket but not here.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U malm_migrator -d malm']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+  object-store:
+    image: ${MALM_OBJECT_STORE_IMAGE}
+    # The image's entrypoint execs `weed`, so the command starts at the subcommand.
+    command:
+      - mini
+      - -dir=/data
+      - -ip=127.0.0.1
+      - -ip.bind=0.0.0.0
+      - -bucket=malm-local-evidence,malm-publications
+      - -s3.autoCreateBucket=false
+      - -s3.iam=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -admin.ui=false
+      - -webdav=false
+      - -master.telemetry=false
+      - -master.volumeSizeLimitMB=128
+      - -volume.max=24
+      - -volume.fileSizeLimitMB=32
+      - -s3.concurrentUploadLimitMB=32
+      - -s3.concurrentFileUploadLimit=4
+      - -s3.readerCacheSizeMB=32
+    environment:
+      GOMEMLIMIT: 384MiB
+      AWS_ACCESS_KEY_ID: ${MALM_OBJECT_STORE_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${MALM_OBJECT_STORE_SECRET_ACCESS_KEY}
+    volumes:
+      - object-store-data:/data
+    restart: unless-stopped
+
+  # The schema must be current before any service reads it, so the one-shot
+  # services run first and the long-running ones wait for their exit.
+  migrate:
+    image: ${MALM_API_IMAGE}
+    command: ['node', 'dist/database/migrate.js']
+    environment:
+      MIGRATION_DATABASE_URL: ${MALM_MIGRATOR_DATABASE_URL}
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    restart: 'no'
+
+  # Every role logs in only once migrations created it, so its password and the
+  # schema-complete marker land here. The SQL keeps no password of its own.
+  database-roles:
+    image: ${MALM_POSTGRES_IMAGE}
+    entrypoint: ['bash', '-ec']
+    command:
+      - psql "$$MIGRATION_DATABASE_URL" --set=ON_ERROR_STOP=1 -f /scripts/database-roles.sql
+    environment:
+      HOME: /tmp
+      MIGRATION_DATABASE_URL: ${MALM_MIGRATOR_DATABASE_URL}
+      API_DB_PASSWORD: ${MALM_API_DATABASE_PASSWORD}
+      OPERATOR_DB_PASSWORD: ${MALM_OPERATOR_DATABASE_PASSWORD}
+      AUTH_DB_PASSWORD: ${MALM_AUTH_DATABASE_PASSWORD}
+      CONTROLLER_DB_PASSWORD: ${MALM_CONTROLLER_DATABASE_PASSWORD}
+      MALM_API_IMAGE: ${MALM_API_IMAGE}
+    volumes:
+      - ./database-roles.sql:/scripts/database-roles.sql:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  api:
+    image: ${MALM_API_IMAGE}
+    command: ['node', 'dist/main.js']
+    # Run as the person who installed the server, so the 0600 key file it mounts
+    # is readable on a host where container users are not remapped.
+    user: '${MALM_UID}:${MALM_GID}'
+    ports:
+      - 127.0.0.1:${MALM_PORT}:3100
+    environment:
+      DATABASE_URL: postgresql://malm_api:${MALM_API_DATABASE_PASSWORD}@postgresql:5432/malm
+      AUTH_DATABASE_URL: postgresql://malm_auth:${MALM_AUTH_DATABASE_PASSWORD}@postgresql:5432/malm
+      BETTER_AUTH_SECRET: ${MALM_BETTER_AUTH_SECRET}
+      BETTER_AUTH_URL: ${MALM_ORIGIN}
+      API_HOST: 0.0.0.0
+      API_PORT: '3100'
+      API_PRIVATE_HOST: 0.0.0.0
+      API_PRIVATE_PORT: '3101'
+      LOCAL_PLAN_SECRETS: '0'
+      S3_ENDPOINT: http://object-store:8333
+      S3_REGION: us-east-1
+      S3_BUCKET: malm-local-evidence
+      S3_PUBLICATION_BUCKET: malm-publications
+      S3_ACCESS_KEY_ID: ${MALM_OBJECT_STORE_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${MALM_OBJECT_STORE_SECRET_ACCESS_KEY}
+      CONNECTION_KEYS_FILE: /run/malm/secret-keys.json
+    volumes:
+      - ./secret-keys.json:/run/malm/secret-keys.json:ro
+    healthcheck:
+      test: ['CMD', 'node', 'dist/operations/readiness.js', 'api']
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      database-roles:
+        condition: service_completed_successfully
+      object-store:
+        condition: service_started
+    restart: unless-stopped
+
+  report-publisher:
+    image: ${MALM_API_IMAGE}
+    command: ['node', 'dist/evals/publication/runtime/main.js']
+    user: '${MALM_UID}:${MALM_GID}'
+    environment:
+      DATABASE_URL: postgresql://malm_api:${MALM_API_DATABASE_PASSWORD}@postgresql:5432/malm
+      DISPATCH_DATABASE_URL: postgresql://malm_operator:${MALM_OPERATOR_DATABASE_PASSWORD}@postgresql:5432/malm
+      S3_ENDPOINT: http://object-store:8333
+      S3_REGION: us-east-1
+      S3_BUCKET: malm-local-evidence
+      S3_PUBLICATION_BUCKET: malm-publications
+      S3_ACCESS_KEY_ID: ${MALM_OBJECT_STORE_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${MALM_OBJECT_STORE_SECRET_ACCESS_KEY}
+      CONNECTION_KEYS_FILE: /run/malm/secret-keys.json
+    volumes:
+      - ./secret-keys.json:/run/malm/secret-keys.json:ro
+    depends_on:
+      database-roles:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # The controller refuses a state root it does not own, so this one-shot
+  # service creates it, hands it to the controller's group, and records the
+  # coordinator id before the controller starts.
+  controller-state:
+    image: ${MALM_CONTROLLER_IMAGE}
+    entrypoint: ['sh', '-ec']
+    command:
+      - |
+        install -d -m 0750 "$$CONTROLLER_STATE_DIRECTORY"
+        chown 0:2000 "$$CONTROLLER_STATE_DIRECTORY"
+        chmod 0750 "$$CONTROLLER_STATE_DIRECTORY"
+        install -d -o 0 -g 0 -m 0700 "$$CONTROLLER_STATE_DIRECTORY/work"
+        umask 077
+        owner=$$(mktemp "$$CONTROLLER_STATE_DIRECTORY/.owner.XXXXXX")
+        trap 'rm -f -- "$$owner"' EXIT
+        printf '{"protocol":"malm_controller_state_v1","controller_id":"%s"}\n' \
+          "$$CONTROLLER_ID" > "$$owner"
+        ln -T -- "$$owner" "$$CONTROLLER_STATE_DIRECTORY/owner.json" ||
+          [ -e "$$CONTROLLER_STATE_DIRECTORY/owner.json" ] ||
+          [ -L "$$CONTROLLER_STATE_DIRECTORY/owner.json" ]
+    environment:
+      CONTROLLER_STATE_DIRECTORY: ${MALM_HOME}/server/controller
+      CONTROLLER_ID: ${MALM_CONTROLLER_ID}
+    volumes:
+      - ${MALM_HOME}:${MALM_HOME}
+    depends_on:
+      database-roles:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  controller:
+    image: ${MALM_CONTROLLER_IMAGE}
+    environment:
+      CONTROLLER_ID: ${MALM_CONTROLLER_ID}
+      CONTROLLER_DATABASE_URL: postgresql://malm_controller:${MALM_CONTROLLER_DATABASE_PASSWORD}@postgresql:5432/malm
+      CONTROLLER_STATE_DIRECTORY: ${MALM_HOME}/server/controller
+      CONTROLLER_CHILD_HOME: ${MALM_HOME}/server/controller/runtime-user
+      CONTROLLER_LOCAL_INSTALL: '1'
+      CONTROLLER_TRIAL_APPARMOR: local-unavailable
+      CONTROLLER_ADMISSION_ENABLED: '0'
+      CONTROLLER_RUNTIME_SHA256: ${MALM_RUNTIME_SHA256}
+      CONTROLLER_COMPUTE_IMAGE: ${MALM_COMPUTE_IMAGE}
+      CONTROLLER_METRICS_PORT: '3115'
+      S3_ENDPOINT: http://object-store:8333
+      S3_REGION: us-east-1
+      S3_BUCKET: malm-local-evidence
+      S3_ACCESS_KEY_ID: ${MALM_OBJECT_STORE_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${MALM_OBJECT_STORE_SECRET_ACCESS_KEY}
+      CONNECTION_KEYS_FILE: /run/malm/secret-keys.json
+    volumes:
+      # The daemon resolves these sources, so each path is the host's own. The
+      # controller starts trial containers on that daemon.
+      - ${MALM_DOCKER_SOCKET}:/var/run/docker.sock
+      - ${MALM_HOME}:${MALM_HOME}
+      - ./secret-keys.json:/run/malm/secret-keys.json:ro
+    depends_on:
+      controller-state:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgresql-data:
+  object-store-data:

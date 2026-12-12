@@ -64,6 +64,40 @@ ENV CONTROLLER_PYTHON=/opt/malm/runtime/harbor-0.22.0/.venv/bin/python \
     CONTROLLER_RUNTIME_DIRECTORY=/opt/malm/eval \
     CONTROLLER_STATE_DIRECTORY=/var/lib/malm-controller
 
+# The Docker CLI and Compose plugin: the controller starts trial containers on
+# the daemon whose socket it mounts, and runs Harbor's local `docker`
+# environment through the same client a person would use. Both archives publish
+# a checksum for each architecture, pinned here like kubectl above.
+ARG DOCKER_CLI_VERSION=29.10.2
+ARG DOCKER_COMPOSE_VERSION=v5.8.1
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends curl; \
+    case "${TARGETARCH}" in \
+      amd64) platform=x86_64; \
+             docker_sha=6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9; \
+             compose_sha=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359 ;; \
+      arm64) platform=aarch64; \
+             docker_sha=99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f; \
+             compose_sha=e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce ;; \
+      *) echo "Unsupported TARGETARCH=${TARGETARCH}; expected amd64 or arm64." >&2; exit 1 ;; \
+    esac; \
+    curl -fsSLo /tmp/docker.tgz \
+      "https://download.docker.com/linux/static/stable/${platform}/docker-${DOCKER_CLI_VERSION}.tgz"; \
+    echo "${docker_sha}  /tmp/docker.tgz" | sha256sum -c -; \
+    tar -xz -C /tmp -f /tmp/docker.tgz docker/docker; \
+    install -m 0755 /tmp/docker/docker /usr/local/bin/docker; \
+    rm -rf /tmp/docker /tmp/docker.tgz; \
+    install -d -m 0755 /usr/local/lib/docker/cli-plugins; \
+    curl -fsSLo /usr/local/lib/docker/cli-plugins/docker-compose \
+      "https://github.com/docker/compose/releases/download/${DOCKER_COMPOSE_VERSION}/docker-compose-linux-${platform}"; \
+    echo "${compose_sha}  /usr/local/lib/docker/cli-plugins/docker-compose" | sha256sum -c -; \
+    chmod 0755 /usr/local/lib/docker/cli-plugins/docker-compose; \
+    docker --version; \
+    docker compose version; \
+    apt-get purge -y --auto-remove curl; \
+    rm -rf /var/lib/apt/lists/*
+
 USER 0:2000
 WORKDIR /opt/malm/controller
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]

@@ -9,7 +9,7 @@ import {
   type ModelGatewayConfig,
 } from '../../model-gateway.ts';
 import { ensureServerPki } from '../../pki.ts';
-import type { ServerState } from '../../server.schema.ts';
+import type { K3dServerState } from '../../server.schema.ts';
 import { startRuntimeImageDownload } from '../../runtime-images.ts';
 import { requireLocalRuntimeSource } from '../../source.ts';
 import { writeServerState } from '../../state.ts';
@@ -75,7 +75,7 @@ export const checkTrialApparmor = async ({ run, source, log }: InstallContext) =
 export const provisionCluster = async (
   context: InstallContext,
   gatewayConfig: ModelGatewayConfig | undefined,
-): Promise<{ record: ServerState; apparmor: TrialApparmor | undefined }> => {
+): Promise<{ record: K3dServerState; apparmor: TrialApparmor | undefined }> => {
   const { run, source, clusterExists, dependencies } = context;
   // Nodes are fixed at creation, so an AppArmor host always gets the parser-capable image:
   // a keyless cluster can then take keys or a Claude plan later without being recreated.
@@ -157,11 +157,11 @@ const buildLocalImages = async (
 export const publishImages = async (
   context: InstallContext,
   state: {
-    record: ServerState;
+    record: K3dServerState;
     sealRuntime: boolean;
     prefetched?: Promise<string> | undefined;
   },
-): Promise<{ tag: string; record: ServerState }> => {
+): Promise<{ tag: string; record: K3dServerState }> => {
   const { record, sealRuntime, prefetched } = state;
   const tag = context.dependencies.imageTag;
   if (
@@ -188,7 +188,7 @@ export const publishImages = async (
  */
 export const startRuntimeDownload = async (
   { startRuntimeDownload: start = startRuntimeImageDownload }: InstallDependencies,
-  record: ServerState,
+  record: K3dServerState,
 ) => {
   if (record.controller_images?.runtime_images) {
     await start();

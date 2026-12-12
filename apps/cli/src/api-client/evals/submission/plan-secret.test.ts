@@ -13,7 +13,7 @@ import {
 import { executeEvaluation } from './execute.ts';
 import { deleteOwnedSecrets } from '../../../server/lifecycle.ts';
 import { serverStatePath, writeServerState } from '../../../server/state.ts';
-import type { ServerState } from '../../../server/server.schema.ts';
+import type { K3dServerState } from '../../../server/server.schema.ts';
 
 const token = `sk-ant-oat01-${'a'.repeat(80)}-plan-token-sentinel`;
 const executionId = '00000000-0000-4000-8000-000000000001';
@@ -34,7 +34,7 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-const serverState = (): ServerState => ({
+const serverState = (): K3dServerState => ({
   schema_version: 2,
   runtime: 'k3d',
   cluster: 'malm',

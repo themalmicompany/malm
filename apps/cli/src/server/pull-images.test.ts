@@ -9,7 +9,7 @@ import { serverUp } from './lifecycle.ts';
 import { installController } from './lifecycle/install/install.ts';
 import type { ServerImages } from './server-images.schema.ts';
 import { readServerImages } from './server-images.ts';
-import { readServerState, serverDirectory } from './state.ts';
+import { readK3dServerState, serverDirectory } from './state.ts';
 
 const hex = (character: string) => character.repeat(64);
 const ghcr = (name: string, character: string) =>
@@ -131,7 +131,7 @@ describe('server up with a bundled release manifest', () => {
     expect(calls).toContainEqual(['docker', 'pull', '--quiet', arm.api]);
     expect(calls.some((argv) => argv[0] === 'bash' || argv[1] === 'build')).toBe(false);
     expect(calls.some((argv) => argv.includes('--preserve-digests'))).toBe(true);
-    expect(await readServerState()).toMatchObject({
+    expect(await readK3dServerState()).toMatchObject({
       image_tag: `sha-${hex('a').slice(0, 12)}`,
       controller_images: {
         controller: `k3d-malm-registry:5000/malm/controller@sha256:${hex('1')}`,
@@ -215,7 +215,7 @@ describe('server up with a bundled release manifest', () => {
       code: 'SERVER_IMAGE_PULL_FAILED',
       details: { image: 'malm-compute', stage: 'digest' },
     });
-    expect(await readServerState()).not.toHaveProperty('controller_images');
+    expect(await readK3dServerState()).not.toHaveProperty('controller_images');
   });
 
   test('an engine platform without release images is refused', async () => {
@@ -261,7 +261,7 @@ describe('the background runtime image download', () => {
       ),
     ).rejects.toThrow('download started');
     expect(start).toHaveBeenCalledOnce();
-    expect((await readServerState())?.controller_images?.runtime_images).toHaveLength(2);
+    expect((await readK3dServerState())?.controller_images?.runtime_images).toHaveLength(2);
   });
 });
 

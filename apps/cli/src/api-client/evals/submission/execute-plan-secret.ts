@@ -3,7 +3,7 @@ import { claudePlanProfile } from '../../../ai-providers/claude-plan.ts';
 import { claudePlanSecretExists } from '../../../ai-providers/plan-secret.ts';
 import { readClaudeContainerTokenForRun } from '../../../claude-plan/container-token.ts';
 import { readModelConfigSecret } from '../../../server/lifecycle/secrets/model-config.ts';
-import { readServerState } from '../../../server/state.ts';
+import { readK3dServerState } from '../../../server/state.ts';
 import { controllerNamespace, k3dTarget } from '../../../server/lifecycle.ts';
 import type { runProcess } from '../../../server/process.ts';
 import type { accountOptionsSchema } from '../../account.schema.ts';
@@ -45,7 +45,7 @@ export const claudePlanSelected = async (
   if (!(await claudePlanSecretExists(run))) {
     return false;
   }
-  if ((await readServerState())?.model_config_secret_created === true) {
+  if ((await readK3dServerState())?.model_config_secret_created === true) {
     const { providers } = await readModelConfigSecret(run, k3dTarget());
     if (providers.some((route) => route.provider === 'anthropic')) {
       return false;

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { required, serverError } from './failures.ts';
 import type { BuildSteps } from './build-progress.ts';
+import type { CliErrorCode } from '../errors.ts';
 import { buildRuntimeCatalog, pushImage } from './controller-image-push.ts';
 import {
   computeBuildImage,
@@ -22,10 +23,6 @@ const manifestPattern = /^[a-f0-9]{64}$/u;
 const computeBuildExitCode = 3;
 
 type Run = typeof runProcess;
-type BuildCode =
-  | 'CONTROLLER_IMAGE_BUILD_FAILED'
-  | 'COMPUTE_IMAGE_BUILD_FAILED'
-  | 'PREPARATION_BUILDER_BUILD_FAILED';
 /** The shared build script returns only a local content tag, never a digest. */
 const preparationBuilderTagPattern = new RegExp(
   `^${preparationBuilderRepository}:sha-[a-f0-9]{12}$`,
@@ -35,9 +32,9 @@ const preparationBuilderTagPattern = new RegExp(
 const imageArchivesDirectory = (): string => join(serverDirectory(), 'images');
 
 /** The content tag for a freshly built image, so a rebuild pushes a new digest. */
-const tagByContent = async (
+export const tagImageByContent = async (
   run: Run,
-  options: { buildImage: string; repository: string; code: BuildCode; name: string },
+  options: { buildImage: string; repository: string; code: CliErrorCode; name: string },
 ): Promise<string> => {
   const inspected = required(
     await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', options.buildImage]),
@@ -124,7 +121,7 @@ const buildController = async (
       );
     }
   }
-  return tagByContent(run, {
+  return tagImageByContent(run, {
     buildImage: controllerBuildImage,
     repository: controllerImageRepository,
     code: 'CONTROLLER_IMAGE_BUILD_FAILED',
@@ -163,7 +160,7 @@ const buildCompute = async (
 ): Promise<{ tag: string; runtimeSha256: string }> => {
   const runtimeSha256 = await runtimeManifest(artifact);
   return {
-    tag: await tagByContent(run, {
+    tag: await tagImageByContent(run, {
       buildImage: computeBuildImage,
       repository: computeImageRepository,
       code: 'COMPUTE_IMAGE_BUILD_FAILED',
@@ -214,6 +211,37 @@ const buildPreparationBuilder = async (
     );
   }
   return reference.slice(preparationBuilderRepository.length + 1);
+};
+
+/**
+ * Build the controller and compute images for a local Compose install. There is
+ * no registry to push to: the tags stay on the host's Docker, and the compose
+ * project names them directly.
+ */
+export const buildControllerImagesLocally = async (options: {
+  run: Run;
+  source: string;
+  step: BuildSteps;
+}): Promise<{ controller: string; compute: string; runtime_sha256: string }> => {
+  const { run, source, step } = options;
+  // The Compose install has not created the server directory yet at this point.
+  await mkdir(serverDirectory(), { recursive: true, mode: 0o700 });
+  const artifacts = await mkdtemp(join(serverDirectory(), 'build-'));
+  try {
+    const controllerTag = await step('malm-controller', 1, () =>
+      buildController(run, { source, directory: artifacts }),
+    );
+    const compute = await step('malm-compute', 1, () =>
+      buildCompute(run, join(artifacts, '.local/eval-artifact')),
+    );
+    return {
+      controller: `${controllerImageRepository}:${controllerTag}`,
+      compute: `${computeImageRepository}:${compute.tag}`,
+      runtime_sha256: compute.runtimeSha256,
+    };
+  } finally {
+    await rm(artifacts, { recursive: true, force: true });
+  }
 };
 
 /**

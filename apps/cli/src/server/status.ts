@@ -23,10 +23,10 @@ import {
   podListSchema,
   serverStatusSchema,
   type PodList,
-  type ServerState,
+  type K3dServerState,
   type ServerStatus,
 } from './server.schema.ts';
-import { hasServerKubeconfig, readServerState } from './state.ts';
+import { hasServerKubeconfig, readK3dServerState } from './state.ts';
 
 type Readiness = NonNullable<ServerStatus['readiness']>;
 
@@ -48,10 +48,10 @@ const addPlanArgv = ['malm', 'ai-providers', 'add', 'claude-plan'];
 
 type AiProviderList = z.infer<typeof aiProviderListSchema>;
 
-const adminReadiness = (state: ServerState): Readiness['admin_created'] =>
+const adminReadiness = (state: K3dServerState): Readiness['admin_created'] =>
   state.admin ? { ready: true, next: null } : { ready: false, next: upArgv };
 
-const nodeImageReadiness = (state: ServerState): Readiness['node_image'] => {
+const nodeImageReadiness = (state: K3dServerState): Readiness['node_image'] => {
   const trials = state.trial_apparmor !== undefined;
   const image = state.controller_images !== undefined;
   const apparmor = trials ? (state.trial_apparmor === 'required' ? 'ready' : 'n-a') : 'not-ready';
@@ -63,7 +63,7 @@ const nodeImageReadiness = (state: ServerState): Readiness['node_image'] => {
   };
 };
 
-const readinessOf = (state: ServerState, providers: AiProviderList): Readiness => {
+const readinessOf = (state: K3dServerState, providers: AiProviderList): Readiness => {
   const plan = providers.providers.some(
     (item) => item.provider === 'claude-plan' && item.state === 'configured',
   );
@@ -81,7 +81,7 @@ const readinessOf = (state: ServerState, providers: AiProviderList): Readiness =
 /** Readiness and AI providers describe a finished install only. */
 const readinessFor = async (
   run: typeof runProcess,
-  state: ServerState | undefined,
+  state: K3dServerState | undefined,
   running: boolean,
 ) => {
   if (state?.status !== 'ready' || !running) {
@@ -99,7 +99,7 @@ const probeApi = async (origin: string): Promise<number> => {
 
 const clusterSnapshot = async (
   run: typeof runProcess,
-  state: ServerState | undefined,
+  state: K3dServerState | undefined,
 ): Promise<ServerStatus['cluster']> => {
   let status: string | undefined;
   try {
@@ -233,7 +233,7 @@ const nodePressureWarnings = async (
 
 const warningsOf = async (
   run: typeof runProcess,
-  state: ServerState | undefined,
+  state: K3dServerState | undefined,
   running: boolean,
 ): Promise<Pick<ServerStatus, 'warnings'>> => {
   const warnings = [
@@ -264,7 +264,9 @@ const apiSnapshot = async (
   }
 };
 
-const recordSummary = (state: ServerState | undefined): Pick<ServerStatus, 'runtime' | 'state'> => {
+const recordSummary = (
+  state: K3dServerState | undefined,
+): Pick<ServerStatus, 'runtime' | 'state'> => {
   if (!state) {
     return { runtime: null, state: { exists: false } };
   }
@@ -294,7 +296,7 @@ export const serverStatus = async (
   } = {},
 ): Promise<ServerStatusResult> => {
   const run = dependencies.run ?? runProcess;
-  const state = await readServerState();
+  const state = await readK3dServerState();
   const cluster = await clusterSnapshot(run, state);
   const workload = await workloadSnapshot(run, cluster.running);
   const api = await apiSnapshot(

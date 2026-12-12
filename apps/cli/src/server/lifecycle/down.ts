@@ -2,11 +2,11 @@ import { required, serverError } from '../failures.ts';
 import { registryHost } from '../pki.ts';
 import { dockerSocketPath } from '../platform.ts';
 import { runProcess } from '../process.ts';
-import type { ServerState } from '../server.schema.ts';
+import type { K3dServerState } from '../server.schema.ts';
 import { removeServerApiKey } from '../api-key-file.ts';
 import {
   hasServerKubeconfig,
-  readServerState,
+  readK3dServerState,
   removeServerFiles,
   withServerMutationLock,
 } from '../state.ts';
@@ -95,7 +95,7 @@ const removeClusterNodes = async (options: {
   run: typeof runProcess;
   nodes: ClusterNode[];
   foreignNode: string | undefined;
-  state: ServerState;
+  state: K3dServerState;
   warnings: string[];
 }): Promise<boolean> => {
   const { run, nodes, foreignNode, state, warnings } = options;
@@ -127,7 +127,7 @@ const removeClusterNodes = async (options: {
 const removeRegistry = async (options: {
   run: typeof runProcess;
   registryId: string | undefined;
-  state: ServerState;
+  state: K3dServerState;
   warnings: string[];
 }): Promise<boolean> => {
   const { run, registryId, state, warnings } = options;
@@ -150,7 +150,7 @@ const removeRegistry = async (options: {
   return true;
 };
 
-const recordedRegistryId = (run: typeof runProcess, state: ServerState) =>
+const recordedRegistryId = (run: typeof runProcess, state: K3dServerState) =>
   state.registry_created ? registryContainerId(run) : Promise.resolve(undefined);
 
 const removeWithoutRecord = async (run: typeof runProcess, removeImages: boolean | undefined) => {
@@ -173,7 +173,7 @@ const removeServer = async (
 ) => {
   const run = dependencies.run ?? runProcess;
   await stopRuntimeImageDownload(run);
-  const state = await readServerState();
+  const state = await readK3dServerState();
   if (!state) {
     return removeWithoutRecord(run, dependencies.removeImages);
   }
@@ -199,3 +199,10 @@ const removeServer = async (
     ...(dependencies.removeImages ? { images: await removeLocalImages(run, warnings) } : {}),
   };
 };
+
+/**
+ * Remove the Kubernetes install this machine recorded. `malm server down` calls
+ * this inside its own lock, so an older local server can still be removed after
+ * Compose became the runtime `up` installs.
+ */
+export const removeK3dServer = removeServer;

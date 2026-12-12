@@ -10,7 +10,7 @@ import {
   verifyLocalControllerTeardown,
 } from './lifecycle.ts';
 import type { runProcess } from './process.ts';
-import type { ServerState } from './server.schema.ts';
+import type { K3dServerState } from './server.schema.ts';
 import { writeServerState } from './state.ts';
 
 const keptSecrets = [
@@ -20,7 +20,7 @@ const keptSecrets = [
 ];
 
 /** The owned server a reset acts on. */
-export type ResetContext = { run: typeof runProcess; target: ToolTarget; state: ServerState };
+export type ResetContext = { run: typeof runProcess; target: ToolTarget; state: K3dServerState };
 
 export type HelmRelease = Awaited<ReturnType<typeof listHelmReleases>>[number];
 

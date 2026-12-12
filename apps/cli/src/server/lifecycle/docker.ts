@@ -6,7 +6,7 @@ import type { runProcess } from '../process.ts';
 import {
   createdRegistrySchema,
   dockerContainerIdSchema,
-  type ServerState,
+  type K3dServerState,
 } from '../server.schema.ts';
 import { network, ownershipLabel, ownershipValue, serverHost } from './names.ts';
 
@@ -168,7 +168,7 @@ export const removeOwnedNetwork = async (
 
 export const assertRegistryIdentity = async (
   run: typeof runProcess,
-  state: ServerState | undefined,
+  state: K3dServerState | undefined,
 ): Promise<void> => {
   const id = await registryContainerId(run);
   if (id === undefined || !state?.registry_created || id !== state.registry_container_id) {

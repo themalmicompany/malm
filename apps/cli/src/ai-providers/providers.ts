@@ -25,8 +25,8 @@ import {
 import { installController } from '../server/lifecycle/install/install.ts';
 import type { ServerPhase } from '../server/lifecycle/names.ts';
 import type { runProcess } from '../server/process.ts';
-import type { ServerState } from '../server/server.schema.ts';
-import { readServerState, serverDirectory, withServerMutationLock } from '../server/state.ts';
+import type { K3dServerState } from '../server/server.schema.ts';
+import { readK3dServerState, serverDirectory, withServerMutationLock } from '../server/state.ts';
 
 type Run = typeof runProcess;
 
@@ -39,8 +39,8 @@ export type AiProviderSelection = OriginSelection & {
 };
 
 /** Only the recorded, finished local server; another origin is refused before anything is read. */
-const requireLocalServer = async (selection: OriginSelection): Promise<ServerState> => {
-  const record = await readServerState();
+const requireLocalServer = async (selection: OriginSelection): Promise<K3dServerState> => {
+  const record = await readK3dServerState();
   const requested = selection.apiOrigin ?? process.env['MALM_API_ORIGIN'];
   if (
     requested !== undefined &&
@@ -76,7 +76,7 @@ const refuseActiveExecutions = async (run: Run) => {
   }
 };
 
-export const prepareChange = async (selection: AiProviderSelection): Promise<ServerState> => {
+export const prepareChange = async (selection: AiProviderSelection): Promise<K3dServerState> => {
   const record = await requireLocalServer(selection);
   await refuseActiveExecutions(selection.run);
   return record;
@@ -140,7 +140,7 @@ const releaseCurrent = async (
  * it: when that release failed, the reload's `--reuse-values` upgrade applies
  * them again. An install interrupted earlier runs again and converges.
  */
-export const ensureController = async (selection: AiProviderSelection, record: ServerState) => {
+export const ensureController = async (selection: AiProviderSelection, record: K3dServerState) => {
   const { run } = selection;
   if (
     record.model_config_secret_created === true &&
@@ -209,7 +209,7 @@ const applyConfig = async (run: Run, stored: ModelGatewayConfig, effective: Mode
 };
 
 /** Each provider's state and the review models, with no guard, so `server status` reads it too. */
-export const readAiProviders = async (run: Run, record: ServerState) => {
+export const readAiProviders = async (run: Run, record: K3dServerState) => {
   const gateway = record.model_config_secret_created === true;
   const stored = gateway ? await readModelConfigSecret(run, k3dTarget()) : undefined;
   const plan = await claudePlanSecretExists(run);

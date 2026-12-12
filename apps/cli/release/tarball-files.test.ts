@@ -15,6 +15,7 @@ const allowed = [
   'package/.claude-plugin/plugin.json',
   'package/.codex-plugin/plugin.json',
   'package/charts/malm/Chart.yaml',
+  'package/infra/compose/compose.yaml',
   'package/infra/kubernetes/trials/local-k3s-apparmor.Dockerfile',
   'package/skills/',
   'package/skills/malm-eval-setup/SKILL.md',

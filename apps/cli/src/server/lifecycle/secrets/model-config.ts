@@ -9,7 +9,7 @@ import {
   type ModelGatewayConfig,
 } from '../../model-gateway.ts';
 import type { runProcess } from '../../process.ts';
-import type { ServerState } from '../../server.schema.ts';
+import type { K3dServerState } from '../../server.schema.ts';
 import { writeServerState } from '../../state.ts';
 import { ownershipLabel, ownershipValue, serverNamespace, type ToolTarget } from '../names.ts';
 import { createServerNamespace, kubectlContainer, serverNamespaceExists } from '../tools.ts';
@@ -161,13 +161,13 @@ export const replaceModelConfigSecret = async (
 type PrepareOptions = {
   run: typeof runProcess;
   target: ToolTarget;
-  record: ServerState;
+  record: K3dServerState;
   config: ModelGatewayConfig;
   namespaceCreated: boolean;
 };
 
 export type PreparedModelGateway = {
-  record: ServerState;
+  record: K3dServerState;
   namespaceCreated: boolean;
   secretCreated: boolean;
   config: ModelGatewayConfig;
@@ -203,7 +203,7 @@ const reuseModelConfigSecret = async (options: PrepareOptions): Promise<Prepared
   };
 };
 
-const claimModelConfigSecret = async (record: ServerState): Promise<ServerState> => {
+const claimModelConfigSecret = async (record: K3dServerState): Promise<K3dServerState> => {
   const claimed = {
     ...record,
     model_config_secret: modelConfigSecretName,
