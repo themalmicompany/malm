@@ -78,7 +78,7 @@ const lockEntry = (origin: string, evaluationId: string) => ({
   config_sha256: sha,
   input_reference: { key: 'inputs', sha256: sha, bytes: 0, revision: 1 },
   files: [],
-  connections: {},
+  secrets: {},
   observations: {},
 });
 const writeLock = async (...entries: ReturnType<typeof lockEntry>[]) => {

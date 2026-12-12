@@ -187,7 +187,7 @@ describe('model gateway install', () => {
         ...kubectlBase(),
         'get',
         'secret',
-        'malm-connections',
+        'malm-secret-keys',
         '--ignore-not-found',
         '--output',
         'json',

@@ -102,9 +102,9 @@ export const baseValues = [
   '--set',
   'api.publicOrigin=http://127.0.0.1:3100',
   '--set',
-  'api.connectionOauthRedirectUri=http://127.0.0.1:3100/v1/connections/oauth/callback',
+  'api.secretOauthRedirectUri=http://127.0.0.1:3100/v1/secrets/oauth/callback',
   '--set',
-  'connections.existingSecret=malm-connections',
+  'secretKeys.existingSecret=malm-secret-keys',
 ];
 
 /** What a re-run adds: the revision of the default stored config, which the gateway pod template carries. */

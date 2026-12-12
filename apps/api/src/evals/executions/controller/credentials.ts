@@ -14,16 +14,19 @@ import type {
   ControllerScope,
   controllerActionClaimSchema,
 } from '@malm/eval-contracts';
-import { observationConnectionReference, readExecutionConnections } from '../../connections.ts';
+import {
+  observationSecretReference as observationConnectionReference,
+  readExecutionSecrets as readExecutionConnections,
+} from '../../secrets.ts';
 import { scopeControllerConnections } from './credential-gates.ts';
-import { connectionOAuth } from '../../../connections/oauth.ts';
+import { secretOAuth as connectionOAuth } from '../../../secrets/oauth.ts';
 import { withControllerAttempt } from './ownership.ts';
 import { controllerActionEligible, withControllerAction } from './actions/ownership.ts';
 import {
-  connectionKeyUnavailable,
-  loadConnectionCipher,
+  secretKeyUnavailable as connectionKeyUnavailable,
+  loadSecretCipher as loadConnectionCipher,
   readCredentialsPayload,
-} from '../../../connections/encryption.ts';
+} from '../../../secrets/encryption.ts';
 import type { ExecutionControllerConfig } from './config.schema.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { controllerTargetCredentialsSchema } from './credentials.schema.ts';
@@ -46,7 +49,7 @@ export const controllerTargetRedactionValues = (
 type TargetCredentials = z.infer<typeof controllerTargetCredentialsSchema>;
 type ConnectionRow = Awaited<ReturnType<typeof readExecutionConnections>>[number];
 type ConfiguredValue = NonNullable<EvalConfig['env']>[string];
-type ConnectionReference = Extract<ConfiguredValue, { kind: 'connection' }>;
+type ConnectionReference = Extract<ConfiguredValue, { secret: string }>;
 type ControllerCredentialConfig = Pick<
   ExecutionControllerConfig,
   'CONNECTION_KEYS_FILE' | 'CONTROLLER_REHEARSAL'
@@ -64,7 +67,7 @@ export type TargetCredentialRequest = {
 type SecretSource = {
   request: TargetCredentialRequest;
   rows: ConnectionRow[];
-  values: Map<string, Record<string, string>>;
+  values: Map<string, string | undefined>;
   observerIds: Set<string | undefined>;
   oauthService: ReturnType<typeof connectionOAuth> | undefined;
 };
@@ -74,7 +77,7 @@ const readScopedConnections = async (
   { scope, evaluation }: TargetCredentialRequest,
 ) => {
   await scopeControllerConnections(client, scope.org_id);
-  return readExecutionConnections(client, scope.org_id, evaluation);
+  return readExecutionConnections(client, { orgId: scope.org_id, config: evaluation });
 };
 
 /** Read the referenced Connections only while the trial or preparation still owns its work. */
@@ -124,13 +127,13 @@ const connectionSecretSource = async (
   { rows, observerIds }: Pick<SecretSource, 'rows' | 'observerIds'>,
 ): Promise<SecretSource> => {
   const cipher = rows.length ? await loadConnectionCipher(config.CONNECTION_KEYS_FILE) : undefined;
-  const values = new Map<string, Record<string, string>>();
+  const values = new Map<string, string | undefined>();
   if (rows.length) {
     if (!cipher) {
       throw connectionKeyUnavailable();
     }
     for (const row of rows) {
-      values.set(row.id, readCredentialsPayload(cipher, row).values);
+      values.set(row.id, readCredentialsPayload(cipher, row).value);
     }
   }
   return {
@@ -158,7 +161,7 @@ const refreshedOAuth = async (
   } catch (error) {
     if (
       !(error instanceof ApiError) ||
-      (error.code !== 'CONNECTION_RECONNECT_REQUIRED' && error.code !== 'CONNECTION_CHANGED')
+      (error.code !== 'SECRET_RECONNECT_REQUIRED' && error.code !== 'SECRET_CHANGED')
     ) {
       throw error;
     }
@@ -178,8 +181,8 @@ const approvedConnectionReference = (
   value: ConfiguredValue,
   observerIds: Set<string | undefined>,
 ): ConnectionReference => {
-  if (value.kind !== 'connection') {
-    throw new Error('Hosted target credentials must use approved connection references.');
+  if (!('secret' in value)) {
+    throw new Error('Hosted target credentials must use approved secret references.');
   }
   if (isReservedEnvironmentName(name)) {
     throw new Error(
@@ -189,8 +192,8 @@ const approvedConnectionReference = (
   if (value.id && observerIds.has(value.id)) {
     throw new ApiError(
       409,
-      'CONNECTION_CHANGED',
-      'Use a separate Connection for target credentials and scenario observation.',
+      'SECRET_CHANGED',
+      'Use a separate secret for target credentials and scenario observation.',
     );
   }
   return value;
@@ -205,16 +208,12 @@ const takesOAuthToken = (evaluation: EvalConfig, name: string, row: ConnectionRo
 /**
  * An OAuth Connection supplies its access token, refreshed first when it is
  * too close to expiry; the rotated tokens are stored by the existing refresh.
- * Every other reference must be a static field.
+ * Every other reference must be a static secret.
  */
-const connectionSecret = async (
-  source: SecretSource,
-  name: string,
-  { row, reference }: { row: ConnectionRow; reference: ConnectionReference },
-) => {
+const connectionSecret = async (source: SecretSource, name: string, row: ConnectionRow) => {
   if (!source.oauthService || !takesOAuthToken(source.request.evaluation, name, row)) {
     return row.auth.type === 'static'
-      ? { secret: source.values.get(row.id)?.[reference.field], history: [] }
+      ? { secret: source.values.get(row.id), history: [] }
       : undefined;
   }
   const payload = await refreshedOAuth(source.request, source.oauthService, row);
@@ -225,12 +224,12 @@ const targetSecret = async (source: SecretSource, name: string, reference: Conne
   const row = source.rows.find(
     (item) => item.id === reference.id && item.revision === reference.revision,
   );
-  const resolved = row && (await connectionSecret(source, name, { row, reference }));
+  const resolved = row && (await connectionSecret(source, name, row));
   if (!row || !resolved?.secret) {
     throw new ApiError(
       409,
-      'CONNECTION_FIELD_UNAVAILABLE',
-      'Bind an available static environment field for this trial.',
+      'SECRET_VALUE_UNAVAILABLE',
+      'Bind an available secret value for this trial.',
     );
   }
   return { secret: resolved.secret, history: resolved.history, destinations: row.destinations };

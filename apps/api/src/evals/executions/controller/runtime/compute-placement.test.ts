@@ -1,14 +1,41 @@
-import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test, vi, type Mock } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { ControllerComputePlacement, ControllerScope } from '@malm/eval-contracts';
-import { executionControllerConfigSchema } from '../config.schema.ts';
+import type { ControllerComputePlacement } from '@malm/eval-contracts';
 import type * as Control from '../control.ts';
 import type * as State from '../state.ts';
 import type * as ComputeAccess from './compute-access.ts';
-import { computeName, observeComputePlacement, placeComputeRuntime } from './compute-placement.ts';
+import { observeComputePlacement, placeComputeRuntime } from './compute-placement.ts';
+import {
+  artifact,
+  claimCall,
+  claimFixture,
+  claimUid,
+  config,
+  driftedImage,
+  image,
+  journal,
+  name,
+  namespace,
+  nodeCall,
+  nodeFixture,
+  nodeName,
+  nodeUid,
+  placementIntent,
+  podCall,
+  podFixture,
+  podUid,
+  policyUid,
+  scope,
+  serviceAccountUid,
+  stateDirectory,
+  volumeCall,
+  volumeFixture,
+  volumeName,
+  volumeUid,
+} from './compute-placement.fixture.ts';
+import type { Drift, PodOverrides } from './compute-placement.fixture.ts';
 
 type SavedFact = {
   name?: string;
@@ -28,15 +55,7 @@ const host = vi.hoisted(
     waits: string[];
     kubectl: Mock<(config: unknown, args: string[]) => Promise<{ stdout: string }>>;
     saveControllerFact: Mock<(path: string, value: SavedFact) => Promise<void>>;
-    create: Mock<
-      (
-        config: unknown,
-        journal: string,
-        kind: string,
-        identity: unknown,
-        body: { metadata: object; [key: string]: unknown },
-      ) => Promise<string>
-    >;
+    create: Mock<typeof ComputeAccess.createComputeResource>;
     networkPolicy: Mock<(config: unknown, metadata: { name: string }) => Promise<object>>;
   } => ({
     calls: [],
@@ -64,144 +83,6 @@ vi.mock('./compute-access.ts', async (importOriginal) => ({
   computeApiNetworkPolicy: host.networkPolicy,
 }));
 
-const artifact = 'a'.repeat(64);
-const image = 'registry.example/malm/eval/compute@sha256:' + 'b'.repeat(64);
-const driftedImage = 'registry.example/malm/eval/compute@sha256:' + 'c'.repeat(64);
-const namespace = 'malm-rehearsal';
-// The controller bounds its state path for Unix sockets, so tmpdir() is too long on macOS.
-const stateDirectory = mkdtempSync('/tmp/malm-246-');
-const scope: ControllerScope = {
-  org_id: '10000000-0000-4000-8000-000000000001',
-  execution_id: '20000000-0000-4000-8000-000000000001',
-  trial_id: 'scenario-0-coding-agent-0-repeat-1',
-  attempt: 1,
-  request_id: '30000000-0000-4000-8000-000000000001',
-  controller_id: '40000000-0000-4000-8000-000000000001',
-  controller_epoch: 1,
-};
-const config = executionControllerConfigSchema.parse({
-  CONTROLLER_STATE_DIRECTORY: stateDirectory,
-  CONTROLLER_ID: '60000000-0000-4000-8000-000000000001',
-  CONTROLLER_DATABASE_URL: 'postgresql://malm_controller:fixture-db-password@127.0.0.1/malm',
-  CONTROLLER_RUNTIME_DIRECTORY: '/opt/malm/evals',
-  CONTROLLER_RUNTIME_SHA256: artifact,
-  CONTROLLER_PYTHON: '/usr/bin/python3',
-  CONTROLLER_COMPUTE_IMAGE: 'malm-registry:5000/malm/eval/compute@sha256:' + 'b'.repeat(64),
-  CONTROLLER_KUBE_API_EGRESS: ['172.18.0.0/16:6443'],
-  CONTROLLER_KUBECONFIG: '/private/kubeconfig',
-  CONTROLLER_CHILD_KUBECONFIG: '/private/child-kubeconfig',
-  CONTROLLER_CHILD_HOME: '/private/home',
-  CONTROLLER_REHEARSAL: '1',
-  CONTROLLER_REHEARSAL_INPUTS: '/private/inputs',
-  CONTROLLER_REHEARSAL_MODEL_URL: 'http://10.68.0.2:8080/',
-  CONTROLLER_REHEARSAL_MODEL_KEY: 'fixture-model-password',
-  CONTROLLER_ADMISSION_ENABLED: '0',
-  S3_ENDPOINT: 'http://127.0.0.1:8333',
-  S3_REGION: 'test',
-  S3_BUCKET: 'test',
-  S3_ACCESS_KEY_ID: 'fixture-access-key',
-  S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
-});
-const name = computeName(config, scope);
-const journal = join(stateDirectory, 'compute', name);
-const placementIntent = randomUUID();
-const podUid = randomUUID();
-const claimUid = randomUUID();
-const volumeUid = randomUUID();
-const nodeUid = randomUUID();
-const serviceAccountUid = randomUUID();
-const policyUid = randomUUID();
-const volumeName = 'pv-malm-trial-disk';
-const nodeName = 'node-compute-a';
-const workspaceMount = { name: 'workspace', mountPath: '/var/lib/malm-runtime' };
-
-const podCall = ['-n', namespace, 'get', 'pod', name, '-o', 'json'];
-const claimCall = ['-n', namespace, 'get', 'pvc', name, '-o', 'json'];
-const volumeCall = ['get', 'pv', volumeName, '-o', 'json'];
-const nodeCall = ['get', 'node', nodeName, '-o', 'json'];
-
-type PodOverrides = {
-  uid?: string;
-  name?: string;
-  namespace?: string;
-  intent?: string;
-  deletionTimestamp?: string;
-  image?: string;
-  serviceAccountName?: string;
-  scheduledNode?: string | null;
-  volumeMounts?: { name: string; mountPath: string }[];
-  claimName?: string;
-};
-type ClaimOverrides = { uid?: string; volumeName?: string; phase?: string };
-type ClaimRefOverrides = { uid?: string; name?: string; namespace?: string };
-type VolumeOverrides = { uid?: string; metadataName?: string; claim?: ClaimRefOverrides };
-type NodeOverrides = { name?: string; conditions?: { type: string; status: string }[] };
-type Drift = {
-  pod?: PodOverrides;
-  claim?: ClaimOverrides;
-  volume?: VolumeOverrides;
-  node?: NodeOverrides;
-};
-
-const podFixture = (intent: string, overrides: PodOverrides = {}) => {
-  const scheduledNode = overrides.scheduledNode === undefined ? nodeName : overrides.scheduledNode;
-  return {
-    metadata: {
-      name: overrides.name ?? name,
-      namespace: overrides.namespace ?? namespace,
-      uid: overrides.uid ?? podUid,
-      labels: { 'malm.io/runtime-intent': overrides.intent ?? intent },
-      ...(overrides.deletionTimestamp ? { deletionTimestamp: overrides.deletionTimestamp } : {}),
-    },
-    spec: {
-      ...(scheduledNode === null ? {} : { nodeName: scheduledNode }),
-      automountServiceAccountToken: false,
-      serviceAccountName: overrides.serviceAccountName ?? name,
-      containers: [
-        {
-          name: 'runtime',
-          image: overrides.image ?? image,
-          volumeMounts: overrides.volumeMounts ?? [
-            workspaceMount,
-            { name: 'scratch', mountPath: '/tmp' },
-          ],
-        },
-      ],
-      volumes: [
-        { name: 'workspace', persistentVolumeClaim: { claimName: overrides.claimName ?? name } },
-        { name: 'scratch', emptyDir: {} },
-      ],
-    },
-    status: { containerStatuses: [{ name: 'runtime', ready: true, restartCount: 0 }] },
-  };
-};
-const claimFixture = (intent: string, overrides: ClaimOverrides = {}) => ({
-  metadata: {
-    name,
-    namespace,
-    uid: overrides.uid ?? claimUid,
-    labels: { 'malm.io/runtime-intent': intent },
-  },
-  spec: { storageClassName: 'malm-trial-disk', volumeName: overrides.volumeName ?? volumeName },
-  status: { phase: overrides.phase ?? 'Bound' },
-});
-const volumeFixture = (overrides: VolumeOverrides = {}) => ({
-  metadata: { name: overrides.metadataName ?? volumeName, uid: overrides.uid ?? volumeUid },
-  spec: {
-    storageClassName: 'malm-trial-disk',
-    persistentVolumeReclaimPolicy: 'Retain',
-    claimRef: {
-      name: overrides.claim?.name ?? name,
-      namespace: overrides.claim?.namespace ?? namespace,
-      uid: overrides.claim?.uid ?? claimUid,
-    },
-  },
-});
-const nodeFixture = (overrides: NodeOverrides = {}) => ({
-  metadata: { name: overrides.name ?? nodeName, uid: nodeUid },
-  status: { conditions: overrides.conditions ?? [{ type: 'Ready', status: 'True' }] },
-});
-
 const respond = (args: string[], value: () => unknown) => {
   host.responses.set(args.join(' '), value);
 };
@@ -222,7 +103,7 @@ const place = (
   diskMiB: number,
   signal = new AbortController().signal,
   waitForPlacement = placementWait,
-) => placeComputeRuntime(config, { scope, image, diskMiB }, signal, waitForPlacement);
+) => placeComputeRuntime(config, { scope, image, diskMiB, signal, waitForPlacement });
 const journaledIntent = () => host.facts.find(({ path }) => path.endsWith('placement-intent.json'));
 const currentIntent = () => {
   const value = journaledIntent()?.value.intent_id;
@@ -384,12 +265,13 @@ test.each([0, 1.5, Number.NaN])(
 
 test('a tag-only image is refused before any create or journal write', async () => {
   await expect(
-    placeComputeRuntime(
-      config,
-      { scope, image: 'registry.example/malm/eval/compute:latest', diskMiB: 512 },
-      new AbortController().signal,
-      placementWait,
-    ),
+    placeComputeRuntime(config, {
+      scope,
+      image: 'registry.example/malm/eval/compute:latest',
+      diskMiB: 512,
+      signal: new AbortController().signal,
+      waitForPlacement: placementWait,
+    }),
   ).rejects.toMatchObject({
     issues: [
       {

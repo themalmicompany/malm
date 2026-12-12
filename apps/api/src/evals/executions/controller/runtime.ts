@@ -51,12 +51,14 @@ const runRuntimeChild = async (
   const { config, scope, group, assignment, cancellation } = session;
   const { computeImage, inputs, framed } = assignment;
   if (computeImage) {
-    session.compute = await placeComputeRuntime(
-      config,
-      { scope, ...(group ? { group } : {}), image: computeImage, diskMiB },
-      cancellation.signal,
-      session.waitForPlacement,
-    );
+    session.compute = await placeComputeRuntime(config, {
+      scope,
+      ...(group ? { group } : {}),
+      image: computeImage,
+      diskMiB,
+      signal: cancellation.signal,
+      waitForPlacement: session.waitForPlacement,
+    });
     cancellation.signal.throwIfAborted();
     if (inputs) {
       await stageComputeInputs(config, session.compute, inputs, cancellation.signal);

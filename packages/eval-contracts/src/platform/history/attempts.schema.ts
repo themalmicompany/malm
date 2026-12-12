@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { resourceIdSchema } from '@malm/contracts';
 import { checkpointReferenceSchema } from '../inputs.schema.ts';
-import { executionStatusSchema } from '../execution.schema.ts';
+import { executionStatusSchema } from '../execution-status.schema.ts';
 
 export const trialAttemptHistoryQuerySchema = z
   .object({

@@ -6,11 +6,11 @@ import { checkRuntimeRole, inOrganization } from '../../apps/api/src/database/cl
 import { readSavedReplay } from '../../apps/api/src/evals/executions/saved/admission.ts';
 import {
   claimTrialAttempt,
-  expireControllerAttempts,
   pinTrialLaunch,
   recordTrialPod,
   renewTrialLease,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import { expireControllerAttempts } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import { toJsonValue } from '@malm/contracts';
 import { controllerSavedIdentity } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';

@@ -7,13 +7,13 @@ const isLoopbackHost = (hostname: string): boolean =>
 
 export const apiConfigShape = z.object({
   DATABASE_URL: z.url(),
-  CONNECTION_OAUTH_REDIRECT_URI: z
+  SECRET_OAUTH_REDIRECT_URI: z
     .url()
     .refine((value) => {
       const url = new URL(value);
       return (
         (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname))) &&
-        url.pathname === '/v1/connections/oauth/callback' &&
+        url.pathname === '/v1/secrets/oauth/callback' &&
         !url.username &&
         !url.password &&
         !url.search &&
@@ -50,12 +50,12 @@ export const apiConfigShape = z.object({
 
 /** Loopback http is for the local server only: `malm server up` always sets LOCAL_PLAN_SECRETS=1, plan or not. */
 export const apiConfigSchema = apiConfigShape.superRefine((config, context) => {
-  const redirect = config.CONNECTION_OAUTH_REDIRECT_URI;
+  const redirect = config.SECRET_OAUTH_REDIRECT_URI;
   if (redirect?.startsWith('http:') && config.LOCAL_PLAN_SECRETS !== '1') {
     context.addIssue({
       code: 'custom',
-      path: ['CONNECTION_OAUTH_REDIRECT_URI'],
-      message: 'CONNECTION_OAUTH_REDIRECT_URI may use http only on the local server.',
+      path: ['SECRET_OAUTH_REDIRECT_URI'],
+      message: 'SECRET_OAUTH_REDIRECT_URI may use http only on the local server.',
     });
   }
 });

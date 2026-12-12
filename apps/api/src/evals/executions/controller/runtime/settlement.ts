@@ -6,7 +6,7 @@ import {
 } from '@malm/eval-contracts';
 import type { ControllerRuntimeResult } from '@malm/eval-contracts';
 import { ControllerLaunchSkippedError, controlStrippedText } from '../diagnostics.ts';
-import { holdTrialFinalization, markTrialUncertain } from '../ownership.ts';
+import { holdTrialFinalization, markTrialUncertain } from '../ownership-release.ts';
 import { saveControllerFact } from '../state.ts';
 import { readControllerMemberCompletion } from './completion.ts';
 import { revokeComputeTrialAccess } from './compute-access.ts';
@@ -130,7 +130,10 @@ const settleGrantedMember = async (
     proof,
     directory: session.assignment.assignment.directory,
   });
-  await holdTrialFinalization(pool, member.scope, proof, !confirmed && !completion);
+  await holdTrialFinalization(pool, member.scope, {
+    proof,
+    uncertain: !confirmed && !completion,
+  });
 };
 
 const memberStatus = (

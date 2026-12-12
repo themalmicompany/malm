@@ -14,6 +14,9 @@ const folder = async () => {
     'plugin/.gitignore',
     'plugin/.git/HEAD',
     'plugin/node_modules/dep/index.js',
+    'plugin/server/__pycache__/main.cpython-312.pyc',
+    'plugin/certs/server.pem',
+    'plugin/certs/id.p12',
   ]) {
     await mkdir(join(root, path, '..'), { recursive: true });
     await writeFile(join(root, path), 'x');

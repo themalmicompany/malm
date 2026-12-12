@@ -106,26 +106,25 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     }
   });
 
-  test('publishes an execution whose frozen connection supplies the redaction value', async () => {
+  test('publishes an execution whose frozen secret supplies the redaction value', async () => {
     const { evaluationId, evaluationConfig } = await seedEvaluation();
-    const connectionId = randomUUID();
-    const connectionName = `frozen-${connectionId.slice(0, 8)}`;
-    const value = `connection-value-${randomUUID()}`;
-    const sealed = flow.cipher.encrypt(
-      JSON.stringify({ values: { value }, history: [] }),
-      flow.orgA,
-      connectionId,
-      1,
-    );
-    // The publisher's operator role cannot read connection rows; the resolver
+    const secretId = randomUUID();
+    const secretName = `frozen-${secretId.slice(0, 8)}`;
+    const value = `secret-value-${randomUUID()}`;
+    const sealed = flow.cipher.encrypt(JSON.stringify({ value: value, history: [] }), {
+      org_id: flow.orgA,
+      id: secretId,
+      revision: 1,
+    });
+    // The publisher's operator role cannot read secret rows; the resolver
     // reads this one through the organization's API role.
-    await flow.admin.execute(sql`INSERT INTO malm.connections
-      (id, org_id, name, kind, auth, destinations, encrypted_token, key_id)
-      VALUES (${connectionId}, ${flow.orgA}::uuid, ${connectionName}, 'static',
-        '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
+    await flow.admin.execute(sql`INSERT INTO malm.secrets
+      (id, org_id, name, use, kind, auth, destinations, encrypted_token, key_id)
+      VALUES (${secretId}, ${flow.orgA}::uuid, ${secretName}, 'trial', 'static',
+        '{"type":"static"}'::jsonb, '["https://example.invalid"]'::jsonb,
         ${sealed.encrypted_token}, ${sealed.key_id})`);
     const report = await seedReportExecution(evaluationId, evaluationConfig, {
-      connection: { id: connectionId, name: connectionName, revision: 1, value },
+      secret: { id: secretId, name: secretName, revision: 1, value },
     });
 
     const published = await flow.connected.publicApi.inject({
@@ -148,27 +147,26 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     expect(parseBody(publicPublicationSchema, publicReport)).toStrictEqual(expectedPublic(report));
   });
 
-  test('refuses frozen connection values the publisher cannot read', async () => {
+  test('refuses frozen secret values the publisher cannot read', async () => {
     const { evaluationId, evaluationConfig } = await seedEvaluation();
-    const connectionId = randomUUID();
-    const connectionName = `unreadable-${connectionId.slice(0, 8)}`;
+    const secretId = randomUUID();
+    const secretName = `unreadable-${secretId.slice(0, 8)}`;
     // The stored payload lacks the field the frozen reference names. Its history
     // still holds the fingerprinted value, so only the missing field refuses it.
-    const sealed = flow.cipher.encrypt(
-      JSON.stringify({ values: {}, history: ['unused-frozen-value'] }),
-      flow.orgA,
-      connectionId,
-      1,
-    );
-    await flow.admin.execute(sql`INSERT INTO malm.connections
-      (id, org_id, name, kind, auth, destinations, encrypted_token, key_id)
-      VALUES (${connectionId}, ${flow.orgA}::uuid, ${connectionName}, 'static',
-        '{"type":"static","fields":["value"]}'::jsonb, '["https://example.invalid"]'::jsonb,
+    const sealed = flow.cipher.encrypt(JSON.stringify({ history: ['unused-frozen-value'] }), {
+      org_id: flow.orgA,
+      id: secretId,
+      revision: 1,
+    });
+    await flow.admin.execute(sql`INSERT INTO malm.secrets
+      (id, org_id, name, use, kind, auth, destinations, encrypted_token, key_id)
+      VALUES (${secretId}, ${flow.orgA}::uuid, ${secretName}, 'trial', 'static',
+        '{"type":"static"}'::jsonb, '["https://example.invalid"]'::jsonb,
         ${sealed.encrypted_token}, ${sealed.key_id})`);
     const report = await seedReportExecution(evaluationId, evaluationConfig, {
-      connection: {
-        id: connectionId,
-        name: connectionName,
+      secret: {
+        id: secretId,
+        name: secretName,
         revision: 1,
         value: 'unused-frozen-value',
       },
@@ -176,7 +174,7 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
     const sources = { tenant: flow.api, store: s3().store, bucket: privateBucket };
     for (const resolve of [
       publicationSecretResolver(sources),
-      publicationSecretResolver({ ...sources, connections: flow.cipher }),
+      publicationSecretResolver({ ...sources, secrets: flow.cipher }),
     ]) {
       await expect(
         resolve({
@@ -187,7 +185,7 @@ describe.skipIf(!dbUrl)('publication secret redaction over real PostgreSQL', () 
         }),
       ).rejects.toSatisfy(
         (error: unknown) =>
-          error instanceof ApiError && error.code === 'PUBLICATION_CONNECTIONS_UNAVAILABLE',
+          error instanceof ApiError && error.code === 'PUBLICATION_SECRETS_UNAVAILABLE',
       );
     }
   });

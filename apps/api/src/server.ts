@@ -24,9 +24,9 @@ import { savedActionRoutes } from './evals/executions/saved/routes.ts';
 import { attemptHistoryRoutes } from './evals/executions/history/routes.ts';
 import type { createObjectStore } from '@malm/object-storage';
 import { publicationRoutes } from './evals/publication/routes.ts';
-import { connectionRoutes } from './connections/routes.ts';
-import { connectionOAuthPublicRoutes } from './connections/oauth-public-routes.ts';
-import type { ConnectionCipher } from './connections/encryption.ts';
+import { secretRoutes } from './secrets/routes.ts';
+import { secretOAuthPublicRoutes } from './secrets/oauth-public-routes.ts';
+import type { SecretCipher } from './secrets/encryption.ts';
 import { publicPublicationRoutes } from './evals/publication/public.ts';
 import type { BrowserReportAccess } from './auth/built-in/browser-session.ts';
 import { browserReportRoutes } from './evals/results/http/browser-report.ts';
@@ -37,8 +37,8 @@ import {
 
 type ServerOptions = {
   pool: Database;
-  connections?: ConnectionCipher;
-  connectionRedirectUri?: string;
+  secrets?: SecretCipher;
+  secretRedirectUri?: string;
   /** Verified organization API key from the built-in identity service. */
   verifyBuiltInApiKey: (secret: string) => Promise<ActorPrincipal>;
   /**
@@ -136,7 +136,7 @@ const storageRoutes = (
       ...(options.reviewModels ? { reviewModels: options.reviewModels } : {}),
     },
   });
-  savedActionRoutes(publicApi, withTenant, storage.store, storage.bucket, traceparent);
+  savedActionRoutes(publicApi, withTenant, { ...storage, traceparent });
 };
 
 export const buildServers = async (options: ServerOptions) => {
@@ -176,12 +176,10 @@ export const buildServers = async (options: ServerOptions) => {
     pool: options.pool,
     userIdentity: options.builtInCli.userIdentity,
   });
-  connectionRoutes(
-    publicApi,
-    withTenant,
-    options.connections,
-    options.connectionRedirectUri,
-    (request) => {
+  secretRoutes(publicApi, withTenant, {
+    cipher: options.secrets,
+    redirectUri: options.secretRedirectUri,
+    actor: (request) => {
       const principal = principals.get(request);
       if (!principal?.oauth_role) {
         return undefined;
@@ -190,14 +188,14 @@ export const buildServers = async (options: ServerOptions) => {
         id: principal.actor.id,
       };
     },
-  );
+  });
   organizationApiKeyRoutes(publicApi, withTenant, options.builtInApiKeys, (request) =>
     principals.get(request),
   );
-  connectionOAuthPublicRoutes(publicApi, {
+  secretOAuthPublicRoutes(publicApi, {
     pool: options.pool,
-    connections: options.connections,
-    connectionRedirectUri: options.connectionRedirectUri,
+    secrets: options.secrets,
+    secretRedirectUri: options.secretRedirectUri,
     requireAdmin: options.builtInCli.requireAdmin,
   });
   evaluationRoutes(publicApi, withTenant);

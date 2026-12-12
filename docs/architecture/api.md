@@ -23,8 +23,8 @@ does not fit its listener or path. For example, `public` routes must be `GET` or
 - **Auth** (`src/auth`): `/api/auth/*` (Better Auth), the sign-in, device,
   members, invitation and password pages, `/v1/me` and
   `/v1/orgs/:orgId/api-keys`.
-- **Connections** (`src/connections`): `/v1/orgs/:orgId/connections` and the
-  OAuth callback. See [Connections](customer-connections.md).
+- **Secrets** (`src/secrets`): `/v1/orgs/:orgId/secrets` and the
+  OAuth callback. See [Secrets](customer-secrets.md).
 - **Evaluations** (`src/evals`): evaluations, input uploads, executions, trial
   and attempt history, saved actions, results and reports, analyses,
   publications and the model list and usage.
@@ -36,7 +36,7 @@ does not fit its listener or path. For example, `public` routes must be `GET` or
 `POST /v1/orgs/:orgId/executions` calls `submitExecution`
 (`apps/api/src/evals/executions/submission.ts`). It verifies the
 uploaded input manifest, locks the evaluation row, replays a repeated
-`request_id`, checks that pinned connections are ready, and inserts the
+`request_id`, checks that pinned secrets are ready, and inserts the
 execution (status `queued`) and its request. It returns 202. The controller
 picks the work up by polling Postgres. See [Evaluation](evaluation.md).
 

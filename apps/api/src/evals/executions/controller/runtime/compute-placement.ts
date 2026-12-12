@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseJson } from '@malm/contracts';
 import { trialLaunchIntentSchema } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
+import type { z } from 'zod';
 import { computeNamespace } from '../config.schema.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerKubectl } from '../control.ts';
@@ -34,16 +35,45 @@ export const computeName = (
     'malm-kube-'.length,
   );
 
+type ExpectedPlacement = {
+  name: string;
+  namespace: string;
+  image: string;
+  intent_id: string;
+  podUid: string;
+  claimUid: string;
+};
+
+const computePodDiffers = (
+  spec: z.infer<typeof podSchema>['spec'],
+  { name, image }: ExpectedPlacement,
+) =>
+  spec.serviceAccountName !== name ||
+  spec.containers[0].image !== image ||
+  !spec.containers[0].volumeMounts.some(
+    (mount) =>
+      mount.mountPath === '/var/lib/malm-runtime' &&
+      spec.volumes.some(
+        (entry) => entry.name === mount.name && entry.persistentVolumeClaim?.claimName === name,
+      ),
+  );
+
+const workerNodeDiffers = (worker: z.infer<typeof nodeSchema>, nodeName: string) =>
+  worker.metadata.name !== nodeName || !readyNode(worker, nodeName);
+
+const retainedVolumeDiffers = (
+  disk: z.infer<typeof volumeSchema>,
+  spool: z.infer<typeof claimSchema>,
+  { name, namespace, claimUid }: ExpectedPlacement,
+) =>
+  disk.metadata.name !== spool.spec.volumeName ||
+  disk.spec.claimRef.uid !== claimUid ||
+  disk.spec.claimRef.name !== name ||
+  disk.spec.claimRef.namespace !== namespace;
+
 export const observeComputePlacement = async (
   config: ExecutionControllerConfig,
-  expected: {
-    name: string;
-    namespace: string;
-    image: string;
-    intent_id: string;
-    podUid: string;
-    claimUid: string;
-  },
+  expected: ExpectedPlacement,
 ) => {
   const { name, namespace } = expected;
   const get = async (args: string[]) => parseJson((await controllerKubectl(config, args)).stdout);
@@ -69,23 +99,11 @@ export const observeComputePlacement = async (
     ),
     get(['get', 'node', nodeName, '-o', 'json']).then((value) => nodeSchema.parse(value)),
   ]);
-  const { image, volumeMounts } = runtime.data.spec.containers[0];
+  const { image } = runtime.data.spec.containers[0];
   if (
-    runtime.data.spec.serviceAccountName !== name ||
-    image !== expected.image ||
-    disk.metadata.name !== spool.data.spec.volumeName ||
-    disk.spec.claimRef.uid !== expected.claimUid ||
-    disk.spec.claimRef.name !== name ||
-    disk.spec.claimRef.namespace !== namespace ||
-    worker.metadata.name !== nodeName ||
-    !readyNode(worker, nodeName) ||
-    !volumeMounts.some(
-      (mount) =>
-        mount.mountPath === '/var/lib/malm-runtime' &&
-        runtime.data.spec.volumes.some(
-          (entry) => entry.name === mount.name && entry.persistentVolumeClaim?.claimName === name,
-        ),
-    )
+    computePodDiffers(runtime.data.spec, expected) ||
+    retainedVolumeDiffers(disk, spool.data, expected) ||
+    workerNodeDiffers(worker, nodeName)
   ) {
     throw new Error('Compute image, retained volume, or node differs from its intended placement.');
   }
@@ -106,33 +124,19 @@ export const observeComputePlacement = async (
   });
 };
 
-/** Create each resource once and retain the original names after an uncertain response. */
-export const placeComputeRuntime = async (
+/** Create the claim, then its owned account and API policy, then the pod. */
+const createComputeResources = async (
   config: ExecutionControllerConfig,
-  input: { scope: ControllerScope; group?: ControllerScope[]; image: string; diskMiB: number },
-  signal: AbortSignal,
-  waitForPlacement: (pod: string, signal: AbortSignal) => Promise<void>,
+  journal: string,
+  input: {
+    identity: { namespace: string; name: string; intent_id: string };
+    image: string;
+    diskMiB: number;
+    signal: AbortSignal;
+  },
 ) => {
-  const { scope, group, diskMiB } = input;
-  const image = trialLaunchIntentSchema.shape.image.parse(input.image);
-  if (!Number.isSafeInteger(diskMiB) || diskMiB < 1) {
-    throw new Error('Compute placement requires a bounded workspace size.');
-  }
-  const namespace = computeNamespace(config);
-  const name = computeName(config, scope, group);
-  const intent_id = randomUUID();
-  const identity = { namespace, name, intent_id };
-  const journal = join(config.CONTROLLER_STATE_DIRECTORY, 'compute', name);
-  signal.throwIfAborted();
-  await mkdir(journal, { recursive: true, mode: 0o700 });
-  await saveControllerFact(join(journal, 'placement-intent.json'), {
-    ...identity,
-    scope,
-    ...(group ? { runtime_group: group } : {}),
-    image,
-    disk_mib: diskMiB,
-    artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
-  });
+  const { identity, image, diskMiB, signal } = input;
+  const { namespace, name, intent_id } = identity;
   const metadata = {
     namespace,
     name,
@@ -172,6 +176,47 @@ export const placeComputeRuntime = async (
     kind: 'Pod',
     metadata,
     spec: computePodSpec(name, image, undefined, config.CONTROLLER_LOCAL_INSTALL === '1'),
+  });
+  return { claimUid, podUid };
+};
+
+/** Create each resource once and retain the original names after an uncertain response. */
+export const placeComputeRuntime = async (
+  config: ExecutionControllerConfig,
+  input: {
+    scope: ControllerScope;
+    group?: ControllerScope[];
+    image: string;
+    diskMiB: number;
+    signal: AbortSignal;
+    waitForPlacement: (pod: string, signal: AbortSignal) => Promise<void>;
+  },
+) => {
+  const { scope, group, diskMiB, signal, waitForPlacement } = input;
+  const image = trialLaunchIntentSchema.shape.image.parse(input.image);
+  if (!Number.isSafeInteger(diskMiB) || diskMiB < 1) {
+    throw new Error('Compute placement requires a bounded workspace size.');
+  }
+  const namespace = computeNamespace(config);
+  const name = computeName(config, scope, group);
+  const intent_id = randomUUID();
+  const identity = { namespace, name, intent_id };
+  const journal = join(config.CONTROLLER_STATE_DIRECTORY, 'compute', name);
+  signal.throwIfAborted();
+  await mkdir(journal, { recursive: true, mode: 0o700 });
+  await saveControllerFact(join(journal, 'placement-intent.json'), {
+    ...identity,
+    scope,
+    ...(group ? { runtime_group: group } : {}),
+    image,
+    disk_mib: diskMiB,
+    artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
+  });
+  const { claimUid, podUid } = await createComputeResources(config, journal, {
+    identity,
+    image,
+    diskMiB,
+    signal,
   });
   for (;;) {
     signal.throwIfAborted();

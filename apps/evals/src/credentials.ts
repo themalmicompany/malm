@@ -7,7 +7,7 @@ export const resolveEvaluationSecrets = (
   environment: NodeJS.ProcessEnv = process.env,
 ) => {
   const secrets = Object.entries(config.env ?? {})
-    .map(([name, value]) => environment[value.kind === 'env' ? value.from_env : name])
+    .map(([name, value]) => environment['from_env' in value ? value.from_env : name])
     .filter((value): value is string => Boolean(value));
   return Promise.resolve(secrets);
 };
@@ -28,7 +28,7 @@ export const resolvePublicRedactionSecrets = async (
       ([name, reference]) =>
         names.has(name) ||
         credentialName.test(name) ||
-        reference.kind === 'connection' ||
+        'secret' in reference ||
         credentialName.test(reference.from_env),
     ),
   );
@@ -49,6 +49,12 @@ export const requiredEvaluationEnvironmentNames = (config: EvalConfig): string[]
   ];
 };
 
+/** The host variable that supplies one config env name. */
+const hostVariable = (config: EvalConfig, name: string) => {
+  const configured = config.env?.[name];
+  return configured && 'from_env' in configured ? configured.from_env : name;
+};
+
 export const resolveEvaluationEnvironment = (
   config: EvalConfig,
   names: string[],
@@ -57,9 +63,7 @@ export const resolveEvaluationEnvironment = (
   const resolved: Record<string, string> = {};
   const missing: string[] = [];
   for (const name of names) {
-    const configured = config.env?.[name];
-    const environmentVariable =
-      configured && configured.kind === 'env' ? configured.from_env : name;
+    const environmentVariable = hostVariable(config, name);
     const value = environment[environmentVariable];
     if (!value?.trim()) {
       missing.push(environmentVariable);

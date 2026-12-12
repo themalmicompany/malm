@@ -15,7 +15,7 @@ export type ControllerLoop = {
   shutdown: AbortController;
   runtimeManifest: Awaited<ReturnType<typeof verifyControllerRuntime>>;
   retryAfter: Map<string, number>;
-  /** Capture failures per attempt directory since the first; reset by a controller restart. */
+  /** Capture or recovery failures per attempt directory since the first; reset by a controller restart. */
   captureFailures: Map<string, { count: number; since: number }>;
   /** Failed attempts per automatic review; reset by a controller restart. */
   automaticReviewFailures: Map<string, number>;

@@ -6,12 +6,12 @@ const messages = (options: object) => {
   return result.success ? [] : result.error.issues.map((issue) => issue.message);
 };
 
-test('--resume with --refresh-connections is refused', () => {
-  expect(messages({ resume: true, refreshConnections: true })).toStrictEqual([
-    'Resume preserves frozen connection pins. Finish or reconcile it before refreshing connections.',
+test('--resume with --refresh-secrets is refused', () => {
+  expect(messages({ resume: true, refreshSecrets: true })).toStrictEqual([
+    'Resume preserves frozen secret pins. Finish or reconcile it before refreshing secrets.',
   ]);
   expect(messages({ resume: true })).toStrictEqual([]);
-  expect(messages({ refreshConnections: true })).toStrictEqual([]);
+  expect(messages({ refreshSecrets: true })).toStrictEqual([]);
 });
 
 test('--input and --input-manifest are mutually exclusive', () => {
@@ -27,7 +27,7 @@ test.each([
   { evaluation: '20000000-0000-4000-8000-000000000001' },
   { input: ['a.txt'] },
   { inputManifest: 'inputs.json' },
-  { refreshConnections: true },
+  { refreshSecrets: true },
 ])('--init refuses to combine with %o', (options) => {
   expect(messages({ init: true, ...options })).toStrictEqual([
     '--init creates a local draft; do not combine it with synchronization or recovery options.',

@@ -20,17 +20,16 @@ import type { executionParamsSchema } from './records.schema.ts';
 import type { Actor, Organization } from '@malm/contracts';
 import type { Transaction } from '../../database/connection.ts';
 import type { z } from 'zod';
-import { readKubernetesStatus } from './history/status.ts';
+import { readKubernetesStatus } from './history/status-read.ts';
 import { readTrialProgress } from './history/trials.ts';
 import { executionRowProjection, parseExecutionRow, readExecutionRow } from './records.ts';
 
 export const cancelExecution = async (
   client: Transaction,
   org: Organization,
-  actor: Actor,
-  context: { params: z.infer<typeof executionParamsSchema> },
+  context: { actor: Actor; params: z.infer<typeof executionParamsSchema> },
 ) => {
-  const { params } = context;
+  const { actor, params } = context;
 
   const result = await client.execute(
     sql`SELECT ${executionRowProjection},r.id AS current_request_id,
@@ -100,15 +99,63 @@ export const readExecution = async (
     }),
     ...(context.includeStatus
       ? {
-          kubernetes_status: await readKubernetesStatus(
-            client,
-            org.id,
-            params.evaluationId,
+          kubernetes_status: await readKubernetesStatus(client, {
+            org: org.id,
+            evaluation: params.evaluationId,
             execution,
-          ),
+          }),
         }
       : {}),
   };
+};
+
+const readEvaluationDefinition = async (
+  client: Transaction,
+  org: Organization,
+  evaluationId: string,
+) => {
+  const result = await client
+    .select({
+      config: evaluations.config,
+      revision: evaluations.revision,
+      input_manifest: evaluations.inputs,
+    })
+    .from(evaluations)
+    .where(and(eq(evaluations.org_id, org.id), eq(evaluations.id, evaluationId)));
+  if (!result.length) {
+    throw new ApiError(404, 'NOT_FOUND', 'Evaluation not found.');
+  }
+  return definitionRowSchema.parse(result[0]);
+};
+
+const sealPreviewSelection = (
+  config: Parameters<typeof sealTrialSelection>[0],
+  trials: Parameters<typeof sealTrialSelection>[1],
+) => {
+  try {
+    return sealTrialSelection(config, trials);
+  } catch {
+    throw new ApiError(
+      400,
+      'EXECUTION_SELECTION_INVALID',
+      'Select unique trials from the saved evaluation within its metadata allowance.',
+    );
+  }
+};
+
+type PreviewBlocker = { code: string; message: string };
+
+/** Runs one admission check; an ApiError becomes a preview blocker instead of failing the preview. */
+const recordApiErrorBlocker = <T>(blockers: PreviewBlocker[], check: () => T): T | null => {
+  try {
+    return check();
+  } catch (error) {
+    if (!(error instanceof ApiError)) {
+      throw error;
+    }
+    blockers.push({ code: error.code, message: error.message });
+    return null;
+  }
 };
 
 export const previewExecution = async (
@@ -122,28 +169,8 @@ export const previewExecution = async (
 ) => {
   const { body, evaluationId } = context;
 
-  const result = await client
-    .select({
-      config: evaluations.config,
-      revision: evaluations.revision,
-      input_manifest: evaluations.inputs,
-    })
-    .from(evaluations)
-    .where(and(eq(evaluations.org_id, org.id), eq(evaluations.id, evaluationId)));
-  if (!result.length) {
-    throw new ApiError(404, 'NOT_FOUND', 'Evaluation not found.');
-  }
-  const row = definitionRowSchema.parse(result[0]);
-  let selection: ReturnType<typeof sealTrialSelection>;
-  try {
-    selection = sealTrialSelection(row.config, body.trials);
-  } catch {
-    throw new ApiError(
-      400,
-      'EXECUTION_SELECTION_INVALID',
-      'Select unique trials from the saved evaluation within its metadata allowance.',
-    );
-  }
+  const row = await readEvaluationDefinition(client, org, evaluationId);
+  const selection = sealPreviewSelection(row.config, body.trials);
   const trials = trialSelectionBatch('preview', row.config, selection, 0, 64).map(
     ({ trial_id, scenario_id, coding_agent_index, repetition, attempt }) => ({
       trial_id,
@@ -154,17 +181,10 @@ export const previewExecution = async (
     }),
   );
   const trialCount = selection.count;
-  const blockers: { code: string; message: string }[] = [
-    ...modelAccessBlockers(context.executionModels, row.config),
-  ];
-  try {
+  const blockers: PreviewBlocker[] = [...modelAccessBlockers(context.executionModels, row.config)];
+  recordApiErrorBlocker(blockers, () => {
     requireSupportedProfile(row.config);
-  } catch (error) {
-    if (!(error instanceof ApiError)) {
-      throw error;
-    }
-    blockers.push({ code: error.code, message: error.message });
-  }
+  });
   const inputsReady = row.input_manifest?.revision === row.revision;
   if (!inputsReady) {
     blockers.push({
@@ -176,15 +196,9 @@ export const previewExecution = async (
   const { credentials } = readiness;
   blockers.push(...readiness.blockers);
   const resources = executionResourcesFor(row.config, trialCount);
-  let taskEnforcement: ReturnType<typeof createTaskEnforcement> | null = null;
-  try {
-    taskEnforcement = createTaskEnforcement({ ...resources, concurrency: 1 });
-  } catch (error) {
-    if (!(error instanceof ApiError)) {
-      throw error;
-    }
-    blockers.push({ code: error.code, message: error.message });
-  }
+  const taskEnforcement = recordApiErrorBlocker(blockers, () =>
+    createTaskEnforcement({ ...resources, concurrency: 1 }),
+  );
   return {
     revision: row.revision,
     trials,

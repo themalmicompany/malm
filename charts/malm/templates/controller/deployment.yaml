@@ -122,10 +122,10 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /var/lib/malm
-        {{- if .Values.connections.existingSecret }}
+        {{- if .Values.secretKeys.existingSecret }}
         # The controller pod has no fsGroup and its main container is uid 0, so
         # the copy runs as uid 0 as well and the 0400 file is owned by its reader.
-        {{- include "malm.connectionKeysInit" (dict "root" . "image" $controllerImage "pullPolicy" .Values.controller.image.pullPolicy "user" 0) | nindent 8 }}
+        {{- include "malm.secretKeysInit" (dict "root" . "image" $controllerImage "pullPolicy" .Values.controller.image.pullPolicy "user" 0) | nindent 8 }}
         {{- end }}
       containers:
         - name: controller
@@ -229,9 +229,9 @@ spec:
             - name: CONTROLLER_REGISTRY_KEY_FILE
               value: /var/lib/malm-controller-registry-client/registry.key
             {{- end }}
-            {{- if .Values.connections.existingSecret }}
+            {{- if .Values.secretKeys.existingSecret }}
             - name: CONNECTION_KEYS_FILE
-              value: /run/malm/connection-keys.json
+              value: /run/malm/secret-keys.json
             {{- end }}
             - name: S3_ENDPOINT
               value: {{ include "malm.objectStoreEndpoint" . | quote }}
@@ -284,8 +284,8 @@ spec:
             - name: child-token
               mountPath: /var/run/secrets/malm-child
               readOnly: true
-            {{- if .Values.connections.existingSecret }}
-            - name: connection-keys
+            {{- if .Values.secretKeys.existingSecret }}
+            - name: secret-keys
               mountPath: /run/malm
               readOnly: true
             {{- end }}
@@ -308,8 +308,8 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
-        {{- if .Values.connections.existingSecret }}
-        {{- include "malm.connectionKeysVolumes" . | nindent 8 }}
+        {{- if .Values.secretKeys.existingSecret }}
+        {{- include "malm.secretKeysVolumes" . | nindent 8 }}
         {{- end }}
         - name: state
           persistentVolumeClaim:

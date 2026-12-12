@@ -225,7 +225,7 @@ test(
         company: {
           id: 'malm',
           name: 'Malm',
-          logo_url: 'https://malm.fi/logo.png',
+          logo_url: 'https://example.com/logo.png',
           product: { id: 'malm', name: 'Malm' },
         },
         source: { kind: 'npm', package: 'grading-fixture', version: '1.0.0' },

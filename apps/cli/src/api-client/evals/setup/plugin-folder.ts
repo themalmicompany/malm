@@ -1,6 +1,6 @@
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inputPathSchema, pluginDotNames } from '@malm/eval-contracts';
+import { excludedFromSnapshot, inputPathSchema, pluginDotNames } from '@malm/eval-contracts';
 import { CliError } from '../../../errors.ts';
 import { secretFile } from './files.ts';
 
@@ -25,7 +25,7 @@ const uploadablePath = (path: string) => {
 
 /**
  * List the files of a plugin folder as input paths. Links are refused so nothing
- * outside the folder is uploaded; dependencies, Git data and other hidden files are skipped.
+ * outside the folder is uploaded; every name the snapshot excludes and other hidden files are skipped.
  */
 export const pluginFolderInputs = async (directory: string, path: string) => {
   const root = await realpath(directory);
@@ -52,7 +52,7 @@ export const pluginFolderInputs = async (directory: string, path: string) => {
   const paths: string[] = [];
   const walk = async (relative: string): Promise<void> => {
     for (const name of (await readdir(join(root, relative))).sort()) {
-      if (name === 'node_modules' || (name.startsWith('.') && !pluginDotNames.has(name))) {
+      if (excludedFromSnapshot(name) || (name.startsWith('.') && !pluginDotNames.has(name))) {
         continue;
       }
       const child = `${relative}/${name}`;

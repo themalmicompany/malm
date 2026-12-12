@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   foreignKey,
@@ -27,6 +28,37 @@ import { organizations } from './organizations.ts';
 import { executions } from './executions.ts';
 import { enumValues, typedJson } from './typed-json.ts';
 import { attemptFailureSchema, type ExecutionStatus } from './schemas.schema.ts';
+
+/** Row-level policies that scope attempts to the caller's organization. */
+const attemptPolicies = (orgId: AnyPgColumn) => [
+  pgPolicy('attempts_tenant', {
+    as: 'permissive',
+    for: 'all',
+    to: api,
+    using: sql`${orgId} = current_setting('malm.org_id')::uuid`,
+    withCheck: sql`${orgId} = current_setting('malm.org_id')::uuid`,
+  }),
+  pgPolicy('attempts_controller', {
+    as: 'permissive',
+    for: 'all',
+    to: executionController,
+    using: sql`${orgId} = current_setting('malm.org_id', true)::uuid`,
+    withCheck: sql`${orgId} = current_setting('malm.org_id', true)::uuid`,
+  }),
+  pgPolicy('attempts_gateway', {
+    as: 'permissive',
+    for: 'select',
+    to: gateway,
+    using: sql`${orgId} = current_setting('malm.org_id')::uuid`,
+  }),
+  pgPolicy('attempts_gateway_update', {
+    as: 'permissive',
+    for: 'update',
+    to: gateway,
+    using: sql`${orgId} = current_setting('malm.org_id')::uuid`,
+    withCheck: sql`${orgId} = current_setting('malm.org_id')::uuid`,
+  }),
+];
 
 /** One try of a trial; a retry is a new attempt number on the same trial id. */
 export const attempts = malm
@@ -129,33 +161,7 @@ export const attempts = malm
         columns: [table.org_id, table.execution_id],
         foreignColumns: [executions.org_id, executions.id],
       }).onDelete('cascade'),
-      pgPolicy('attempts_tenant', {
-        as: 'permissive',
-        for: 'all',
-        to: api,
-        using: sql`${table.org_id} = current_setting('malm.org_id')::uuid`,
-        withCheck: sql`${table.org_id} = current_setting('malm.org_id')::uuid`,
-      }),
-      pgPolicy('attempts_controller', {
-        as: 'permissive',
-        for: 'all',
-        to: executionController,
-        using: sql`${table.org_id} = current_setting('malm.org_id', true)::uuid`,
-        withCheck: sql`${table.org_id} = current_setting('malm.org_id', true)::uuid`,
-      }),
-      pgPolicy('attempts_gateway', {
-        as: 'permissive',
-        for: 'select',
-        to: gateway,
-        using: sql`${table.org_id} = current_setting('malm.org_id')::uuid`,
-      }),
-      pgPolicy('attempts_gateway_update', {
-        as: 'permissive',
-        for: 'update',
-        to: gateway,
-        using: sql`${table.org_id} = current_setting('malm.org_id')::uuid`,
-        withCheck: sql`${table.org_id} = current_setting('malm.org_id')::uuid`,
-      }),
+      ...attemptPolicies(table.org_id),
     ],
   )
   .enableRLS();

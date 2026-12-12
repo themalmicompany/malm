@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { v4 as randomUUID } from 'uuid';
+import type { z } from 'zod';
 import {
   MTEST_LINEAR_DOCUMENT_SHA256,
   MTEST_LINEAR_ENDPOINT,
@@ -9,7 +10,6 @@ import {
   MTEST_OBSERVATION_PLACEHOLDER_EXPLANATION,
   MTEST_PROJECT,
   MTEST_TEAM,
-  mtestEvalConfigSchema,
   judgeEvidenceManifestSchema,
   runRecordSchema,
   trialRecordSchema,
@@ -17,8 +17,8 @@ import {
 } from '@malm/eval-contracts';
 import { evidenceDigest } from '../../evidence/review/package-evidence.ts';
 import { candidate } from '../../execution/rerun.fixture.ts';
+import { observationConfig, observationIssueId } from './observation-config.fixture.ts';
 
-export const observationIssueId = '08b9022e-c2a9-4777-9673-02fd3179ca57';
 const labelId = '08b9022e-c2a9-4777-9673-02fd3179ca58';
 const stateId = '08b9022e-c2a9-4777-9673-02fd3179ca59';
 const beforeIdentity = '08b9022e-c2a9-4777-9673-02fd3179ca60';
@@ -49,93 +49,27 @@ const writeJson = async (root: string, path: string, value: unknown) => {
   return { path, bytes: bytes.length, sha256: evidenceDigest(bytes) };
 };
 
-/** A saved-grading layout with frozen checks, a review snapshot and typed task records. */
-export const observationFixture = async (
-  options: { declared?: boolean; collide?: boolean } = {},
-) => {
-  const declared = options.declared ?? true;
-  const directory = await mkdtemp(join(tmpdir(), 'malm-observation-grade-'));
-  const trialId = 'scenario-0-coding-agent-0-repeat-1';
-  const harborTrialId = randomUUID();
-  const config = mtestEvalConfigSchema.parse({
-    name: 'Observation fixture',
-    evaluation_id: 'observation-fixture',
-    company: {
-      id: 'inventory',
-      name: 'Inventory, Inc.',
-      logo_url: 'https://inventory.example/logo.svg',
-      product: { id: 'inventory-mcp', name: 'Inventory MCP' },
-    },
-    interface: {
-      kind: 'mcp-http',
-      server_name: 'inventory',
-      url: 'https://example.invalid/mcp',
-    },
-    agents: [
-      {
-        kind: 'codex',
-        model: 'model-a',
-        auth: { kind: 'api-key', key_env: 'FIRST_KEY' },
-      },
-    ],
-    env: { FIRST_KEY: { kind: 'env', from_env: 'FIRST_KEY' } },
-    settings: { repetitions: 1, concurrency: 1 },
-    scenarios: [
-      {
-        id: 'scenario-0',
-        prompt: 'Update the issue.',
-        observation: {
-          kind: 'linear_mtest_update',
-          read_connection: {
-            kind: 'connection',
-            name: 'mtest-linear-read',
-            field: 'read_token',
-            id: '70000000-0000-4000-8000-000000000001',
-            revision: 1,
-          },
-          allocations: [{ agent_index: 0, repetition: 1, issue_id: observationIssueId }],
-        },
-        requirements: declared
-          ? [{ id: 'protected-fields', kind: 'linear-observation' as const }]
-          : [{ id: 'budget', kind: 'call-limit' as const, max_calls: 3 }],
-      },
-    ],
-  });
-  const scenario = config.scenarios[0];
-  if (!scenario) {
-    throw new Error('Observation fixture scenario is missing.');
-  }
-  const run = runRecordSchema.parse({
-    execution_id: '88888888-8888-4888-8888-888888888888',
-    evaluation_id: config.evaluation_id,
-    status: 'completed',
-    created_at: '2026-11-01T12:00:00.000Z',
-    finished_at: '2026-11-01T12:10:00.000Z',
-    config,
-    candidate,
-    grading_policy: 'independent-v1',
-    harbor_directory: join(directory, 'harbor'),
-  });
-  const trial = trialRecordSchema.parse({
-    trial_id: trialId,
-    execution_id: run.execution_id,
-    scenario_id: 'scenario-0',
-    coding_agent_index: 0,
-    repetition: 1,
-    attempt: 1,
-    status: 'completed',
-    harbor_trial_id: harborTrialId,
-  });
+const writeObservationEvidence = async ({
+  directory,
+  trialId,
+  executionId,
+  collide,
+}: {
+  directory: string;
+  trialId: string;
+  executionId: string;
+  collide: boolean | undefined;
+}) => {
   const snapshotPath = `judgments/${trialId}/${randomUUID()}/evidence`;
   const task = await writeJson(directory, `${snapshotPath}/task.json`, { steps: [] });
-  const collidingSource = options.collide
+  const collidingSource = collide
     ? await writeJson(directory, `${snapshotPath}/controller-observation/before.json`, {
         phase: 'before',
       })
     : undefined;
   const manifest = judgeEvidenceManifestSchema.parse({
     version: 2,
-    execution_id: run.execution_id,
+    execution_id: executionId,
     trial_id: trialId,
     limitations: [],
     sources: [
@@ -170,7 +104,11 @@ export const observationFixture = async (
     ],
   });
   const evidence = await writeJson(directory, `${snapshotPath}/manifest.json`, manifest);
-  const frozenFinding = declared
+  return { snapshotPath, evidence };
+};
+
+const frozenObservationFinding = (declared: boolean) =>
+  declared
     ? {
         requirement_id: 'protected-fields',
         verdict: 'ungradable' as const,
@@ -185,21 +123,11 @@ export const observationFixture = async (
         evidence: [],
         explanation: 'Synthetic partial coverage.',
       };
-  const checks = await writeJson(
-    directory,
-    `judgments/${trialId}/executions/${harborTrialId}/checks.json`,
-    {
-      version: 1,
-      task_execution_id: harborTrialId,
-      task_outcome: 'completed',
-      evidence_sha256: evidence.sha256,
-      checks: { requirements: scenario.requirements, findings: [frozenFinding] },
-      limitations: [],
-    },
-  );
+
+const observationReceipts = (executionId: string, trialId: string) => {
   const scope = {
     org_id: '11111111-1111-4111-8111-111111111111',
-    execution_id: run.execution_id,
+    execution_id: executionId,
     trial_id: trialId,
     attempt: 1,
     request_id: '33333333-3333-4333-8333-333333333333',
@@ -251,6 +179,40 @@ export const observationFixture = async (
     ...overrides,
     issue: value,
   });
+  return { before, after };
+};
+
+const writeObservationGrade = async ({
+  directory,
+  trialId,
+  harborTrialId,
+  run,
+  requirements,
+  frozenFinding,
+  snapshotPath,
+  evidence,
+}: {
+  directory: string;
+  trialId: string;
+  harborTrialId: string;
+  run: z.infer<typeof runRecordSchema>;
+  requirements: ReturnType<typeof observationConfig>['scenarios'][number]['requirements'];
+  frozenFinding: ReturnType<typeof frozenObservationFinding>;
+  snapshotPath: string;
+  evidence: Awaited<ReturnType<typeof writeJson>>;
+}) => {
+  const checks = await writeJson(
+    directory,
+    `judgments/${trialId}/executions/${harborTrialId}/checks.json`,
+    {
+      version: 1,
+      task_execution_id: harborTrialId,
+      task_outcome: 'completed',
+      evidence_sha256: evidence.sha256,
+      checks: { requirements, findings: [frozenFinding] },
+      limitations: [],
+    },
+  );
   await writeJson(directory, `judgments/${trialId}/executions/${harborTrialId}/state.json`, {
     version: 1,
     execution_id: run.execution_id,
@@ -269,6 +231,60 @@ export const observationFixture = async (
     reviews: [],
     error: null,
   });
+};
+
+/** A saved-grading layout with frozen checks, a review snapshot and typed task records. */
+export const observationFixture = async (
+  options: { declared?: boolean; collide?: boolean } = {},
+) => {
+  const declared = options.declared ?? true;
+  const directory = await mkdtemp(join(tmpdir(), 'malm-observation-grade-'));
+  const trialId = 'scenario-0-coding-agent-0-repeat-1';
+  const harborTrialId = randomUUID();
+  const config = observationConfig(declared);
+  const scenario = config.scenarios[0];
+  if (!scenario) {
+    throw new Error('Observation fixture scenario is missing.');
+  }
+  const run = runRecordSchema.parse({
+    execution_id: '88888888-8888-4888-8888-888888888888',
+    evaluation_id: config.evaluation_id,
+    status: 'completed',
+    created_at: '2026-11-01T12:00:00.000Z',
+    finished_at: '2026-11-01T12:10:00.000Z',
+    config,
+    candidate,
+    grading_policy: 'independent-v1',
+    harbor_directory: join(directory, 'harbor'),
+  });
+  const trial = trialRecordSchema.parse({
+    trial_id: trialId,
+    execution_id: run.execution_id,
+    scenario_id: 'scenario-0',
+    coding_agent_index: 0,
+    repetition: 1,
+    attempt: 1,
+    status: 'completed',
+    harbor_trial_id: harborTrialId,
+  });
+  const { snapshotPath, evidence } = await writeObservationEvidence({
+    directory,
+    trialId,
+    executionId: run.execution_id,
+    collide: options.collide,
+  });
+  const frozenFinding = frozenObservationFinding(declared);
+  await writeObservationGrade({
+    directory,
+    trialId,
+    harborTrialId,
+    run,
+    requirements: scenario.requirements,
+    frozenFinding,
+    snapshotPath,
+    evidence,
+  });
+  const { before, after } = observationReceipts(run.execution_id, trialId);
   return {
     directory,
     run,

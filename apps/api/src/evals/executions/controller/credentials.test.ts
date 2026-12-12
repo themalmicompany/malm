@@ -16,17 +16,17 @@ import {
 vi.mock('node:dns/promises', async () => ({
   lookup: (await import('./credentials.fixture.ts')).host.lookup,
 }));
-vi.mock('../../../connections/encryption.ts', async (importOriginal) => ({
+vi.mock('../../../secrets/encryption.ts', async (importOriginal) => ({
   ...(await importOriginal()),
-  loadConnectionCipher: (await import('./credentials.fixture.ts')).host.loadCipher,
+  loadSecretCipher: (await import('./credentials.fixture.ts')).host.loadCipher,
 }));
-vi.mock(import('../../../connections/oauth.ts'), async (importOriginal) => {
+vi.mock(import('../../../secrets/oauth.ts'), async (importOriginal) => {
   const original = await importOriginal();
   const { host } = await import('./credentials.fixture.ts');
   return {
     ...original,
-    connectionOAuth: (cipher: Parameters<typeof original.connectionOAuth>[0]) =>
-      original.connectionOAuth(cipher, undefined, host.provider),
+    secretOAuth: (cipher: Parameters<typeof original.secretOAuth>[0]) =>
+      original.secretOAuth(cipher, undefined, host.provider),
   };
 });
 vi.mock('./state.ts', async () => {
@@ -44,15 +44,15 @@ vi.mock('./actions/ownership.ts', async (importOriginal) => ({
 vi.mock('./credential-gates.ts', async () => ({
   scopeControllerConnections: (await import('./credentials.fixture.ts')).host.scopeConnections,
 }));
-vi.mock('../../connections.ts', async (importOriginal) => ({
+vi.mock('../../secrets.ts', async (importOriginal) => ({
   ...(await importOriginal()),
-  readExecutionConnections: (await import('./credentials.fixture.ts')).host.readConnections,
+  readExecutionSecrets: (await import('./credentials.fixture.ts')).host.readConnections,
 }));
 
 beforeEach(resetCredentialHost);
 
 import { controllerTargetCredentials, type TargetCredentialRequest } from './credentials.ts';
-import { connectionCipher } from '../../../connections/encryption.ts';
+import { secretCipher as connectionCipher } from '../../../secrets/encryption.ts';
 
 const deliver = (
   database: TargetCredentialRequest['pool'],
@@ -74,7 +74,7 @@ test('a connection field is delivered with its approved origin and never the sto
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = scopeFor(id);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    TARGET: { secret: 'target-conn', id, revision: 1 },
   });
   const cipher = connectionCipher({ active: 'a', keys: { a: '11'.repeat(32) } });
   host.loadCipher.mockResolvedValue(cipher);
@@ -85,14 +85,13 @@ test('a connection field is delivered with its approved origin and never the sto
       revision: 1,
       name: 'target-conn',
       status: 'active',
-      auth: { type: 'static', fields: ['token'] },
+      auth: { type: 'static' },
       destinations: ['https://example.invalid'],
-      ...cipher.encrypt(
-        JSON.stringify({ values: { token: 'target-secret' }, history: [] }),
-        scope.org_id,
+      ...cipher.encrypt(JSON.stringify({ value: 'target-secret', history: [] }), {
+        org_id: scope.org_id,
         id,
-        1,
-      ),
+        revision: 1,
+      }),
     },
   ]);
   resolve({ 'example.invalid': ['203.0.113.10'] });
@@ -115,7 +114,7 @@ test('an HTTP MCP header credential is delivered like a stdio one and redacted',
   const id = '70000000-0000-4000-8000-000000000002';
   const scope = scopeFor(id);
   const evaluation = evaluationFor(
-    { LINEAR_KEY: { kind: 'connection', name: 'linear', field: 'token', id, revision: 1 } },
+    { LINEAR_KEY: { secret: 'linear', id, revision: 1 } },
     {
       kind: 'mcp-http',
       server_name: 'linear',
@@ -132,14 +131,13 @@ test('an HTTP MCP header credential is delivered like a stdio one and redacted',
       revision: 1,
       name: 'linear',
       status: 'active',
-      auth: { type: 'static', fields: ['token'] },
+      auth: { type: 'static' },
       destinations: ['https://mcp.linear.app'],
-      ...cipher.encrypt(
-        JSON.stringify({ values: { token: 'linear-secret' }, history: [] }),
-        scope.org_id,
+      ...cipher.encrypt(JSON.stringify({ value: 'linear-secret', history: [] }), {
+        org_id: scope.org_id,
         id,
-        1,
-      ),
+        revision: 1,
+      }),
     },
   ]);
   resolve({ 'mcp.linear.app': ['203.0.113.11'] });
@@ -161,7 +159,7 @@ test('a preparation claim resolves a stored static connection into its environme
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = actionScopeFor(id);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    TARGET: { secret: 'target-conn', id, revision: 1 },
   });
   const cipher = connectionCipher({ active: 'a', keys: { a: '11'.repeat(32) } });
   host.loadCipher.mockResolvedValue(cipher);
@@ -172,14 +170,13 @@ test('a preparation claim resolves a stored static connection into its environme
       revision: 1,
       name: 'target-conn',
       status: 'active',
-      auth: { type: 'static', fields: ['token'] },
+      auth: { type: 'static' },
       destinations: ['https://example.invalid'],
-      ...cipher.encrypt(
-        JSON.stringify({ values: { token: 'target-secret' }, history: [] }),
-        scope.org_id,
+      ...cipher.encrypt(JSON.stringify({ value: 'target-secret', history: [] }), {
+        org_id: scope.org_id,
         id,
-        1,
-      ),
+        revision: 1,
+      }),
     },
   ]);
   resolve({ 'example.invalid': ['203.0.113.10'] });
@@ -196,8 +193,10 @@ test('a preparation claim resolves a stored static connection into its environme
     // The action claim reads its connections through the action transaction, not the trial path.
     expect(host.withAction).toHaveBeenCalledWith(database, scope, expect.any(Function));
     expect(host.withAttempt).not.toHaveBeenCalled();
-    expect(host.readConnections.mock.calls[0]?.[1]).toBe(scope.org_id);
-    expect(host.readConnections.mock.calls[0]?.[2]).toBe(evaluation);
+    expect(host.readConnections.mock.calls[0]?.[1]).toStrictEqual({
+      orgId: scope.org_id,
+      config: evaluation,
+    });
   } finally {
     await database.$client.end();
   }
@@ -207,22 +206,22 @@ test('a preparation claim refuses a connection it cannot read in its own organiz
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = actionScopeFor(id);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    TARGET: { secret: 'target-conn', id, revision: 1 },
   });
   host.readConnections.mockRejectedValue(
     new ApiError(
       409,
-      'CONNECTION_CHANGED',
+      'SECRET_CHANGED',
       'The selected connection or credential field changed or was disabled.',
     ),
   );
   const database = pool();
   try {
     await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
-      code: 'CONNECTION_CHANGED',
+      code: 'SECRET_CHANGED',
     });
     // Tenant scoping comes from the claim, so a foreign connection is never returned.
-    expect(host.readConnections.mock.calls[0]?.[1]).toBe(scope.org_id);
+    expect(host.readConnections.mock.calls[0]?.[1]?.orgId).toBe(scope.org_id);
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
     await database.$client.end();
@@ -233,7 +232,7 @@ test('a preparation claim whose ownership changed is refused', async () => {
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = actionScopeFor(id);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    TARGET: { secret: 'target-conn', id, revision: 1 },
   });
   host.withAction.mockRejectedValue(
     new ApiError(409, 'EXECUTION_ACTION_STALE', 'Execution action ownership changed.'),
@@ -254,7 +253,7 @@ test('a cancelled preparation claim is refused before any credential is read', a
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = actionScopeFor(id);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    TARGET: { secret: 'target-conn', id, revision: 1 },
   });
   lockedAction({ organization_live: true, cancelled: true });
   const database = pool();
@@ -269,25 +268,25 @@ test('a cancelled preparation claim is refused before any credential is read', a
   }
 });
 
-test('a preparation claim keeps CONNECTION_CHANGED for a revision that moved on', async () => {
+test('a preparation claim keeps SECRET_CHANGED for a revision that moved on', async () => {
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = actionScopeFor(id);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    TARGET: { secret: 'target-conn', id, revision: 1 },
   });
   host.readConnections.mockRejectedValue(
     new ApiError(
       409,
-      'CONNECTION_CHANGED',
+      'SECRET_CHANGED',
       'The selected connection or credential field changed or was disabled.',
     ),
   );
   const database = pool();
   try {
     await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
-      code: 'CONNECTION_CHANGED',
+      code: 'SECRET_CHANGED',
     });
-    // A revision mismatch surfaces as CONNECTION_CHANGED, never a field gap.
+    // A revision mismatch surfaces as SECRET_CHANGED, never a field gap.
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
     await database.$client.end();
@@ -298,7 +297,7 @@ test('a target credential cannot alias infrastructure or model-grant environment
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = scopeFor(id);
   const evaluation = evaluationFor({
-    DATABASE_URL: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    DATABASE_URL: { secret: 'target-conn', id, revision: 1 },
   });
   host.loadCipher.mockResolvedValue(undefined);
   host.readConnections.mockResolvedValue([]);
@@ -321,7 +320,7 @@ test('a hosted environment reference is refused before any value is delivered', 
   const database = pool();
   try {
     await expect(deliver(database, scope, evaluation)).rejects.toThrow(
-      'Hosted target credentials must use approved connection references.',
+      'Hosted target credentials must use approved secret references.',
     );
     expect(host.loadCipher).not.toHaveBeenCalled();
     expect(host.saveFact).not.toHaveBeenCalled();
@@ -330,10 +329,10 @@ test('a hosted environment reference is refused before any value is delivered', 
   }
 });
 
-test('a target credential cannot reuse the scenario observer connection', async () => {
+test('a target credential cannot reuse the scenario observer secret', async () => {
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = scopeFor(id);
-  const observer = { kind: 'connection', name: 'observer', id, revision: 1, field: 'token' };
+  const observer = { secret: 'observer', id, revision: 1 };
   const evaluation = mtestEvalConfigSchema.parse({
     name: 'Fixture evaluation',
     evaluation_id: 'fixture-evaluation',
@@ -356,7 +355,7 @@ test('a target credential cannot reuse the scenario observer connection', async 
         requirements: [{ id: 'protected-fields', kind: 'linear-observation' }],
         observation: {
           kind: 'linear_mtest_update',
-          read_connection: observer,
+          read_secret: observer,
           allocations: [{ agent_index: 0, repetition: 1, issue_id: id }],
         },
       },
@@ -366,7 +365,7 @@ test('a target credential cannot reuse the scenario observer connection', async 
   const database = pool();
   try {
     await expect(deliver(database, scope, evaluation)).rejects.toMatchObject({
-      code: 'CONNECTION_CHANGED',
+      code: 'SECRET_CHANGED',
     });
     expect(host.loadCipher).not.toHaveBeenCalled();
   } finally {
@@ -379,7 +378,7 @@ test('a connection row that decrypts to non-JSON is rejected without leaking the
   const id = '70000000-0000-4000-8000-000000000001';
   const scope = scopeFor(id);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id, revision: 1 },
+    TARGET: { secret: 'target-conn', id, revision: 1 },
   });
   const cipher = connectionCipher({ active: 'a', keys: { a: '11'.repeat(32) } });
   host.loadCipher.mockResolvedValue(cipher);
@@ -390,9 +389,9 @@ test('a connection row that decrypts to non-JSON is rejected without leaking the
       revision: 1,
       name: 'target-conn',
       status: 'active',
-      auth: { type: 'static', fields: ['token'] },
+      auth: { type: 'static' },
       destinations: ['https://example.invalid'],
-      ...cipher.encrypt(marker, scope.org_id, id, 1),
+      ...cipher.encrypt(marker, { org_id: scope.org_id, id, revision: 1 }),
     },
   ]);
   const database = pool();
@@ -410,7 +409,7 @@ test('a connection row that decrypts to non-JSON is rejected without leaking the
   if (!(error instanceof Error)) {
     throw new Error('expected controllerTargetCredentials to reject with an Error');
   }
-  expect(error.message).toBe('The stored connection payload is unreadable.');
+  expect(error.message).toBe('The stored secret payload is unreadable.');
   expect(String(error)).not.toContain(marker);
   expect(error.stack ?? '').not.toContain(marker);
   expect(errorSpy).not.toHaveBeenCalled();
@@ -421,7 +420,7 @@ test('a saved fact without a configured key file is returned without re-reading 
   const orgId = '70000000-0000-4000-8000-000000000001';
   const scope = scopeFor(orgId);
   const evaluation = evaluationFor({
-    TARGET: { kind: 'connection', name: 'target-conn', field: 'token', id: orgId, revision: 1 },
+    TARGET: { secret: 'target-conn', id: orgId, revision: 1 },
   });
   const existing = {
     scope,

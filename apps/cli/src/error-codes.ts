@@ -46,25 +46,6 @@ export const cliErrorCodes = {
     'A local cluster node is stopped or restarting, so the server cannot start.',
   COMPUTE_IMAGE_BUILD_FAILED: 'Building the local server compute image failed.',
   COMPUTE_IMAGE_PUSH_FAILED: 'The local server compute image could not be pushed to the registry.',
-  CONNECTION_DISABLED: 'The selected connection is disabled.',
-  CONNECTION_EXISTS: 'A connection with this name already exists.',
-  CONNECTION_INPUT_INVALID: 'The connection credential input is invalid.',
-  CONNECTION_INPUT_REQUIRED: 'The declared connection credential fields were not supplied.',
-  CONNECTION_INPUT_TOO_LARGE: 'The connection credential input exceeds 64 KiB.',
-  CONNECTION_KEYS_INVALID:
-    'The connection keys Secret does not hold a key file the local server API can read.',
-  CONNECTION_KEYS_QUERY_FAILED: 'kubectl could not check the local server connection keys Secret.',
-  CONNECTION_KEYS_WRITE_FAILED: 'The local server connection keys Secret could not be created.',
-  CONNECTION_NOT_FOUND: 'The named connection was not found in this organization.',
-  CONNECTION_OAUTH_NOT_REQUIRED: 'This connection uses supplied credentials rather than OAuth.',
-  CONNECTION_RECEIPT_CONFLICT:
-    'The saved connection receipt does not match the current connection.',
-  CONNECTION_RECEIPT_SCOPE:
-    'The connection receipt belongs to another API, profile or organization.',
-  CONNECTION_SAVE_UNCERTAIN: 'The connection save was not confirmed.',
-  CONNECTION_SCOPE_MISMATCH: 'The connection does not authorize the selected field or destination.',
-  CONNECTION_STDIN_REQUIRED:
-    'Connection credentials must come from an approved stdin pipe or hidden prompt.',
   CONTROLLER_IMAGE_BUILD_FAILED: 'Building the local server controller image failed.',
   CONTROLLER_IMAGE_PUSH_FAILED:
     'The local server controller image could not be pushed to the registry.',
@@ -226,19 +207,25 @@ export const cliErrorCodes = {
     'The requested local server runtime is not supported; malm server up runs only on Docker with k3d.',
   SAVED_OPTIONS_INVALID: 'The saved-action options are invalid.',
   SAVED_SELECTION_INVALID: 'The selected trials are not valid for the frozen checkpoint.',
-  SECRET_CONFLICT:
-    'The secret changed or its local receipt conflicts; read the current state before retrying.',
-  SECRET_DELETE_CANCELLED: 'The secret delete was cancelled and the secret was kept.',
-  SECRET_DELETE_CONFIRMATION_REQUIRED:
-    'Deleting a secret retires its value and needs confirmation. You can reuse the name.',
-  SECRET_EXISTS: 'A secret with this name already exists; rotate it instead.',
-  SECRET_INPUT_INVALID: 'The secret value is invalid or empty.',
-  SECRET_NAME_RESERVED: 'The secret name is reserved for platform infrastructure or model grants.',
-  SECRET_NOT_FOUND: 'The secret does not exist in the selected organization.',
-  SECRET_RECEIPT_CONFLICT: 'The local secret receipt conflicts with the requested operation.',
-  SECRET_SAVE_UNCERTAIN:
-    'The secret write was not confirmed; repeat the same command with the retained receipt.',
-  SECRET_STDIN_REQUIRED: 'Pipe the secret value on stdin or use a hidden terminal prompt.',
+  SECRET_DESTINATION_INVALID:
+    'Only trial secrets have destination origins, and they need at least one.',
+  SECRET_DISABLED: 'The selected secret is disabled.',
+  SECRET_EXISTS: 'A secret with this name already exists.',
+  SECRET_INPUT_INVALID: 'The secret credential input is invalid.',
+  SECRET_INPUT_REQUIRED: 'The secret value was not supplied.',
+  SECRET_INPUT_TOO_LARGE: 'The secret credential input exceeds 64 KiB.',
+  SECRET_KEYS_INVALID:
+    'The secret keys Secret does not hold a key file the local server API can read.',
+  SECRET_KEYS_QUERY_FAILED: 'kubectl could not check the local server secret keys Secret.',
+  SECRET_KEYS_WRITE_FAILED: 'The local server secret keys Secret could not be created.',
+  SECRET_NOT_FOUND: 'The named secret was not found in this organization.',
+  SECRET_OAUTH_NOT_REQUIRED: 'This secret uses supplied credentials rather than OAuth.',
+  SECRET_RECEIPT_CONFLICT: 'The saved secret receipt does not match the current secret.',
+  SECRET_RECEIPT_SCOPE: 'The secret receipt belongs to another API, profile or organization.',
+  SECRET_SAVE_UNCERTAIN: 'The secret save was not confirmed.',
+  SECRET_SCOPE_MISMATCH: 'The secret does not authorize the selected destination.',
+  SECRET_STDIN_REQUIRED:
+    'Secret credentials must come from an approved stdin pipe or hidden prompt.',
   SERVER_CLUSTER_OUTDATED: 'The local cluster is missing a required node pool.',
   SERVER_IMAGES_INVALID:
     'The release image manifest bundled with the CLI is unreadable or is for another release.',

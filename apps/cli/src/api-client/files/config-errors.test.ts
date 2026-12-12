@@ -72,10 +72,8 @@ const withObservationKind = (
       ],
       observation: {
         kind,
-        read_connection: {
-          kind: 'connection',
-          name: 'linear-read',
-          field: 'api_token',
+        read_secret: {
+          secret: 'linear-read',
           ...pins,
         },
         allocations: [
@@ -119,9 +117,15 @@ const cases = [
     config: withEnv({ OPENAI_API_KEY: { evn: 'X' } }),
     fields: [
       {
-        path: ['env', 'OPENAI_API_KEY', 'kind'],
-        code: 'invalid_value',
-        message: 'Invalid input: expected "env" | "connection"',
+        path: ['env', 'OPENAI_API_KEY', 'secret'],
+        code: 'invalid_type',
+        message: 'Invalid input: expected string, received undefined',
+      },
+      {
+        path: ['env', 'OPENAI_API_KEY'],
+        code: 'unrecognized_keys',
+        message: 'Unrecognized key: "evn"',
+        keys: ['evn'],
       },
     ],
   },
@@ -188,44 +192,58 @@ const cases = [
     ],
   },
   {
-    name: 'a connection field that is not a string',
+    name: 'a secret name that is not a string',
     config: withEnv({
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
-      LINEAR: { kind: 'connection', name: 'linear', field: 123 },
+      LINEAR: { secret: 123 },
     }),
     fields: [
       {
-        path: ['env', 'LINEAR', 'field'],
+        path: ['env', 'LINEAR', 'secret'],
         code: 'invalid_type',
         message: 'Invalid input: expected string, received number',
       },
     ],
   },
   {
-    name: 'a connection reference with a wrong field and an extra key',
+    name: 'an empty secret name',
     config: withEnv({
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
-      LINEAR: { kind: 'connection', name: 'linear', field: 123, extra: 1 },
+      LINEAR: { secret: '' },
     }),
     fields: [
       {
-        path: ['env', 'LINEAR', 'field'],
+        path: ['env', 'LINEAR', 'secret'],
+        code: 'invalid_format',
+        message: 'Invalid string: must match pattern /^[a-z][a-z0-9-]{0,63}$/u',
+      },
+    ],
+  },
+  {
+    name: 'the removed kind, name and field secret shape',
+    config: withEnv({
+      OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
+      LINEAR: { field: 'value', kind: 'secret', name: 'linear' },
+    }),
+    fields: [
+      {
+        path: ['env', 'LINEAR', 'secret'],
         code: 'invalid_type',
-        message: 'Invalid input: expected string, received number',
+        message: 'Invalid input: expected string, received undefined',
       },
       {
         path: ['env', 'LINEAR'],
         code: 'unrecognized_keys',
-        message: 'Unrecognized key: "extra"',
-        keys: ['extra'],
+        message: 'Unrecognized keys: "field", "kind", "name"',
+        keys: ['field', 'kind', 'name'],
       },
     ],
   },
   {
-    name: 'a misspelled connection reference key',
+    name: 'a misspelled secret reference key',
     config: withEnv({
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
-      LINEAR: { kind: 'connection', name: 'linear', field: 'token', conection: 'x' },
+      LINEAR: { secret: 'linear', conection: 'x' },
     }),
     fields: [
       {
@@ -397,9 +415,7 @@ test('the CLI reports server-owned eval.json fields with the lock-file guidance'
     env: {
       OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
       LINEAR_TOKEN: {
-        kind: 'connection',
-        name: 'linear-read',
-        field: 'api_token',
+        secret: 'linear-read',
         id: serverOwned,
         revision: 1,
       },
@@ -410,7 +426,7 @@ test('the CLI reports server-owned eval.json fields with the lock-file guidance'
   const rendered = JSON.stringify(local.details);
   for (const message of [
     'Remove evaluation_id from eval.json; Malm keeps it in .malm/eval.lock.json.',
-    'Remove id and version from connection references in eval.json; Malm keeps them in .malm/eval.lock.json.',
+    'Remove id and version from secret references in eval.json; Malm keeps them in .malm/eval.lock.json.',
   ]) {
     expect(rendered).toContain(message);
   }

@@ -3,6 +3,7 @@ import type { Database, Transaction } from '../../../../database/connection.ts';
 import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import { controllerScopeSchema, controllerTraceMissingCause } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
+import type { z } from 'zod';
 import { trialReleaseReceiptRowSchema } from './trial-capture.schema.ts';
 import { trialCaptureKey } from './verify.ts';
 import { scopeControllerConnections } from '../credential-gates.ts';
@@ -40,6 +41,38 @@ export const enqueueAutomaticTrialAction = (client: Transaction, scope: Controll
     ON CONFLICT (execution_id,request_id,trial_id) DO NOTHING
   `);
 
+type ReleaseReceiptRow = z.infer<typeof trialReleaseReceiptRowSchema>;
+
+/** Every piece of evidence a committed release must hold, or null when one is missing. */
+const releasedEvidence = (row: ReleaseReceiptRow) => {
+  const { manifest, sha256, verified, release_proof: proof } = row.capture;
+  const { pod_identity: identity, checkpoint } = row;
+  if (!manifest || !sha256 || !verified || !proof || !identity || !checkpoint) {
+    return null;
+  }
+  return { manifest, sha256, verified, proof, identity, checkpoint };
+};
+
+const releasedEvidenceDiffers = (
+  {
+    manifest,
+    sha256,
+    verified,
+    proof,
+    identity,
+    checkpoint,
+  }: NonNullable<ReturnType<typeof releasedEvidence>>,
+  state: ReleaseReceiptRow['capture'],
+  scope: ControllerScope,
+) =>
+  controllerScopeSchema.keyof().options.some((key) => manifest[key] !== scope[key]) ||
+  verified.key !== trialCaptureKey(manifest, sha256) ||
+  verified.sha256 !== sha256 ||
+  canonicalJson(toJsonValue(verified)).hash !== canonicalJson(toJsonValue(checkpoint)).hash ||
+  canonicalJson(toJsonValue(proof.identity)).hash !== canonicalJson(toJsonValue(identity)).hash ||
+  state.reserved_bytes !== 0 ||
+  state.reserved_operations !== 0;
+
 /** Read only an already committed release; this never authorizes another task or deletion. */
 export const readTrialReleaseReceipt = async (pool: Database, value: ControllerScope) => {
   const scope = controllerScopeSchema.parse(value);
@@ -57,26 +90,12 @@ export const readTrialReleaseReceipt = async (pool: Database, value: ControllerS
   }
   const row = trialReleaseReceiptRowSchema.parse(rows.rows[0]);
   const state = row.capture;
-  const manifest = state.manifest,
-    verified = state.verified,
-    proof = state.release_proof;
+  const evidence = releasedEvidence(row);
   if (
     row.retention_state !== 'released' ||
     state.state !== 'applied' ||
-    !manifest ||
-    !state.sha256 ||
-    !verified ||
-    !proof ||
-    !row.pod_identity ||
-    !row.checkpoint ||
-    controllerScopeSchema.keyof().options.some((key) => manifest[key] !== scope[key]) ||
-    verified.key !== trialCaptureKey(manifest, state.sha256) ||
-    verified.sha256 !== state.sha256 ||
-    canonicalJson(toJsonValue(verified)).hash !== canonicalJson(toJsonValue(row.checkpoint)).hash ||
-    canonicalJson(toJsonValue(proof.identity)).hash !==
-      canonicalJson(toJsonValue(row.pod_identity)).hash ||
-    state.reserved_bytes !== 0 ||
-    state.reserved_operations !== 0
+    !evidence ||
+    releasedEvidenceDiffers(evidence, state, scope)
   ) {
     throw new ApiError(
       409,
@@ -84,7 +103,7 @@ export const readTrialReleaseReceipt = async (pool: Database, value: ControllerS
       'Released capture differs from its original evidence authority.',
     );
   }
-  return { capture: state, proof, status: row.status };
+  return { capture: state, proof: evidence.proof, status: row.status };
 };
 
 /** Clear only the receipt intent, after the matching local acknowledgement is durable. */

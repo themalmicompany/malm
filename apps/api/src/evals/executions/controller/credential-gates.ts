@@ -3,7 +3,7 @@ import type { Transaction } from '../../../database/connection.ts';
 import type { JsonValue } from '@malm/contracts';
 import {
   evalAgentCredentialEnv,
-  observationConnectionReference,
+  observationSecretReference as observationConnectionReference,
   type EvalConfig,
 } from '@malm/eval-contracts';
 import type { z } from 'zod';
@@ -15,21 +15,19 @@ export const scopeControllerConnections = async (client: Transaction, orgId: str
 };
 
 /**
- * One pinned credential: a stored Connection whose revision, destination and
- * field still match the frozen reference. A secret is a Connection with the
- * single field `value`, so both resources resolve through this one table.
+ * One pinned credential: a stored static trial secret whose revision and
+ * destination still match the frozen reference.
  */
-const connectionLive = (
-  orgId: SQL,
-  reference: SQL,
-  revision: SQL,
-  destination: SQL,
-  observerIds: SQL,
-) => sql`(
-  EXISTS(SELECT 1 FROM malm.connections c
+const connectionLive = ({
+  orgId,
+  reference,
+  revision,
+  destination,
+  observerIds,
+}: Record<'orgId' | 'reference' | 'revision' | 'destination' | 'observerIds', SQL>) => sql`(
+  EXISTS(SELECT 1 FROM malm.secrets c
     WHERE c.org_id=${orgId} AND c.name=${reference}
-      AND c.revision::text=${revision} AND c.status='active' AND c.kind='static'
-      AND (c.auth->'fields') ? 'value'
+      AND c.revision::text=${revision} AND c.status='active' AND c.kind='static' AND c.use='trial'
       AND c.destinations ? (${destination})
       AND NOT ((${observerIds}) ? c.id::text))
 )`;
@@ -42,12 +40,14 @@ export type ControllerPreparationCredentialPolicy = z.infer<
 export const controllerPreparationCredentialsLive = async (
   client: Transaction,
   orgId: string,
-  config: EvalConfig,
-  policy: readonly ControllerPreparationCredentialPolicy[],
+  {
+    config,
+    policy,
+  }: { config: EvalConfig; policy: readonly ControllerPreparationCredentialPolicy[] },
 ) => {
   const modelKeys = new Set(config.agents.map(evalAgentCredentialEnv));
   const references = Object.entries(config.env ?? {}).flatMap(([name, value]) =>
-    !modelKeys.has(name) && value.kind === 'env' ? [value.from_env] : [],
+    !modelKeys.has(name) && 'from_env' in value ? [value.from_env] : [],
   );
   if (!references.length) {
     return true;
@@ -60,7 +60,13 @@ export const controllerPreparationCredentialsLive = async (
     WHERE NOT EXISTS(
       SELECT 1 FROM jsonb_array_elements(${JSON.stringify(policy)}::jsonb) p
       WHERE p->>'reference'=r.reference
-        AND ${connectionLive(sql`${orgId}::uuid`, sql`r.reference`, sql`p->>'revision'`, sql`p->>'destination'`, observerIds)}
+        AND ${connectionLive({
+          orgId: sql`${orgId}::uuid`,
+          reference: sql`r.reference`,
+          revision: sql`p->>'revision'`,
+          destination: sql`p->>'destination'`,
+          observerIds,
+        })}
     )
   ) AS live`);
   return controllerGateRowSchema.parse(result.rows[0]).live;
@@ -80,9 +86,9 @@ export const controllerCredentialsLive = async (
 ) => {
   await scopeControllerConnections(client, scope.org_id);
   const observerIds = sql`COALESCE((
-    SELECT jsonb_agg(s->'observation'->'read_connection'->>'id')
+    SELECT jsonb_agg(s->'observation'->'read_secret'->>'id')
     FROM jsonb_array_elements(e.config->'scenarios') s
-    WHERE s->'observation'->'read_connection'->>'id' IS NOT NULL
+    WHERE s->'observation'->'read_secret'->>'id' IS NOT NULL
   ),'[]'::jsonb)`;
   const policies = pendingPolicy
     ? sql`SELECT value FROM jsonb_array_elements(${JSON.stringify(pendingPolicy)}::jsonb)`
@@ -96,23 +102,22 @@ export const controllerCredentialsLive = async (
     WHERE e.org_id=${scope.org_id}::uuid AND e.id=${scope.execution_id}::uuid
       AND NOT EXISTS(
         SELECT 1 FROM LATERAL (${policies}) policy(p)
-        WHERE NOT COALESCE((${connectionLive(
-          sql`e.org_id`,
-          sql`p->>'reference'`,
-          sql`p->>'revision'`,
-          sql`p->>'destination'`,
+        WHERE NOT COALESCE((${connectionLive({
+          orgId: sql`e.org_id`,
+          reference: sql`p->>'reference'`,
+          revision: sql`p->>'revision'`,
+          destination: sql`p->>'destination'`,
           observerIds,
-        )}),false)
+        })}),false)
       )
       AND NOT EXISTS(
         SELECT 1 FROM jsonb_each(COALESCE(e.config->'env','{}'::jsonb)) b
-        WHERE b.value->>'kind'='connection'
+        WHERE b.value ? 'secret'
         AND NOT EXISTS(
-          SELECT 1 FROM malm.connections c
+          SELECT 1 FROM malm.secrets c
           WHERE c.org_id=e.org_id AND c.id=(b.value->>'id')::uuid AND c.revision::text=b.value->>'revision'
-            AND c.name=b.value->>'name' AND c.status='active'
-            AND ((c.kind='static' AND (c.auth->'fields') ? (b.value->>'field'))
-              OR (c.kind='oauth2' AND c.check_status='authorized' AND b.value->>'field'='access_token'))
+            AND c.name=b.value->>'secret' AND c.status='active' AND c.use='trial'
+            AND (c.kind='static' OR (c.kind='oauth2' AND c.check_status='authorized'))
             AND NOT (${observerIds} ? c.id::text)
         )
       )

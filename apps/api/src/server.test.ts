@@ -10,7 +10,7 @@ import {
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { buildServers } from './server.ts';
 import { inOrganization } from './database/client.ts';
-import { connectionCipher } from './connections/encryption.ts';
+import { secretCipher } from './secrets/encryption.ts';
 import { unusedBuiltIn } from './auth/built-in/unused.fixture.ts';
 import { tenantClient } from './database/tenant-client.fixture.ts';
 
@@ -147,7 +147,7 @@ test('a JSON body over 1 MiB is refused before it is parsed', async () => {
   const { publicApi } = await servers({ verifyBuiltInApiKey });
   const response = await publicApi.inject({
     method: 'POST',
-    url: `/v1/orgs/${organization.id}/connections`,
+    url: `/v1/orgs/${organization.id}/secrets`,
     headers: { 'content-type': 'application/json', authorization: 'Bearer malm_fixture' },
     payload: JSON.stringify({ padding: 'a'.repeat(2 * 1024 ** 2) }),
   });
@@ -352,16 +352,16 @@ test('a built-in CLI credential outside the OAuth access path never reaches a ve
   expect(builtInCli.verify.mock.calls).toStrictEqual([]);
 });
 
-test('the connection callback re-checks admin with the built-in verifier', async () => {
-  const cipher = connectionCipher({ active: 'test', keys: { test: 'ab'.repeat(32) } });
+test('the secret callback re-checks admin with the built-in verifier', async () => {
+  const cipher = secretCipher({ active: 'test', keys: { test: 'ab'.repeat(32) } });
   const builtInCli = builtInCliFixture();
   builtInCli.requireAdmin.mockImplementation(() =>
     Promise.reject(new ApiError(403, 'ORG_ADMIN_REQUIRED', 'Membership changed.')),
   );
   const { publicApi } = await servers({
     builtInCli,
-    connections: cipher,
-    connectionRedirectUri: 'https://api.example.com/v1/connections/oauth/callback',
+    secrets: cipher,
+    secretRedirectUri: 'https://api.example.com/v1/secrets/oauth/callback',
   });
   const state = Buffer.from(
     JSON.stringify(
@@ -374,15 +374,13 @@ test('the connection callback re-checks admin with the built-in verifier', async
           nonce: 'fixture',
           expires_at: Date.now() + 60_000,
         }),
-        'oauth',
-        'callback',
-        1,
+        { org_id: 'oauth', id: 'callback', revision: 1 },
       ),
     ),
   ).toString('base64url');
 
   const response = await publicApi.inject({
-    url: `/v1/connections/oauth/callback?state=${state}&code=fixture`,
+    url: `/v1/secrets/oauth/callback?state=${state}&code=fixture`,
   });
   expect({ status: response.statusCode }).toStrictEqual({ status: 400 });
   expect(builtInCli.requireAdmin.mock.calls).toStrictEqual([[organization.id, 'built-in-user']]);
@@ -465,7 +463,7 @@ test('an unset minimum CLI version never checks the header', async () => {
 test('exempt routes stay reachable for an older CLI', async () => {
   const { publicApi } = await servers({
     minimumCliVersion: '0.4.0',
-    connectionRedirectUri: 'https://api.example.com/v1/connections/oauth/callback',
+    secretRedirectUri: 'https://api.example.com/v1/secrets/oauth/callback',
     builtInAuth: { handler: () => Promise.resolve(new Response('{}')) },
   });
   const headers = { 'malm-cli-version': '0.3.9' };

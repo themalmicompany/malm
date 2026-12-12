@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { errorCode } from '@malm/os-compat';
-import { boundCaptureFailures } from './capture/failure.ts';
+import { boundCaptureFailures, boundRecoveryFailures } from './capture/failure.ts';
 import { captureControllerAttempt } from './capture/main.ts';
 import { releaseControllerCapture, resumeControllerRelease } from './capture/release.ts';
 import { startControllerJob } from './jobs.ts';
@@ -24,14 +24,20 @@ const finalizeControllerAttempt = async (loop: ControllerLoop, scope: Controller
     Promise.resolve(row.task_may_have_started),
   );
   if (!started) {
-    await recoverControllerAttempt(config, pool, scope);
+    await boundRecoveryFailures(loop, scope, () => recoverControllerAttempt(config, pool, scope));
     return;
   }
   const directory = controllerAttemptDirectory(config, scope);
   const others = [...scopes.entries()]
     .filter(([key]) => key !== directory)
     .map(([, value]) => value);
-  if (!(await controllerHasHeadroom(config, pool, others, false, parentActions.values()))) {
+  if (
+    !(await controllerHasHeadroom(config, pool, {
+      scopes: others,
+      admission: false,
+      actions: parentActions.values(),
+    }))
+  ) {
     return;
   }
   const retained = await retainedControllerRuntime(
@@ -97,9 +103,15 @@ export const resumePendingRecoveries = async (loop: ControllerLoop) => {
           { pool, store, scope },
           shutdown.signal,
         );
+        const recover = () => recoverControllerAttempt(config, pool, scope);
+        // A started task ends only through capture, after its pod is proven stopped.
         const outcome = released
           ? 'release-acknowledged'
-          : await recoverControllerAttempt(config, pool, scope);
+          : (await withControllerAttempt(pool, scope, (_client, row) =>
+                Promise.resolve(row.task_may_have_started),
+              ))
+            ? await recover()
+            : await boundRecoveryFailures(loop, scope, recover);
         console.log(
           JSON.stringify({
             event: 'controller_capture_pending',

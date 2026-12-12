@@ -264,7 +264,7 @@ describe('model gateway secret', () => {
       { providerKeys: { anthropic: anthropicKey }, run, portInUse: () => Promise.resolve(false) },
     );
 
-    // Only the connection keys Secret is written; the gateway Secret is reused.
+    // Only the secret keys Secret is written; the gateway Secret is reused.
     expect(inputs.some((input) => input?.includes('gateway.json'))).toBe(false);
     expect(calls.some((argv) => argv.includes('modelGateway.enabled=true'))).toBe(true);
     // A retry still names the config revision, so an interrupted run never leaves the gateway on stale routes.

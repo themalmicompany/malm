@@ -16,8 +16,7 @@ const methodsWithin = (method: RouteMethod, allowed: string[]) =>
 const pinnedRoutes: Partial<
   Record<z.infer<typeof accessClassSchema>, (route: RouteOptions) => boolean>
 > = {
-  oauth_callback: (route) =>
-    route.url === '/v1/connections/oauth/callback' && route.method === 'GET',
+  oauth_callback: (route) => route.url === '/v1/secrets/oauth/callback' && route.method === 'GET',
   browser_session: (route) =>
     [browserReportApiPath, browserAnalysisApiPath].includes(route.url) && route.method === 'GET',
   built_in_auth: (route) =>

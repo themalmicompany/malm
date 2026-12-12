@@ -4,6 +4,7 @@ import type { Database } from '../../../database/connection.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { withControllerAttempt } from './ownership.ts';
+import { ControllerOperationError } from './diagnostics.ts';
 import { controllerAttemptDirectory } from './runtime.ts';
 import {
   controllerLaunchFactSchema,
@@ -14,8 +15,12 @@ import type { ExecutionControllerConfig } from './config.schema.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { controllerRuntimeLocation } from './runtime/paths.ts';
 import { retainedControllerRuntime } from './release.ts';
-import { computeName } from './runtime/compute-placement.ts';
-import { computeAllocationSchema, computePlacementIntentSchema } from './runtime/compute.schema.ts';
+import { computeName, observeComputePlacement } from './runtime/compute-placement.ts';
+import {
+  computeAllocationSchema,
+  computeCreatedResourceSchema,
+  computePlacementIntentSchema,
+} from './runtime/compute.schema.ts';
 import { stopComputeRuntime } from './runtime/compute-lifecycle.ts';
 
 const sameHash = (left: object, right: object) =>
@@ -71,27 +76,62 @@ const recordedComputeRoot = (
   return computeRoot;
 };
 
-/** Stops a placed compute runtime; an unfinished placement keeps its pod and workspace. */
+const incompletePlacement = (cause?: unknown) =>
+  new ControllerOperationError(
+    'COMPUTE_PLACEMENT_INCOMPLETE',
+    'Compute placement is incomplete and its pod is not placed; retain its original pod and workspace.',
+    { cause },
+  );
+
+/**
+ * Adopts a compute pod placed after its launch stopped waiting. No task ran in it: an exec
+ * requires the placement record this writes.
+ */
+const adoptComputePlacement = async (config: ExecutionControllerConfig, computeRoot: string) => {
+  const [intent, pod, claim] = await Promise.all([
+    optionalControllerFact(
+      join(computeRoot, 'placement-intent.json'),
+      computePlacementIntentSchema,
+    ),
+    optionalControllerFact(join(computeRoot, 'pod-created.json'), computeCreatedResourceSchema),
+    optionalControllerFact(join(computeRoot, 'pvc-created.json'), computeCreatedResourceSchema),
+  ]);
+  if (!intent) {
+    return null;
+  }
+  const allocation =
+    pod && claim
+      ? await observeComputePlacement(config, {
+          ...intent,
+          podUid: pod.uid,
+          claimUid: claim.uid,
+        }).catch((error: unknown) => {
+          throw incompletePlacement(error);
+        })
+      : null;
+  if (!allocation) {
+    throw incompletePlacement();
+  }
+  await saveControllerFact(join(computeRoot, 'placement.json'), allocation);
+  return allocation;
+};
+
+/** Stops a placed compute runtime, adopting one placed after its launch stopped waiting. */
 const recoverComputePlacement = async (
   config: ExecutionControllerConfig,
   scope: ControllerScope,
   { root, requested }: { root: string; requested: RequestedFact },
 ) => {
   const computeRoot = recordedComputeRoot(config, scope, requested);
-  const compute = computeRoot
-    ? await optionalControllerFact(join(computeRoot, 'placement.json'), computeAllocationSchema)
-    : null;
+  if (!computeRoot) {
+    return null;
+  }
+  const retained = await retainedControllerRuntime(config, root);
+  const compute =
+    (await optionalControllerFact(join(computeRoot, 'placement.json'), computeAllocationSchema)) ??
+    (await adoptComputePlacement(retained, computeRoot));
   if (compute) {
-    const retained = await retainedControllerRuntime(config, root);
     await stopComputeRuntime(retained, compute);
-  } else if (
-    computeRoot &&
-    (await optionalControllerFact(
-      join(computeRoot, 'placement-intent.json'),
-      computePlacementIntentSchema,
-    ))
-  ) {
-    throw new Error('Compute placement is incomplete; retain its original pod and workspace.');
   }
   return compute;
 };

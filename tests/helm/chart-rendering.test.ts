@@ -73,11 +73,14 @@ describe.skipIf(!helmAvailable)('charts/malm: the chart renders and lints', () =
     });
   }
 
-  test('external values render the private TLS model gateway', () => {
-    const { docs } = render(join(chart, 'ci/external.yaml'), [
+  const renderExternal = () =>
+    render(join(chart, 'ci/external.yaml'), [
       '--set',
-      'connections.existingSecret=malm-connections',
+      'secretKeys.existingSecret=malm-secret-keys',
     ]);
+
+  test('external values render the private TLS model gateway', () => {
+    const { docs } = renderExternal();
     const service = docs.find(
       (doc) => doc.kind === 'Service' && nameOf(doc) === 'malm-external-model-gateway',
     );
@@ -91,10 +94,11 @@ describe.skipIf(!helmAvailable)('charts/malm: the chart renders and lints', () =
     );
     expect(tls).toMatchObject({ type: 'kubernetes.io/tls' });
     expect(Object.keys(tls?.data ?? {}).sort()).toStrictEqual(['ca.crt', 'tls.crt', 'tls.key']);
+  });
 
-    const deployment = docs.find(
-      (doc) => doc.kind === 'Deployment' && nameOf(doc) === 'malm-external-model-gateway',
-    );
+  test('external values keep secret keys from the gateway and give them to the API', () => {
+    const { docs } = renderExternal();
+    const deployment = findResource(docs, 'Deployment', 'malm-external-model-gateway');
     const gatewayPod = templateSpec(deployment);
     const [gateway] = children(gatewayPod, 'containers');
     expect(
@@ -105,19 +109,21 @@ describe.skipIf(!helmAvailable)('charts/malm: the chart renders and lints', () =
       '/run/malm-control-ca.pem',
       '/var/lib/malm-private',
     ]);
-    expect((gateway?.env ?? []).map((entry) => entry.name)).not.toContain('CONNECTION_KEYS_FILE');
+    expect(children(gateway, 'env').map((entry) => entry.name)).not.toContain(
+      'CONNECTION_KEYS_FILE',
+    );
     expect((gatewayPod?.volumes ?? []).map((volume) => volume.name).sort()).toStrictEqual([
       'model-config',
       'private',
       'tls',
     ]);
 
-    // The flag is active: the API still gets its connection keys; the gateway does not.
-    const api = docs.find(
-      (doc) => doc.kind === 'Deployment' && nameOf(doc) === 'malm-external-api',
-    );
+    // The flag is active: the API still gets its secret keys; the gateway does not.
+    const api = findResource(docs, 'Deployment', 'malm-external-api');
     const [apiContainer] = children(templateSpec(api), 'containers');
-    expect((apiContainer?.env ?? []).map((entry) => entry.name)).toContain('CONNECTION_KEYS_FILE');
+    expect(children(apiContainer, 'env').map((entry) => entry.name)).toContain(
+      'CONNECTION_KEYS_FILE',
+    );
   });
 
   test('the chart marks only the model gateway pods and names them to the controller', () => {
@@ -142,7 +148,7 @@ describe.skipIf(!helmAvailable)('charts/malm: the chart renders and lints', () =
     });
   });
 
-  test('connection keys reach the API, report publisher and controller as a private 0400 copy', () => {
+  test('secret keys reach the API, report publisher and controller as a private 0400 copy', () => {
     const args = ['-f', join(chart, 'ci/controller.yaml')];
     const pods = (extra: string[]) => {
       const { docs } = render(undefined, [...args, ...extra]);
@@ -166,23 +172,23 @@ describe.skipIf(!helmAvailable)('charts/malm: the chart renders and lints', () =
       'report-publisher',
     ]);
     for (const { pod } of without) {
-      expect(JSON.stringify(pod)).not.toContain('connection-keys');
+      expect(JSON.stringify(pod)).not.toContain('secret-keys');
     }
 
     for (const { component, pod } of pods([
       '--set',
-      'connections.existingSecret=malm-connections',
+      'secretKeys.existingSecret=malm-secret-keys',
     ])) {
       const init = children(pod, 'initContainers').find(
-        (container) => container.name === 'install-connection-keys',
+        (container) => container.name === 'install-secret-keys',
       );
       // The controller pod has no fsGroup and a uid 0 main container.
       expect(init?.command, component).toStrictEqual([
         'install',
         '-m',
         '0400',
-        '/run/connection-keys-secret/connection-keys.json',
-        '/run/malm/connection-keys.json',
+        '/run/secret-keys-secret/secret-keys.json',
+        '/run/malm/secret-keys.json',
       ]);
       expect(child(init, 'securityContext'), component).toMatchObject({
         runAsUser: component === 'controller' ? 0 : 1000,
@@ -190,42 +196,42 @@ describe.skipIf(!helmAvailable)('charts/malm: the chart renders and lints', () =
       });
       expect(init?.volumeMounts, component).toStrictEqual([
         {
-          name: 'connection-keys-secret',
-          mountPath: '/run/connection-keys-secret',
+          name: 'secret-keys-secret',
+          mountPath: '/run/secret-keys-secret',
           readOnly: true,
         },
-        { name: 'connection-keys', mountPath: '/run/malm' },
+        { name: 'secret-keys', mountPath: '/run/malm' },
       ]);
 
       const volumes = children(pod, 'volumes');
       expect(
-        volumes.find((volume) => volume.name === 'connection-keys-secret'),
+        volumes.find((volume) => volume.name === 'secret-keys-secret'),
         component,
       ).toStrictEqual({
-        name: 'connection-keys-secret',
-        secret: { secretName: 'malm-connections', defaultMode: 0o440 },
+        name: 'secret-keys-secret',
+        secret: { secretName: 'malm-secret-keys', defaultMode: 0o440 },
       });
       expect(
-        volumes.find((volume) => volume.name === 'connection-keys'),
+        volumes.find((volume) => volume.name === 'secret-keys'),
         component,
-      ).toStrictEqual({ name: 'connection-keys', emptyDir: { medium: 'Memory' } });
+      ).toStrictEqual({ name: 'secret-keys', emptyDir: { medium: 'Memory' } });
 
       const main = children(pod, 'containers').find((container) => container.name === component);
       expect(
         children(main, 'env').find((entry) => entry.name === 'CONNECTION_KEYS_FILE'),
         component,
-      ).toStrictEqual({ name: 'CONNECTION_KEYS_FILE', value: '/run/malm/connection-keys.json' });
+      ).toStrictEqual({ name: 'CONNECTION_KEYS_FILE', value: '/run/malm/secret-keys.json' });
       expect(
-        children(main, 'volumeMounts').filter((mount) => mount.name === 'connection-keys'),
+        children(main, 'volumeMounts').filter((mount) => mount.name === 'secret-keys'),
         component,
-      ).toStrictEqual([{ name: 'connection-keys', mountPath: '/run/malm', readOnly: true }]);
+      ).toStrictEqual([{ name: 'secret-keys', mountPath: '/run/malm', readOnly: true }]);
     }
   });
 
   test('the model gateway init clears setgid on its private directories', () => {
     const { docs } = render(join(chart, 'ci/external.yaml'), [
       '--set',
-      'connections.existingSecret=malm-connections',
+      'secretKeys.existingSecret=malm-secret-keys',
     ]);
     const deployment = docs.find(
       (doc) => doc.kind === 'Deployment' && nameOf(doc) === 'malm-external-model-gateway',
@@ -257,7 +263,10 @@ describe.skipIf(!helmAvailable)('charts/malm: the chart renders and lints', () =
       expect(entry?.value).toBeUndefined();
       expect(child(child(entry?.valueFrom, 'secretKeyRef'), 'name')).toBe('malm-auth-credentials');
     }
+  });
 
+  test('the auth credentials Secret is a pre-upgrade hook the migrate job reads', () => {
+    const { docs } = render(join(chart, 'ci/bundled.yaml'));
     // The pre-upgrade migrate hook reads the auth password, so its Secret is an
     // earlier hook rather than a release resource applied after hooks.
     const authSecret = docs.find(

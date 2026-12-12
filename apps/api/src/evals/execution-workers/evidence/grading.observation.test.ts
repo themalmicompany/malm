@@ -113,10 +113,8 @@ const observe = (
           requirements: [...(scenario.requirements ?? []), requirement],
           observation: {
             kind: 'linear_mtest_update',
-            read_connection: {
-              kind: 'connection',
-              name: 'mtest-linear-read',
-              field: 'read_token',
+            read_secret: {
+              secret: 'mtest-linear-read',
               id: randomUUID(),
               revision: 1,
             },

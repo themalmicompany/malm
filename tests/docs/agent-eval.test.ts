@@ -93,6 +93,6 @@ test('the public docs discovery eval stays on public docs and out of live execut
   }
 
   for (const value of Object.values(config.env ?? {})) {
-    expect(value.kind).toBe('env');
+    expect('from_env' in value).toBe(true);
   }
 });

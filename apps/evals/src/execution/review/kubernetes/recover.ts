@@ -6,6 +6,24 @@ import { createDiagnosticRedactor } from '../../../evidence/utils/diagnostic-red
 import { reviewBackendResultSchema } from '../review-runtime.schema.ts';
 import type { ReviewExecutionInput } from '../review-runtime.schema.ts';
 
+/** Read every retained capture file, failing if any byte count or digest changed. */
+const readRetainedFiles = async (capture: z.infer<typeof controllerReviewerCaptureSchema>) => {
+  const files = new Map<string, Buffer>();
+  const source = await reader(capture.directory, []);
+  try {
+    for (const file of capture.files) {
+      const bytes = await source.read(file.path);
+      if (!bytes || bytes.length !== file.bytes || sha256(bytes) !== file.sha256) {
+        throw new Error('Retained reviewer recovery bytes changed.');
+      }
+      files.set(file.path, bytes);
+    }
+  } finally {
+    await source.close();
+  }
+  return files;
+};
+
 /** Convert retained responses and partial submissions without contacting a model or Kubernetes. */
 export const recoverKubernetesReview = async (
   input: ReviewExecutionInput,
@@ -22,19 +40,7 @@ export const recoverKubernetesReview = async (
     throw new Error('Reviewer recovery belongs to another stopped disk.');
   }
   const redact = createDiagnosticRedactor([input.credential], 'structured');
-  const files = new Map<string, Buffer>();
-  const source = await reader(capture.directory, []);
-  try {
-    for (const file of capture.files) {
-      const bytes = await source.read(file.path);
-      if (!bytes || bytes.length !== file.bytes || sha256(bytes) !== file.sha256) {
-        throw new Error('Retained reviewer recovery bytes changed.');
-      }
-      files.set(file.path, bytes);
-    }
-  } finally {
-    await source.close();
-  }
+  const files = await readRetainedFiles(capture);
   if (input.submissions) {
     for (let index = 0; index < input.submissions.count; index++) {
       const body = files.get(`submission-${String(index)}.json`);

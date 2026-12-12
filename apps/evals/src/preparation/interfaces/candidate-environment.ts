@@ -3,13 +3,13 @@ import type { EvalConfig } from '@malm/eval-contracts';
 
 import { resolveEvaluationEnvironment } from '../../credentials.ts';
 
-/** Candidate settings exclude model-provider credentials and unresolved connections. */
+/** Candidate settings exclude model-provider credentials and unresolved secrets. */
 export const candidateEnvironmentNames = (config: EvalConfig) => {
   const modelCredentialNames = new Set(config.agents.map(evalAgentCredentialEnv));
   return Object.keys(config.env ?? {}).filter(
     (name) =>
       !modelCredentialNames.has(name) &&
-      !(config.env?.[name] !== undefined && config.env[name].kind === 'connection'),
+      !(config.env?.[name] !== undefined && 'secret' in config.env[name]),
   );
 };
 

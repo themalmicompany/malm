@@ -260,7 +260,10 @@ test('runtime stdout nested too deep to validate still settles every member as u
     { result: { status: 'unknown' } },
     { result: { status: 'unknown' } },
   ]);
-  expect(host.holdTrialFinalization.mock.calls.map((call) => call[3])).toStrictEqual([true, true]);
+  expect(host.holdTrialFinalization.mock.calls.map((call) => call[2])).toStrictEqual([
+    expect.objectContaining({ uncertain: true }),
+    expect.objectContaining({ uncertain: true }),
+  ]);
 });
 
 test('a runtime that closes without requesting a launch names the skipped cause', async () => {

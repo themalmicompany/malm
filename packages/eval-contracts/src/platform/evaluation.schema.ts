@@ -118,7 +118,7 @@ const hostedSetupShape = {
 };
 /**
  * Config accepted in a create/update request body and stored in the pending setup
- * operation. The server still assigns `evaluation_id` and connection pins still travel
+ * operation. The server still assigns `evaluation_id` and secret pins still travel
  * here; the CLI merges them from `.malm/eval.lock.json`. Editor markers are stripped.
  */
 const hostedSetupConfigSchema = z
@@ -140,7 +140,7 @@ export const evaluationRequestConfigSchema = z
 
 /**
  * Authored `eval.json`. The user writes everything except the server-assigned
- * `evaluation_id` and connection pins, which live in `.malm/eval.lock.json`;
+ * `evaluation_id` and secret pins, which live in `.malm/eval.lock.json`;
  * a file that still carries either is rejected with an actionable message.
  */
 export const evaluationSetupConfigSchema = z
@@ -160,7 +160,7 @@ const withoutServerOwnedProperties = (properties: z.infer<typeof jsonObjectSchem
     if (key === 'evaluation_id' || key === 'connection_check') {
       continue;
     }
-    if ((key === 'id' || key === 'version') && 'name' in properties && 'field' in properties) {
+    if ((key === 'id' || key === 'version') && 'secret' in properties) {
       continue;
     }
     stripped[key] = entry;
@@ -169,7 +169,7 @@ const withoutServerOwnedProperties = (properties: z.infer<typeof jsonObjectSchem
 };
 /**
  * Removes the server-owned fields from a generated authoring schema: the top-level
- * `evaluation_id` and the connection `id`/`version` pins. The parsers still reject
+ * `evaluation_id` and the secret `id`/`version` pins. The parsers still reject
  * them; only the published documentation surface omits them.
  */
 const withoutServerOwnedFields = (
@@ -192,7 +192,7 @@ const withoutServerOwnedFields = (
 
 /**
  * JSON Schema published for the authoring file. The server-owned `evaluation_id`
- * and connection pins live in `.malm/eval.lock.json`, so they stay rejected at
+ * and secret pins live in `.malm/eval.lock.json`, so they stay rejected at
  * runtime but are omitted from this surface.
  */
 export const evaluationAuthoringJsonSchema = () =>

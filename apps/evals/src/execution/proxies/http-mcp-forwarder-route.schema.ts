@@ -14,7 +14,7 @@ export const httpMcpForwarderSchema = z
         (value) =>
           ![
             'host',
-            'connection',
+            'secret',
             'content-length',
             'transfer-encoding',
             'accept',

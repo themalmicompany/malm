@@ -11,11 +11,11 @@ import type {
 import {
   computeNamespace,
   controllerLaunchFactSchema,
-  controllerNoStartCleanupSchema,
   controllerRequestedFactSchema,
 } from './config.schema.ts';
 import type { ExecutionControllerConfig } from './config.schema.ts';
 import { controllerKubernetesKubeconfig, controllerKubectl, kubernetesControl } from './control.ts';
+import { sandbox } from './sandbox/adapter.ts';
 import { ControllerOperationError, reportControllerError } from './diagnostics.ts';
 import { controllerReleaseReplacedCause, liveObjectSchema } from './release-replaced.schema.ts';
 import { controllerAttemptDirectory } from './runtime.ts';
@@ -128,9 +128,11 @@ export const removeTrialPod = async (config: ExecutionControllerConfig, held: He
   }
   if (!identity) {
     // Nothing was recorded, so only an absence proof by the launch labels is safe.
-    await kubernetesControl(config, { ...fact.operation, operation: 'confirm-absent' }).catch(() =>
-      keepResource(config, held.scope, 'An unrecorded trial pod may remain; left in place.'),
-    );
+    await sandbox
+      .confirmAbsent(config, fact.operation, undefined)
+      .catch(() =>
+        keepResource(config, held.scope, 'An unrecorded trial pod may remain; left in place.'),
+      );
     return null;
   }
   const labels = {
@@ -148,13 +150,7 @@ export const removeTrialPod = async (config: ExecutionControllerConfig, held: He
     );
     return null;
   }
-  controllerNoStartCleanupSchema.parse(
-    await kubernetesControl(config, {
-      ...fact.operation,
-      operation: 'discard-unstarted',
-      identity,
-    }),
-  );
+  await sandbox.removeUnstarted(config, fact.operation, identity);
   return identity.name;
 };
 

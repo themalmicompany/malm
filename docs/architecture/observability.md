@@ -25,7 +25,7 @@ CLI command and its API calls share a trace.
 ## Privacy
 
 Logs and spans carry IDs, route templates and outcomes, never request bodies,
-connection values or prompts. Attribute values are length-capped. Trials never
+secret values or prompts. Attribute values are length-capped. Trials never
 hold model provider keys.
 
 ## Configuration

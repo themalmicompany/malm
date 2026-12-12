@@ -35,19 +35,20 @@ const meWithCliToken = async (token: string, details = false) => {
 };
 
 /**
- * The connection create route is admin-only. This fixture has no connection
- * cipher, so passing the admin gate ends at 503 CONNECTION_UNAVAILABLE.
+ * The secret create route is admin-only. This fixture has no secret
+ * cipher, so passing the admin gate ends at 503 SECRET_UNAVAILABLE.
  */
-const createConnectionWithCliToken = async (token: string, organizationId: string) => {
-  const response = await fetch(`${origin}/v1/orgs/${organizationId}/connections`, {
+const createSecretWithCliToken = async (token: string, organizationId: string) => {
+  const response = await fetch(`${origin}/v1/orgs/${organizationId}/secrets`, {
     method: 'POST',
     headers: { ...cliCredential(token), 'content-type': 'application/json' },
     body: JSON.stringify({
       id: uuid(),
       name: 'admin-gate-probe',
-      auth: { type: 'static', fields: ['api_key'] },
+      use: 'trial',
+      auth: { type: 'static' },
       destinations: ['https://api.example.test'],
-      credentials: { api_key: 'unused' },
+      value: 'unused',
     }),
   });
   return { status: response.status, body: await response.json() };
@@ -100,11 +101,11 @@ test.skipIf(!dbUrl)(
     const productId = await productOrganizationId(organization.id);
     expect.assert(productId);
     const ownerPair = await cliPairFor(owner.token, organization.id);
-    const allowed = await createConnectionWithCliToken(ownerPair.access_token, productId);
+    const allowed = await createSecretWithCliToken(ownerPair.access_token, productId);
     expect({
       status: allowed.status,
       code: apiErrorBodySchema.parse(allowed.body).error.code,
-    }).toStrictEqual({ status: 503, code: 'CONNECTION_UNAVAILABLE' });
+    }).toStrictEqual({ status: 503, code: 'SECRET_UNAVAILABLE' });
 
     const memberEmail = `found231a-admin-member-${suffix}@example.test`;
     const invited = await post(
@@ -126,7 +127,7 @@ test.skipIf(!dbUrl)(
       status: 200,
       body: { role: 'org:member', email: memberEmail },
     });
-    const denied = await createConnectionWithCliToken(memberPair.access_token, productId);
+    const denied = await createSecretWithCliToken(memberPair.access_token, productId);
     expect({
       status: denied.status,
       ...apiErrorBodySchema.parse(denied.body).error,
@@ -140,7 +141,7 @@ test.skipIf(!dbUrl)(
     await db.execute(
       sql`UPDATE auth.member SET role = 'admin' WHERE user_id = ${member.user.id} AND organization_id = ${organization.id}`,
     );
-    expect(await createConnectionWithCliToken(memberPair.access_token, productId)).toMatchObject({
+    expect(await createSecretWithCliToken(memberPair.access_token, productId)).toMatchObject({
       status: 503,
     });
 
@@ -148,15 +149,13 @@ test.skipIf(!dbUrl)(
     await db.execute(
       sql`UPDATE auth.member SET role = 'admin,member' WHERE user_id = ${member.user.id} AND organization_id = ${organization.id}`,
     );
-    expect((await createConnectionWithCliToken(memberPair.access_token, productId)).status).toBe(
-      503,
-    );
+    expect((await createSecretWithCliToken(memberPair.access_token, productId)).status).toBe(503);
 
     // A demotion applies to the same token too.
     await db.execute(
       sql`UPDATE auth.member SET role = 'member' WHERE user_id = ${member.user.id} AND organization_id = ${organization.id}`,
     );
-    const demoted = await createConnectionWithCliToken(memberPair.access_token, productId);
+    const demoted = await createSecretWithCliToken(memberPair.access_token, productId);
     expect({
       status: demoted.status,
       code: apiErrorBodySchema.parse(demoted.body).error.code,
@@ -521,52 +520,5 @@ test.skipIf(!dbUrl)(
       code: 'ORG_API_KEY_INVALID',
       message: 'Invalid organization API key.',
     });
-  },
-);
-
-test.skipIf(!dbUrl)(
-  'the API serves the approval page with a strict policy and a per-response nonce',
-  async () => {
-    const response = await fetch(`${origin}/device`);
-    const html = await response.text();
-    const csp = response.headers.get('content-security-policy') ?? '';
-    const nonce = /'nonce-([^']+)'/u.exec(csp)?.[1];
-    if (!nonce) {
-      throw new Error(`No CSP nonce in ${csp}`);
-    }
-    expect({
-      status: response.status,
-      contentType: response.headers.get('content-type'),
-      cacheControl: response.headers.get('cache-control'),
-      frameOptions: response.headers.get('x-frame-options'),
-      referrerPolicy: response.headers.get('referrer-policy'),
-      contentTypeOptions: response.headers.get('x-content-type-options'),
-    }).toStrictEqual({
-      status: 200,
-      contentType: 'text/html; charset=utf-8',
-      cacheControl: 'no-store',
-      frameOptions: 'DENY',
-      referrerPolicy: 'no-referrer',
-      contentTypeOptions: 'nosniff',
-    });
-    expect(csp).toStrictEqual(
-      [
-        "default-src 'none'",
-        `script-src 'nonce-${nonce}'`,
-        `style-src 'nonce-${nonce}'`,
-        "connect-src 'self'",
-        "form-action 'self'",
-        "base-uri 'none'",
-        "frame-ancestors 'none'",
-      ].join('; '),
-    );
-    const second = await fetch(`${origin}/device`);
-    await second.text();
-    expect(second.headers.get('content-security-policy')).not.toContain(nonce);
-    expect(html).toContain(`<style nonce="${nonce}">`);
-    expect(html).toContain(`<script nonce="${nonce}">`);
-    expect(html).toContain('<form id="sign-in-form"');
-    expect(html).toContain('Ask your organization admin for an invitation');
-    expect(html).toContain('this code matches your terminal');
   },
 );

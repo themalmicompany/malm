@@ -7,7 +7,7 @@ import {
 } from '../../support/disposable-postgres.fixture.ts';
 import { sql } from 'drizzle-orm';
 import { evaluations as evaluationsTable } from '../../../apps/api/src/evals/database/tables/evaluations.ts';
-import { connections } from '../../../apps/api/src/evals/database/tables/connections.ts';
+import { secrets } from '../../../apps/api/src/evals/database/tables/secrets.ts';
 import { config } from '../../../apps/evals/src/execution/rerun.fixture.ts';
 import { executionPreviewSchema } from '@malm/eval-contracts';
 import { previewExecution } from '../../../apps/api/src/evals/executions/service.ts';
@@ -203,14 +203,15 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
     ).toStrictEqual([{ count: 1 }]);
   });
 
-  test('a preview of an eval that uses a connection matches the preview contract', async () => {
-    const connection = id(7);
-    await admin.insert(connections).values({
-      id: connection,
+  test('a preview of an eval that uses a secret matches the preview contract', async () => {
+    const secret = id(7);
+    await admin.insert(secrets).values({
+      id: secret,
       org_id: org,
       name: 'inventory',
+      use: 'trial',
       kind: 'static',
-      auth: { type: 'static', fields: ['token'] },
+      auth: { type: 'static' },
       destinations: ['https://example.invalid'],
       encrypted_token: 'encrypted',
       key_id: 'key',
@@ -222,10 +223,8 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
         env: {
           MODEL_KEY: { kind: 'env', from_env: 'MODEL_KEY' },
           INVENTORY_TOKEN: {
-            kind: 'connection',
-            name: 'inventory',
-            field: 'token',
-            id: connection,
+            secret: 'inventory',
+            id: secret,
             revision: 1,
           },
         },
@@ -237,11 +236,10 @@ describe.skipIf(!dbUrl)('submission recovery against migrated PostgreSQL', () =>
       ),
     );
     expect(
-      preview.credentials.find((item) => item.reference === 'inventory')?.connection,
+      preview.credentials.find((item) => item.reference === 'inventory')?.secret,
     ).toStrictEqual({
       name: 'inventory',
       revision: 1,
-      field: 'token',
       check_status: 'authorized',
     });
   });

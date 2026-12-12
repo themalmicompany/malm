@@ -1,4 +1,4 @@
-import { analysisConnectionErrorCodes } from './api-error-codes/analysis-connection.ts';
+import { analysisAttemptErrorCodes } from './api-error-codes/analysis-attempt.ts';
 import { evaluationExecutionErrorCodes } from './api-error-codes/evaluation-execution.ts';
 import { platformErrorCodes } from './api-error-codes/platform.ts';
 import { trialErrorCodes } from './api-error-codes/trial.ts';
@@ -13,7 +13,7 @@ import { trialErrorCodes } from './api-error-codes/trial.ts';
  * trial pods and live in `modelErrorCodeSchema`.
  */
 export const apiErrorCodes = {
-  ...analysisConnectionErrorCodes,
+  ...analysisAttemptErrorCodes,
   ...evaluationExecutionErrorCodes,
   ...platformErrorCodes,
   ...trialErrorCodes,

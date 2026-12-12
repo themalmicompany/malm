@@ -7,7 +7,7 @@ import { secretUnavailable } from '../../../../secrets/policy.ts';
 import type { ActionWork, PreparationGrant, PreparationContext } from './context.ts';
 import { reportPreparationFailure } from './refusals.ts';
 
-/** A claimed grant resolves its connection credentials before it records an intent. */
+/** A claimed grant resolves its secrets before it records an intent. */
 export const claimCredentials = async (
   { config, pool, action, runtime, directory, signal }: PreparationGrant,
   work: ActionWork,
@@ -36,7 +36,7 @@ export const claimCredentials = async (
       if (
         !signal.aborted &&
         error instanceof ApiError &&
-        (error.code === 'CONNECTION_VERSION_UNAVAILABLE' || error.code === 'CONNECTION_CHANGED')
+        (error.code === 'SECRET_VERSION_UNAVAILABLE' || error.code === 'SECRET_CHANGED')
       ) {
         if (work.controller_action.request_sha256) {
           await markControllerActionUncertain(pool, scope);
@@ -45,7 +45,7 @@ export const claimCredentials = async (
           if (status === 'failed') {
             await reportPreparationFailure(config, scope, {
               code: error.code,
-              reason: 'Preparation could not resolve its connection credentials.',
+              reason: 'Preparation could not resolve its secrets.',
               error,
             });
           }
