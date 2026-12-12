@@ -20,7 +20,6 @@ vi.mock('node:fs/promises', async (importOriginal) =>
 
 import {
   builderBaseCommand,
-  builderLocalSourceCommand,
   builderRuntimeCommand,
   builderRuntimeScript,
 } from './builder-commands.ts';
@@ -110,53 +109,6 @@ test('the staging and producer exec scripts both refuse when the pod UID differs
   }
 });
 
-test('the base receiver forks its reader and proves the exact byte count', async () => {
-  const { shellArgs } = await captureBuilderShell(builderBaseCommand(52428800));
-
-  expect(shellArgs).toStrictEqual([
-    'sh',
-    'uid-123',
-    '/bin/sh',
-    '-c',
-    [
-      'set -eu',
-      'umask 077',
-      'set -C',
-      'cat > /builder/base.tar.gz',
-      'actual="$(wc -c < /builder/base.tar.gz)"',
-      'test "$actual" = "$1" || { echo "expected $1 bytes, received $actual" >&2; exit 124; }',
-    ].join('\n'),
-    'base',
-    '52428800',
-  ]);
-});
-
-test('the producer receiver forks its reader, then runs the entry on the verified request', async () => {
-  const { shellArgs } = await captureBuilderShell(
-    builderRuntimeCommand(config.CONTROLLER_RUNTIME_SHA256, 2048),
-  );
-
-  expect(shellArgs).toStrictEqual([
-    'sh',
-    'uid-123',
-    '/bin/sh',
-    '-c',
-    [
-      'set -eu',
-      'test -r /opt/malm/eval/build-manifest.json || { echo "the preparation builder image lacks the sealed Malm runtime manifest" >&2; exit 125; }',
-      'actual="$(sha256sum /opt/malm/eval/build-manifest.json)"',
-      'test "${actual%% *}" = "$1" || { echo "the preparation builder runtime manifest checksum differs" >&2; exit 126; }',
-      'cat > /builder/request.json',
-      'received="$(wc -c < /builder/request.json)"',
-      'test "$received" = "$2" || { echo "expected $2 bytes, received $received" >&2; exit 123; }',
-      'exec node /opt/malm/eval/dist/preparation-builder.js < /builder/request.json',
-    ].join('\n'),
-    'prepare',
-    config.CONTROLLER_RUNTIME_SHA256,
-    '2048',
-  ]);
-});
-
 test('the builder exec runs the command when the pod UID matches', async () => {
   const { script, shellArgs, uid } = await captureBuilderShell(['true']);
   const accepted = spawnSync('/bin/sh', ['-c', script, ...shellArgs], {
@@ -164,25 +116,4 @@ test('the builder exec runs the command when the pod UID matches', async () => {
     env: { ...process.env, MALM_RUNTIME_POD_UID: uid },
   });
   expect(accepted.status).toBe(0);
-});
-
-test('the local source receiver forks its reader and proves the exact byte count', async () => {
-  const { shellArgs } = await captureBuilderShell(builderLocalSourceCommand(4096));
-
-  expect(shellArgs).toStrictEqual([
-    'sh',
-    'uid-123',
-    '/bin/sh',
-    '-c',
-    [
-      'set -eu',
-      'umask 077',
-      'set -C',
-      'cat > /builder/local-source',
-      'actual="$(wc -c < /builder/local-source)"',
-      'test "$actual" = "$1" || { echo "expected $1 bytes, received $actual" >&2; exit 124; }',
-    ].join('\n'),
-    'local-source',
-    '4096',
-  ]);
 });

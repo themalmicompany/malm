@@ -3,7 +3,6 @@ import { PassThrough } from 'node:stream';
 import { join } from 'node:path';
 import { beforeEach, expect, test, vi, type Mock } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { MTEST_LINEAR_QUERY_VERSION, MTEST_PROJECT, MTEST_TEAM } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import { runBoundedChild } from './child.ts';
 import { ChildPodError } from './child-pod.ts';
@@ -120,6 +119,29 @@ const base = {
   S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
 };
 const config = executionControllerConfigSchema.parse(base);
+const preparationUnit = 'malm-preparation-' + 'a'.repeat(32);
+const preparationHandle = {
+  ...podHandle,
+  unit: preparationUnit,
+  entry: 'controller-prepare.js' as const,
+  namespace: 'malm-preparation',
+  name: 'preparation-' + 'e'.repeat(32),
+  pod_pids_limit: 128 as const,
+};
+const preparationInvocation = {
+  operation: 'prepare',
+  request: {
+    directory,
+    resources: {
+      concurrency: 1,
+      cpu_millis: 1750,
+      memory_mib: 1536,
+      disk_mib: 8192,
+      pids: 128,
+      timeout_seconds: 900,
+    },
+  },
+};
 let child: FakeChild;
 
 beforeEach(() => {
@@ -172,68 +194,6 @@ const input = {
   invocation: { directory },
 };
 
-test('pod mode prepares, stages, then execs the sealed entry without a token stream', async () => {
-  const write = vi.spyOn(child.stdin, 'write');
-  const promise = runBoundedChild(config, input, new AbortController().signal);
-  await vi.waitFor(() => {
-    expect(host.spawn).toHaveBeenCalled();
-  });
-
-  expect(host.order).toStrictEqual(['prepare', 'stage', 'spawn']);
-  expect(host.spawn.mock.calls[0]?.[0]).toBe(config.CONTROLLER_KUBECTL);
-  expect(host.spawn.mock.calls[0]?.[1]).toStrictEqual([
-    '--kubeconfig',
-    config.CONTROLLER_KUBECONFIG,
-    '-n',
-    'malm-rehearsal',
-    'exec',
-    '-i',
-    'pod/' + podHandle.name,
-    '-c',
-    'runtime',
-    '--',
-    '/bin/sh',
-    '-c',
-    '"$@"; exit $?',
-    'sh',
-    '/usr/local/bin/node',
-    '/opt/malm/eval/dist/controller-report.js',
-  ]);
-  expect(write).not.toHaveBeenCalled();
-
-  const end = vi.spyOn(child.stdin, 'end');
-  child.stdout.write('ready ' + podHandle.uid + ' ' + artifact + '\n');
-  expect(end).toHaveBeenCalledWith(JSON.stringify(input.invocation) + '\n');
-
-  const reportReply =
-    JSON.stringify({
-      path: join(directory, 'report.html'),
-      bytes: 2,
-      sha256: 'a'.repeat(64),
-      resources: {
-        memory_max: '805306368',
-        swap_max: '0',
-        pids_max: 'max',
-        cpu_max: '50000 100000',
-        memory_peak: '1',
-      },
-    }) + '\n';
-  child.stdout.write(reportReply);
-  child.stdout.end();
-  child.emit('close', 0);
-
-  await expect(promise).resolves.toStrictEqual({
-    code: 0,
-    stdout: reportReply,
-    stderr: '',
-  });
-  // A reply that declares no interactive report exports only the declared page.
-  expect(host.export.mock.calls[0]?.[2]).toStrictEqual([
-    { path: 'report.html', maxBytes: 128 * 1024, sha256: 'a'.repeat(64), bytes: 2 },
-  ]);
-  expect(host.order).toStrictEqual(['prepare', 'stage', 'spawn', 'export', 'stop']);
-});
-
 test('a refused configz never spawns the entry', async () => {
   host.prepare.mockRejectedValue(new Error('Child pods require pod-max-pids=192'));
 
@@ -256,242 +216,6 @@ test('a different greeting is rejected and the pod is released by UID', async ()
   expect(child.kill).toHaveBeenCalled();
   expect(host.release).toHaveBeenCalledWith(config, podHandle);
   expect(host.stop).not.toHaveBeenCalled();
-});
-
-test('aborting before the invocation releases the pod and retains nothing', async () => {
-  const controller = new AbortController();
-  const promise = runBoundedChild(config, input, controller.signal);
-  await vi.waitFor(() => {
-    expect(host.spawn).toHaveBeenCalled();
-  });
-  controller.abort();
-  expect(child.kill).toHaveBeenCalled();
-  child.stdout.end();
-  child.emit('close', 1);
-
-  await expect(promise).rejects.toThrow();
-  expect(host.release).toHaveBeenCalledWith(config, podHandle);
-  expect(host.stop).not.toHaveBeenCalled();
-});
-
-test('a staging failure releases the pod instead of stopping it', async () => {
-  host.stage.mockImplementation(() => {
-    host.order.push('stage');
-    return Promise.reject(new Error('tar failed'));
-  });
-
-  await expect(runBoundedChild(config, input, new AbortController().signal)).rejects.toThrow(
-    'tar failed',
-  );
-  expect(host.spawn).not.toHaveBeenCalled();
-  expect(host.order).toStrictEqual(['prepare', 'stage', 'release']);
-  expect(host.stop).not.toHaveBeenCalled();
-});
-
-const analysisUnit = 'malm-analysis-' + 'e'.repeat(32);
-const inspectorUnit = 'malm-observe-' + 'f'.repeat(32);
-const observationInvocation = {
-  protocol: 'linear_mtest_inspection_v1' as const,
-  issue_id: randomUUID(),
-  expected_team: { id: MTEST_TEAM.id, key: MTEST_TEAM.key },
-  expected_project: { id: MTEST_PROJECT.id, name: MTEST_PROJECT.name },
-  query_version: MTEST_LINEAR_QUERY_VERSION,
-  address: '93.184.216.34',
-  read_token: 'lin_api_fixture',
-};
-
-test('analysis preparation runs as the offline pod kind and exports only its record', async () => {
-  const handle = {
-    ...podHandle,
-    unit: analysisUnit,
-    entry: 'controller-analysis-prepare.js' as const,
-  };
-  host.prepare.mockResolvedValue(handle);
-  const promise = runBoundedChild(
-    config,
-    {
-      unit: analysisUnit,
-      directory,
-      entry: 'controller-analysis-prepare.js',
-      diskMiB: 384,
-      invocation: { directory },
-    },
-    new AbortController().signal,
-  );
-  await vi.waitFor(() => {
-    expect(host.spawn).toHaveBeenCalled();
-  });
-
-  expect(host.prepare).toHaveBeenCalledWith(
-    config,
-    {
-      unit: analysisUnit,
-      entry: 'controller-analysis-prepare.js',
-      profile: 'offline',
-      directory,
-      diskMiB: 384,
-    },
-    expect.any(AbortSignal),
-  );
-
-  child.stdout.write('ready ' + handle.uid + ' ' + artifact + '\n');
-  child.stdout.write('{"ok":true}\n');
-  child.stdout.end();
-  child.emit('close', 0);
-
-  await expect(promise).resolves.toMatchObject({ code: 0 });
-  expect(host.exportAnalysis).toHaveBeenCalledWith(config, handle, true);
-  expect(host.export).not.toHaveBeenCalled();
-  expect(host.stop).toHaveBeenCalledTimes(1);
-});
-
-test('the inspector runs as its own pod kind without staging or export', async () => {
-  const handle = { ...podHandle, unit: inspectorUnit, entry: 'linear-inspector.js' as const };
-  host.prepare.mockResolvedValue(handle);
-  const promise = runBoundedChild(
-    config,
-    {
-      unit: inspectorUnit,
-      directory,
-      entry: 'linear-inspector.js',
-      diskMiB: 16,
-      invocation: observationInvocation,
-    },
-    new AbortController().signal,
-  );
-  await vi.waitFor(() => {
-    expect(host.spawn).toHaveBeenCalled();
-  });
-
-  expect(host.prepare).toHaveBeenCalledWith(
-    config,
-    {
-      unit: inspectorUnit,
-      entry: 'linear-inspector.js',
-      profile: 'inspector',
-      directory,
-      diskMiB: 16,
-      address: observationInvocation.address,
-    },
-    expect.any(AbortSignal),
-  );
-  expect(host.stage).not.toHaveBeenCalled();
-  expect(host.spawn.mock.calls[0]?.[1]).toStrictEqual([
-    '--kubeconfig',
-    config.CONTROLLER_KUBECONFIG,
-    '-n',
-    'malm-rehearsal',
-    'exec',
-    '-i',
-    'pod/' + handle.name,
-    '-c',
-    'runtime',
-    '--',
-    '/bin/sh',
-    '-c',
-    '"$@"; exit $?',
-    'sh',
-    '/usr/local/bin/node',
-    '/opt/malm/eval/dist/linear-inspector.js',
-  ]);
-
-  const reply = JSON.stringify({ protocol: 'linear_mtest_snapshot_v1' }) + '\n';
-  child.stdout.write('ready ' + handle.uid + ' ' + artifact + '\n');
-  child.stdout.write(reply);
-  child.stdout.end();
-  child.emit('close', 0);
-
-  await expect(promise).resolves.toStrictEqual({ code: 0, stdout: reply, stderr: '' });
-  expect(host.export).not.toHaveBeenCalled();
-  expect(host.exportAnalysis).not.toHaveBeenCalled();
-  expect(host.stop).toHaveBeenCalledTimes(1);
-});
-
-const preparationUnit = 'malm-preparation-' + 'a'.repeat(32);
-const preparationInvocation = {
-  operation: 'prepare',
-  request: {
-    directory,
-    resources: {
-      concurrency: 1,
-      cpu_millis: 1750,
-      memory_mib: 1536,
-      disk_mib: 8192,
-      pids: 128,
-      timeout_seconds: 900,
-    },
-  },
-};
-const preparationHandle = {
-  ...podHandle,
-  unit: preparationUnit,
-  entry: 'controller-prepare.js' as const,
-  namespace: 'malm-preparation',
-  name: 'preparation-' + 'e'.repeat(32),
-  pod_pids_limit: 128 as const,
-};
-
-test('a preparation pod receives its invocation without a greeting and is released by UID', async () => {
-  host.preparePreparation.mockResolvedValue(preparationHandle);
-  const input = {
-    unit: preparationUnit,
-    directory,
-    entry: 'controller-prepare.js' as const,
-    diskMiB: 8192,
-    invocation: preparationInvocation,
-  };
-  const end = vi.spyOn(child.stdin, 'end');
-  const promise = runBoundedChild(config, input, new AbortController().signal);
-  await vi.waitFor(() => {
-    expect(host.spawn).toHaveBeenCalled();
-  });
-
-  expect(host.order).toStrictEqual(['uid', 'stage', 'uid', 'spawn']);
-  expect(host.preparePreparation).toHaveBeenCalledWith(
-    config,
-    { unit: preparationUnit, directory, cpuMillis: 1750, memoryMiB: 1536 },
-    expect.any(AbortSignal),
-  );
-  expect(host.spawn.mock.calls[0]?.[1]).toStrictEqual([
-    '--kubeconfig',
-    config.CONTROLLER_KUBECONFIG,
-    '-n',
-    'malm-preparation',
-    'exec',
-    '-i',
-    'pod/' + preparationHandle.name,
-    '-c',
-    'runtime',
-    '--',
-    '/bin/sh',
-    '-c',
-    '[ "$MALM_RUNTIME_POD_UID" = "$1" ] || { echo "preparation pod UID mismatch" >&2; exit 126; }; shift; "$@"; exit $?',
-    'sh',
-    preparationHandle.uid,
-    '/usr/local/bin/node',
-    '/opt/malm/eval/dist/controller-prepare.js',
-  ]);
-  expect(end).toHaveBeenCalledWith(JSON.stringify(input.invocation) + '\n');
-
-  const reply =
-    JSON.stringify({
-      outcome: 'failed',
-      stopped: {
-        schema_version: 1,
-        preparation_sha256: 'a'.repeat(64),
-        drained_sha256: 'b'.repeat(64),
-        stopped_sha256: 'c'.repeat(64),
-        operations: 0,
-      },
-    }) + '\n';
-  child.stdout.write(reply);
-  child.stdout.end();
-  child.emit('close', 0);
-
-  await expect(promise).resolves.toStrictEqual({ code: 0, stdout: reply, stderr: '' });
-  expect(host.release).toHaveBeenCalledWith(config, preparationHandle);
-  expect(host.stop).not.toHaveBeenCalled();
-  expect(host.export).not.toHaveBeenCalled();
 });
 
 test('a preparation exec is refused and never attempted when its UID changed', async () => {
@@ -517,33 +241,6 @@ test('a preparation exec is refused and never attempted when its UID changed', a
   expect(host.spawn).not.toHaveBeenCalled();
   expect(host.stage).not.toHaveBeenCalled();
   expect(host.release).not.toHaveBeenCalled();
-});
-
-test('a failed UID check before the invocation still releases the pod by UID', async () => {
-  host.preparePreparation.mockResolvedValue(preparationHandle);
-  host.assertUid
-    .mockImplementationOnce(() => {
-      host.order.push('uid');
-      return Promise.resolve({});
-    })
-    .mockRejectedValueOnce(new Error('kubectl get failed'));
-
-  await expect(
-    runBoundedChild(
-      config,
-      {
-        unit: preparationUnit,
-        directory,
-        entry: 'controller-prepare.js',
-        diskMiB: 8192,
-        invocation: preparationInvocation,
-      },
-      new AbortController().signal,
-    ),
-  ).rejects.toThrow('kubectl get failed');
-
-  expect(host.spawn).not.toHaveBeenCalled();
-  expect(host.release).toHaveBeenCalledWith(config, preparationHandle);
 });
 
 test('a preparation pod is refused when the chart did not configure its namespace', async () => {

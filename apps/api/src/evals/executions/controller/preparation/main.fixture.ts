@@ -1,16 +1,13 @@
-import { expect, vi } from 'vitest';
+import { vi } from 'vitest';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { openDatabase } from '../../../../database/connection.ts';
 import { createObjectStore } from '@malm/object-storage';
 import {
   controllerExecutionActionSchema,
-  controllerPreparationRequest,
   controllerPreparationResources,
   evalConfigSchema,
-  preparationOptionsFromRequest,
 } from '@malm/eval-contracts';
 import { executionControllerConfigSchema } from '../config.schema.ts';
-import { ControllerOperationError } from '../diagnostics.ts';
 import { host } from './main-host.fixture.ts';
 
 export const scope = {
@@ -112,13 +109,6 @@ export const podHost = {
   observed_at: new Date().toISOString(),
 };
 export const inputSha256 = 'd'.repeat(64);
-export const preparationSha256 = canonicalJson(
-  toJsonValue(
-    preparationOptionsFromRequest(
-      controllerPreparationRequest(scope, evalConfig, inputSha256, controllerPreparationResources),
-    ),
-  ),
-).hash;
 export const work = (requestSha256?: string) => ({
   prepared_image: null,
   controller_action: { ...action, ...(requestSha256 ? { request_sha256: requestSha256 } : {}) },
@@ -142,14 +132,4 @@ export const resetHost = () => {
   host.stage.mockResolvedValue(undefined);
   host.renew.mockResolvedValue(true);
   host.lstat.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
-};
-
-/** The one private diagnostic a failed preparation reports, compared in full. */
-export const diagnostic = () => {
-  expect(host.reportError).toHaveBeenCalledTimes(1);
-  const [, reported, reportedScope, event] = host.reportError.mock.calls[0] ?? [];
-  expect(reportedScope).toStrictEqual(scope);
-  expect(event).toBe('controller_preparation_failed');
-  const error = reported instanceof ControllerOperationError ? reported : undefined;
-  return { name: error?.name, code: error?.code, message: error?.message, cause: error?.cause };
 };

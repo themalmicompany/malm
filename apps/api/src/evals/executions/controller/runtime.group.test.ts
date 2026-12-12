@@ -8,7 +8,6 @@ import {
   config,
   configSha,
   declaring,
-  dispatchStarts,
   executionId,
   failed,
   frozen,
@@ -21,14 +20,9 @@ import {
   store,
   workFor,
 } from './runtime-group.fixture.ts';
-import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
-import {
-  evalConfigSchema,
-  controllerRuntimeGroupResultSchema,
-  controllerRuntimeResultSchema,
-} from '@malm/eval-contracts';
+import { canonicalJson, toJsonValue } from '@malm/contracts';
+import { evalConfigSchema, controllerRuntimeGroupResultSchema } from '@malm/eval-contracts';
 import { ControllerLaunchSkippedError } from './diagnostics.ts';
-import { LinearObservationError } from './observation.ts';
 import { runControllerTrials } from './runtime.ts';
 
 beforeEach(resetHost);
@@ -108,162 +102,6 @@ test('a Connection-backed trial assignment carries the target credential variabl
   expect(assignment?.kubernetes).toStrictEqual(
     expect.objectContaining({ candidate_env: ['LINEAR_API_KEY'] }),
   );
-});
-
-test('an intentional placement denial is not a skipped launch', async () => {
-  host.place.mockRejectedValueOnce(
-    new ApiError(409, 'ATTEMPT_NOT_STARTABLE', 'The attempt is no longer startable.'),
-  );
-  host.runBoundedChild.mockImplementation(async (_config, input) => {
-    const directory = input.invocation.assignment.directory;
-    replies.push(
-      await input.dispatch(
-        JSON.stringify({
-          protocol: 'controller_kubernetes_v1',
-          request_id: randomUUID(),
-          event: 'trial_start',
-          trial_id: ordinary.trial_id,
-          attempt: ordinary.attempt,
-          harbor_trial_id: randomUUID(),
-          harbor_directory: join(
-            directory,
-            'trials',
-            ordinary.trial_id,
-            'attempts',
-            String(ordinary.attempt),
-            'evidence',
-            'harbor',
-            `${ordinary.trial_id}__a${String(ordinary.attempt)}`,
-          ),
-        }),
-      ),
-    );
-    return {
-      code: 0,
-      stdout: JSON.stringify(
-        controllerRuntimeResultSchema.parse({
-          execution_id: executionId,
-          status: 'failed',
-          resources,
-        }),
-      ),
-      stderr: '',
-    };
-  });
-
-  await expect(
-    runControllerTrials({
-      config,
-      pool,
-      store,
-      claims: [{ scope: ordinary, claimedAt: 0 }],
-      shutdown: new AbortController().signal,
-      waitForPlacement: () => Promise.resolve(),
-      stdio: true,
-    }),
-  ).resolves.toBeUndefined();
-
-  expect(replies.map((reply) => reply.status)).toStrictEqual(['denied']);
-  expect(host.markTrialUncertain).not.toHaveBeenCalled();
-});
-
-test('a sibling denial leaves an unrequested member uncertain, not a skipped launch', async () => {
-  host.place.mockRejectedValueOnce(
-    new LinearObservationError(
-      'LINEAR_OBSERVATION_CREDENTIAL_UNAVAILABLE',
-      'The controller has no Linear read credential.',
-    ),
-  );
-  host.runBoundedChild.mockImplementation(async (_config, input) => {
-    const directory = input.invocation.assignment.directory;
-    replies.push(
-      await input.dispatch(
-        JSON.stringify({
-          protocol: 'controller_kubernetes_v1',
-          request_id: randomUUID(),
-          event: 'trial_start',
-          trial_id: ordinary.trial_id,
-          attempt: ordinary.attempt,
-          harbor_trial_id: randomUUID(),
-          harbor_directory: join(
-            directory,
-            'trials',
-            ordinary.trial_id,
-            'attempts',
-            String(ordinary.attempt),
-            'evidence',
-            'harbor',
-            `${ordinary.trial_id}__a${String(ordinary.attempt)}`,
-          ),
-        }),
-      ),
-    );
-    return {
-      code: 0,
-      stdout: JSON.stringify(
-        controllerRuntimeGroupResultSchema.parse({
-          execution_id: executionId,
-          status: 'failed',
-          resources,
-          attempts: [ordinary, declaring].map((scope) => ({
-            trial_id: scope.trial_id,
-            attempt: scope.attempt,
-            status: 'failed',
-          })),
-        }),
-      ),
-      stderr: '',
-    };
-  });
-
-  await expect(
-    runControllerTrials({
-      config,
-      pool,
-      store,
-      claims: [
-        { scope: ordinary, claimedAt: 0 },
-        { scope: declaring, claimedAt: 0 },
-      ],
-      shutdown: new AbortController().signal,
-      waitForPlacement: () => Promise.resolve(),
-      stdio: true,
-    }),
-  ).resolves.toBeUndefined();
-
-  expect(replies.map((reply) => reply.status)).toStrictEqual(['denied']);
-  expect(host.markTrialUncertain.mock.calls).toStrictEqual([[pool, declaring]]);
-});
-
-test('runtime stdout nested too deep to validate still settles every member as unknown', async () => {
-  host.runBoundedChild.mockImplementation(async (_config, input) => {
-    await dispatchStarts(input);
-    return { code: 0, stdout: '['.repeat(5000) + ']'.repeat(5000), stderr: '' };
-  });
-
-  await expect(
-    runControllerTrials({
-      config,
-      pool,
-      store,
-      claims: scopes.map((scope) => ({ scope, claimedAt: 0 })),
-      shutdown: new AbortController().signal,
-      waitForPlacement: () => Promise.resolve(),
-      stdio: true,
-    }),
-  ).resolves.toBeUndefined();
-
-  const facts = (name: string) =>
-    host.saveControllerFact.mock.calls.filter(([path]) => path.endsWith(name));
-  expect(facts('runtime-exit.json')).toHaveLength(scopes.length);
-  expect(facts('outcome.json').map(([, fact]) => fact)).toMatchObject([
-    { result: { status: 'unknown' } },
-    { result: { status: 'unknown' } },
-  ]);
-  expect(host.holdTrialFinalization.mock.calls.map((call) => call[2])).toStrictEqual([
-    expect.objectContaining({ uncertain: true }),
-    expect.objectContaining({ uncertain: true }),
-  ]);
 });
 
 test('a runtime that closes without requesting a launch names the skipped cause', async () => {

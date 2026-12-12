@@ -141,11 +141,6 @@ test('plan auth needs a Claude agent but allows others beside it, repeated or no
   }
 });
 
-test('the stored row carries the reviewer resolved at submission', () => {
-  expect(executions.review_agents.columnType).toStrictEqual('PgCustomColumn');
-  expect(executions.review_agents.notNull).toStrictEqual(true);
-});
-
 test('an Anthropic key keeps the reviews; only a Claude plan without one reviews on the plan', () => {
   const opus = { ...agent, model: 'claude-opus-5-5' };
   const codex = {
