@@ -46,6 +46,25 @@ The controller claims work with `FOR UPDATE SKIP LOCKED` and leases
 (`attempts.lease_expires_at`, `controller_epoch`), so several controllers can
 share one database. `one_live_attempt` allows only one live attempt per trial.
 
+## Sandbox records
+
+Trial and reviewer sandboxes are stored opaquely, so a new sandbox kind needs
+no column changes:
+
+| Record | Shape | Stored in |
+| --- | --- | --- |
+| Launch intent | `{kind, name, labels, created_at, spec}` | `attempts.launch_intent`, reviewer `intent` |
+| Sandbox | `{kind, id, labels, detail}` | `attempts.sandbox`, reviewer `identity` |
+| Proof | `{kind, observed_at, detail}` | `attempts.capture` stop and release proofs, `attempts.failure`, reviewer `stop_proof` and `release_proof`, `execution_states.result_head.stop_proof` |
+
+Reviewer records live in `trial_actions.reviewer` and `analyses.reviewer`.
+Generic code reads only `kind`, `id`, `labels` and `observed_at`. Only the
+kind's adapter (`apps/api/src/evals/executions/controller/sandbox/`) reads
+`spec`, `detail` or a proof's contents. It validates them and rejects a
+malformed or foreign record with `SANDBOX_RECORD_INVALID`, keeping the
+sandbox and its workspace. For Kubernetes, `id` is the pod UID and `detail`
+holds the namespace, pod name, and the disk, volume and node it is bound to.
+
 ## Migrations
 
 Migrations are SQL files in `apps/api/migrations-next/`, listed in

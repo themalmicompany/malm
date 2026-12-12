@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Database } from '../../../../database/connection.ts';
-import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
-import { controllerPlacementSchema, trialLaunchIntentSchema } from '@malm/eval-contracts';
+import { ApiError } from '@malm/contracts';
 import type { ControllerScope, KubernetesControlRequest } from '@malm/eval-contracts';
-import { grantTrialStart, pinTrialLaunch, recordTrialPod } from '../ownership.ts';
+import { grantTrialStart, pinTrialLaunch, recordTrialSandbox } from '../ownership.ts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 import { controllerKubernetesKubeconfig } from '../control.ts';
 import { sandbox } from '../sandbox/adapter.ts';
@@ -42,18 +41,7 @@ const planTrialLaunch = async ({
       kubeconfig: controllerKubernetesKubeconfig(config),
     },
   };
-  const plan = await sandbox.plan(config, operation);
-  const intent = trialLaunchIntentSchema.parse({
-    protocol: 'kubernetes_attempt_v1',
-    intent_id: intentId,
-    pod_name: 'trial-' + contextId.replaceAll('-', ''),
-    namespace: environment.namespace,
-    image: environment.image,
-    artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
-    pod_spec_sha256: canonicalJson(toJsonValue(plan)).hash,
-    created_at: new Date().toISOString(),
-  });
-  return { operation, intent };
+  return { operation, intent: await sandbox.plan(config, operation) };
 };
 
 /** An uncertain create is observed under the original intent, never repeated. */
@@ -130,25 +118,21 @@ export const placeControllerTrial = async ({
     if (observed.state === 'absent') {
       throw new Error('Launch remains uncertain; the original pod is not observable.');
     }
-    if (!isDeepStrictEqual(recorded, observed.identity)) {
-      recorded = await recordTrialPod(pool, scope, observed.identity);
+    if (!isDeepStrictEqual(recorded, observed.sandbox)) {
+      recorded = await recordTrialSandbox(pool, scope, observed.sandbox);
     }
     signal.throwIfAborted();
     if (observed.state === 'ready') {
-      const placement = controllerPlacementSchema.parse({
-        scope,
-        intent,
-        identity: observed.identity,
-      });
+      const placement = sandbox.grant(scope, intent, observed.sandbox);
       assertLease();
-      await grantTrialStart(pool, scope, { identity: placement.identity, assertLease });
+      await grantTrialStart(pool, scope, { identity: observed.sandbox, assertLease });
       if (compute && !signal.aborted) {
         await grantComputeTrialAccess(config, compute, placement, signal);
       }
-      return { operation, placement };
+      return { operation, intent, sandbox: observed.sandbox, placement };
     }
     signal.throwIfAborted();
-    await waitForPlacement(intent.pod_name, signal);
-    observed = await sandbox.observe(config, operation, observed.identity);
+    await waitForPlacement(intent.name, signal);
+    observed = await sandbox.observe(config, operation, observed.sandbox);
   }
 };

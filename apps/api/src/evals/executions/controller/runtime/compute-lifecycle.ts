@@ -146,7 +146,7 @@ export const releaseSettledComputeGroup = async (
         }
         return canonicalJson(toJsonValue(failed)).hash;
       }
-      return (await readTrialReleaseReceipt(pool, scope))?.proof.acknowledgement_sha256;
+      return (await readTrialReleaseReceipt(pool, scope))?.acknowledgementSha256;
     }),
   );
   if (!acknowledgements.every((ack) => ack !== undefined)) {

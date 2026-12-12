@@ -167,7 +167,7 @@ export const linearObservationAfterReceiptSchema = z
     ...observationReceiptShape,
     capture_sha256: sha256Schema,
     stop_proof_sha256: sha256Schema,
-    pod_identity_sha256: sha256Schema,
+    sandbox_sha256: sha256Schema,
     release_acknowledgement_sha256: sha256Schema,
     stopped_at: z.iso.datetime(),
     released_at: z.iso.datetime(),

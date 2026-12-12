@@ -20,10 +20,14 @@ import {
   grantControllerReviewerLaunch,
   markControllerReviewerUncertain,
   pinControllerReviewer,
-  recordControllerReviewerPod,
+  recordControllerReviewerSandbox,
   requestControllerReviewerPlacement,
 } from '../../apps/api/src/evals/executions/controller/actions/reviewer.ts';
 import { ChildPodError } from '../../apps/api/src/evals/executions/controller/runtime/child-pod.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import type { kubernetesControl } from '../../apps/api/src/evals/executions/controller/control.ts';
 import type { ControllerLoop } from '../../apps/api/src/evals/executions/controller/loop-state.ts';
 import { reviewLoop } from './controller-ownership-loop.fixture.ts';
@@ -161,7 +165,7 @@ const launchedReview = async () => {
         allow_fixture: true,
       },
     },
-    intent: {
+    intent: kubernetesIntentRecord({
       protocol: 'kubernetes_attempt_v1',
       intent_id: intentId,
       pod_name: 'trial-' + gradeId.replaceAll('-', ''),
@@ -170,7 +174,7 @@ const launchedReview = async () => {
       artifact_sha256: 'f'.repeat(64),
       pod_spec_sha256: 'e'.repeat(64),
       created_at: new Date().toISOString(),
-    },
+    }),
     identity: null,
     placement_requested: false,
     launch_requested: false,
@@ -182,14 +186,18 @@ const launchedReview = async () => {
   await requestControllerReviewerPlacement(controller, scope, trial.trial_id);
   const identity = {
     namespace: 'malm-rehearsal',
-    name: reviewer.intent.pod_name,
+    name: reviewer.intent.name,
     uid: randomUUID(),
     disk_uid: randomUUID(),
     node_name: 'malm-k3s-a',
     node_uid: randomUUID(),
     volume_uid: randomUUID(),
   };
-  await recordControllerReviewerPod(controller, { scope, trial: trial.trial_id }, identity);
+  await recordControllerReviewerSandbox(
+    controller,
+    { scope, trial: trial.trial_id },
+    kubernetesSandboxRecord(identity, intentId),
+  );
   await grantControllerReviewerLaunch(controller, scope, trial.trial_id);
   await markControllerReviewerUncertain(controller, scope, trial.trial_id);
   return { scope, trial, action, identity };
@@ -254,7 +262,7 @@ describe.skipIf(!dbUrl)(
         );
         expect(exhausted).toHaveLength(1);
         const [stored] = (
-          await admin.execute(sql`SELECT state,automatic_action,reviewer->'release_proof'->>'workspace_absent' AS released
+          await admin.execute(sql`SELECT state,automatic_action,reviewer->'release_proof'->'detail'->>'workspace_absent' AS released
       FROM malm.trial_actions WHERE execution_id=${scope.execution_id} AND trial_id=${trial.trial_id}`)
         ).rows;
         expect(stored).toStrictEqual({ state: 'failed', automatic_action: null, released: 'true' });

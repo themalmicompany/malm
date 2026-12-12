@@ -23,6 +23,11 @@ import {
   sealTrialSelection,
 } from '@malm/eval-contracts';
 import { buildServers } from '../../apps/api/src/server.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { dbUrl, runCli } from '../support/disposable-postgres.fixture.ts';
 import {
   claimControllerReport,
@@ -199,7 +204,11 @@ describe.skipIf(!dbUrl)(
         completed: [],
         active: null,
         verified: checkpoint,
-        stop_proof: { identity, node_runtime_absent: true, observed_at: new Date().toISOString() },
+        stop_proof: kubernetesProofRecord({
+          identity,
+          node_runtime_absent: true,
+          observed_at: new Date().toISOString(),
+        }),
         release_receipt_pending: false,
       };
       const closed = controllerExecutionActionSchema.parse({
@@ -214,8 +223,8 @@ describe.skipIf(!dbUrl)(
       // Begin with one completed, released trial whose independent grade is incomplete.
       await admin.execute(sql`UPDATE malm.attempts SET status='completed',
     released_at=clock_timestamp(),retention_state='released',controller_id=${scope.controller_id},controller_epoch=1,
-    lease_expires_at=clock_timestamp(),may_have_started=true,pod_identity=${toJsonValue(identity)}::jsonb,
-    launch_intent=${toJsonValue(launch)}::jsonb,
+    lease_expires_at=clock_timestamp(),may_have_started=true,sandbox=${toJsonValue(kubernetesSandboxRecord(identity, launch.intent_id))}::jsonb,
+    launch_intent=${toJsonValue(kubernetesIntentRecord(launch))}::jsonb,
     checkpoint=${toJsonValue(checkpoint)}::jsonb,capture=${toJsonValue(capture)}::jsonb
     WHERE execution_id=${scope.execution_id}`);
       await admin.execute(sql`UPDATE malm.executions SET status='finalizing',

@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { trialLaunchIntentSchema } from '@malm/eval-contracts';
+import { kubernetesLaunchIntentSchema } from '@malm/eval-contracts';
 import { preparationIdSchema, preparationPodUnitSchema } from './child.schema.ts';
 
-const namespace = trialLaunchIntentSchema.shape.namespace;
-const image = trialLaunchIntentSchema.shape.image;
+const namespace = kubernetesLaunchIntentSchema.shape.namespace;
+const image = kubernetesLaunchIntentSchema.shape.image;
 
 export const preparationPodNameSchema = z.string().regex(/^preparation-[a-f0-9]{32}$/u);
 
@@ -16,7 +16,7 @@ export const preparationPodIntentSchema = z
     name: preparationPodNameSchema,
     intent_id: z.uuid(),
     image,
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
     service_account_name: z.string().min(1).max(63),
   })
   .strict();
@@ -32,7 +32,7 @@ export const preparationPodPlacementSchema = z
     node_uid: z.string().min(1).max(128),
     pod_pids_limit: z.literal(128),
     intent_id: z.uuid(),
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 

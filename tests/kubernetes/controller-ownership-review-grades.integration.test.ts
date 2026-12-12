@@ -23,9 +23,14 @@ import {
 import {
   grantControllerReviewerLaunch,
   pinControllerReviewer,
-  recordControllerReviewerPod,
+  recordControllerReviewerSandbox,
   requestControllerReviewerPlacement,
 } from '../../apps/api/src/evals/executions/controller/actions/reviewer.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesSandboxRecord,
+  launchOf,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import {
   useControllerDatabase,
   org,
@@ -135,7 +140,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
           allow_fixture: true,
         },
       },
-      intent: {
+      intent: kubernetesIntentRecord({
         protocol: 'kubernetes_attempt_v1',
         intent_id: intentId,
         pod_name: 'trial-' + gradeId.replaceAll('-', ''),
@@ -144,7 +149,7 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
         artifact_sha256: 'f'.repeat(64),
         pod_spec_sha256: 'e'.repeat(64),
         created_at: new Date().toISOString(),
-      },
+      }),
       identity: null,
       placement_requested: false,
       launch_requested: false,
@@ -158,18 +163,21 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rev
     ).toBe(true);
     expect(await timing()).toStrictEqual(claimed);
     expect(await requestControllerReviewerPlacement(controller, scope, trial.trial_id)).toBe(true);
-    await recordControllerReviewerPod(
+    await recordControllerReviewerSandbox(
       controller,
       { scope, trial: trial.trial_id },
-      {
-        namespace: reviewer.intent.namespace,
-        name: reviewer.intent.pod_name,
-        uid: randomUUID(),
-        disk_uid: randomUUID(),
-        node_name: 'malm-k3s-a',
-        node_uid: randomUUID(),
-        volume_uid: randomUUID(),
-      },
+      kubernetesSandboxRecord(
+        {
+          namespace: launchOf(reviewer.intent).namespace,
+          name: reviewer.intent.name,
+          uid: randomUUID(),
+          disk_uid: randomUUID(),
+          node_name: 'malm-k3s-a',
+          node_uid: randomUUID(),
+          volume_uid: randomUUID(),
+        },
+        intentId,
+      ),
     );
     expect(await timing()).toStrictEqual(claimed);
     expect(await grantControllerReviewerLaunch(controller, scope, trial.trial_id)).toBe(true);

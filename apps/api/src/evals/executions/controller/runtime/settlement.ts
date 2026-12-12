@@ -96,10 +96,7 @@ const confirmedResult = (
 const memberCompletion = (
   session: RuntimeSession,
   member: RuntimeMember,
-  {
-    confirmed,
-    intent,
-  }: { confirmed: boolean; intent: GrantedSettlement['granted']['placement']['intent'] },
+  { confirmed, intent }: { confirmed: boolean; intent: GrantedSettlement['granted']['intent'] },
 ) =>
   !confirmed && (session.group || session.compute) && member.completed
     ? readControllerMemberCompletion(member.root, member.scope, intent)
@@ -120,7 +117,7 @@ const settleGrantedMember = async (
   const confirmed = confirmedResult(session, member, settled);
   const completion = await memberCompletion(session, member, {
     confirmed: confirmed !== null,
-    intent: placement.intent,
+    intent: granted.intent,
   });
   await saveControllerFact(join(member.root, 'outcome.json'), {
     scope: member.scope,

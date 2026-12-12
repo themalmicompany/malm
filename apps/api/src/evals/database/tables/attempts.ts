@@ -16,8 +16,8 @@ import {
 import {
   checkpointReferenceSchema,
   executionStatusSchema,
-  trialLaunchIntentSchema,
-  trialPodIdentitySchema,
+  sandboxIntentSchema,
+  sandboxSchema,
   trialRetentionStateSchema,
   type TrialRetentionState,
 } from '@malm/eval-contracts';
@@ -81,8 +81,8 @@ export const attempts = malm
       controller_id: uuid('controller_id'),
       controller_epoch: integer('controller_epoch').default(0).notNull(),
       lease_expires_at: timestamp('lease_expires_at', { withTimezone: true, precision: 3 }),
-      launch_intent: typedJson(trialLaunchIntentSchema, 'attempts.launch_intent'),
-      pod_identity: typedJson(trialPodIdentitySchema, 'attempts.pod_identity'),
+      launch_intent: typedJson(sandboxIntentSchema, 'attempts.launch_intent'),
+      sandbox: typedJson(sandboxSchema, 'attempts.sandbox'),
       may_have_started: boolean('may_have_started').default(false).notNull(),
       failure: typedJson(attemptFailureSchema, 'attempts.failure'),
       capture: typedJson(trialCaptureStateSchema, 'attempts.capture'),

@@ -23,7 +23,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 import { readControllerModelCa } from './model.ts';
-import { ControllerAccessError } from './control.ts';
+import { ControllerAccessError } from './control-access.ts';
 
 const certificate = `-----BEGIN CERTIFICATE-----
 MIIC8DCCAdigAwIBAgIURBuYeLIsmgAtaXBeSDTfXSG9XI4wDQYJKoZIhvcNAQEL

@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import type * as Control from '../control.ts';
 import { host } from './child-pod-host.fixture.ts';
@@ -8,15 +7,13 @@ import {
   artifact,
   childStopProof,
   config,
-  currentPodLabels,
-  currentPolicy,
   directory,
+  environmentPod,
   image,
   journal,
   kubectl,
   name,
   namespace,
-  node,
   nodeUid,
   now,
   observedPod,
@@ -36,12 +33,15 @@ vi.mock('../control.ts', async (importOriginal) => {
     kubernetesControl: double.control,
   };
 });
+vi.mock('../sandbox/kubernetes-child.ts', async () =>
+  (await import('./child-pod-host.fixture.ts')).kubernetesChildDouble(),
+);
 vi.mock('../state.ts', async () => (await import('./child-pod-host.fixture.ts')).stateDouble());
-vi.mock('./compute-access.ts', async (importOriginal) => {
+vi.mock('./owned-resource.ts', async (importOriginal) => {
   const { host: double } = await import('./child-pod-host.fixture.ts');
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    createComputeResource: double.create,
+    createOwnedResource: double.create,
   };
 });
 vi.mock('node:fs/promises', async () => {
@@ -102,8 +102,27 @@ test('the child lifecycle journal records the node policy and stop proof', async
     pod_pids_limit: 192,
     journal,
     directory,
+    environment: environmentPod(intent_id),
   });
   expect(intent_id).toMatch(/^[0-9a-f-]{36}$/u);
+  expect(host.child.place).toHaveBeenCalledWith(
+    config,
+    { pod: environmentPod(intent_id), journal },
+    expect.any(AbortSignal),
+  );
+  expect(host.kubectl).not.toHaveBeenCalled();
+  expect(host.create).not.toHaveBeenCalled();
+  for (const [kind, uid] of [
+    ['pod', podUid],
+    ['networkpolicy', policyUid],
+  ] as const) {
+    expect(host.facts.get(join(journal, kind + '-created.json'))).toStrictEqual({
+      namespace,
+      name,
+      intent_id,
+      uid,
+    });
+  }
   expect(host.facts.get(join(journal, 'node-pids.json'))).toStrictEqual({
     node_name: 'node-a',
     node_uid: nodeUid,
@@ -111,79 +130,20 @@ test('the child lifecycle journal records the node policy and stop proof', async
   });
 });
 
-test('a pod or policy UID change is rejected before execution', async () => {
-  const drifted = observedPod({
-    metadata: { name, namespace, uid: randomUUID(), labels: currentPodLabels() },
-  });
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('--ignore-not-found') || line.includes('delete')) {
-      return Promise.resolve({ stdout: '' });
-    }
-    return line.includes('get pod') ? kubectl(drifted) : kubectl(currentPolicy());
-  });
-
-  await expect(prepare()).rejects.toThrow('Child pod differs from its original placement intent');
-});
-
-test('a pod missing the admitted image or pid pool is rejected', async () => {
-  const drifted = observedPod({
-    spec: {
-      ...observedPod().spec,
-      nodeSelector: {},
-    },
-  });
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('--ignore-not-found') || line.includes('delete')) {
-      return Promise.resolve({ stdout: '' });
-    }
-    return line.includes('get pod') ? kubectl(drifted) : kubectl(currentPolicy());
-  });
-
-  await expect(prepare()).rejects.toThrow('Child pod differs from its original placement intent');
-});
-
-/** Serve one drifted observation for the pod; everything else stays admitted. */
-const observeDriftedPod = (drift: (pod: ReturnType<typeof observedPod>) => unknown) => {
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('--ignore-not-found') || line.includes('delete')) {
-      return Promise.resolve({ stdout: '' });
-    }
-    if (line.includes('get pod')) {
-      return kubectl(drift(observedPod()));
-    }
-    return kubectl(currentPolicy());
-  });
-};
-
-test('a local install accepts the default ServiceAccount the API server records', async () => {
+test('a local install places the child in its own trial namespace', async () => {
   const local = localInstallConfig();
   const localNamespace = local.CONTROLLER_NAMESPACE;
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('proxy/configz')) {
-      return kubectl({ kubeletconfig: { podPidsLimit: 192 } });
-    }
-    if (line.includes('get node')) {
-      return kubectl(node);
-    }
-    if (line.includes('get pod')) {
-      return kubectl(
-        observedPod({
-          metadata: { name, namespace: localNamespace, uid: podUid, labels: currentPodLabels() },
-        }),
-      );
-    }
-    if (line.includes('get networkpolicy')) {
-      return kubectl({
-        ...currentPolicy(),
-        metadata: { ...currentPolicy().metadata, namespace: localNamespace },
-      });
-    }
-    return Promise.resolve({ stdout: '' });
-  });
+  host.child.place.mockImplementation((_config, { pod }) =>
+    Promise.resolve({
+      namespace: pod.namespace,
+      name,
+      uid: podUid,
+      policy_uid: policyUid,
+      node_name: 'node-a',
+      node_uid: nodeUid,
+      observed_pod_pids_limit: 192,
+    }),
+  );
 
   await expect(
     prepareChildPod(
@@ -192,84 +152,7 @@ test('a local install accepts the default ServiceAccount the API server records'
       new AbortController().signal,
     ),
   ).resolves.toMatchObject({ namespace: localNamespace, name, uid: podUid });
-});
-
-test('another ServiceAccount on an offline child is rejected by field name', async () => {
-  observeDriftedPod((pod) => ({
-    ...pod,
-    spec: { ...pod.spec, serviceAccountName: 'malm-runtime' },
-  }));
-
-  await expect(prepare()).rejects.toThrow(
-    'Child pod differs from its original placement intent at: spec.serviceAccountName.',
-  );
-});
-
-test('a projected token on an offline child is rejected by field name', async () => {
-  observeDriftedPod((pod) => ({
-    ...pod,
-    spec: {
-      ...pod.spec,
-      volumes: [
-        ...pod.spec.volumes,
-        { name: 'api-access', projected: { defaultMode: 0o440, sources: [] } },
-      ],
-    },
-  }));
-
-  await expect(prepare()).rejects.toThrow(
-    'Child pod differs from its original placement intent at: spec.volumes, spec.volumes.api-access.',
-  );
-});
-
-test('a service-account mount on an offline child is rejected by field name', async () => {
-  observeDriftedPod((pod) => {
-    const container = pod.spec.containers[0];
-    if (!container) {
-      throw new Error('The fixture pod requires its runtime container.');
-    }
-    return {
-      ...pod,
-      spec: {
-        ...pod.spec,
-        containers: [
-          {
-            ...container,
-            volumeMounts: [
-              ...container.volumeMounts,
-              {
-                name: 'api-access',
-                mountPath: '/var/run/secrets/kubernetes.io/serviceaccount',
-              },
-            ],
-          },
-        ],
-      },
-    };
-  });
-
-  await expect(prepare()).rejects.toThrow('spec.containers[0].volumeMounts');
-});
-
-test('a policy whose observed UID changes is rejected', async () => {
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('--ignore-not-found') || line.includes('delete')) {
-      return Promise.resolve({ stdout: '' });
-    }
-    if (line.includes('proxy/configz')) {
-      return kubectl({ kubeletconfig: { podPidsLimit: 192 } });
-    }
-    if (line.includes('get networkpolicy')) {
-      return kubectl({
-        ...currentPolicy(),
-        metadata: { ...currentPolicy().metadata, uid: randomUUID() },
-      });
-    }
-    return kubectl(observedPod());
-  });
-
-  await expect(prepare()).rejects.toThrow('Child network policy UID changed');
+  expect(host.child.place.mock.calls[0]?.[1].pod.namespace).toBe(localNamespace);
 });
 
 test.each([192, '192'])('the node configz accepts exactly %s pids', async (value) => {
@@ -335,21 +218,26 @@ test('the configz limit is per kind: 128 refuses 192 and 192 refuses 128', async
 });
 
 test('a node that refuses the pid limit never receives the invocation', async () => {
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('proxy/configz')) {
-      return kubectl({ kubeletconfig: { podPidsLimit: 191 } });
-    }
-    if (line.includes('get node')) {
-      return kubectl(node);
-    }
-    if (line.includes('get pod')) {
-      return kubectl(observedPod());
-    }
-    return kubectl(currentPolicy());
+  host.child.place.mockResolvedValue({
+    namespace,
+    name,
+    uid: podUid,
+    policy_uid: policyUid,
+    node_name: 'node-a',
+    node_uid: nodeUid,
+    observed_pod_pids_limit: 191,
   });
 
   await expect(prepare()).rejects.toThrow('pod-max-pids=192');
+  const refused = [...host.facts.entries()].find(([path]) =>
+    path.startsWith(join(journal, 'node-pids-refused-')),
+  );
+  expect(refused?.[1]).toStrictEqual({
+    node_name: 'node-a',
+    observed_pod_pids_limit: 191,
+    observed_at: now,
+  });
+  expect(host.facts.get(join(journal, 'node-pids.json'))).toBeUndefined();
   expect(host.control).toHaveBeenCalledWith(
     config,
     expect.objectContaining({

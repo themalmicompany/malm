@@ -12,7 +12,7 @@ const host = vi.hoisted(
     saveControllerFact: Mock<(path: string, value: object) => Promise<void>>;
     observeBeforeLaunch: Mock<(...args: unknown[]) => Promise<unknown>>;
     pinTrialLaunch: Mock<(...args: unknown[]) => Promise<unknown>>;
-    recordTrialPod: Mock<(...args: unknown[]) => Promise<unknown>>;
+    recordTrialSandbox: Mock<(...args: unknown[]) => Promise<unknown>>;
     grantTrialStart: Mock<(...args: unknown[]) => Promise<unknown>>;
   } => ({
     order: [],
@@ -20,7 +20,7 @@ const host = vi.hoisted(
     saveControllerFact: vi.fn(),
     observeBeforeLaunch: vi.fn(),
     pinTrialLaunch: vi.fn(),
-    recordTrialPod: vi.fn(),
+    recordTrialSandbox: vi.fn(),
     grantTrialStart: vi.fn(),
   }),
 );
@@ -36,7 +36,7 @@ vi.mock('../observation-lifecycle.ts', () => ({
 vi.mock('./compute-access.ts', () => ({ grantComputeTrialAccess: vi.fn() }));
 vi.mock('../ownership.ts', () => ({
   pinTrialLaunch: host.pinTrialLaunch,
-  recordTrialPod: host.recordTrialPod,
+  recordTrialSandbox: host.recordTrialSandbox,
   grantTrialStart: host.grantTrialStart,
 }));
 
@@ -124,7 +124,7 @@ beforeEach(() => {
     host.order.push('pin');
     return Promise.resolve({});
   });
-  host.recordTrialPod.mockImplementation(() => {
+  host.recordTrialSandbox.mockImplementation(() => {
     host.order.push('pod');
     return Promise.resolve(identity);
   });

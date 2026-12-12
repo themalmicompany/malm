@@ -17,9 +17,11 @@ import { assertBoundedChildInput } from './child-input.ts';
 import type { BoundedChildInput } from './child-input.ts';
 import { exportPodChildOutputs, journalRetainedPod } from './child-outputs.ts';
 import { attachChildFraming, spawnChildStream, waitForChildStream } from './child-stream.ts';
-import type { ChildFraming, ChildStream } from './child-stream.ts';
+import type { ChildFraming } from './child-stream.ts';
 import { childExecArgs } from './child-exec-args.ts';
 import { prepareRoutedPod, recheckPreparationPod, stageRoutedPod } from './child-routed-pod.ts';
+import { startEnvironmentChild } from './child-environment.ts';
+import type { ChildResult } from './child-environment.ts';
 
 declare const MALM_CONTROLLER_REGISTRY_HELPER: string | undefined;
 
@@ -212,26 +214,28 @@ const awaitChildResult = async (
   config: ExecutionControllerConfig,
   run: {
     input: BoundedChildInput;
-    stream: ChildStream;
+    /** Whether the invocation may have reached the child, so its stop must be proven. */
+    ready: () => boolean;
+    result: Promise<ChildResult>;
     childPod: ChildPod | PreparationPod | undefined;
     preparationPod: boolean;
     compute: { allocation: Parameters<typeof stopComputeRuntime>[1] } | undefined;
     diskMiB: number;
   },
-  signal: AbortSignal,
+  detach: () => void,
 ) => {
-  const { stream, childPod } = run;
+  const { childPod } = run;
   let retain = false;
   try {
-    const code = await waitForChildStream(stream);
-    if (childPod && code === 0 && !run.preparationPod) {
+    const result = await run.result;
+    if (childPod && result.code === 0 && !run.preparationPod) {
       await exportPodChildOutputs(config, childPod, {
         input: run.input,
-        stdout: stream.stdout,
+        stdout: result.stdout,
         diskMiB: run.diskMiB,
       });
     }
-    return { code, stdout: stream.stdout, stderr: stream.stderr };
+    return result;
   } catch (error) {
     if (error instanceof ChildRetainError) {
       retain = true;
@@ -241,10 +245,16 @@ const awaitChildResult = async (
     }
     throw error;
   } finally {
-    signal.removeEventListener('abort', stream.stop);
-    await releaseChildPlacement(config, { ...run, ready: stream.ready, retain });
+    detach();
+    await releaseChildPlacement(config, { ...run, ready: run.ready(), retain });
   }
 };
+
+/** A pod Malm's Kubernetes environment placed; every later call goes through it. */
+const environmentChild = (childPod: ChildPod | PreparationPod | undefined) =>
+  childPod && 'environment' in childPod && childPod.environment
+    ? { ...childPod, environment: childPod.environment }
+    : undefined;
 
 /** Task/capture children stay unprivileged; only the sealed preparation coordinator uses root. */
 export const runBoundedChild = async (
@@ -267,6 +277,12 @@ export const runBoundedChild = async (
   if (preparationPod && childPod) {
     await recheckPreparationPod(config, childPod);
   }
+  const placement = { input, childPod, preparationPod, compute, diskMiB: route.diskMiB };
+  const environmentPod = environmentChild(childPod);
+  if (environmentPod) {
+    const run = startEnvironmentChild(config, { input, childPod: environmentPod }, signal);
+    return awaitChildResult(config, { ...placement, ...run }, () => {});
+  }
   const args = childExecArgs(config, input.entry, { childPod, preparationPod, remote });
   // A preparation coordinator receives its invocation immediately and writes one
   // plain result line; every other pod child proves its identity with a greeting.
@@ -277,7 +293,17 @@ export const runBoundedChild = async (
   }
   return awaitChildResult(
     config,
-    { input, stream, childPod, preparationPod, compute, diskMiB: route.diskMiB },
-    signal,
+    {
+      ...placement,
+      ready: () => stream.ready,
+      result: waitForChildStream(stream).then((code) => ({
+        code,
+        stdout: stream.stdout,
+        stderr: stream.stderr,
+      })),
+    },
+    () => {
+      signal.removeEventListener('abort', stream.stop);
+    },
   );
 };

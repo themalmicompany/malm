@@ -1,13 +1,14 @@
 import { join } from 'node:path';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
-import type { ControllerScope, TrialLaunchIntent } from '@malm/eval-contracts';
+import type { ControllerScope, SandboxIntent } from '@malm/eval-contracts';
 import { optionalControllerFact } from '../state.ts';
 import { controllerMemberCompletionSchema } from '../capture/capture.schema.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 
 export const readControllerMemberCompletion = async (
   root: string,
   scope: ControllerScope,
-  launch: TrialLaunchIntent,
+  launch: SandboxIntent,
 ) => {
   const saved = await optionalControllerFact(
     join(root, 'runtime-member-completed.json'),
@@ -17,8 +18,8 @@ export const readControllerMemberCompletion = async (
     return null;
   }
   if (
-    saved.artifact_sha256 !== launch.artifact_sha256 ||
-    launch.pod_name !== 'trial-' + saved.harbor_trial_id.replaceAll('-', '') ||
+    saved.artifact_sha256 !== sandbox.artifact(launch) ||
+    launch.name !== 'trial-' + saved.harbor_trial_id.replaceAll('-', '') ||
     saved.result.execution_id !== scope.execution_id ||
     canonicalJson(toJsonValue(saved.scope)).hash !== canonicalJson(toJsonValue(scope)).hash
   ) {

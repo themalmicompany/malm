@@ -52,7 +52,7 @@ export const executionAttemptStatusRowSchema = z.object({
   start_granted_at: timestamp,
   released_at: timestamp,
   task_may_have_started: z.boolean(),
-  pod_identity: z.unknown(),
+  sandbox: z.unknown(),
   safe_failure: z.unknown(),
   capture_checkpoint_applied_at: timestamp,
   checkpoint_sha256: z.string().nullable(),

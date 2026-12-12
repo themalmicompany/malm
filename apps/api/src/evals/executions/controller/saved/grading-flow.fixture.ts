@@ -7,21 +7,14 @@ import {
 import { controllerSavedKey } from '../../../results/controller-saved.ts';
 import { runControllerSaved } from './main.ts';
 import { runtimeHost } from '../runtime-host.fixture.ts';
-import {
-  model,
-  nonce,
-  pool,
-  reviewerPlan,
-  state,
-  store,
-  verifiedGrade,
-} from './grading-host.fixture.ts';
+import { model, nonce, pool, state, store, verifiedGrade } from './grading-host.fixture.ts';
 import {
   captured,
   config,
   gradeId,
   queuedTrial,
   queuedTrialId,
+  reviewerPlan,
   savedWork,
   scope,
   serialAction,

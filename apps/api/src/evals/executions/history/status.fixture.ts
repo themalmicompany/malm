@@ -1,5 +1,9 @@
 import { buildKubernetesStatus } from './status.ts';
 import { kubernetesStatusExecutionSchema } from './status.schema.ts';
+import {
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../controller/sandbox/kubernetes.ts';
 
 export const id = '20000000-0000-4000-8000-000000000001';
 export const request = '20000000-0000-4000-8000-000000000002';
@@ -7,12 +11,13 @@ export const executionId = '20000000-0000-4000-8000-000000000003';
 export const controller = '20000000-0000-4000-8000-000000000004';
 export const evaluation = '20000000-0000-4000-8000-000000000005';
 export const checkpointSha = 'a'.repeat(64);
-export const identity = {
+const pod = {
   namespace: 'malm-fixture',
   name: `trial-${'b'.repeat(32)}`,
   uid: '20000000-0000-4000-8000-000000000006',
   disk_uid: '20000000-0000-4000-8000-000000000007',
 };
+export const identity = kubernetesSandboxRecord(pod, request);
 export const checkpoint = {
   key: `fixture/${checkpointSha}/manifest.json`,
   sha256: checkpointSha,
@@ -56,7 +61,7 @@ export const attempt = (overrides: Partial<Attempt> = {}): Attempt => ({
   start_granted_at: null,
   released_at: null,
   task_may_have_started: true,
-  pod_identity: identity,
+  sandbox: identity,
   safe_failure: null,
   capture_checkpoint_applied_at: null,
   checkpoint_sha256: checkpointSha,
@@ -86,17 +91,18 @@ export const review = (overrides: Partial<Review> = {}): Review => ({
   ...overrides,
 });
 
-export const stopProof = {
-  identity,
-  node_runtime_absent: true as const,
+export const stopProof = kubernetesProofRecord({
+  identity: pod,
+  node_runtime_absent: true,
   observed_at: '2026-01-01T00:02:00.000Z',
-};
-export const releaseProof = {
-  identity,
+});
+export const releaseWire = {
+  identity: pod,
   acknowledgement_sha256: checkpointSha,
   workspace_absent: true as const,
   observed_at: '2026-01-01T00:03:00.000Z',
 };
+export const releaseProof = kubernetesProofRecord(releaseWire);
 export const noStartProof = {
   protocol: 'controller_no_start_v1' as const,
   scope: {

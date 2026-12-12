@@ -13,10 +13,16 @@ import {
   controllerTrialCheckpointSchema,
   nativeCheckpointLimits,
 } from '@malm/eval-contracts';
-import type { controllerActionClaimSchema, controllerResultHeadSchema } from '@malm/eval-contracts';
+import type {
+  controllerActionClaimSchema,
+  controllerResultHeadSchema,
+  Sandbox,
+  SandboxProof,
+} from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { controllerResultRowSchema } from './controller.schema.ts';
 import { trialCaptureKey, trialCapturePrefix } from '../executions/controller/capture/verify.ts';
+import { sandbox } from '../executions/controller/sandbox/adapter.ts';
 
 const unavailable = () =>
   new ApiError(409, 'TRIAL_CHECKPOINT_UNAVAILABLE', 'Verified trial evidence is unavailable.');
@@ -34,6 +40,15 @@ class ControllerResultShapeUnavailable extends ApiError {
 
 export const isControllerResultShapeUnavailable = (error: unknown) =>
   error instanceof ControllerResultShapeUnavailable;
+
+/** A sandbox record the deployed adapter cannot read is schema drift, not lost evidence. */
+const stoppedSandbox = (proof: SandboxProof, recorded: Sandbox) => {
+  try {
+    return sandbox.stopped(proof, recorded);
+  } catch {
+    throw new ControllerResultShapeUnavailable();
+  }
+};
 
 export type ExecutionScope = Pick<
   z.infer<typeof controllerActionClaimSchema>,
@@ -65,10 +80,9 @@ const manifestDiffersFromExecution = (
   manifest.preparation_sha256 !== canonicalJson(toJsonValue(row.preparation)).hash ||
   manifest.input_sha256 !== row.input_manifest.sha256;
 
-/** The verified reference is the attempt's checkpoint and the stop proof names its pod. */
+/** The verified reference is the attempt's checkpoint and the stop proof is for its sandbox. */
 const captureDiffersFromCheckpoint = (row: ControllerResultRow, capture: VerifiedCapture) =>
-  canonicalJson(toJsonValue(capture.stop_proof.identity)).hash !==
-    canonicalJson(toJsonValue(row.pod_identity)).hash ||
+  !stoppedSandbox(capture.stop_proof, row.sandbox) ||
   canonicalJson(toJsonValue(row.checkpoint)).hash !==
     canonicalJson(toJsonValue(capture.verified)).hash ||
   capture.verified.sha256 !== capture.sha256 ||
@@ -124,7 +138,7 @@ export const readControllerResultRow = async (
     : sql`a.trial_id=s.result_head->>'trial_id' AND a.attempt::text=s.result_head->>'attempt'`;
   const result =
     await client.execute(sql`SELECT a.org_id,a.execution_id,a.trial_id,a.attempt AS attempt,
-    a.request_id,a.controller_id,a.controller_epoch,a.checkpoint,a.capture,a.pod_identity,
+    a.request_id,a.controller_id,a.controller_epoch,a.checkpoint,a.capture,a.sandbox,
     e.evaluation_id,e.config AS config_snapshot,e.inputs AS input_manifest,s.preparation,s.result_head,
     (r.request->>'action_revision')::int AS action_revision
     FROM malm.executions e

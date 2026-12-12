@@ -71,7 +71,7 @@ const after = {
   phase: 'after' as const,
   capture_sha256: 'd'.repeat(64),
   stop_proof_sha256: 'e'.repeat(64),
-  pod_identity_sha256: 'f'.repeat(64),
+  sandbox_sha256: 'f'.repeat(64),
   release_acknowledgement_sha256: 'd'.repeat(64),
   stopped_at: '2026-11-01T23:59:59.000Z',
   released_at: '2026-11-02T00:00:00.500Z',
@@ -109,7 +109,7 @@ test('the final receipt requires every stop and release reference', () => {
   for (const field of [
     'capture_sha256',
     'stop_proof_sha256',
-    'pod_identity_sha256',
+    'sandbox_sha256',
     'release_acknowledgement_sha256',
     'stopped_at',
     'released_at',

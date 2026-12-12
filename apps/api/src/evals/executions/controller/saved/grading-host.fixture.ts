@@ -3,7 +3,7 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { createObjectStore } from '@malm/object-storage';
 import { openDatabase } from '../../../../database/connection.ts';
 import { runtimeHost } from '../runtime-host.fixture.ts';
-import { captured, config, gradeId, scope, unit } from './saved.fixture.ts';
+import { captured, config, reviewerPlan, unit } from './saved.fixture.ts';
 import {
   traceListSchema,
   traceObjectSchema,
@@ -84,11 +84,6 @@ const at =
 export const verifiedGrade = { grade_sha256: '9'.repeat(64), verdict: 'passed' };
 export const nonce = 'n'.repeat(43);
 export const model = { network: { egress: [] }, nonce, base_url: 'http://gateway' };
-export const reviewerPlan = {
-  operation: { scope, context_id: gradeId, environment: { namespace: 'malm-x' } },
-  intent: { pod_name: 'trial-a' },
-  identity: { name: 'trial-a', node_name: 'node-1' },
-};
 const stopProof = {
   kind: 'pod',
   protocol: 'controller_child_pod_v1',
@@ -233,7 +228,7 @@ wire(host.removePlan, 'remove-plan', {
 });
 wire(host.place, 'place-reviewer', {
   show: (args) => [field(field(args[1], 'trial'), 'trial_id')],
-  answer: () => ({ identity: reviewerPlan.identity }),
+  answer: () => ({ identity: { name: 'trial-a', node_name: 'node-1' } }),
 });
 wire(host.stopReviewer, 'stop-reviewer', { show: (args) => [field(args[1], 'trial')] });
 wire(host.releaseReviewer, 'release-reviewer', { show: at(1) });

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import uuid
 from datetime import UTC, datetime
@@ -325,9 +326,97 @@ def stop_networkpolicy(api, identity):
     )
 
 
+# Each operation's request fields beyond the protocol, operation, kubeconfig and pod.
+CHILD_OPERATIONS = {
+    "place": set(),
+    "observe": set(),
+    "discard": set(),
+    "stage": {"uid"},
+    "invoke": {"uid", "entry", "invocation"},
+    "export": {"uid", "output"},
+}
+
+
+def child_environment(request, root):
+    """Malm's Kubernetes environment with the child profile for this one pod."""
+    from harbor.models.task.config import EnvironmentConfig
+    from harbor.models.trial.paths import TrialPaths
+
+    pod = request["pod"]
+    if (
+        not isinstance(pod, dict)
+        or set(pod) - {"address"}
+        != {"namespace", "name", "intent_id", "image", "profile", "directory"}
+        or not isinstance(pod["name"], str)
+        or not re.fullmatch(r"child-[a-f0-9]{32}", pod["name"])
+    ):
+        raise ValueError("Invalid child pod scope.")
+    definition = root / "definition"
+    definition.mkdir()
+    paths = TrialPaths(root / "harbor")
+    paths.mkdir()
+    environment = load_environment_adapter().KubernetesEnvironment(
+        environment_dir=definition,
+        environment_name="child",
+        session_id=pod["name"],
+        trial_paths=paths,
+        task_env_config=EnvironmentConfig(docker_image=pod["image"]),
+        malm_kubernetes={
+            "kubeconfig": request["kubeconfig"],
+            "namespace": pod["namespace"],
+            "image": pod["image"],
+            "controller_managed": True,
+            "purpose": "child",
+            "child": {
+                key: pod[key]
+                for key in ("profile", "directory", "intent_id", "address")
+                if key in pod
+            },
+        },
+    )
+    environment.context_id = uuid.UUID(hex=pod["name"][len("child-") :])
+    return environment
+
+
+def operate_child_pod(request):
+    """Place, stage, invoke, export or discard one offline child through the environment."""
+    extra = CHILD_OPERATIONS.get(request.get("operation"))
+    if (
+        extra is None
+        or set(request) != {"protocol", "operation", "kubeconfig", "pod"} | extra
+        or not Path(request["kubeconfig"]).is_absolute()
+    ):
+        raise ValueError("Unsupported child lifecycle operation.")
+    with tempfile.TemporaryDirectory() as root:
+        environment = child_environment(request, Path(root))
+        operation = request["operation"]
+        if operation == "place":
+            return environment.place_child()
+        if operation == "observe":
+            return environment.observe_child()
+        if operation == "discard":
+            return environment.discard_child()
+        environment.uid = str(uuid.UUID(request["uid"]))
+        if operation == "stage":
+            return environment.stage_child()
+        if operation == "invoke":
+            return environment.invoke_child(request["entry"], request["invocation"])
+        output = request["output"]
+        if not isinstance(output, dict) or set(output) != {
+            "path", "max_bytes", "optional", "bytes", "sha256",
+        }:
+            raise ValueError("Child output requires its declared path, bound and target.")
+        return environment.export_child(
+            output["path"], output["max_bytes"], output["optional"],
+            output["bytes"], output["sha256"],
+        )
+
+
 def operate_child(request):
+    if request.get("operation") != "stop":
+        return operate_child_pod(request)
     expected = {"protocol", "operation", "kubeconfig", "identity"}
-    if set(request) != expected or request.get("operation") != "stop":
+    if set(request) != expected:
         raise ValueError("Unsupported child lifecycle operation.")
     identity = request["identity"]
     if set(identity) != {

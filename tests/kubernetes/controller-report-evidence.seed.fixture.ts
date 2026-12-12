@@ -21,7 +21,7 @@ import {
   claimTrialAttempt,
   grantTrialStart,
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import {
@@ -38,6 +38,11 @@ import {
   verifyTrialCapture,
 } from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
 import { acknowledgeTrialReleaseReceipt } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import {
   claimControllerReport,
   controllerReportKey,
@@ -144,7 +149,7 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
     pod_spec_sha256: 'c'.repeat(64),
     created_at: new Date().toISOString(),
   };
-  await pinTrialLaunch(controller, trialScope, launch);
+  await pinTrialLaunch(controller, trialScope, kubernetesIntentRecord(launch));
   const identity = {
     namespace: launch.namespace,
     name: launch.pod_name,
@@ -154,13 +159,14 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
     node_uid: randomUUID(),
     volume_uid: randomUUID(),
   };
-  await recordTrialPod(controller, trialScope, identity);
-  await grantTrialStart(controller, trialScope, { identity });
-  const stop = {
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+  await recordTrialSandbox(controller, trialScope, sandbox);
+  await grantTrialStart(controller, trialScope, { identity: sandbox });
+  const stop = kubernetesProofRecord({
     identity,
-    node_runtime_absent: true as const,
+    node_runtime_absent: true,
     observed_at: new Date().toISOString(),
-  };
+  });
   await holdTrialFinalization(controller, trialScope, { proof: stop });
   const manifest = controllerTrialCheckpointSchema.parse({
     ...trialScope,
@@ -237,12 +243,16 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
     outcome: verified.outcome,
   });
   await applyTrialCapture(controller, trialScope, encoded.hash);
-  await releaseCapturedTrial(controller, trialScope, {
-    identity,
-    acknowledgement_sha256: encoded.hash,
-    workspace_absent: true as const,
-    observed_at: new Date().toISOString(),
-  });
+  await releaseCapturedTrial(
+    controller,
+    trialScope,
+    kubernetesProofRecord({
+      identity,
+      acknowledgement_sha256: encoded.hash,
+      workspace_absent: true,
+      observed_at: new Date().toISOString(),
+    }),
+  );
   await acknowledgeTrialReleaseReceipt(controller, trialScope);
   return { manifest, reference: verified.reference, contents: files };
 };

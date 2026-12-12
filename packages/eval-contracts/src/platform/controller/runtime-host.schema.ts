@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { trialLaunchIntentSchema } from './ownership.schema.ts';
+import { kubernetesLaunchIntentSchema } from './kubernetes-pod.schema.ts';
 
 export const controllerSystemdHostSchema = z
   .object({
@@ -24,7 +24,7 @@ export const controllerInClusterHostSchema = z
 /** A child pod's stop proof: no kubelet runtime and no API pod remain. */
 export const controllerChildPodIdentitySchema = z
   .object({
-    namespace: trialLaunchIntentSchema.shape.namespace,
+    namespace: kubernetesLaunchIntentSchema.shape.namespace,
     name: z.string().regex(/^child-[a-f0-9]{32}$/u),
     uid: z.string().min(1).max(128),
     node_name: z.string().min(1).max(253),
@@ -64,7 +64,7 @@ export const controllerPreparationPodHostSchema = z
     kind: z.literal('pod'),
     protocol: z.literal('controller_preparation_pod_v1'),
     unit: z.string().regex(/^malm-preparation-[a-f0-9]{32}$/u),
-    namespace: trialLaunchIntentSchema.shape.namespace,
+    namespace: kubernetesLaunchIntentSchema.shape.namespace,
     name: z.string().regex(/^preparation-[a-f0-9]{32}$/u),
     uid: z.string().min(1).max(128),
     pod_absent: z.literal(true),

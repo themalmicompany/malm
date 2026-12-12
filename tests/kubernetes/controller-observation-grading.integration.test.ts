@@ -11,6 +11,7 @@ import {
 } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { readControllerSavedWork } from '../../apps/api/src/evals/executions/controller/actions/saved.ts';
 import { enqueueAutomaticTrialAction } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
+import { kubernetesProofRecord } from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { enrollOrganization } from '../support/organizations.fixture.ts';
 import {
   dbUrl,
@@ -93,17 +94,17 @@ const captureFor = (pending: boolean) => ({
   active: null,
   verified: checkpoint,
   release_receipt_pending: pending,
-  stop_proof: {
+  stop_proof: kubernetesProofRecord({
     identity: podIdentity(),
     node_runtime_absent: true,
     observed_at: new Date(Date.now() - 2000).toISOString(),
-  },
-  release_proof: {
+  }),
+  release_proof: kubernetesProofRecord({
     identity: podIdentity(),
     acknowledgement_sha256: checkpoint.sha256,
     workspace_absent: true,
     observed_at: new Date(Date.now() - 1000).toISOString(),
-  },
+  }),
 });
 
 const podIdentity = () => ({

@@ -25,10 +25,16 @@ import {
 import {
   grantControllerReviewerLaunch,
   pinControllerReviewer,
-  recordControllerReviewerPod,
+  recordControllerReviewerSandbox,
   releaseControllerReviewer,
   requestControllerReviewerPlacement,
 } from '../../apps/api/src/evals/executions/controller/actions/reviewer.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+  launchOf,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import {
   useControllerDatabase,
   evaluation,
@@ -120,7 +126,7 @@ describe.skipIf(!dbUrl)(
               allow_fixture: true,
             },
           },
-          intent: {
+          intent: kubernetesIntentRecord({
             protocol: 'kubernetes_attempt_v1',
             intent_id: intentId,
             pod_name: 'trial-' + gradeId.replaceAll('-', ''),
@@ -129,7 +135,7 @@ describe.skipIf(!dbUrl)(
             artifact_sha256: 'f'.repeat(64),
             pod_spec_sha256: 'e'.repeat(64),
             created_at: new Date().toISOString(),
-          },
+          }),
           identity: null,
           placement_requested: false,
           launch_requested: false,
@@ -149,35 +155,38 @@ describe.skipIf(!dbUrl)(
         );
         return { trial, scope, reviewer };
       };
-      const proof = {
+      const absence = {
         placement: 'absent' as const,
         identity: null,
         workspace_absent: true as const,
         observed_at: new Date().toISOString(),
       };
+      const proof = kubernetesProofRecord(absence);
+      const absent = { proof, absent: true as const };
       // A recorded node identity, or a launched reviewer, is never settled by absence.
       const launched = await prepareRequestedReviewer();
+      const launchedIntent = launchOf(launched.reviewer.intent);
       const podIdentity = {
-        namespace: launched.reviewer.intent.namespace,
-        name: launched.reviewer.intent.pod_name,
+        namespace: launchedIntent.namespace,
+        name: launchedIntent.pod_name,
         uid: randomUUID(),
         disk_uid: randomUUID(),
         node_name: 'malm-k3s-a',
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordControllerReviewerPod(
+      await recordControllerReviewerSandbox(
         controller,
         { scope: launched.scope, trial: launched.trial.trial_id },
-        podIdentity,
+        kubernetesSandboxRecord(podIdentity, launchedIntent.intent_id),
       );
       await expect(
         releaseControllerReviewer(
           controller,
           { scope: launched.scope, trial: launched.trial.trial_id },
           {
-            ...proof,
-            identity: podIdentity,
+            proof: kubernetesProofRecord({ ...absence, identity: podIdentity }),
+            absent: true,
           },
         ),
       ).rejects.toMatchObject({ code: 'REVIEW_GRANT_STALE' });
@@ -188,7 +197,7 @@ describe.skipIf(!dbUrl)(
         releaseControllerReviewer(
           controller,
           { scope: launched.scope, trial: launched.trial.trial_id },
-          proof,
+          absent,
         ),
       ).rejects.toMatchObject({ code: 'REVIEW_GRANT_STALE' });
 
@@ -199,18 +208,21 @@ describe.skipIf(!dbUrl)(
           controller,
           { scope, trial: trial.trial_id },
           {
-            ...proof,
-            identity: {
-              namespace: reviewer.intent.namespace,
-              name: reviewer.intent.pod_name,
-              uid: randomUUID(),
-              disk_uid: randomUUID(),
-            },
+            proof: kubernetesProofRecord({
+              ...absence,
+              identity: {
+                namespace: launchOf(reviewer.intent).namespace,
+                name: reviewer.intent.name,
+                uid: randomUUID(),
+                disk_uid: randomUUID(),
+              },
+            }),
+            absent: true,
           },
         ),
       ).rejects.toMatchObject({ code: 'REVIEW_GRANT_STALE' });
       expect(
-        await releaseControllerReviewer(controller, { scope, trial: trial.trial_id }, proof),
+        await releaseControllerReviewer(controller, { scope, trial: trial.trial_id }, absent),
       ).toStrictEqual(proof);
       expect(
         (
@@ -221,7 +233,7 @@ describe.skipIf(!dbUrl)(
       ).toStrictEqual([{ proof }]);
       // The idempotent retry returns the recorded proof.
       expect(
-        await releaseControllerReviewer(controller, { scope, trial: trial.trial_id }, proof),
+        await releaseControllerReviewer(controller, { scope, trial: trial.trial_id }, absent),
       ).toStrictEqual(proof);
     });
 

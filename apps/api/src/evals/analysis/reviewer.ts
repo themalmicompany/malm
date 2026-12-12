@@ -3,29 +3,22 @@ import type { Database } from '../../database/connection.ts';
 import { sameJson } from '@malm/contracts';
 import {
   controllerSavedReviewerSchema,
-  kubernetesStopProofSchema,
-  trialPodIdentitySchema,
-  kubernetesReleaseProofSchema,
-  kubernetesAbsenceProofSchema,
+  sandboxProofSchema,
+  sandboxSchema,
 } from '@malm/eval-contracts';
 import type { controllerActionClaimSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { analyses } from '../database/tables/analyses.ts';
 import type { analysisRowSchema } from './analysis.schema.ts';
 import { withAnalysisController, analysisReviewerContext } from './controller.ts';
+import { sandbox as adapter } from '../executions/controller/sandbox/adapter.ts';
+import type { ReviewerRelease } from '../executions/controller/reviewers/owner.ts';
 
 type Scope = z.infer<typeof controllerActionClaimSchema>;
 type Reviewer = z.infer<typeof controllerSavedReviewerSchema>;
 type Row = z.infer<typeof analysisRowSchema>;
-type PodIdentity = z.infer<typeof trialPodIdentitySchema>;
-type AbsenceProof = z.infer<typeof kubernetesAbsenceProofSchema>;
-
-/** The operation places exactly the pinned intent. */
-const reviewerOperationDiffersFromIntent = (reviewer: Reviewer) =>
-  reviewer.operation.intent_id !== reviewer.intent.intent_id ||
-  reviewer.operation.operation !== 'place' ||
-  reviewer.operation.environment.image !== reviewer.intent.image ||
-  reviewer.operation.environment.namespace !== reviewer.intent.namespace;
+type Sandbox = z.infer<typeof sandboxSchema>;
+type Proof = z.infer<typeof sandboxProofSchema>;
 
 const reviewerDiffersFromAllocation = (
   row: Row,
@@ -35,9 +28,9 @@ const reviewerDiffersFromAllocation = (
   const { trial, attempt, reviewer } = allocation;
   return (
     reviewer.operation.context_id !== analysisReviewerContext(scope) ||
-    reviewerOperationDiffersFromIntent(reviewer) ||
-    reviewer.intent.artifact_sha256 !== row.artifact_sha256 ||
-    reviewer.intent.pod_name !== 'trial-' + analysisReviewerContext(scope).replaceAll('-', '') ||
+    reviewer.operation.operation !== 'place' ||
+    !adapter.plannedFor(reviewer.intent, reviewer.operation) ||
+    adapter.artifact(reviewer.intent) !== row.artifact_sha256 ||
     !sameJson(reviewer.operation.scope, {
       org_id: row.org_id,
       execution_id: row.execution_id,
@@ -122,25 +115,24 @@ export const requestAnalysisPlacement = (pool: Database, scope: Scope, trial: st
     { exclusiveOrganization: true },
   );
 
-const podDiffersFromPlacement = (reviewer: Reviewer, identity: PodIdentity) =>
-  identity.name !== reviewer.intent.pod_name ||
-  identity.namespace !== reviewer.intent.namespace ||
-  (reviewer.identity && !sameJson({ ...identity, ...reviewer.identity }, identity));
+const sandboxDiffersFromPlacement = (reviewer: Reviewer, identity: Sandbox) =>
+  !adapter.names(reviewer.intent, identity) ||
+  (reviewer.identity && !adapter.refines(reviewer.identity, identity));
 
-export const recordAnalysisPod = (
+export const recordAnalysisSandbox = (
   pool: Database,
   scope: Scope,
-  { trial, identity: input }: { trial: string; identity: PodIdentity },
+  { trial, sandbox: input }: { trial: string; sandbox: Sandbox },
 ) =>
   withAnalysisController(pool, scope, async (client, row) => {
-    const identity = trialPodIdentitySchema.parse(input);
+    const identity = sandboxSchema.parse(input);
     const reviewer = row.reviewer;
     if (
       !reviewer?.placement_requested ||
       row.anchor?.trial_id !== trial ||
-      podDiffersFromPlacement(reviewer, identity)
+      sandboxDiffersFromPlacement(reviewer, identity)
     ) {
-      throw new Error('Analysis pod identity differs from its original placement.');
+      throw new Error('Analysis sandbox identity differs from its original placement.');
     }
     await client
       .update(analyses)
@@ -149,11 +141,11 @@ export const recordAnalysisPod = (
     return identity;
   });
 
-/** The reviewer's pod is placed on a known node and volume and has not launched or settled. */
+/** The reviewer's sandbox is startable and has not launched or settled. */
 const reviewerAwaitsLaunch = (reviewer: Reviewer | null): reviewer is Reviewer =>
   !(
-    !reviewer?.identity?.node_uid ||
-    !reviewer.identity.volume_uid ||
+    !reviewer?.identity ||
+    !adapter.startable(reviewer.identity) ||
     !reviewer.placement_requested ||
     reviewer.launch_requested ||
     reviewer.stop_proof ||
@@ -192,15 +184,15 @@ export const launchAnalysisReviewer = (pool: Database, scope: Scope) =>
 export const stopAnalysisReviewer = (
   pool: Database,
   scope: Scope,
-  { trial, proof: input }: { trial: string; proof: z.infer<typeof kubernetesStopProofSchema> },
+  { trial, proof: input }: { trial: string; proof: Proof },
 ) =>
   withAnalysisController(pool, scope, async (client, row) => {
     const reviewer = row.reviewer,
-      proof = kubernetesStopProofSchema.parse(input);
+      proof = sandboxProofSchema.parse(input);
     if (
       !reviewer?.identity ||
       row.anchor?.trial_id !== trial ||
-      !sameJson(proof.identity, reviewer.identity) ||
+      !adapter.stopped(proof, reviewer.identity) ||
       Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000
     ) {
       throw new Error('Analysis stop needs a fresh proof for the original pod.');
@@ -212,61 +204,53 @@ export const stopAnalysisReviewer = (
     return proof;
   });
 
-type ReleaseInput =
-  | NonNullable<Reviewer['release_proof']>
-  | Omit<z.infer<typeof kubernetesReleaseProofSchema>, 'acknowledgement_sha256'>;
-
-const parseReleaseProof = (input: ReleaseInput) =>
-  'placement' in input
-    ? kubernetesAbsenceProofSchema.parse(input)
-    : 'acknowledgement_sha256' in input
-      ? kubernetesReleaseProofSchema.parse(input)
-      : kubernetesReleaseProofSchema.omit({ acknowledgement_sha256: true }).parse(input);
-type ReleaseProof = Exclude<ReturnType<typeof parseReleaseProof>, AbsenceProof>;
-
-const absenceMatchesReviewerIdentity = (reviewer: Reviewer, proof: AbsenceProof) =>
-  proof.identity === null
-    ? reviewer.identity === null
-    : reviewer.identity !== null && sameJson(proof.identity, reviewer.identity);
-
-const absenceProofUnsettled = (reviewer: Reviewer, proof: AbsenceProof) =>
+const absenceProofUnsettled = (reviewer: Reviewer, proof: Proof) =>
   !reviewer.placement_requested ||
   reviewer.launch_requested ||
   reviewer.stop_proof !== null ||
-  proof.identity?.node_uid !== undefined ||
-  !absenceMatchesReviewerIdentity(reviewer, proof) ||
+  !adapter.absent(proof, reviewer.identity) ||
   Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000;
 
-const launchedOutputUnacknowledged = (row: Row, reviewer: Reviewer, proof: ReleaseProof) =>
+const launchedOutputUnacknowledged = (
+  row: Row,
+  reviewer: Reviewer,
+  acknowledgement: string | null,
+) =>
   reviewer.launch_requested &&
-  (!reviewer.stop_proof ||
-    !row.output ||
-    !('acknowledgement_sha256' in proof) ||
-    proof.acknowledgement_sha256 !== row.output.sha256);
+  (!reviewer.stop_proof || !row.output || acknowledgement !== row.output.sha256);
 
-const releaseProofUnsettled = (row: Row, reviewer: Reviewer, proof: ReleaseProof) =>
+const releaseProofUnsettled = (
+  row: Row,
+  reviewer: Reviewer,
+  { proof, acknowledgementSha256 }: { proof: Proof; acknowledgementSha256: string | null },
+) =>
   !reviewer.identity ||
-  !sameJson(proof.identity, reviewer.identity) ||
+  !adapter.released(proof, reviewer.identity, acknowledgementSha256) ||
   Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000 ||
-  launchedOutputUnacknowledged(row, reviewer, proof);
+  launchedOutputUnacknowledged(row, reviewer, acknowledgementSha256);
 
 export const releaseAnalysisReviewer = (
   pool: Database,
   scope: Scope,
-  { trial, proof: input }: { trial: string; proof: ReleaseInput },
+  { trial, release: input }: { trial: string; release: ReviewerRelease },
 ) =>
   withAnalysisController(pool, scope, async (client, row) => {
-    const proof = parseReleaseProof(input);
+    const proof = sandboxProofSchema.parse(input.proof);
     const reviewer = row.reviewer;
     if (!reviewer || row.anchor?.trial_id !== trial) {
       throw new Error('Retain analysis storage until its output and stop are acknowledged.');
     }
-    if ('placement' in proof) {
+    if ('absent' in input) {
       // A never-launched reviewer may be settled only once its exact absence is proven.
       if (absenceProofUnsettled(reviewer, proof)) {
         throw new Error('Retain analysis storage until its output and stop are acknowledged.');
       }
-    } else if (releaseProofUnsettled(row, reviewer, proof)) {
+    } else if (
+      releaseProofUnsettled(row, reviewer, {
+        proof,
+        acknowledgementSha256: input.acknowledgementSha256,
+      })
+    ) {
       throw new Error('Retain analysis storage until its output and stop are acknowledged.');
     }
     if (reviewer.release_proof) {

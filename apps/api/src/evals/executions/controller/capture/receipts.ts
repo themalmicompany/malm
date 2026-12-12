@@ -6,6 +6,7 @@ import type { ControllerScope } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { trialReleaseReceiptRowSchema } from './trial-capture.schema.ts';
 import { trialCaptureKey } from './verify.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { scopeControllerConnections } from '../credential-gates.ts';
 
 /**
@@ -46,7 +47,7 @@ type ReleaseReceiptRow = z.infer<typeof trialReleaseReceiptRowSchema>;
 /** Every piece of evidence a committed release must hold, or null when one is missing. */
 const releasedEvidence = (row: ReleaseReceiptRow) => {
   const { manifest, sha256, verified, release_proof: proof } = row.capture;
-  const { pod_identity: identity, checkpoint } = row;
+  const { sandbox: identity, checkpoint } = row;
   if (!manifest || !sha256 || !verified || !proof || !identity || !checkpoint) {
     return null;
   }
@@ -69,7 +70,7 @@ const releasedEvidenceDiffers = (
   verified.key !== trialCaptureKey(manifest, sha256) ||
   verified.sha256 !== sha256 ||
   canonicalJson(toJsonValue(verified)).hash !== canonicalJson(toJsonValue(checkpoint)).hash ||
-  canonicalJson(toJsonValue(proof.identity)).hash !== canonicalJson(toJsonValue(identity)).hash ||
+  !sandbox.released(proof, identity, sha256) ||
   state.reserved_bytes !== 0 ||
   state.reserved_operations !== 0;
 
@@ -78,7 +79,7 @@ export const readTrialReleaseReceipt = async (pool: Database, value: ControllerS
   const scope = controllerScopeSchema.parse(value);
   const rows = await pool.transaction(async (client) => {
     await scopeControllerConnections(client, scope.org_id);
-    return client.execute(sql`SELECT a.capture,a.checkpoint,a.pod_identity,a.retention_state,e.status
+    return client.execute(sql`SELECT a.capture,a.checkpoint,a.sandbox,a.retention_state,e.status
       FROM malm.attempts a JOIN malm.executions e ON e.id=a.execution_id AND e.org_id=a.org_id
       WHERE a.org_id=${scope.org_id}::uuid AND a.execution_id=${scope.execution_id}::uuid
         AND a.trial_id=${scope.trial_id} AND a.attempt=${scope.attempt}
@@ -103,7 +104,13 @@ export const readTrialReleaseReceipt = async (pool: Database, value: ControllerS
       'Released capture differs from its original evidence authority.',
     );
   }
-  return { capture: state, proof: evidence.proof, status: row.status };
+  return {
+    capture: state,
+    proof: evidence.proof,
+    sandbox: evidence.identity,
+    acknowledgementSha256: evidence.sha256,
+    status: row.status,
+  };
 };
 
 /** Clear only the receipt intent, after the matching local acknowledgement is durable. */

@@ -113,7 +113,7 @@ export const listObservationFacts = async (directory: string) => {
 export type LinearObservationStopBinding = {
   capture_sha256: string;
   stop_proof_sha256: string;
-  pod_identity_sha256: string;
+  sandbox_sha256: string;
   release_acknowledgement_sha256: string;
   stopped_at: string;
   released_at: string;
@@ -162,7 +162,7 @@ export const observationReceipt = (
       ? {
           capture_sha256: binding.capture_sha256,
           stop_proof_sha256: binding.stop_proof_sha256,
-          pod_identity_sha256: binding.pod_identity_sha256,
+          sandbox_sha256: binding.sandbox_sha256,
           release_acknowledgement_sha256: binding.release_acknowledgement_sha256,
           stopped_at: binding.stopped_at,
           released_at: binding.released_at,

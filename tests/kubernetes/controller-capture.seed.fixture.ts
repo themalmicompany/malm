@@ -13,9 +13,14 @@ import {
   claimTrialAttempt,
   grantTrialStart,
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { computeName } from '../../apps/api/src/evals/executions/controller/runtime/compute-placement.ts';
 import { candidate as preparedCandidate } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import { controllerAttemptDirectory } from '../../apps/api/src/evals/executions/controller/runtime.ts';
@@ -101,7 +106,8 @@ export const seedCapture = async (
     pod_spec_sha256: 'c'.repeat(64),
     created_at: new Date().toISOString(),
   };
-  await pinTrialLaunch(controller, scope, launch);
+  const intent = kubernetesIntentRecord(launch);
+  await pinTrialLaunch(controller, scope, intent);
   const identity = {
     namespace: launch.namespace,
     name: launch.pod_name,
@@ -111,16 +117,17 @@ export const seedCapture = async (
     node_uid: randomUUID(),
     volume_uid: randomUUID(),
   };
-  await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, { identity });
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+  await recordTrialSandbox(controller, scope, sandbox);
+  await grantTrialStart(controller, scope, { identity: sandbox });
   await cancelRunning?.(execution);
   const status = cancelRunning ? 'cancelled' : 'failed';
-  const proof = {
+  const proof = kubernetesProofRecord({
     identity,
-    node_runtime_absent: true as const,
+    node_runtime_absent: true,
     observed_at: new Date().toISOString(),
-  };
-  await holdTrialFinalization(controller, scope, { proof: proof });
+  });
+  await holdTrialFinalization(controller, scope, { proof });
 
   const root = controllerAttemptDirectory(config, scope);
   const runtime = controllerRuntimeLocation(config.CONTROLLER_STATE_DIRECTORY, scope);
@@ -169,7 +176,7 @@ export const seedCapture = async (
     join(root, 'launch-intent.json'),
     JSON.stringify({
       scope,
-      intent: launch,
+      intent,
       operation: {
         protocol: 'controller_kubernetes_v1',
         operation: 'stop',

@@ -7,9 +7,14 @@ import {
 } from '../../apps/evals/src/execution/rerun.fixture.ts';
 import {
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
   grantTrialStart,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import { applyTrialCapture } from '../../apps/api/src/evals/executions/controller/capture/plans-apply.ts';
 import {
@@ -35,7 +40,7 @@ export const startedTrial = async () => {
     sql`UPDATE malm.execution_states SET preparation=${toJsonValue(preparedCandidate)}::jsonb WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id}`,
   );
   const launch = intent();
-  await pinTrialLaunch(controller, scope, launch);
+  await pinTrialLaunch(controller, scope, kubernetesIntentRecord(launch));
   const identity = {
     namespace: launch.namespace,
     name: launch.pod_name,
@@ -45,16 +50,18 @@ export const startedTrial = async () => {
     node_uid: randomUUID(),
     volume_uid: randomUUID(),
   };
-  await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, { identity });
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+  await recordTrialSandbox(controller, scope, sandbox);
+  await grantTrialStart(controller, scope, { identity: sandbox });
   return { scope, launch, identity };
 };
 
-export const stopProof = (identity: Awaited<ReturnType<typeof startedTrial>>['identity']) => ({
-  identity,
-  node_runtime_absent: true as const,
-  observed_at: new Date(Date.now() - 2000).toISOString(),
-});
+export const stopProof = (identity: Awaited<ReturnType<typeof startedTrial>>['identity']) =>
+  kubernetesProofRecord({
+    identity,
+    node_runtime_absent: true,
+    observed_at: new Date(Date.now() - 2000).toISOString(),
+  });
 
 export const captureManifest = (
   scope: ControllerScope,

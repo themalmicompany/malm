@@ -7,6 +7,11 @@ import { controllerSavedReviewerSchema, kubernetesReviewerResources } from '@mal
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import type * as controlModule from '../control.ts';
 import type { ReviewerAllocation, ReviewerOwner } from './owner.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../sandbox/kubernetes.ts';
 
 const control = vi.hoisted(
   (): { kubernetesControl: Mock<(...args: unknown[]) => Promise<unknown>> } => ({
@@ -63,6 +68,7 @@ const scope = {
 const trial = 'scenario-0-coding-agent-0-repeat-5';
 const context = randomUUID();
 const image = 'fixture@sha256:' + 'f'.repeat(64);
+const operationIntent = randomUUID();
 const reviewerFor = (overrides: { launch_requested?: boolean; identity?: unknown } = {}) =>
   controllerSavedReviewerSchema.parse({
     protocol: 'controller_saved_reviewer_v1',
@@ -80,7 +86,7 @@ const reviewerFor = (overrides: { launch_requested?: boolean; identity?: unknown
         trial_id: trial,
         attempt: 1,
       },
-      intent_id: randomUUID(),
+      intent_id: operationIntent,
       environment: {
         kubeconfig: '/private/kubeconfig',
         namespace: 'malm-rehearsal',
@@ -92,7 +98,7 @@ const reviewerFor = (overrides: { launch_requested?: boolean; identity?: unknown
         allow_fixture: true,
       },
     },
-    intent: {
+    intent: kubernetesIntentRecord({
       protocol: 'kubernetes_attempt_v1',
       intent_id: randomUUID(),
       pod_name: 'trial-' + context.replaceAll('-', ''),
@@ -101,14 +107,14 @@ const reviewerFor = (overrides: { launch_requested?: boolean; identity?: unknown
       artifact_sha256: 'f'.repeat(64),
       pod_spec_sha256: 'e'.repeat(64),
       created_at: new Date().toISOString(),
-    },
+    }),
     identity: overrides.identity ?? null,
     placement_requested: true,
     launch_requested: overrides.launch_requested ?? false,
     stop_proof: null,
     release_proof: null,
   });
-const identity = {
+const pod = {
   namespace: 'malm-rehearsal',
   name: 'trial-' + context.replaceAll('-', ''),
   uid: 'pod',
@@ -118,10 +124,11 @@ const identity = {
   node_name: 'malm-k3s-a',
   node_uid: 'node',
 };
+const identity = kubernetesSandboxRecord(pod, operationIntent);
 const ownerFor = () => ({
   pin: vi.fn<ReviewerOwner['pin']>(),
   requestPlacement: vi.fn<ReviewerOwner['requestPlacement']>(),
-  recordPod: vi.fn<ReviewerOwner['recordPod']>(),
+  recordSandbox: vi.fn<ReviewerOwner['recordSandbox']>(),
   stop: vi.fn<ReviewerOwner['stop']>(),
   release: vi.fn<ReviewerOwner['release']>(),
   uncertain: vi.fn<ReviewerOwner['uncertain']>(),
@@ -180,14 +187,17 @@ test('a never-placed reviewer is released once its absence is proven', async () 
       scope,
       trial,
       {
-        placement: 'absent',
-        identity: null,
-        workspace_absent: true,
-        observed_at: new Date(now).toISOString(),
+        proof: kubernetesProofRecord({
+          placement: 'absent',
+          identity: null,
+          workspace_absent: true,
+          observed_at: new Date(now).toISOString(),
+        }),
+        absent: true,
       },
     ],
   ]);
-  expect(owner.recordPod.mock.calls).toStrictEqual([]);
+  expect(owner.recordSandbox.mock.calls).toStrictEqual([]);
   expect(log.mock.calls).toStrictEqual([
     [
       JSON.stringify({
@@ -226,10 +236,13 @@ test('a reviewer with no recorded identity settles with a null-identity proof', 
       scope,
       trial,
       {
-        placement: 'absent',
-        identity: null,
-        workspace_absent: true,
-        observed_at: new Date(now).toISOString(),
+        proof: kubernetesProofRecord({
+          placement: 'absent',
+          identity: null,
+          workspace_absent: true,
+          observed_at: new Date(now).toISOString(),
+        }),
+        absent: true,
       },
     ],
   ]);
@@ -292,10 +305,13 @@ test('absence settles after the placement window closes', async () => {
       scope,
       trial,
       {
-        placement: 'absent',
-        identity: null,
-        workspace_absent: true,
-        observed_at: new Date(now + placementWindow).toISOString(),
+        proof: kubernetesProofRecord({
+          placement: 'absent',
+          identity: null,
+          workspace_absent: true,
+          observed_at: new Date(now + placementWindow).toISOString(),
+        }),
+        absent: true,
       },
     ],
   ]);
@@ -332,16 +348,27 @@ test('an observed reviewer is discarded and released by its recorded identity', 
   vi.setSystemTime(now);
   control.kubernetesControl.mockResolvedValueOnce({
     state: 'pending',
-    identity,
+    identity: pod,
     phase: 'Pending',
     image_ids: [],
   });
   control.kubernetesControl.mockResolvedValueOnce({ workspace_absent: true });
   const owner = ownerFor();
   await recover(runtime, reviewerFor(), owner);
-  expect(owner.recordPod.mock.calls).toStrictEqual([[scope, trial, identity]]);
+  expect(owner.recordSandbox.mock.calls).toStrictEqual([[scope, trial, identity]]);
   expect(owner.release.mock.calls).toStrictEqual([
-    [scope, trial, { identity, workspace_absent: true, observed_at: new Date(now).toISOString() }],
+    [
+      scope,
+      trial,
+      {
+        proof: kubernetesProofRecord({
+          identity: pod,
+          workspace_absent: true,
+          observed_at: new Date(now).toISOString(),
+        }),
+        acknowledgementSha256: null,
+      },
+    ],
   ]);
 });
 
@@ -349,7 +376,7 @@ test('a launched reviewer still stops as uncertain instead of settling', async (
   const runtime = await load(settledStart);
   vi.setSystemTime(now);
   control.kubernetesControl.mockResolvedValueOnce({
-    identity,
+    identity: pod,
     node_runtime_absent: true,
     observed_at: new Date().toISOString(),
   });

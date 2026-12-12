@@ -56,59 +56,57 @@ vi.mock(
   import('../../../apps/api/src/evals/executions/controller/control.ts'),
   async (original) => {
     const actual = await original();
+    type TrialControl = Extract<
+      Parameters<typeof actual.kubernetesControl>[1],
+      { protocol: 'controller_kubernetes_v1' }
+    >;
+    const replies: Partial<
+      Record<TrialControl['operation'], (request: TrialControl) => ReturnType<typeof parseJson>>
+    > = {
+      plan: ({ environment }) => ({
+        pod: {},
+        disk_mib: environment.disk_mib ?? 1024,
+        egress: [],
+        allow_fixture: true,
+      }),
+      place: ({ environment, context_id }) => ({
+        state: 'ready',
+        identity: {
+          namespace: environment.namespace,
+          name: 'trial-' + context_id.replaceAll('-', ''),
+          uid: randomUUID(),
+          disk_uid: randomUUID(),
+          volume_uid: randomUUID(),
+          node_name: 'fixture-node',
+          node_uid: randomUUID(),
+        },
+        phase: 'Running',
+        image_ids: [],
+      }),
+      stop: (request) =>
+        toJsonValue({
+          identity: request.identity,
+          node_runtime_absent: true,
+          observed_at: now(),
+        }),
+      release: (request) =>
+        toJsonValue({
+          identity: request.identity,
+          workspace_absent: true,
+          acknowledgement_sha256: request.acknowledgement_sha256,
+          observed_at: now(),
+        }),
+    };
     return {
       ...actual,
       kubernetesControl: (_config, request) => {
         if (request.protocol !== 'controller_kubernetes_v1') {
           return Promise.reject(new Error('Expected trial placement control.'));
         }
-        const { operation, environment, context_id } = request;
-        switch (operation) {
-          case 'plan':
-            return Promise.resolve({
-              pod: {},
-              disk_mib: environment.disk_mib ?? 1024,
-              egress: [],
-              allow_fixture: true,
-            });
-          case 'place':
-            return Promise.resolve({
-              state: 'ready',
-              identity: {
-                namespace: environment.namespace,
-                name: 'trial-' + context_id.replaceAll('-', ''),
-                uid: randomUUID(),
-                disk_uid: randomUUID(),
-                volume_uid: randomUUID(),
-                node_name: 'fixture-node',
-                node_uid: randomUUID(),
-              },
-              phase: 'Running',
-              image_ids: [],
-            });
-          case 'stop':
-            return Promise.resolve(
-              toJsonValue({
-                identity: request.identity,
-                node_runtime_absent: true,
-                observed_at: now(),
-              }),
-            );
-          case 'release':
-            return Promise.resolve(
-              toJsonValue({
-                identity: request.identity,
-                workspace_absent: true,
-                acknowledgement_sha256: request.acknowledgement_sha256,
-                observed_at: now(),
-              }),
-            );
-          case 'capture-reviewer':
-          case 'confirm-absent':
-          case 'discard-unstarted':
-          case 'observe':
-            return Promise.reject(new Error(`Unexpected Kubernetes operation: ${operation}`));
-        }
+        const reply = replies[request.operation]?.(request);
+        return reply
+          ? Promise.resolve(reply)
+          : Promise.reject(new Error(`Unexpected Kubernetes operation: ${request.operation}`));
       },
     };
   },
@@ -173,8 +171,8 @@ vi.mock(
   import('../../../apps/api/src/evals/executions/controller/runtime/compute-inputs.ts'),
   async (original) => ({
     ...(await original()),
-    stageComputeInputs: async (_config, _compute, inputs) => {
-      await cp(inputs, join(controllerComputeWorkspace, 'inputs'), { recursive: true });
+    stageComputeInputs: async (_config, { directory }) => {
+      await cp(directory, join(controllerComputeWorkspace, 'inputs'), { recursive: true });
     },
   }),
 );
@@ -200,7 +198,7 @@ vi.mock(
 vi.mock(
   import('../../../apps/api/src/evals/executions/controller/capture/compute-download.ts'),
   () => ({
-    downloadComputeCapture: async (_config, _allocation, identity, root) => {
+    downloadComputeCapture: async (...[, , identity, root]) => {
       const spool = join(computeCaptureDirectory(identity), 'checkpoint');
       const bytes = await readFile(join(spool, 'manifest.json')).catch(() => null);
       if (!bytes) {

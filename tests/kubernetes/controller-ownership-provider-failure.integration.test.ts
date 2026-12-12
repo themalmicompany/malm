@@ -20,9 +20,14 @@ import { readExecution } from '../../apps/api/src/evals/executions/service.ts';
 import {
   grantTrialStart,
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import {
   finishTrialCaptureFile,
   finishTrialCaptureVerification,
@@ -129,7 +134,7 @@ const startedTrial = async () => {
     sql`UPDATE malm.execution_states SET preparation=${toJsonValue(preparedCandidate)}::jsonb WHERE org_id=${scope.org_id} AND execution_id=${scope.execution_id}`,
   );
   const launch = intent();
-  await pinTrialLaunch(controller, scope, launch);
+  await pinTrialLaunch(controller, scope, kubernetesIntentRecord(launch));
   const identity = {
     namespace: launch.namespace,
     name: launch.pod_name,
@@ -139,22 +144,23 @@ const startedTrial = async () => {
     node_uid: randomUUID(),
     volume_uid: randomUUID(),
   };
-  await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, { identity });
-  const stop = {
+  const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+  await recordTrialSandbox(controller, scope, sandbox);
+  await grantTrialStart(controller, scope, { identity: sandbox });
+  const stop = kubernetesProofRecord({
     identity,
-    node_runtime_absent: true as const,
+    node_runtime_absent: true,
     observed_at: new Date(Date.now() - 2000).toISOString(),
-  };
+  });
   await holdTrialFinalization(controller, scope, { proof: stop });
-  return { scope, launch, stop };
+  return { scope, launch, identity, stop };
 };
 
 /** Uploads and applies the checkpoint the trial pod publishes after the agent exits. */
 const applyCapture = async (
   captured: (scope: ControllerScope) => Promise<(record: string) => CapturedAttempt>,
 ) => {
-  const { scope, launch, stop } = await startedTrial();
+  const { scope, launch, identity, stop } = await startedTrial();
   const manifest = capturedCheckpoint(scope, launch, await captured(scope));
   const encoded = canonicalJson(toJsonValue(manifest));
   await planTrialCapture(controller, scope, { manifest, stop });
@@ -183,7 +189,7 @@ const applyCapture = async (
     },
   });
   expect((await applyTrialCapture(controller, scope, encoded.hash)).state).toBe('applied');
-  return { scope, stop, hash: encoded.hash };
+  return { scope, identity, hash: encoded.hash };
 };
 
 const applyFailedCapture = async (
@@ -234,7 +240,7 @@ describe.skipIf(!dbUrl)(
     });
 
     test('a finished task without its trace counts as a failed review with TRIAL_TRACE_MISSING', async () => {
-      const { scope, stop, hash } = await applyCapture(() =>
+      const { scope, identity, hash } = await applyCapture(() =>
         Promise.resolve((record: string) => ({
           status: 'completed' as const,
           recovery: {
@@ -247,12 +253,16 @@ describe.skipIf(!dbUrl)(
       await admin.execute(sql`UPDATE malm.executions SET
         config=jsonb_set(config,'{scenarios,0,expectations}','[{"id":"outcome","text":"Check the task result."}]'::jsonb)
         WHERE id=${scope.execution_id}`);
-      await releaseCapturedTrial(controller, scope, {
-        identity: stop.identity,
-        acknowledgement_sha256: hash,
-        workspace_absent: true,
-        observed_at: new Date().toISOString(),
-      });
+      await releaseCapturedTrial(
+        controller,
+        scope,
+        kubernetesProofRecord({
+          identity,
+          acknowledgement_sha256: hash,
+          workspace_absent: true,
+          observed_at: new Date().toISOString(),
+        }),
+      );
       await acknowledgeTrialReleaseReceipt(controller, scope);
       await acknowledgeTrialReleaseReceipt(controller, scope);
       const status = await readStatus(scope);

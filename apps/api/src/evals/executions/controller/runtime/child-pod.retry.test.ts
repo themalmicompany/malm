@@ -2,16 +2,17 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type * as Control from '../control.ts';
 import { host } from './child-pod-host.fixture.ts';
+import { ChildPodError } from './child-access.ts';
 import {
   config,
-  currentPolicy,
+  currentIntent,
+  environmentPod,
   image,
   intentId,
   journal,
   kubectl,
   name,
   namespace,
-  node,
   nodeUid,
   now,
   observedPod,
@@ -32,12 +33,15 @@ vi.mock('../control.ts', async (importOriginal) => {
     kubernetesControl: double.control,
   };
 });
+vi.mock('../sandbox/kubernetes-child.ts', async () =>
+  (await import('./child-pod-host.fixture.ts')).kubernetesChildDouble(),
+);
 vi.mock('../state.ts', async () => (await import('./child-pod-host.fixture.ts')).stateDouble());
-vi.mock('./compute-access.ts', async (importOriginal) => {
+vi.mock('./owned-resource.ts', async (importOriginal) => {
   const { host: double } = await import('./child-pod-host.fixture.ts');
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    createComputeResource: double.create,
+    createOwnedResource: double.create,
   };
 });
 vi.mock('node:fs/promises', async () => {
@@ -51,38 +55,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test('recovery deletes a policy whose pod was never created', async () => {
+test('recovery discards objects whose create reply was lost, by their intent label', async () => {
+  // The environment created the policy and pod, then the controller restarted before
+  // journaling either UID: only the intent names them.
   host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId));
-  host.facts.set(join(journal, 'networkpolicy-created.json'), {
-    namespace,
-    name,
-    intent_id: intentId,
-    uid: policyUid,
-  });
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('delete')) {
-      host.facts.set(join(journal, 'networkpolicy-created.json'), undefined);
-      return Promise.resolve({ stdout: '' });
-    }
-    return Promise.resolve({ stdout: '' });
-  });
+  host.kubectl.mockResolvedValue({ stdout: '' });
 
   await expect(childHostProof(config, unit)).resolves.toMatchObject({ pods: [] });
-  expect(host.facts.get(join(journal, 'networkpolicy-deleted.json'))).toStrictEqual({
-    name,
-    uid: policyUid,
-    absent: true,
-    observed_at: now,
+  expect(host.child.discard).toHaveBeenCalledWith(config, {
+    pod: environmentPod(intentId),
+    journal,
   });
-  const deleted = host.kubectl.mock.calls.some(([, args]) =>
-    args
-      .join(' ')
-      .includes(
-        'delete --raw /apis/networking.k8s.io/v1/namespaces/malm-rehearsal/networkpolicies/' + name,
-      ),
-  );
-  expect(deleted).toBe(true);
+  expect(host.kubectl.mock.calls.some(([, args]) => args.join(' ').includes('delete'))).toBe(false);
 });
 
 test('recovery discards a pod that was never verified', async () => {
@@ -99,89 +83,61 @@ test('recovery discards a pod that was never verified', async () => {
     intent_id: intentId,
     uid: podUid,
   });
-  host.kubectl.mockImplementation((_config, args) =>
-    args.join(' ').includes('delete')
-      ? Promise.resolve({ stdout: '' })
-      : Promise.resolve({ stdout: '' }),
-  );
+  host.kubectl.mockResolvedValue({ stdout: '' });
 
   await expect(childHostProof(config, unit)).resolves.toMatchObject({
     pods: [],
   });
-  expect(host.facts.get(join(journal, 'pod-deleted.json'))).toStrictEqual({
-    name,
-    uid: podUid,
-    absent: true,
-    observed_at: now,
+  expect(host.child.discard).toHaveBeenCalledWith(config, {
+    pod: environmentPod(intentId),
+    journal,
   });
-  expect(host.facts.get(join(journal, 'networkpolicy-deleted.json'))).toStrictEqual({
-    name,
-    uid: policyUid,
-    absent: true,
-    observed_at: now,
-  });
+  // The environment deletes by label and UID; the controller's own kubectl delete is unused.
+  expect(host.kubectl.mock.calls.some(([, args]) => args.join(' ').includes('delete'))).toBe(false);
+  expect(host.control).not.toHaveBeenCalled();
+});
+
+test('a foreign object at the name is never adopted by recovery', async () => {
+  host.facts.set(join(journal, 'intent.json'), prepareIntent(intentId));
+  host.child.discard.mockResolvedValue({ foreign_uids: [podUid] });
+  host.kubectl.mockImplementation((_config, args) =>
+    args.join(' ').includes('get pod') ? kubectl(observedPod()) : Promise.resolve({ stdout: '' }),
+  );
+
+  await expect(childHostProof(config, unit)).rejects.toThrow(
+    'Child pod, policy or access remains without its original journal.',
+  );
+  expect(host.control).not.toHaveBeenCalled();
 });
 
 test('aborting placement discards the pod without node evidence', async () => {
   const controller = new AbortController();
-  const unscheduled = observedPod({ spec: { ...observedPod().spec, nodeName: undefined } });
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('--ignore-not-found') || line.includes('delete')) {
-      return Promise.resolve({ stdout: '' });
-    }
-    if (line.includes('proxy/configz')) {
-      return kubectl({ kubeletconfig: { podPidsLimit: 192 } });
-    }
-    if (line.includes('get node')) {
-      return kubectl(node);
-    }
-    if (line.includes('get pod')) {
-      controller.abort();
-      return kubectl(unscheduled);
-    }
-    if (line.includes('get networkpolicy')) {
-      return kubectl(currentPolicy());
-    }
-    return Promise.resolve({ stdout: '' });
+  host.child.place.mockImplementation(() => {
+    controller.abort();
+    return Promise.reject(new Error('The helper was killed by the abort.'));
   });
 
   await expect(prepare(controller.signal)).rejects.toThrow();
-  expect(host.facts.get(join(journal, 'pod-deleted.json'))).toStrictEqual({
-    name,
-    uid: podUid,
-    absent: true,
-    observed_at: now,
+  const intent = currentIntent();
+  expect(host.child.discard).toHaveBeenCalledWith(config, {
+    pod: environmentPod(intent),
+    journal,
   });
+  expect(host.facts.get(join(journal, 'node-pids.json'))).toBeUndefined();
+  expect(host.control).not.toHaveBeenCalled();
 });
 
 test('a placement timeout discards the pending pod', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout'], now: new Date(now) });
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('--ignore-not-found') || line.includes('delete')) {
-      return Promise.resolve({ stdout: '' });
-    }
-    if (line.includes('get node')) {
-      return kubectl(node);
-    }
-    if (line.includes('get pod')) {
-      return kubectl(observedPod({ spec: { ...observedPod().spec, nodeName: undefined } }));
-    }
-    if (line.includes('get networkpolicy')) {
-      return kubectl(currentPolicy());
-    }
-    return Promise.resolve({ stdout: '' });
-  });
+  host.child.place.mockRejectedValue(
+    new ChildPodError(
+      'CHILD_POD_PLACEMENT_UNCONFIRMED',
+      'child pod placement is unconfirmed; the pod never received its invocation.',
+    ),
+  );
 
-  const promise = prepare();
-  await vi.advanceTimersByTimeAsync(121000);
-  await expect(promise).rejects.toThrow('Child pod placement is unconfirmed');
-  expect(host.facts.get(join(journal, 'pod-deleted.json'))).toMatchObject({
-    name,
-    uid: podUid,
-    absent: true,
-  });
+  await expect(prepare()).rejects.toThrow('child pod placement is unconfirmed');
+  expect(host.child.discard).toHaveBeenCalledTimes(1);
+  expect(host.control).not.toHaveBeenCalled();
 });
 
 test('a retry archives the stopped attempt instead of overwriting its intent', async () => {
@@ -312,40 +268,13 @@ test('a changed bound still raises the intent conflict', async () => {
 });
 
 test('a pod the cluster cannot schedule is reported unschedulable and discarded', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout'], now: new Date(now) });
-  host.kubectl.mockImplementation((_config, args) => {
-    const line = args.join(' ');
-    if (line.includes('--ignore-not-found') || line.includes('delete')) {
-      return Promise.resolve({ stdout: '' });
-    }
-    if (line.includes('get node')) {
-      return kubectl(node);
-    }
-    if (line.includes('get pod')) {
-      return kubectl(
-        observedPod({
-          spec: { ...observedPod().spec, nodeName: undefined },
-          status: {
-            phase: 'Pending',
-            conditions: [{ type: 'PodScheduled', status: 'False', reason: 'Unschedulable' }],
-          },
-        }),
-      );
-    }
-    if (line.includes('get networkpolicy')) {
-      return kubectl(currentPolicy());
-    }
-    return Promise.resolve({ stdout: '' });
-  });
+  host.child.place.mockRejectedValue(
+    new ChildPodError(
+      'CHILD_POD_UNSCHEDULABLE',
+      'child pod placement is unconfirmed; the pod never received its invocation.',
+    ),
+  );
 
-  const promise = prepare();
-  await Promise.all([
-    expect(promise).rejects.toMatchObject({ code: 'CHILD_POD_UNSCHEDULABLE' }),
-    vi.advanceTimersByTimeAsync(121000),
-  ]);
-  expect(host.facts.get(join(journal, 'pod-deleted.json'))).toMatchObject({
-    name,
-    uid: podUid,
-    absent: true,
-  });
+  await expect(prepare()).rejects.toMatchObject({ code: 'CHILD_POD_UNSCHEDULABLE' });
+  expect(host.child.discard).toHaveBeenCalledTimes(1);
 });

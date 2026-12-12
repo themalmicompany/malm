@@ -17,6 +17,10 @@ import { coordinateController } from '../../apps/api/src/evals/executions/contro
 import { controllerAttemptDirectory } from '../../apps/api/src/evals/executions/controller/runtime.ts';
 import { controllerRuntimeLocation } from '../../apps/api/src/evals/executions/controller/runtime/paths.ts';
 import {
+  kubernetesIntentRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
+import {
   admin,
   api,
   controller,
@@ -143,7 +147,7 @@ const strandedTrial = async (state: string, release: string) => {
     sql`UPDATE malm.execution_states SET action=${toJsonValue(action)}::jsonb WHERE execution_id=${scope.execution_id}`,
   );
   await admin.execute(
-    sql`UPDATE malm.attempts SET status='running',may_have_started=true,launch_intent=${toJsonValue(launch)}::jsonb,pod_identity=${toJsonValue(identity)}::jsonb WHERE execution_id=${scope.execution_id}`,
+    sql`UPDATE malm.attempts SET status='running',may_have_started=true,launch_intent=${toJsonValue(kubernetesIntentRecord(launch))}::jsonb,sandbox=${toJsonValue(kubernetesSandboxRecord(identity, launch.intent_id))}::jsonb WHERE execution_id=${scope.execution_id}`,
   );
   const root = controllerAttemptDirectory(config, scope);
   const runtime = controllerRuntimeLocation(state, scope);
@@ -161,7 +165,7 @@ const strandedTrial = async (state: string, release: string) => {
     intent_id: launch.intent_id,
   };
   for (const [name, fact] of [
-    ['launch-intent.json', { scope, intent: launch, operation }],
+    ['launch-intent.json', { scope, intent: kubernetesIntentRecord(launch), operation }],
     [
       'runtime-requested.json',
       {

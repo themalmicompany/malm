@@ -5,6 +5,7 @@ import { openDatabase, type Database } from '../../../../database/connection.ts'
 import { controllerConfig } from '../config.fixture.ts';
 import { computeName } from '../runtime/compute-placement.ts';
 import { releaseControllerCapture, resumeControllerRelease } from './release.ts';
+import { kubernetesProofRecord, kubernetesSandboxRecord } from '../sandbox/kubernetes.ts';
 
 const host = vi.hoisted(() => ({
   facts: new Map<string, unknown>(),
@@ -58,7 +59,7 @@ const scope = {
   controller_id: '40000000-0000-4000-8000-000000000001',
   controller_epoch: 1,
 };
-const proof = {
+const wire = {
   identity: {
     namespace: 'malm-trials',
     name: 'trial-' + 'f'.repeat(32),
@@ -66,9 +67,11 @@ const proof = {
     disk_uid: 'disk',
   },
   acknowledgement_sha256: 'e'.repeat(64),
-  workspace_absent: true,
+  workspace_absent: true as const,
   observed_at: '2026-01-01T00:00:00.000Z',
 };
+const proof = kubernetesProofRecord(wire);
+const sandbox = kubernetesSandboxRecord(wire.identity, scope.request_id);
 const capture = {
   manifest: {
     org_id: scope.org_id,
@@ -105,6 +108,8 @@ let config: ReturnType<typeof controllerConfig>;
 const receipt = (changes: object = {}) => ({
   capture: { ...capture, ...changes },
   proof,
+  sandbox,
+  acknowledgementSha256: wire.acknowledgement_sha256,
   status: 'completed',
 });
 const resume = () => resumeControllerRelease(config, { pool, store, scope }, signal);
@@ -119,10 +124,10 @@ beforeEach(async () => {
   host.readTrialReleaseReceipt.mockImplementation(() => Promise.resolve(receipt()));
   host.acknowledgeTrialReleaseReceipt.mockResolvedValue();
   host.readAcknowledgedTrialCapture.mockResolvedValue({
-    identity: proof.identity,
-    capture: { sha256: proof.acknowledgement_sha256 },
+    sandbox,
+    capture: { sha256: wire.acknowledgement_sha256 },
   });
-  host.kubernetesControl.mockResolvedValue(proof);
+  host.kubernetesControl.mockResolvedValue(wire);
   host.releaseCapturedTrial.mockResolvedValue(null);
   host.releaseSettledComputeGroup.mockResolvedValue(null);
   host.deleteStaging.mockResolvedValue();
@@ -150,7 +155,10 @@ test('a resume keeps retained release facts that match the committed release', a
 });
 
 test('a retained disk proof that differs from the committed release stops the resume', async () => {
-  host.facts.set('disk-released.json', { ...proof, acknowledgement_sha256: 'f'.repeat(64) });
+  host.facts.set(
+    'disk-released.json',
+    kubernetesProofRecord({ ...wire, acknowledgement_sha256: 'f'.repeat(64) }),
+  );
 
   await expect(resume()).rejects.toThrow(
     'Retained disk release differs from its committed identity.',
@@ -237,7 +245,10 @@ test('a release refuses a launch record from another attempt', async () => {
 });
 
 test('a release refuses a retained disk proof with another acknowledgement', async () => {
-  host.facts.set('disk-released.json', { ...proof, acknowledgement_sha256: 'f'.repeat(64) });
+  host.facts.set(
+    'disk-released.json',
+    kubernetesProofRecord({ ...wire, acknowledgement_sha256: 'f'.repeat(64) }),
+  );
 
   await expect(release()).rejects.toThrow('Workspace release identity changed.');
   expect(host.releaseCapturedTrial).not.toHaveBeenCalled();

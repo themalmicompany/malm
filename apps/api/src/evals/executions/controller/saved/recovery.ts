@@ -8,6 +8,7 @@ import {
 import { readControllerSavedWork } from '../actions/saved.ts';
 import { controllerInClusterTokenPath } from '../control.ts';
 import { saveControllerFact } from '../state.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { runBoundedChild } from '../runtime/child.ts';
 import { reclaimTreeFromRuntime } from '../runtime-directory.ts';
 import { captureSavedReviewer } from '../reviewers/capture.ts';
@@ -93,10 +94,8 @@ export const rerunOfflineReviewer = async (
     reviewer: launch.agent,
     directory: target,
     placement: controllerReviewerPlacementSchema.parse({
-      scope: reviewer.operation.scope,
+      ...sandbox.grant(reviewer.operation.scope, reviewer.intent, reviewer.identity),
       context_id: reviewer.operation.context_id,
-      intent: reviewer.intent,
-      identity: reviewer.identity,
       environment: { ...reviewer.operation.environment, kubeconfig: controllerInClusterTokenPath },
     }),
     python: run.config.CONTROLLER_PYTHON,

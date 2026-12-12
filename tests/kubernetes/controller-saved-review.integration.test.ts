@@ -29,8 +29,8 @@ import {
   hostedEvalConfigSchema,
   preparedEvalCandidateSchema,
   sealTrialSelection,
-  trialLaunchIntentSchema,
-  trialPodIdentitySchema,
+  kubernetesLaunchIntentSchema,
+  kubernetesPodIdentitySchema,
   workRequestSchema,
 } from '@malm/eval-contracts';
 import { controllerReportKey } from '../../apps/api/src/evals/executions/controller/actions/report.ts';
@@ -48,6 +48,11 @@ import { startFakeS3 } from '../support/object-storage.fixture.ts';
 import { buildServers } from '../../apps/api/src/server.ts';
 import { executionControllerConfigSchema } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
 import { runControllerSaved } from '../../apps/api/src/evals/executions/controller/saved/main.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import {
   candidate as baseCandidate,
   config as baseConfig,
@@ -291,7 +296,7 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
         ${JSON.stringify(toJsonValue(candidate))}::jsonb,
         ${JSON.stringify(toJsonValue(resultHead))}::jsonb,
         ${JSON.stringify(toJsonValue(reportRef))}::jsonb,${finishedAt})`);
-    const launch = trialLaunchIntentSchema.parse({
+    const launch = kubernetesLaunchIntentSchema.parse({
       protocol: 'kubernetes_attempt_v1',
       intent_id: randomUUID(),
       namespace: 'malm-rehearsal',
@@ -301,7 +306,7 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
       pod_spec_sha256: sha256(Buffer.from('saved-review-pod-spec')),
       created_at: startedAt,
     });
-    const identity = trialPodIdentitySchema.parse({
+    const identity = kubernetesPodIdentitySchema.parse({
       namespace: launch.namespace,
       name: launch.pod_name,
       uid: randomUUID(),
@@ -318,26 +323,33 @@ describe.skipIf(!dbUrl)('a saved review through HTTP and the controller on Postg
       active: null,
       verified: nativeRef,
       outcome,
-      stop_proof: {
+      stop_proof: kubernetesProofRecord({
         identity,
         node_runtime_absent: true,
         observed_at: finishedAt,
-      },
-      release_proof: {
+      }),
+      release_proof: kubernetesProofRecord({
         identity,
         acknowledgement_sha256: nativeHash,
         workspace_absent: true,
         observed_at: finishedAt,
-      },
+      }),
       release_receipt_pending: false,
     });
+    const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
     await admin.execute(
-      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,controller_id,controller_epoch,lease_expires_at,retention_state,checkpoint,capture,launch_intent,pod_identity,may_have_started,checkpoint_applied_at,released_at)
-      VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${executeRequest}::uuid,${workRequest.request_hash},0,0,1,'completed',${controllerId},1,${finishedAt},'released',${toJsonValue(nativeRef)}::jsonb,${toJsonValue(capture)}::jsonb,${toJsonValue(launch)}::jsonb,${toJsonValue(identity)}::jsonb,true,${finishedAt},${finishedAt})`,
+      sql`INSERT INTO malm.attempts(org_id,execution_id,trial_id,attempt,request_id,request_sha256,scenario_index,agent_index,repetition,status,controller_id,controller_epoch,lease_expires_at,retention_state,checkpoint,capture,launch_intent,sandbox,may_have_started,checkpoint_applied_at,released_at)
+      VALUES (${org}::uuid,${execution}::uuid,${trialId},1,${executeRequest}::uuid,${workRequest.request_hash},0,0,1,'completed',${controllerId},1,${finishedAt},'released',${toJsonValue(nativeRef)}::jsonb,${toJsonValue(capture)}::jsonb,${toJsonValue(kubernetesIntentRecord(launch))}::jsonb,${toJsonValue(sandbox)}::jsonb,true,${finishedAt},${finishedAt})`,
     );
     expect(
       await readTrialReleaseReceipt(controller, controllerScopeSchema.strip().parse(native)),
-    ).toStrictEqual({ capture, proof: capture.release_proof, status: 'completed' });
+    ).toStrictEqual({
+      capture,
+      proof: capture.release_proof,
+      sandbox,
+      acknowledgementSha256: nativeHash,
+      status: 'completed',
+    });
 
     const apiKey = 'malm_saved-review-key';
     servers = await buildServers({

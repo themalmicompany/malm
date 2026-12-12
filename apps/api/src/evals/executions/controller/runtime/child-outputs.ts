@@ -7,8 +7,11 @@ import {
   savedCheckpointLimits,
 } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
+import type { ChildEnvironmentPod } from '../sandbox/kubernetes-child.ts';
 import { saveControllerFact } from '../state.ts';
 import type { BoundedChildInput } from './child-input.ts';
+import { environmentExporter, exportEnvironmentAnalysis } from './child-environment.ts';
+import type { ExportFiles } from './child-environment.ts';
 import {
   childRetainedSchema,
   gradeInvocationFilesSchema,
@@ -17,14 +20,13 @@ import {
 import { ChildRetainError, exportAnalysisOutputs, exportChildOutputs } from './child-staging.ts';
 
 type ExportedPod = Parameters<typeof exportChildOutputs>[1];
-
 /** The report reply contract caps the rendered page itself. */
 const reportReplyBytes = 128 * 1024;
 /** Every other exported child output is bounded by the action's own disk allocation. */
 const childWorkspaceBytes = (diskMiB: number) => diskMiB * 1024 ** 2;
 
 const exportReportOutputs = async (
-  config: ExecutionControllerConfig,
+  exportFiles: ExportFiles,
   pod: ExportedPod,
   output: { reply: unknown; diskMiB: number },
 ) => {
@@ -50,7 +52,7 @@ const exportReportOutputs = async (
         ]
       : []),
   ];
-  const written = await exportChildOutputs(config, pod, outputs);
+  const written = await exportFiles(outputs);
   if (parsed.interactive && !written.some((file) => file.path === parsed.interactive?.path)) {
     throw new ChildRetainError('Interactive report export is missing; retain the pod.');
   }
@@ -70,7 +72,7 @@ const readGradeManifest = async (pod: ExportedPod) => {
 };
 
 const exportGradeOutputs = async (
-  config: ExecutionControllerConfig,
+  exportFiles: ExportFiles,
   pod: ExportedPod,
   output: { reply: unknown; invocation: object; diskMiB: number },
 ) => {
@@ -78,7 +80,7 @@ const exportGradeOutputs = async (
   if (parsed.path !== join(pod.directory, 'saved-grading.json')) {
     throw new ChildRetainError('Grading reply escapes its private directory; retain the pod.');
   }
-  const checkpoint = await exportChildOutputs(config, pod, [
+  const checkpoint = await exportFiles([
     {
       path: 'saved-grading.json',
       maxBytes: savedCheckpointLimits.metadata,
@@ -99,24 +101,39 @@ const exportGradeOutputs = async (
       sha256: file.sha256,
       bytes: file.bytes,
     }));
-  const exported = await exportChildOutputs(config, pod, outputs);
+  const exported = await exportFiles(outputs);
   return [...checkpoint, ...exported];
+};
+
+type FinishedPod = ExportedPod & {
+  journal: string;
+  environment?: ChildEnvironmentPod | undefined;
 };
 
 const exportEntryOutputs = async (
   config: ExecutionControllerConfig,
-  pod: ExportedPod,
+  pod: FinishedPod,
   run: { input: BoundedChildInput; stdout: string; diskMiB: number },
 ) => {
   const { entry, invocation } = run.input;
+  const { environment } = pod;
+  const exportFiles: ExportFiles = environment
+    ? environmentExporter(config, { ...pod, environment })
+    : (outputs) => exportChildOutputs(config, pod, outputs);
   if (entry === 'controller-analysis.js' || entry === 'controller-analysis-prepare.js') {
-    return exportAnalysisOutputs(config, pod, entry === 'controller-analysis-prepare.js');
+    const preparing = entry === 'controller-analysis-prepare.js';
+    return environment
+      ? exportEnvironmentAnalysis(exportFiles, pod.directory, preparing)
+      : exportAnalysisOutputs(config, pod, preparing);
   }
   if (entry === 'controller-report.js') {
-    return exportReportOutputs(config, pod, { reply: parseJson(run.stdout), diskMiB: run.diskMiB });
+    return exportReportOutputs(exportFiles, pod, {
+      reply: parseJson(run.stdout),
+      diskMiB: run.diskMiB,
+    });
   }
   if (entry !== 'linear-inspector.js') {
-    return exportGradeOutputs(config, pod, {
+    return exportGradeOutputs(exportFiles, pod, {
       reply: parseJson(run.stdout),
       invocation,
       diskMiB: run.diskMiB,
@@ -128,7 +145,7 @@ const exportEntryOutputs = async (
 /** Exports a finished pod child's proven outputs and journals what was written. */
 export const exportPodChildOutputs = async (
   config: ExecutionControllerConfig,
-  pod: ExportedPod & { journal: string },
+  pod: FinishedPod,
   run: { input: BoundedChildInput; stdout: string; diskMiB: number },
 ) => {
   const written = await exportEntryOutputs(config, pod, run);

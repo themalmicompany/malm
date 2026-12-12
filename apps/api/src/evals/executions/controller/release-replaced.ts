@@ -32,7 +32,7 @@ const readHeldAttempts = async (pool: ControllerLoop['pool'], { scope }: Action)
   pool.transaction(async (client) => {
     await scopeControllerConnections(client, scope.org_id);
     const rows = await client.execute(sql`SELECT org_id,execution_id,trial_id,attempt,request_id,
-      controller_id,controller_epoch,pod_identity,launch_intent FROM malm.attempts
+      controller_id,controller_epoch,sandbox,launch_intent FROM malm.attempts
       WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid
         AND controller_id=${scope.controller_id}::uuid
         AND (released_at IS NULL OR capture->>'release_receipt_pending'='true')
@@ -40,9 +40,9 @@ const readHeldAttempts = async (pool: ControllerLoop['pool'], { scope }: Action)
     return heldAttemptRowSchema
       .array()
       .parse(rows.rows)
-      .map(({ pod_identity, launch_intent, ...held }) => ({
+      .map(({ sandbox, launch_intent, ...held }) => ({
         scope: held,
-        pod_identity,
+        sandbox,
         launch_intent,
       }));
   });

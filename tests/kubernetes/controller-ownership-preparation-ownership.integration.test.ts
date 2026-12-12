@@ -4,10 +4,14 @@ import { sql } from 'drizzle-orm';
 import {
   claimTrialAttempt,
   pinTrialLaunch,
-  recordTrialPod,
+  recordTrialSandbox,
   grantTrialStart,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
 import { releaseUnstartedTrial } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
+import {
+  kubernetesIntentRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { type ControllerScope } from '@malm/eval-contracts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
@@ -219,7 +223,7 @@ describe.skipIf(!dbUrl)(
       expect(await claimTrialAttempt(controller, queued)).toBeNull();
       expect(await timing(scope.execution_id)).toStrictEqual(claimed);
       const launch = intent();
-      await pinTrialLaunch(controller, scope, launch);
+      await pinTrialLaunch(controller, scope, kubernetesIntentRecord(launch));
       const identity = {
         namespace: launch.namespace,
         name: launch.pod_name,
@@ -229,8 +233,9 @@ describe.skipIf(!dbUrl)(
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordTrialPod(controller, scope, identity);
-      await grantTrialStart(controller, scope, { identity });
+      const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+      await recordTrialSandbox(controller, scope, sandbox);
+      await grantTrialStart(controller, scope, { identity: sandbox });
       const granted = await timing(scope.execution_id);
       expect(granted?.['start_granted_at']).toMatch(/^\d{4}-\d{2}-\d{2} /u);
       expect(granted).toStrictEqual({
@@ -290,7 +295,7 @@ describe.skipIf(!dbUrl)(
       ]);
       const started = await own();
       const launch = intent();
-      await pinTrialLaunch(controller, started, launch);
+      await pinTrialLaunch(controller, started, kubernetesIntentRecord(launch));
       const identity = {
         namespace: launch.namespace,
         name: launch.pod_name,
@@ -300,8 +305,9 @@ describe.skipIf(!dbUrl)(
         node_uid: randomUUID(),
         volume_uid: randomUUID(),
       };
-      await recordTrialPod(controller, started, identity);
-      await grantTrialStart(controller, started, { identity });
+      const sandbox = kubernetesSandboxRecord(identity, launch.intent_id);
+      await recordTrialSandbox(controller, started, sandbox);
+      await grantTrialStart(controller, started, { identity: sandbox });
       await controller.transaction(async (tx) => {
         await tx.execute(sql`SELECT set_config('malm.org_id', ${started.org_id}, true)`);
         await tx.execute(
@@ -323,7 +329,9 @@ describe.skipIf(!dbUrl)(
       ).rejects.toMatchObject({
         code: 'ATTEMPT_START_UNCERTAIN',
       });
-      await expect(grantTrialStart(controller, started, { identity })).rejects.toMatchObject({
+      await expect(
+        grantTrialStart(controller, started, { identity: sandbox }),
+      ).rejects.toMatchObject({
         code: 'ATTEMPT_NOT_STARTABLE',
       });
       await expect(

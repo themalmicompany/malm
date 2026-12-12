@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { controllerComputeWorkspace } from '@malm/eval-contracts';
 import { holdTrialFinalization, markTrialUncertain } from './ownership-release.ts';
-import { recordTrialPod } from './ownership.ts';
+import { recordTrialSandbox } from './ownership.ts';
 import { sandbox } from './sandbox/adapter.ts';
 import { optionalControllerFact, saveControllerFact } from './state.ts';
 import { readControllerMemberCompletion } from './runtime/completion.ts';
@@ -17,34 +17,38 @@ import { releaseNoStart } from './recovery-no-start.ts';
 
 type LaunchFact = NonNullable<RecoveryFacts['fact']>;
 
-const observeTrialPod = async (facts: RecoveryFacts, fact: LaunchFact) => {
+const observeTrialSandbox = async (facts: RecoveryFacts, fact: LaunchFact) => {
   const { config, pool, scope, row } = facts;
-  const observed = await sandbox.observe(config, fact.operation, row.pod_identity ?? undefined);
+  const observed = await sandbox.observe(config, fact.operation, row.sandbox ?? undefined);
   return observed.state !== 'absent'
-    ? recordTrialPod(pool, scope, observed.identity)
-    : row.pod_identity;
+    ? recordTrialSandbox(pool, scope, observed.sandbox)
+    : row.sandbox;
 };
 
-type PodIdentity = NonNullable<Awaited<ReturnType<typeof observeTrialPod>>>;
+type RecordedSandbox = NonNullable<Awaited<ReturnType<typeof observeTrialSandbox>>>;
 
-const discardUnstartedPod = async (
+const discardUnstartedSandbox = async (
   facts: RecoveryFacts,
   fact: LaunchFact,
-  identity: PodIdentity,
+  identity: RecordedSandbox,
 ) => {
   const { config, compute } = facts;
   await sandbox.removeUnstarted(config, fact.operation, identity);
   if (compute) {
-    await revokeComputeTrialAccess(config, compute, identity.name);
+    await revokeComputeTrialAccess(config, compute, fact.intent.name);
   }
   return releaseNoStart(facts, true);
 };
 
-const stopTrialRuntime = async (facts: RecoveryFacts, fact: LaunchFact, identity: PodIdentity) => {
+const stopTrialRuntime = async (
+  facts: RecoveryFacts,
+  fact: LaunchFact,
+  identity: RecordedSandbox,
+) => {
   const { config, compute } = facts;
   const proof = await sandbox.stop(config, fact.operation, identity);
   if (compute) {
-    await revokeComputeTrialAccess(config, compute, identity.name);
+    await revokeComputeTrialAccess(config, compute, fact.intent.name);
   }
   return proof;
 };
@@ -124,14 +128,14 @@ export const resumeRecordedLaunch = async (
 ) => {
   const { config, pool, scope, root, row } = facts;
   const retained = await retainedControllerRuntime(config, root);
-  if (fact.intent.artifact_sha256 !== retained.CONTROLLER_RUNTIME_SHA256) {
+  if (sandbox.artifact(fact.intent) !== retained.CONTROLLER_RUNTIME_SHA256) {
     throw new Error('Recovery requires the original sealed runtime release.');
   }
-  const identity = await observeTrialPod(facts, fact);
+  const identity = await observeTrialSandbox(facts, fact);
   if (!row.task_may_have_started && identity) {
-    return discardUnstartedPod(facts, fact, identity);
+    return discardUnstartedSandbox(facts, fact, identity);
   }
-  if (!identity?.node_name || !identity.node_uid) {
+  if (!identity || !sandbox.placed(identity)) {
     await markTrialUncertain(pool, scope);
     return 'uncertain-runtime';
   }

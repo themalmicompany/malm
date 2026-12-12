@@ -7,13 +7,15 @@ import {
   type ExecutionReviewState,
   type ExecutionReviewStatusRow,
 } from './status.schema.ts';
-import { attemptKey } from './status-attempts.ts';
+import { attemptKey, proves } from './status-attempts.ts';
+import { sandbox as adapter } from '../controller/sandbox/adapter.ts';
 
 type Review = ExecutionReviewStatusRow;
 type ReviewState = ExecutionReviewState;
 type Execution = z.infer<typeof kubernetesStatusExecutionSchema>;
 type ReviewerRelease = z.infer<typeof executionReviewerReleaseSchema>;
 type ReviewerReleaseProof = NonNullable<ReviewerRelease['release_proof']>;
+type Sandbox = NonNullable<ReviewerRelease['identity']>;
 
 const reviewState = (review: Review): ReviewState => {
   if (review.state === 'verified' || review.state === 'failed' || review.state === 'cancelled') {
@@ -30,31 +32,32 @@ const reviewState = (review: Review): ReviewState => {
 
 type ReviewReleaseState = 'verified' | 'pending' | 'not_started';
 
-// A never-launched reviewer has no pod identity; its absence proof settles the cleanup.
-const placementReleaseState = (
-  reviewer: ReviewerRelease,
-  proof: ReviewerReleaseProof,
-): ReviewReleaseState =>
-  reviewer.launch_requested !== true &&
-  sameJson(proof.identity, reviewer.identity ?? null) &&
-  sameJson(reviewer.stop_proof ?? null, null)
+// A never-launched reviewer may have no sandbox; its absence proof settles the cleanup.
+const placementReleaseState = (reviewer: ReviewerRelease): ReviewReleaseState =>
+  reviewer.launch_requested !== true && sameJson(reviewer.stop_proof ?? null, null)
     ? 'verified'
     : 'pending';
 
 const stoppedReviewerReleased = (
   review: Review,
-  reviewer: ReviewerRelease,
-  proof: ReviewerReleaseProof,
+  {
+    stop,
+    identity,
+    proof,
+  }: {
+    stop: ReviewerReleaseProof | null | undefined;
+    identity: Sandbox;
+    proof: ReviewerReleaseProof;
+  },
 ) => {
-  const stop = reviewer.stop_proof;
+  const acknowledgement = review.checkpoint_sha256;
   return (
     stop !== undefined &&
     stop !== null &&
-    sameJson(stop.identity, reviewer.identity) &&
+    proves(() => adapter.stopped(stop, identity)) &&
     review.state === 'verified' &&
-    review.checkpoint_sha256 !== null &&
-    'acknowledgement_sha256' in proof &&
-    proof.acknowledgement_sha256 === review.checkpoint_sha256
+    acknowledgement !== null &&
+    proves(() => adapter.released(proof, identity, acknowledgement))
   );
 };
 
@@ -64,13 +67,15 @@ const launchedReleaseState = (
   proof: ReviewerReleaseProof,
 ): ReviewReleaseState => {
   const { identity } = reviewer;
-  if (identity === undefined || identity === null || !sameJson(identity, proof.identity)) {
+  if (identity === undefined || identity === null) {
     return 'pending';
   }
   if (reviewer.launch_requested !== true) {
-    return 'verified';
+    return proves(() => adapter.released(proof, identity, null)) ? 'verified' : 'pending';
   }
-  return stoppedReviewerReleased(review, reviewer, proof) ? 'verified' : 'pending';
+  return stoppedReviewerReleased(review, { stop: reviewer.stop_proof, identity, proof })
+    ? 'verified'
+    : 'pending';
 };
 
 const reviewReleaseState = (review: Review): ReviewReleaseState => {
@@ -82,8 +87,8 @@ const reviewReleaseState = (review: Review): ReviewReleaseState => {
   if (proof === undefined || proof === null) {
     return 'pending';
   }
-  if ('placement' in proof) {
-    return placementReleaseState(reviewer.data, proof);
+  if (proves(() => adapter.absent(proof, reviewer.data.identity ?? null))) {
+    return placementReleaseState(reviewer.data);
   }
   return launchedReleaseState(review, reviewer.data, proof);
 };

@@ -54,6 +54,7 @@ for (const entry of await readdir(output)) {
 }
 const entries = Object.entries({
   kubernetes: 'execution/kubernetes/main',
+  'harbor-launch': 'execution/kubernetes/harbor-launch-main',
   prepare: 'preparation/main',
   'disk-mount': 'runtime/disk/kernel-main',
   'trial-capture': 'execution/kubernetes/capture',

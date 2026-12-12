@@ -4,6 +4,10 @@ import { host } from './controller-capture.host.fixture.ts';
 import { sql } from 'drizzle-orm';
 import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
 import { resumeControllerRelease } from '../../apps/api/src/evals/executions/controller/capture/release.ts';
+import {
+  kubernetesProofRecord,
+  kubernetesSandboxRecord,
+} from '../../apps/api/src/evals/executions/controller/sandbox/kubernetes.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import { useCaptureSuite } from './controller-capture.suite.fixture.ts';
 import { appliedCapture } from './controller-capture.expect.fixture.ts';
@@ -13,18 +17,18 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
 
   test('release observes only a pending receipt and acknowledges after the observation', async () => {
     const seeded = await seed();
-    const { scope, identity, root } = seeded;
+    const { scope, launch, identity, root } = seeded;
     const applied = await capture(scope);
     const expected = appliedCapture(seeded, {
       completed: applied.completed.map(({ index, transfer_id }) => ({ index, transfer_id })),
     });
     expect(applied).toStrictEqual(expected);
-    const proof = {
+    const proof = kubernetesProofRecord({
       identity,
       acknowledgement_sha256: expected.sha256,
-      workspace_absent: true as const,
+      workspace_absent: true,
       observed_at: new Date().toISOString(),
-    };
+    });
     await releaseCapturedTrial(suite.controller, scope, proof);
     const released = { ...expected, release_proof: proof, release_receipt_pending: false };
     const pendingRelease = { ...released, release_receipt_pending: true };
@@ -63,7 +67,13 @@ describe.skipIf(!dbUrl)('controller capture release receipt', () => {
       suite.controller,
       {
         scope,
-        released: { capture: pendingRelease, proof, status: 'failed' },
+        released: {
+          capture: pendingRelease,
+          proof,
+          sandbox: kubernetesSandboxRecord(identity, launch.intent_id),
+          acknowledgementSha256: expected.sha256,
+          status: 'failed',
+        },
         directory: root,
         signal,
       },

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { vi } from 'vitest';
 import { executionControllerConfigSchema } from '../config.schema.ts';
 import { childName } from './child.schema.ts';
-import { childAccessObjects } from './child-access.ts';
+import { childAccessObjects } from './child-access-objects.ts';
 import { prepareChildPod } from './child-pod.ts';
 import { host } from './child-pod-host.fixture.ts';
 
@@ -159,16 +159,28 @@ const requestIdentity = (request: object) => {
 export const prepare = (signal: AbortSignal = new AbortController().signal) =>
   prepareChildPod(config, { unit, entry: 'controller-report.js', directory, diskMiB: 128 }, signal);
 
-export const prepareIntent = (intent: string) => ({
+/** A report child's intent; an online reviewer's objects are created over kubectl instead. */
+export const prepareIntent = (intent: string, profile: 'offline' | 'online' = 'offline') => ({
   protocol: 'controller_child_pod_v1',
   unit,
-  entry: 'controller-report.js',
+  entry: profile === 'online' ? 'controller-analysis.js' : 'controller-report.js',
   namespace,
   name,
   intent_id: intent,
   image,
   disk_mib: 128,
   artifact_sha256: artifact,
+  ...(profile === 'offline' ? { environment: { profile, directory } } : {}),
+});
+
+/** The environment's scope for the report child, as its intent records it. */
+export const environmentPod = (intent: string) => ({
+  namespace,
+  name,
+  intent_id: intent,
+  image,
+  profile: 'offline' as const,
+  directory,
 });
 
 export const childStopProof = (prepared: Awaited<ReturnType<typeof prepare>>) => ({
@@ -193,11 +205,14 @@ const createdUids: Record<string, string> = {
 };
 
 /**
- * Journal the create fence and receipt the way `createComputeResource` does. The
+ * Journal the create fence and receipt the way `createOwnedResource` does. The
  * request records the metadata the controller reads back from it: the object's
  * name, namespace, current intent labels and its create annotation.
  */
-const createDouble = (_config: unknown, at: string, kind: string) => {
+const createDouble = (
+  _config: unknown,
+  { journal: at, kind }: { journal: string; kind: string },
+) => {
   const uid = createdUids[kind];
   if (!uid) {
     throw new Error('The child-pod fixture has no UID for ' + kind + '.');
@@ -253,6 +268,21 @@ export const resetChildPodHost = () => {
   ]);
   host.rename.mockResolvedValue(undefined);
   host.create.mockImplementation(createDouble);
+  host.child.place.mockResolvedValue({
+    namespace,
+    name,
+    uid: podUid,
+    policy_uid: policyUid,
+    node_name: 'node-a',
+    node_uid: nodeUid,
+    observed_pod_pids_limit: 192,
+  });
+  host.child.discard.mockResolvedValue({
+    pod_uid: podUid,
+    policy_uid: policyUid,
+    foreign_uids: [],
+  });
+  host.child.stage.mockResolvedValue({ staged_bytes: 0 });
   host.kubectl.mockImplementation(kubectlDouble);
   host.control.mockImplementation((_config, request) => {
     const identity = requestIdentity(request);

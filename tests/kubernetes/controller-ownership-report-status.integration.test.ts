@@ -119,27 +119,30 @@ describe.skipIf(!dbUrl)('controller ownership on actual isolated PostgreSQL: rep
     });
   });
 
-  test('keeps a schema mismatch retryable while its evidence checks stay permanent', async () => {
-    const drifted = await seedReport({ evidence: 'shape-drift' });
-    const failure = await readControllerReportPage(controller, drifted.scope).catch(
-      (error: unknown) => error,
-    );
-    // Same public code, but schema drift is recoverable and must keep retrying.
-    expect(failure).toMatchObject({ code: 'TRIAL_CHECKPOINT_UNAVAILABLE' });
-    expect(controllerReportFailureIsPermanent(failure)).toBe(false);
-    await handleControllerReportFailure(controller, drifted.scope, failure);
-    expect(await reportSnapshot(drifted.scope.execution_id)).toStrictEqual({
-      status: 'unknown',
-      work_state: 'queued',
-      action_state: 'unknown',
-      failure: null,
-      unmaterialized: 'none',
-      report_ready: false,
-    });
-    expect(await pendingReportsFor(drifted.scope)).toStrictEqual([
-      { ...drifted.action, state: 'unknown' },
-    ]);
-  });
+  test.each(['shape-drift', 'sandbox-drift'] as const)(
+    'keeps a %s mismatch retryable while its evidence checks stay permanent',
+    async (evidence) => {
+      const drifted = await seedReport({ evidence });
+      const failure = await readControllerReportPage(controller, drifted.scope).catch(
+        (error: unknown) => error,
+      );
+      // Same public code, but schema drift is recoverable and must keep retrying.
+      expect(failure).toMatchObject({ code: 'TRIAL_CHECKPOINT_UNAVAILABLE' });
+      expect(controllerReportFailureIsPermanent(failure)).toBe(false);
+      await handleControllerReportFailure(controller, drifted.scope, failure);
+      expect(await reportSnapshot(drifted.scope.execution_id)).toStrictEqual({
+        status: 'unknown',
+        work_state: 'queued',
+        action_state: 'unknown',
+        failure: null,
+        unmaterialized: 'none',
+        report_ready: false,
+      });
+      expect(await pendingReportsFor(drifted.scope)).toStrictEqual([
+        { ...drifted.action, state: 'unknown' },
+      ]);
+    },
+  );
 
   test('keeps a transient report error retryable and settles it on the next attempt', async () => {
     const retried = await seedReport();

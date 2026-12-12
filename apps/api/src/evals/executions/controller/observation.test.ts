@@ -180,7 +180,7 @@ const requestFor = (overrides: Partial<LinearObservationRequest> = {}): LinearOb
 const stopBinding = (overrides: { stopped_at?: string } = {}) => ({
   capture_sha256: 'e'.repeat(64),
   stop_proof_sha256: 'f'.repeat(64),
-  pod_identity_sha256: '1'.repeat(64),
+  sandbox_sha256: '1'.repeat(64),
   release_acknowledgement_sha256: 'e'.repeat(64),
   stopped_at: overrides.stopped_at ?? new Date(Date.now() - 1000).toISOString(),
   released_at: new Date().toISOString(),
@@ -478,7 +478,7 @@ test('the final receipt binds the committed stop and release', async () => {
   expect(receipt).toMatchObject({
     capture_sha256: binding.capture_sha256,
     stop_proof_sha256: binding.stop_proof_sha256,
-    pod_identity_sha256: binding.pod_identity_sha256,
+    sandbox_sha256: binding.sandbox_sha256,
     release_acknowledgement_sha256: binding.release_acknowledgement_sha256,
     stopped_at: binding.stopped_at,
     released_at: binding.released_at,

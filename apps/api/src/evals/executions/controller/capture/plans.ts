@@ -5,7 +5,7 @@ import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerTrialCheckpointSchema,
   controllerScopeSchema,
-  kubernetesStopProofSchema,
+  sandboxProofSchema,
   nativeCheckpointLimits,
   checkpointReferenceSchema,
   controllerTrialVerdictSchema,
@@ -13,6 +13,7 @@ import {
 import type { ControllerScope } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { withControllerAttempt } from '../ownership.ts';
+import { sandbox } from '../sandbox/adapter.ts';
 import { ensureControllerExecutionState } from '../execution-state.ts';
 import type { controllerAttemptRowSchema } from '../ownership.schema.ts';
 import { controllerCaptureWork } from './work.ts';
@@ -25,7 +26,7 @@ import { trialCaptureKey } from './verify.ts';
 type State = z.infer<typeof trialCaptureStateSchema>;
 type AttemptRow = z.infer<typeof controllerAttemptRowSchema>;
 type Manifest = z.infer<typeof controllerTrialCheckpointSchema>;
-type StopProof = z.infer<typeof kubernetesStopProofSchema>;
+type StopProof = z.infer<typeof sandboxProofSchema>;
 type CaptureWork = z.infer<typeof controllerCaptureWorkSchema>;
 type Reference = z.infer<typeof checkpointReferenceSchema>;
 type Verdict = z.infer<typeof controllerTrialVerdictSchema>;
@@ -53,20 +54,20 @@ const charge = async (
   state.reserved_operations -= reservedOperations;
 };
 
-/** True unless the attempt holds a reserved capture for the pod the fresh stop proof names. */
+/** True unless the attempt holds a reserved capture for the sandbox the fresh stop proof is for. */
 const captureHoldDiffers = (state: State, row: AttemptRow, proof: StopProof) =>
   state.manifest ||
   state.state !== 'reserved' ||
   !['finalizing', 'unknown'].includes(row.status) ||
   !row.launch_intent ||
-  !row.pod_identity ||
-  canonicalJson(toJsonValue(row.pod_identity)).hash !==
-    canonicalJson(toJsonValue(proof.identity)).hash ||
+  !row.sandbox ||
+  !sandbox.stopped(proof, row.sandbox) ||
   Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000;
 
 const manifestAttemptDiffers = (manifest: Manifest, scope: ControllerScope, row: AttemptRow) =>
   controllerScopeSchema.keyof().options.some((key) => manifest[key] !== scope[key]) ||
-  manifest.release_hash !== row.launch_intent?.artifact_sha256 ||
+  !row.launch_intent ||
+  manifest.release_hash !== sandbox.artifact(row.launch_intent) ||
   manifest.sequence !== 1 ||
   !['completed', 'failed', 'cancelled', 'unknown'].includes(manifest.status);
 
@@ -93,7 +94,7 @@ export const planTrialCapture = (
     if (state.sha256 === hash) {
       return state;
     }
-    const proof = kubernetesStopProofSchema.parse(stop);
+    const proof = sandboxProofSchema.parse(stop);
     const work = await controllerCaptureWork(client, scope);
     // Only the runtime renews the trial lease, so expiry marks a held attempt `unknown` while
     // its capture is still running. The fresh stop proof checked below is the hold evidence.

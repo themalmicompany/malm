@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
+import { parseJson } from '@malm/contracts';
 import {
   kubernetesReviewerResources,
   runtimeImagesSchema,
   runtimeRegistryReference,
-  trialLaunchIntentSchema,
 } from '@malm/eval-contracts';
 import type { EvalAgent, KubernetesEnvironment } from '@malm/eval-contracts';
 import { ControllerOperationError } from '../diagnostics.ts';
@@ -100,20 +99,7 @@ const freezeReviewerPlan = async (
       ...network,
     },
   };
-  const pod = await sandbox.plan(config, operation);
-  return {
-    operation,
-    intent: trialLaunchIntentSchema.parse({
-      protocol: 'kubernetes_attempt_v1',
-      intent_id: operation.intent_id,
-      pod_name: 'trial-' + trial.context_id.replaceAll('-', ''),
-      namespace: operation.environment.namespace,
-      image: operation.environment.image,
-      artifact_sha256: config.CONTROLLER_RUNTIME_SHA256,
-      pod_spec_sha256: canonicalJson(toJsonValue(pod)).hash,
-      created_at: new Date().toISOString(),
-    }),
-  };
+  return { operation, intent: await sandbox.plan(config, operation) };
 };
 
 /** Freeze the original plan before any placement; recovery never manufactures another pod. */

@@ -2,7 +2,7 @@ import type { Database } from '../../../database/connection.ts';
 import {
   pinAnalysisReviewer,
   requestAnalysisPlacement,
-  recordAnalysisPod,
+  recordAnalysisSandbox,
   stopAnalysisReviewer,
   releaseAnalysisReviewer,
 } from '../reviewer.ts';
@@ -12,9 +12,9 @@ import type { ReviewerOwner } from '../../executions/controller/reviewers/owner.
 export const analysisReviewerOwner = (pool: Database): ReviewerOwner => ({
   pin: (scope, trial, value) => pinAnalysisReviewer(pool, scope, { trial, reviewer: value }),
   requestPlacement: (scope, trial) => requestAnalysisPlacement(pool, scope, trial),
-  recordPod: (scope, trial, identity) => recordAnalysisPod(pool, scope, { trial, identity }),
+  recordSandbox: (scope, trial, sandbox) => recordAnalysisSandbox(pool, scope, { trial, sandbox }),
   stop: (scope, trial, proof) => stopAnalysisReviewer(pool, scope, { trial, proof }),
-  release: (scope, trial, proof) => releaseAnalysisReviewer(pool, scope, { trial, proof }),
+  release: (scope, trial, release) => releaseAnalysisReviewer(pool, scope, { trial, release }),
   uncertain: (scope) =>
     finishAnalysis(pool, scope, {
       status: 'recovery_required',

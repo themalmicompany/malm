@@ -4,7 +4,7 @@ import type { Database } from '../../../../database/connection.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import type { ObjectStore } from '@malm/object-storage';
 import { trialCaptureStaging } from './verify.ts';
-import { kubernetesReleaseProofSchema } from '@malm/eval-contracts';
+import { sandboxProofSchema } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { readAcknowledgedTrialCapture, releaseCapturedTrial } from './plans-release.ts';
 import { controllerLaunchFactSchema, controllerRequestedFactSchema } from '../config.schema.ts';
@@ -24,19 +24,12 @@ type CommittedRelease = NonNullable<Awaited<ReturnType<typeof readTrialReleaseRe
 type ControllerRelease = { pool: Database; store: ObjectStore; scope: ControllerScope };
 
 const retainDiskRelease = async (root: string, released: CommittedRelease) => {
-  const disk = await optionalControllerFact(
-    join(root, 'disk-released.json'),
-    kubernetesReleaseProofSchema,
-  );
+  const disk = await optionalControllerFact(join(root, 'disk-released.json'), sandboxProofSchema);
   if (!disk) {
     await saveControllerFact(join(root, 'disk-released.json'), released.proof);
     return;
   }
-  if (
-    disk.acknowledgement_sha256 !== released.proof.acknowledgement_sha256 ||
-    canonicalJson(toJsonValue(disk.identity)).hash !==
-      canonicalJson(toJsonValue(released.proof.identity)).hash
-  ) {
+  if (!sandbox.released(disk, released.sandbox, released.acknowledgementSha256)) {
     throw new Error('Retained disk release differs from its committed identity.');
   }
 };
@@ -160,20 +153,16 @@ const releaseWorkspaceDisk = async (
     throw new Error('Workspace release lacks its original capture authority.');
   }
   const proof = await sandbox.release(config, launch.operation, {
-    identity: acknowledged.identity,
+    sandbox: acknowledged.sandbox,
     acknowledgementSha256: acknowledged.capture.sha256,
   });
   const previous = await optionalControllerFact(
     join(root, 'disk-released.json'),
-    kubernetesReleaseProofSchema,
+    sandboxProofSchema,
   );
   if (!previous) {
     await saveControllerFact(join(root, 'disk-released.json'), proof);
-  } else if (
-    previous.acknowledgement_sha256 !== proof.acknowledgement_sha256 ||
-    canonicalJson(toJsonValue(previous.identity)).hash !==
-      canonicalJson(toJsonValue(proof.identity)).hash
-  ) {
+  } else if (!sandbox.released(previous, acknowledged.sandbox, acknowledged.capture.sha256)) {
     throw new Error('Workspace release identity changed.');
   }
   return proof;

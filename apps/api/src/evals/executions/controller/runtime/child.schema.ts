@@ -5,13 +5,13 @@ import {
   analysisCheckpointSchema,
   controllerChildPodIdentitySchema,
   controllerChildUnitSchema,
-  trialLaunchIntentSchema,
+  kubernetesLaunchIntentSchema,
   checkpointFileSchema,
 } from '@malm/eval-contracts';
 import type { ExecutionControllerConfig } from '../config.schema.ts';
 
-const namespace = trialLaunchIntentSchema.shape.namespace;
-const image = trialLaunchIntentSchema.shape.image;
+const namespace = kubernetesLaunchIntentSchema.shape.namespace;
+const image = kubernetesLaunchIntentSchema.shape.image;
 
 export const childUnitSchema = controllerChildUnitSchema;
 
@@ -38,9 +38,20 @@ export const childIntentSchema = z
     intent_id: z.uuid(),
     image,
     disk_mib: z.number().int().positive().max(16320),
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
+    /** Set for offline and inspector children, which Malm's Kubernetes environment places. */
+    environment: z
+      .object({
+        profile: z.enum(['offline', 'inspector']),
+        directory: z.string().startsWith('/'),
+        address: z.ipv4().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
+
+export type ChildIntent = z.infer<typeof childIntentSchema>;
 
 /** One child pod's exact identity, shared by the control request and host proof. */
 export const childRuntimeIdentitySchema = controllerChildPodIdentitySchema;
@@ -74,7 +85,7 @@ export const childNodePidsRefusedSchema = z
 export const childPlacementSchema = childRuntimeIdentitySchema
   .extend({
     intent_id: z.uuid(),
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 
@@ -97,7 +108,7 @@ export const preparationBuilderIntentSchema = z
     service_account_name: z.string().min(1).max(63),
     intent_id: z.uuid(),
     image,
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 
@@ -233,7 +244,7 @@ export const childConfigzSchema = z.object({
   }),
 });
 
-/** The one admitted inspector egress rule: the pinned IPv4 on TCP 443. */
+/** An online child's admitted kube API egress rules. */
 export const childPolicyEgressSchema = z.array(
   z
     .object({

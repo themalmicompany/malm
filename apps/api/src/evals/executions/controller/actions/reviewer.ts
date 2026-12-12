@@ -3,13 +3,15 @@ import type { Database, Transaction } from '../../../../database/connection.ts';
 import { ApiError, sameJson, toJsonValue } from '@malm/contracts';
 import {
   controllerSavedReviewerSchema,
-  kubernetesStopProofSchema,
-  trialPodIdentitySchema,
+  sandboxProofSchema,
+  sandboxSchema,
 } from '@malm/eval-contracts';
 import type { controllerActionClaimSchema } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import { withSavedControllerAction, type SavedReviewTarget as Target } from './automatic-judge.ts';
 import { controllerReviewerRowSchema } from './saved.schema.ts';
+import { sandbox as adapter } from '../sandbox/adapter.ts';
+import type { ReviewerRelease } from '../reviewers/owner.ts';
 
 type Scope = z.infer<typeof controllerActionClaimSchema>;
 type Reviewer = z.infer<typeof controllerSavedReviewerSchema>;
@@ -58,8 +60,7 @@ const foreignReviewer = (reviewer: Reviewer, { scope, trial }: Target, row: Revi
     attempt: row.attempt,
   }) ||
   reviewer.operation.context_id !== row.grade_id ||
-  reviewer.operation.intent_id !== reviewer.intent.intent_id ||
-  reviewer.intent.pod_name !== 'trial-' + row.grade_id.replaceAll('-', '');
+  !adapter.plannedFor(reviewer.intent, reviewer.operation);
 
 /** A first pin starts from a queued, eligible review with no progress recorded. */
 const unpinnable = (reviewer: Reviewer, { row, eligible }: ReviewerHold) =>
@@ -107,19 +108,18 @@ export const requestControllerReviewerPlacement = (pool: Database, scope: Scope,
     return true;
   });
 
-export const recordControllerReviewerPod = (
+export const recordControllerReviewerSandbox = (
   pool: Database,
   target: Target,
-  input: z.infer<typeof trialPodIdentitySchema>,
+  input: z.infer<typeof sandboxSchema>,
 ) =>
   withReviewer(pool, target, async ({ client, row }) => {
-    const identity = trialPodIdentitySchema.parse(input),
+    const identity = sandboxSchema.parse(input),
       reviewer = row.reviewer;
     if (
       !reviewer?.placement_requested ||
-      identity.name !== reviewer.intent.pod_name ||
-      identity.namespace !== reviewer.intent.namespace ||
-      (reviewer.identity && !sameJson({ ...identity, ...reviewer.identity }, identity))
+      !adapter.names(reviewer.intent, identity) ||
+      (reviewer.identity && !adapter.refines(reviewer.identity, identity))
     ) {
       throw stale();
     }
@@ -130,8 +130,8 @@ export const recordControllerReviewerPod = (
 /** Launch needs a placed, identified reviewer that was never stopped or released. */
 const unlaunchable = (reviewer: Reviewer) =>
   !reviewer.placement_requested ||
-  !reviewer.identity?.node_uid ||
-  !reviewer.identity.volume_uid ||
+  !reviewer.identity ||
+  !adapter.startable(reviewer.identity) ||
   reviewer.stop_proof ||
   reviewer.release_proof;
 
@@ -153,14 +153,14 @@ export const grantControllerReviewerLaunch = (pool: Database, scope: Scope, tria
 export const stopControllerReviewer = (
   pool: Database,
   target: Target,
-  input: z.infer<typeof kubernetesStopProofSchema>,
+  input: z.infer<typeof sandboxProofSchema>,
 ) =>
   withReviewer(pool, target, async ({ client, row }) => {
     const reviewer = row.reviewer,
-      proof = kubernetesStopProofSchema.parse(input);
+      proof = sandboxProofSchema.parse(input);
     if (
       !reviewer?.identity ||
-      !sameJson(proof.identity, reviewer.identity) ||
+      !adapter.stopped(proof, reviewer.identity) ||
       Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000
     ) {
       throw stale();
@@ -172,48 +172,50 @@ export const stopControllerReviewer = (
     return proof;
   });
 
-type ReleaseProof = NonNullable<Reviewer['release_proof']>;
-
 /** A never-launched reviewer may be settled only once its exact absence is proven. */
-const unprovenAbsence = (reviewer: Reviewer, input: ReleaseProof & { placement: unknown }) =>
+const unprovenAbsence = (reviewer: Reviewer, input: ReviewerRelease) =>
   !reviewer.placement_requested ||
   reviewer.launch_requested ||
   reviewer.stop_proof !== null ||
-  input.identity?.node_uid !== undefined ||
-  !(input.identity === null
-    ? reviewer.identity === null
-    : reviewer.identity !== null && sameJson(input.identity, reviewer.identity));
+  !adapter.absent(input.proof, reviewer.identity);
 
-const wrongReleasePod = (reviewer: Reviewer, input: ReleaseProof) =>
-  'placement' in input
+const wrongReleaseSandbox = (reviewer: Reviewer, input: ReviewerRelease) =>
+  'absent' in input
     ? unprovenAbsence(reviewer, input)
-    : !reviewer.identity || !sameJson(input.identity, reviewer.identity);
+    : !reviewer.identity ||
+      !adapter.released(input.proof, reviewer.identity, input.acknowledgementSha256);
 
 /**
  * A launched reviewer is released only after its stop, and either its acknowledged verified
  * output or, without an acknowledgement, a grade already closed so its output is abandoned.
  */
-const unacknowledgedLaunch = (reviewer: Reviewer, row: ReviewerHold['row'], input: ReleaseProof) =>
+const unacknowledgedLaunch = (
+  reviewer: Reviewer,
+  row: ReviewerHold['row'],
+  input: ReviewerRelease,
+) =>
   reviewer.launch_requested &&
   (!reviewer.stop_proof ||
-    ('acknowledgement_sha256' in input
-      ? row.state !== 'verified' || input.acknowledgement_sha256 !== row.checkpoint?.sha256
+    'absent' in input ||
+    (input.acknowledgementSha256 !== null
+      ? row.state !== 'verified' || input.acknowledgementSha256 !== row.checkpoint?.sha256
       : row.state !== 'failed' && row.state !== 'cancelled'));
 
-export const releaseControllerReviewer = (pool: Database, target: Target, input: ReleaseProof) =>
+export const releaseControllerReviewer = (pool: Database, target: Target, input: ReviewerRelease) =>
   withReviewer(pool, target, async ({ client, row }) => {
     const reviewer = row.reviewer;
-    if (!reviewer || Math.abs(Date.now() - Date.parse(input.observed_at)) > 60000) {
+    const proof = sandboxProofSchema.parse(input.proof);
+    if (!reviewer || Math.abs(Date.now() - Date.parse(proof.observed_at)) > 60000) {
       throw stale();
     }
-    if (wrongReleasePod(reviewer, input) || unacknowledgedLaunch(reviewer, row, input)) {
+    if (wrongReleaseSandbox(reviewer, input) || unacknowledgedLaunch(reviewer, row, input)) {
       throw stale();
     }
     if (reviewer.release_proof) {
       return reviewer.release_proof;
     }
-    await save(client, target, { ...reviewer, release_proof: input });
-    return input;
+    await save(client, target, { ...reviewer, release_proof: proof });
+    return proof;
   });
 
 export const markControllerReviewerUncertain = (pool: Database, scope: Scope, trial: string) =>

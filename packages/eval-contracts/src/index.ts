@@ -21,6 +21,7 @@ export * from './platform/controller/environment.schema.ts';
 export * from './platform/controller/assignment.schema.ts';
 export * from './platform/controller/failure.schema.ts';
 export * from './platform/controller/runtime.schema.ts';
+export * from './platform/controller/kubernetes-pod.schema.ts';
 export * from './platform/controller/runtime-host.schema.ts';
 export * from './platform/runtime/release.schema.ts';
 export * from './platform/runtime/images.schema.ts';

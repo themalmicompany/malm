@@ -27,7 +27,7 @@ const readAttemptRows = async (client: Transaction, scope: StatusScope) => {
       to_char(a.started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS start_granted_at,
       to_char(a.released_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS released_at,
       COALESCE(a.may_have_started,false) AS task_may_have_started,
-      a.pod_identity,a.failure AS safe_failure,
+      a.sandbox,a.failure AS safe_failure,
       to_char(a.checkpoint_applied_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS capture_checkpoint_applied_at,
       a.checkpoint->>'sha256' AS checkpoint_sha256,
       a.capture->>'state' AS capture_state,

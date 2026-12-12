@@ -4,8 +4,8 @@ import { ApiError, canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerClaimSchema,
   controllerScopeSchema,
-  trialLaunchIntentSchema,
-  trialPodIdentitySchema,
+  sandboxIntentSchema,
+  sandboxSchema,
 } from '@malm/eval-contracts';
 import type { ControllerScope } from '@malm/eval-contracts';
 import { attempts, executions, organizations } from '../../database/tables/index.ts';
@@ -18,6 +18,7 @@ import type { z } from 'zod';
 import { initialTrialCapture } from './capture/reservation.ts';
 import { controllerCredentialsLive, scopeControllerConnections } from './credential-gates.ts';
 import { controllerTrialLeaseMs } from './lease.ts';
+import { sandbox as adapter } from './sandbox/adapter.ts';
 
 /**
  * Lock organization, execution and attempt in that order; no external I/O runs here. The
@@ -40,7 +41,7 @@ export const lockAttempt = async (
     sql`SELECT e.is_materialized AND e.cancel_requested_at IS NULL AND e.status IN ('queued','preparing','running') AND r.kind IN ('submit','rerun') AS live FROM malm.executions e JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id WHERE e.org_id=${scope.org_id}::uuid AND e.id=${scope.execution_id}::uuid AND e.current_request_id=${scope.request_id}::uuid FOR UPDATE OF e`,
   );
   const attempts = await client.execute(
-    sql`SELECT controller_id,controller_epoch,lease_expires_at AS controller_lease_expires_at,COALESCE(lease_expires_at>clock_timestamp(),false) AS lease_live,status,released_at,launch_intent,may_have_started AS task_may_have_started,pod_identity,retention_state,capture,checkpoint,failure AS safe_failure FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND request_id=${scope.request_id}::uuid FOR UPDATE`,
+    sql`SELECT controller_id,controller_epoch,lease_expires_at AS controller_lease_expires_at,COALESCE(lease_expires_at>clock_timestamp(),false) AS lease_live,status,released_at,launch_intent,may_have_started AS task_may_have_started,sandbox,retention_state,capture,checkpoint,failure AS safe_failure FROM malm.attempts WHERE org_id=${scope.org_id}::uuid AND execution_id=${scope.execution_id}::uuid AND trial_id=${scope.trial_id} AND attempt=${scope.attempt} AND request_id=${scope.request_id}::uuid FOR UPDATE`,
   );
   if (!organization.length || !execution.rows.length || !attempts.rows.length) {
     throw new ApiError(409, 'TRIAL_SCOPE_STALE', 'Controller attempt identity is unavailable.');
@@ -149,13 +150,13 @@ export const withControllerAttempt = async <T>(
   });
 };
 
-/** Persist the exact launch before Kubernetes I/O; changing an existing intent conflicts. */
+/** Persist the exact launch before sandbox I/O; changing an existing intent conflicts. */
 export const pinTrialLaunch = async (
   pool: Database,
   scope: ControllerScope,
-  value: z.infer<typeof trialLaunchIntentSchema>,
+  value: z.infer<typeof sandboxIntentSchema>,
 ) => {
-  const intent = trialLaunchIntentSchema.parse(value);
+  const intent = sandboxIntentSchema.parse(value);
   return withControllerAttempt(pool, scope, async (client, row, startable) => {
     if (!startable || !(await controllerCredentialsLive(client, scope))) {
       throw new ApiError(
@@ -186,22 +187,17 @@ export const pinTrialLaunch = async (
 };
 
 /** A delayed acknowledgement can record facts, but cannot replace a recorded runtime. */
-export const recordTrialPod = async (
+export const recordTrialSandbox = async (
   pool: Database,
   scope: ControllerScope,
-  value: z.infer<typeof trialPodIdentitySchema>,
+  value: z.infer<typeof sandboxSchema>,
 ) => {
-  const identity = trialPodIdentitySchema.parse(value);
+  const identity = sandboxSchema.parse(value);
   return withControllerAttempt(pool, scope, async (client, row) => {
-    const preserved =
-      !row.pod_identity ||
-      canonicalJson(toJsonValue({ ...identity, ...row.pod_identity })).hash ===
-        canonicalJson(toJsonValue(identity)).hash;
     if (
       !row.launch_intent ||
-      row.launch_intent.pod_name !== identity.name ||
-      row.launch_intent.namespace !== identity.namespace ||
-      !preserved
+      !adapter.names(row.launch_intent, identity) ||
+      (row.sandbox && !adapter.refines(row.sandbox, identity))
     ) {
       throw new ApiError(
         409,
@@ -211,7 +207,7 @@ export const recordTrialPod = async (
     }
     await client
       .update(attempts)
-      .set({ pod_identity: identity, updated_at: sql`clock_timestamp()` })
+      .set({ sandbox: identity, updated_at: sql`clock_timestamp()` })
       .where(attemptKey(scope));
     return identity;
   });
@@ -235,21 +231,21 @@ export const renewTrialLease = (pool: Database, scope: ControllerScope) =>
 /** A started, unplaced or changed runtime never receives another launch grant. */
 const launchGrantRefused = (
   row: z.infer<typeof controllerAttemptRowSchema>,
-  identity: z.infer<typeof trialPodIdentitySchema>,
+  identity: z.infer<typeof sandboxSchema>,
 ) =>
   row.status !== 'preparing' ||
   row.task_may_have_started ||
-  !(identity.node_name && identity.node_uid && identity.volume_uid) ||
-  !row.pod_identity ||
-  canonicalJson(toJsonValue(row.pod_identity)).hash !== canonicalJson(toJsonValue(identity)).hash;
+  !adapter.startable(identity) ||
+  !row.sandbox ||
+  canonicalJson(toJsonValue(row.sandbox)).hash !== canonicalJson(toJsonValue(identity)).hash;
 
 /** Commit one launch grant after placement; a lost reply never permits a second grant. */
 export const grantTrialStart = async (
   pool: Database,
   scope: ControllerScope,
-  grant: { identity: z.infer<typeof trialPodIdentitySchema>; assertLease?: () => void },
+  grant: { identity: z.infer<typeof sandboxSchema>; assertLease?: () => void },
 ) => {
-  const identity = trialPodIdentitySchema.parse(grant.identity);
+  const identity = sandboxSchema.parse(grant.identity);
   const assertLease = grant.assertLease;
   return withControllerAttempt(pool, scope, async (client, row, startable) => {
     if (!startable || launchGrantRefused(row, identity)) {

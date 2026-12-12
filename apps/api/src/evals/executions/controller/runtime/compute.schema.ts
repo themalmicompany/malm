@@ -6,7 +6,7 @@ import {
   controllerScopeSchema,
   kubernetesReleaseProofSchema,
   kubernetesStopProofSchema,
-  trialLaunchIntentSchema,
+  kubernetesLaunchIntentSchema,
 } from '@malm/eval-contracts';
 
 const metadata = z.object({ name: z.string(), uid: z.uuid() });
@@ -34,8 +34,8 @@ export const computeCreatedResourceSchema = z
 export const computeAllocationSchema = z
   .object({
     name: z.string().regex(/^runtime-[a-f0-9]{32}$/u),
-    namespace: trialLaunchIntentSchema.shape.namespace,
-    image: trialLaunchIntentSchema.shape.image,
+    namespace: kubernetesLaunchIntentSchema.shape.namespace,
+    image: kubernetesLaunchIntentSchema.shape.image,
     intent_id: z.uuid(),
     placement: controllerComputePlacementSchema,
   })
@@ -48,7 +48,7 @@ export const computePlacementIntentSchema = computeAllocationSchema
     scope: controllerScopeSchema,
     runtime_group: controllerRuntimeGroupSchema.optional(),
     disk_mib: z.number().int().positive(),
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 
@@ -60,7 +60,7 @@ export const podSchema = ownedComputeResourceSchema.extend({
     containers: z.tuple([
       z.object({
         name: z.literal('runtime'),
-        image: trialLaunchIntentSchema.shape.image,
+        image: kubernetesLaunchIntentSchema.shape.image,
         volumeMounts: z.array(z.object({ name: z.string(), mountPath: z.string() })),
       }),
     ]),
@@ -123,7 +123,7 @@ export const apiSlicesSchema = z.object({
 
 export const computeRuntimeIdentitySchema = z
   .object({
-    namespace: trialLaunchIntentSchema.shape.namespace,
+    namespace: kubernetesLaunchIntentSchema.shape.namespace,
     name: z.string().regex(/^(?:runtime|capture)-[a-f0-9]{32}$/u),
     uid: z.uuid(),
     disk_uid: z.uuid(),
@@ -143,7 +143,7 @@ const computeStopRequestSchema = computeControl.extend({ operation: z.literal('s
 const computeReleaseRequestSchema = computeControl
   .extend({
     operation: z.literal('release'),
-    acknowledgement_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    acknowledgement_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 export const computeControlSchema = z.discriminatedUnion('operation', [
@@ -165,7 +165,7 @@ export const computeCaptureExecSchema = z
     scope: controllerScopeSchema,
     uid: z.uuid(),
     placement: controllerComputePlacementSchema,
-    artifact_sha256: trialLaunchIntentSchema.shape.artifact_sha256,
+    artifact_sha256: kubernetesLaunchIntentSchema.shape.artifact_sha256,
   })
   .strict();
 
