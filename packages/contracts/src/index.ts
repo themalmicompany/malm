@@ -14,5 +14,6 @@ export * from './platform/model-error.schema.ts';
 
 export * from './secrets.schema.ts';
 export * from './secrets.ts';
+export * from './sandboxes.schema.ts';
 export * from './api-keys.schema.ts';
 export * from './observability/redact.ts';

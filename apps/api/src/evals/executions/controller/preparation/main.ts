@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canonicalJson, parseJson, toJsonValue } from '@malm/contracts';
+import { canonicalJson, kubernetesSandboxProvider, parseJson, toJsonValue } from '@malm/contracts';
 import type { ObjectStore } from '@malm/object-storage';
 import type { Database } from '../../../../database/connection.ts';
 import {
@@ -23,7 +23,8 @@ import { pinnedControllerRuntime } from '../release.ts';
 import { runControllerRegistry } from '../runtime/child.ts';
 import { stageControllerInputs } from './inputs.ts';
 import { ChildPodError } from '../runtime/child-pod.ts';
-import { registryCredentials, runBuilderPreparation } from './builder.ts';
+import { registryCredentials } from './builder.ts';
+import { runCandidatePreparation } from './candidate-image.ts';
 import { claimCredentials, heartbeat, type CredentialPolicy } from './claim.ts';
 import type { ActionWork, PreparationGrant, PreparationContext } from './context.ts';
 import { finishPod } from './finish.ts';
@@ -113,7 +114,7 @@ const launchPreparation = async (context: PreparationContext, launch: Launch) =>
     ) {
       await saveControllerFact(issuedPath, context.issuedValue);
       context.issued = context.issuedValue;
-      context.launched = await runBuilderPreparation(
+      context.launched = await runCandidatePreparation(
         context.runtime,
         {
           unit,
@@ -122,6 +123,8 @@ const launchPreparation = async (context: PreparationContext, launch: Launch) =>
           options: preparationOptionsFromRequest(context.request),
           evalConfig: work.config,
           inputManifest: work.input_manifest,
+          // Step 4b passes the organization's sandbox choice here.
+          sandbox: { provider: kubernetesSandboxProvider },
         },
         context.signal,
       );

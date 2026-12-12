@@ -212,6 +212,8 @@ export const cliErrorCodes = {
   RESULT_SCOPE_INVALID: 'The result evidence does not match the selected execution or attempt.',
   RUNTIME_UNSUPPORTED:
     'The requested local server runtime is not supported; malm server up runs only on Docker Compose.',
+  SANDBOX_CHANGE_UNCERTAIN: 'The sandbox change was not confirmed.',
+  SANDBOX_INPUT_INVALID: 'The sandbox choice is invalid.',
   SAVED_OPTIONS_INVALID: 'The saved-action options are invalid.',
   SAVED_SELECTION_INVALID: 'The selected trials are not valid for the frozen checkpoint.',
   SECRET_DESTINATION_INVALID:

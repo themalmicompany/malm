@@ -13,6 +13,8 @@ import {
  * keeps its cause in the private diagnostic and shows a generic reason.
  */
 export const userRefusals: Record<string, string> = {
+  PREPARATION_SANDBOX_PROVIDER_UNAVAILABLE:
+    'Keep the organization on the kubernetes sandbox, then run eval setup again; provider image builds are not available yet.',
   PREPARATION_INTERFACE_UNSUPPORTED:
     'Switch the eval to a CLI interface (published package or uploaded Linux executable), a stdio MCP server from a published package, a plugin from an npm package, or a remote HTTP MCP server, then run eval setup again.',
   PREPARATION_LOCAL_SOURCE_INVALID:

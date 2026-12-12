@@ -54,6 +54,16 @@ def direct_agent_environment(import_path, target, base_url):
     return {'OPENAI_BASE_URL': base_url.rstrip('/') + '/v1'}
 
 
+def prepared_agent_image(environment):
+    """True when the sandbox image already carries the agent at its exact version.
+
+    Malm's Kubernetes and provider images are prepared, so Harbor's install
+    step, which needs network access, is replaced by a version check. Any other
+    sandbox keeps Harbor's own behaviour.
+    """
+    return bool(getattr(environment, 'prepared_agent_image', False))
+
+
 def with_mounted_oauth_token(path, command):
     """Read the plan token inside the pod; its value never enters argv, env or stdin."""
     return 'export CLAUDE_CODE_OAUTH_TOKEN="$(cat ' + shlex.quote(path) + ')"; ' + command
@@ -87,7 +97,10 @@ class DirectModelCredential:
         return (self._extra_env,)
 
     async def _upload_config_text(self, environment, *, content, remote_path, filename):
-        if environment.type() != 'malm-kubernetes':
+        # The Kubernetes sandbox runs the agent as an unprivileged user with no
+        # root, so the file is made private from the host and its mode fixed as
+        # that user. A sandbox whose agent user is root keeps Harbor's upload.
+        if getattr(environment, 'default_user', None) in (None, 'root'):
             return await super()._upload_config_text(environment, content=content, remote_path=remote_path, filename=filename)
         with tempfile.TemporaryDirectory(prefix='malm-agent-config-') as directory:
             source = Path(directory) / filename
@@ -160,12 +173,7 @@ class DirectClaudeCode(DirectModelCredential, ClaudeCode):
         return super().acp_env()
 
     async def _exec(self, environment, command, user=None, env=None, cwd=None, timeout_sec=None):
-        environment_type = getattr(environment, 'type', None)
-        if (
-            self._mounted_oauth_token_path is not None
-            and environment_type is not None
-            and environment_type() == 'malm-kubernetes'
-        ):
+        if self._mounted_oauth_token_path is not None:
             # The token value must never enter exec argv or its stdin export
             # lines; the inner shell reads the mounted 0400 file instead.
             env = {
@@ -207,7 +215,7 @@ class DirectClaudeCode(DirectModelCredential, ClaudeCode):
         return f"echo {shlex.quote(json.dumps({'mcpServers': servers}, indent=2))} > $CLAUDE_CONFIG_DIR/.claude.json"
 
     async def setup(self, environment):
-        if environment.type() != 'malm-kubernetes':
+        if not prepared_agent_image(environment):
             return await super().setup(environment)
         (self.logs_dir / 'setup').mkdir(parents=True, exist_ok=True)
         if not await self._installed_claude_satisfies_version(environment):
@@ -220,7 +228,7 @@ class PreparedCodex(DirectModelCredential, Codex):
         self.mcp_env_vars = mcp_env_vars or []
 
     async def setup(self, environment):
-        if environment.type() != 'malm-kubernetes':
+        if not prepared_agent_image(environment):
             return await super().setup(environment)
         (self.logs_dir / 'setup').mkdir(parents=True, exist_ok=True)
         if not await self._installed_codex_satisfies_version(environment):
@@ -362,7 +370,7 @@ class PreinstalledOpenCode(DirectModelCredential, OpenCode):
             )
 
     async def setup(self, environment):
-        if environment.type() != 'malm-kubernetes':
+        if not prepared_agent_image(environment):
             return await super().setup(environment)
         # The image is prepared already; Harbor's root installation setup is unnecessary.
         (self.logs_dir / 'setup').mkdir(parents=True, exist_ok=True)

@@ -58,6 +58,8 @@ export const secrets = malm
     },
     (table) => [
       unique('secrets_org_id_name_key').on(table.org_id, table.name),
+      // A selection points at a secret of its own organization, so the pair is the reference.
+      unique('secrets_org_id_id_key').on(table.org_id, table.id),
       check('secrets_revision_check', sql`${table.revision} > 0`),
       check('secrets_kind_auth_check', sql`${table.kind} = ${table.auth}->>'type'`),
       check('secrets_use_check', sql.raw(`"use" IN (${enumValues(secretUseSchema)})`)),

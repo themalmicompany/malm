@@ -25,6 +25,7 @@ import { attemptHistoryRoutes } from './evals/executions/history/routes.ts';
 import type { createObjectStore } from '@malm/object-storage';
 import { publicationRoutes } from './evals/publication/routes.ts';
 import { secretRoutes } from './secrets/routes.ts';
+import { sandboxRoutes } from './sandboxes/routes.ts';
 import { secretOAuthPublicRoutes } from './secrets/oauth-public-routes.ts';
 import type { SecretCipher } from './secrets/encryption.ts';
 import { publicPublicationRoutes } from './evals/publication/public.ts';
@@ -189,6 +190,7 @@ export const buildServers = async (options: ServerOptions) => {
       };
     },
   });
+  sandboxRoutes(publicApi, withTenant);
   organizationApiKeyRoutes(publicApi, withTenant, options.builtInApiKeys, (request) =>
     principals.get(request),
   );

@@ -118,14 +118,19 @@ export const stageRuntimeFiles = async (recorderScript: string, context: string)
   await chmod(mcpReadiness, 0o700);
 };
 
-const candidateRecipe = (recipe: Recipe, recorded: string[], stdio: boolean) =>
+/**
+ * The candidate stage of a build: Malm's tools from the base, the source
+ * recipe, then the CLI recorder and the identity facts. Shared by the isolated
+ * builder's Dockerfile and the provider's.
+ */
+export const candidateRecipe = (recipe: Recipe, recorded: readonly string[], stdio: boolean) =>
   [
     MALM_TOOLS_STAGE,
     recipe.sourceRecipe,
     'FROM installed AS candidate',
     'USER root',
     'RUN printf \'export PATH="%s:$PATH"\\n\' "$PATH" > /etc/profile.d/malm-candidate-path.sh',
-    ...(recorded.length && !stdio ? cliRecorderInstructions(recorded, recorderTooling) : []),
+    ...(recorded.length && !stdio ? cliRecorderInstructions([...recorded], recorderTooling) : []),
     // Facts written last, after the recorder, so tenant code cannot rewrite them.
     ...(recipe.facts ?? []),
     'WORKDIR /workspace',
