@@ -258,6 +258,8 @@ class ChildOutputSink:
 class KubernetesEnvironment(BaseEnvironment):
     # Set only by the `child` profile; trial and reviewer pods keep their own shape.
     child = None
+    # Malm's Kubernetes trials run a digest-pinned prepared image with the agent installed.
+    prepared_agent_image = True
 
     def __init__(self, *args, malm_kubernetes, **kwargs):
         if set(malm_kubernetes) - {

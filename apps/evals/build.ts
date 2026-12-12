@@ -109,6 +109,7 @@ const runtimeFiles = [
   'execution/harbor/harbor-assignment.py',
   'execution/harbor/harbor-launcher.py',
   'execution/harbor/harbor-kubernetes-environment.py',
+  'execution/harbor/harbor-e2b-environment.py',
   'execution/harbor/harbor-model-gateway.py',
   'execution/kubernetes/kubernetes-control.py',
   'execution/kubernetes/reviewer-capture.py',
