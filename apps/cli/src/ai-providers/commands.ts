@@ -5,6 +5,7 @@ import { phaseLines } from '../server/phase-progress.ts';
 import { runProcess } from '../server/process.ts';
 import { addClaudePlan, removeClaudePlan } from './claude-plan.ts';
 import { aiProvider, aiProviders, invalidArguments, providerLabels } from './provider-key.ts';
+import { reviewsLine } from './review-line.ts';
 import {
   addAiProvider,
   listAiProviders,
@@ -36,7 +37,7 @@ const registerList = ({ providers, selection, mode }: AiProviderCommandContext) 
             ({ provider, state, models }) =>
               [provider, state === 'configured' ? models.join(', ') : 'not configured'] as const,
           ),
-          ['Reviews', result.review_models.join(', ') || 'off, they need an API key'],
+          ['Reviews', reviewsLine(result)],
         ],
         next: `Add or replace a key or the Claude plan with malm ai-providers add <${[...aiProviders, 'claude-plan'].join('|')}>.`,
       });

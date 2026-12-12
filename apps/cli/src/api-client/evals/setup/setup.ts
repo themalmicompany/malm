@@ -16,6 +16,7 @@ import { prepareOperation } from './operation.ts';
 import type { SetupContext } from './operation.ts';
 import { assertConfigUnchanged, commitLockEntry } from './commit.ts';
 import { secretRequirements } from './requirements.ts';
+import { hasStarterPlaceholders } from './starter.ts';
 
 const synchronize = async (context: SetupContext, accountOptions: AccountOptions) => {
   const { options, source, files, progress } = context;
@@ -72,6 +73,7 @@ const synchronize = async (context: SetupContext, accountOptions: AccountOptions
     input_reference: reference,
     files: operation.files,
     status: 'synchronized',
+    starter_placeholders: hasStarterPlaceholders(JSON.stringify(saved.config)),
     ...secretRequirements({ ...progress, pinned: prepared.pinned }),
   };
 };
