@@ -11,7 +11,6 @@ import {
   trialSelectionManifestSchema,
   controllerResultEntrySchema,
   controllerTrialVerdictSchema,
-  reviewAgentsSchema,
 } from '@malm/eval-contracts';
 
 export const controllerGradingCountsSchema = z.object({
@@ -45,8 +44,8 @@ export const controllerActionWorkRowSchema = z
     evaluation_id: z.uuid(),
     execution_id: z.uuid(),
     config: hostedEvalConfigSchema,
-    review_agents: reviewAgentsSchema,
     plan_auth: z.boolean().nullable(),
+    chatgpt_plan: z.boolean().nullable(),
     input_manifest: inputReferenceSchema,
     work_request: workRequestSchema,
     selection_manifest: trialSelectionManifestSchema.nullable(),

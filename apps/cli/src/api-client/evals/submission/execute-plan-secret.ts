@@ -115,23 +115,16 @@ export const evaluationPlans = (
  * What a dry run says about the plans it would use. It reads the ChatGPT login, with no network
  * call, so a stale login fails here rather than after submit.
  */
-export const planNote = async (
-  connected: ConnectedPlans,
-  plans: readonly ExecutionPlan[],
-): Promise<string | undefined> => {
+export const planNote = async (plans: readonly ExecutionPlan[]): Promise<string | undefined> => {
   if (plans.includes('chatgpt-plan')) {
     await readChatgptLogin();
   }
-  // As the API decides: an Anthropic key keeps the reviews.
-  const planReviews =
-    plans.includes('claude-plan') &&
-    !connected.keyModels.some((model) => model.startsWith('claude-'));
   const notes = [
     ...(plans.includes('claude-plan') ? ['Claude Code agents run on the Claude plan.'] : []),
     ...(plans.includes('chatgpt-plan') ? ['Codex agents run on the ChatGPT plan.'] : []),
-    planReviews
-      ? 'AI reviews, and analysis of Claude Code agents, run on the Claude plan.'
-      : 'AI reviews use provider keys.',
+    plans.length > 0
+      ? 'Each trial is reviewed, and may be analysed, by the same agent with the same plan or key.'
+      : "AI reviews and analysis use the agents' provider keys.",
     'Plan runs count against the plan usage limits.',
   ];
   return plans.length > 0 ? notes.join(' ') : undefined;

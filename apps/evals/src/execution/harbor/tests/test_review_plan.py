@@ -18,10 +18,16 @@ KEY_ENV = {
 }
 PLAN_ENV = {name: value for name, value in KEY_ENV.items() if name != 'ANTHROPIC_API_KEY'}
 PLAN_AUTH = {'execution_id': '1' * 8 + '-1111-1111-1111-' + '1' * 12, 'org_id': '2' * 8 + '-2222-2222-2222-' + '2' * 12, 'plans': ['claude-plan']}
+CODEX_PLAN_AUTH = {**PLAN_AUTH, 'plans': ['chatgpt-plan']}
 
 
-def request(model_environment, **extra):
-    return {'kubernetes': extra.pop('kubernetes', {}), 'request': {'model': MODEL}, 'model_environment': model_environment, **extra}
+def request(model_environment, agent='claude-code', **extra):
+    return {
+        'kubernetes': extra.pop('kubernetes', {}),
+        'request': {'model': MODEL, 'agent': agent},
+        'model_environment': model_environment,
+        **extra,
+    }
 
 
 class ReviewInvocationTest(unittest.TestCase):
@@ -52,6 +58,39 @@ class ReviewInvocationTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             execute.review_invocation(
                 request(KEY_ENV, kubernetes={'plan_auth': PLAN_AUTH}, plan_grant=NONCE), environment
+            )
+
+    def test_chatgpt_plan_reviewer_links_the_mounted_login_and_sends_no_key(self):
+        env = {
+            'MALM_MODEL_BASE_URL': 'https://gateway.example',
+            'OPENAI_BASE_URL': 'https://gateway.example/v1',
+        }
+        line = execute.review_invocation(
+            request(
+                env,
+                agent='codex',
+                kubernetes={'plan_auth': CODEX_PLAN_AUTH},
+                plan_grant=NONCE,
+            ),
+            environment,
+        )
+        self.assertNotIn('OPENAI_API_KEY', line)
+        self.assertNotIn('CODEX_API_KEY', line)
+        self.assertIn('MALM_MODEL_GRANT=' + NONCE, line)
+        self.assertIn('REWARDKIT_FORCE_SUBSCRIPTION=1', line)
+        self.assertIn('MALM_CODEX_AUTH_PATH=/run/malm-plan/codex/auth.json', line)
+        self.assertEqual(line.count(NONCE), 1)
+
+    def test_a_chatgpt_plan_reviewer_with_a_codex_key_is_refused(self):
+        with self.assertRaises(AssertionError):
+            execute.review_invocation(
+                request(
+                    {**KEY_ENV, 'CODEX_API_KEY': NONCE},
+                    agent='codex',
+                    kubernetes={'plan_auth': CODEX_PLAN_AUTH},
+                    plan_grant=NONCE,
+                ),
+                environment,
             )
 
 

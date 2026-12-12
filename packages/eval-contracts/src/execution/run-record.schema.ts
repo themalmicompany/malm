@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { trialIdentitySchema } from './trial-record.schema.ts';
 import { evalAuthMethodSchema } from '../config/eval-agent.schema.ts';
+import { executionPlanSchema } from '../platform/execution.schema.ts';
 import { evalConfigSchema, mtestEvalConfigSchema } from '../config/eval-config.schema.ts';
 import { preparedEvalCandidateSchema } from '../preparation/prepared-eval-candidate.schema.ts';
 import { gradingPolicySchema } from '../results/grading-policy.schema.ts';
@@ -46,7 +47,15 @@ export const runRecordSchema = z
     config: mtestEvalConfigSchema,
     auth_method: evalAuthMethodSchema
       .optional()
-      .describe('Authentication source for every agent in this execution. Defaults to api-key.'),
+      .describe(
+        "Plan evidence used for interruption classification. Results derive each agent's own credential from plans.",
+      ),
+    plans: z
+      .array(executionPlanSchema)
+      .optional()
+      .describe(
+        'Plans this execution ran on; each plan applies to its own agent kind. Agents whose plan is absent used a provider key.',
+      ),
     reviewer_config: reviewerConfigurationSchema.optional(),
     grading_policy: gradingPolicySchema,
     candidate: preparedEvalCandidateSchema,

@@ -500,6 +500,9 @@
   "apps/evals/src/execution/harbor/tests/fixtures/semver-pass-assignment.json": {
     "coding-agent": 2
   },
+  "apps/evals/src/execution/harbor/tests/test_review_plan_codex.py": {
+    "judge-type": 2
+  },
   "apps/evals/src/execution/harbor/write-job-config.ts": {
     "coding-agent": 3
   },
@@ -787,10 +790,17 @@
     "run-type": 2,
     "runs-identifier": 2
   },
+  "apps/evals/src/results/read-execution.ts": {
+    "coding-agent": 4,
+    "runs-identifier": 2
+  },
   "apps/evals/src/results/read-results.ts": {
-    "coding-agent": 5,
+    "runs-identifier": 3
+  },
+  "apps/evals/src/results/read-trial.ts": {
+    "coding-agent": 1,
     "judge": 2,
-    "runs-identifier": 4
+    "runs-identifier": 5
   },
   "apps/evals/src/results/retained-read.integration.test.ts": {
     "judge-type": 2,
@@ -927,7 +937,7 @@
     "runs-identifier": 4
   },
   "apps/evals/src/storage/execution-storage.ts": {
-    "runs-identifier": 18
+    "runs-identifier": 10
   },
   "apps/evals/src/storage/io/redaction.ts": {
     "runs-identifier": 5

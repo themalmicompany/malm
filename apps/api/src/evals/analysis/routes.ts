@@ -42,17 +42,10 @@ const previewReady = async (
   const ready = await context.withTenant(request, (client, org) =>
     selectReadyAnalysis(client, org.id, params.evaluationId, params.executionId),
   );
-  const analyst = await context.withTenant(request, (client, org) =>
-    analysisReviewer(
-      client,
-      { org: org.id, execution: params.executionId },
-      {
-        config: ready.config,
-        reviewerIndex: query.reviewer_index,
-        reviewModels: context.reviewModels,
-      },
-    ),
-  );
+  const analyst = analysisReviewer({
+    config: ready.config,
+    reviewerIndex: query.reviewer_index,
+  });
   return previewReadyAnalysis(ready, query.reviewer_index, analyst);
 };
 
@@ -61,19 +54,11 @@ const previewFinalized = async (
   call: AnalysisCall,
   query: PreviewQuery,
 ) => {
-  const params = await analysisExecutionParams(context, call.request);
   const selected = await finalizedAnalysisSource(context, call);
-  const analyst = await context.withTenant(call.request, (client, org) =>
-    analysisReviewer(
-      client,
-      { org: org.id, execution: params.executionId },
-      {
-        config: selected.config,
-        reviewerIndex: query.reviewer_index,
-        reviewModels: context.reviewModels,
-      },
-    ),
-  );
+  const analyst = analysisReviewer({
+    config: selected.config,
+    reviewerIndex: query.reviewer_index,
+  });
   const transfer = requestTransferSignal(call.request, call.reply);
   try {
     const selection = await selectAnalysisInventory(

@@ -282,14 +282,18 @@ class ChatgptPlanSecretTest(unittest.TestCase):
     def test_a_reference_names_exactly_one_known_plan(self):
         self.assertEqual(module.plan_mount(PLAN_AUTH, True), ('plan-claude', '/run/malm-plan/claude', 'oauth-token'))
         self.assertEqual(module.plan_mount(CODEX_AUTH, True), ('plan-codex', '/run/malm-plan/codex', 'auth.json'))
+        # An analysis or review copy carries whichever plan its own agent ran on.
+        for plan_auth, expected in (
+            ({**PLAN_AUTH, 'analysis_id': EXECUTION}, ('plan-claude', '/run/malm-plan/claude', 'oauth-token')),
+            ({**CODEX_AUTH, 'analysis_id': EXECUTION}, ('plan-codex', '/run/malm-plan/codex', 'auth.json')),
+        ):
+            self.assertEqual(module.plan_mount(plan_auth, True), expected)
         for plan_auth, managed in (
             ({**PLAN_AUTH, 'plans': ['claude-plan', 'chatgpt-plan']}, True),
             ({**PLAN_AUTH, 'plans': []}, True),
             ({'execution_id': EXECUTION, 'org_id': ORG}, True),
             ({**PLAN_AUTH, 'plans': ['other-plan']}, True),
             ({**PLAN_AUTH, 'plans': 'chatgpt-plan'}, True),
-            # A controller's analysis copy holds only the Claude plan token.
-            ({**CODEX_AUTH, 'analysis_id': EXECUTION}, True),
             ({**PLAN_AUTH, 'execution_id': '../x'}, True),
             (CODEX_AUTH, False),
         ):

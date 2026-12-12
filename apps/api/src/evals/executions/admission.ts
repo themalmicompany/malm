@@ -248,10 +248,6 @@ export const modelAccessBlockers = (
   }));
 };
 
-/** Plan agents never review themselves: reviews and analysis use any served review model. */
-export const noReviewModelMessage = (subject: 'expectations' | 'analysis') =>
-  `Claude plan authentication cannot run AI-reviewed ${subject} on a server with no review model. ${subject === 'expectations' ? 'Remove the expectations, or run' : 'Run'} malm server up with ANTHROPIC_API_KEY, OPENAI_API_KEY or DEEPSEEK_API_KEY set.`;
-
 export const executionCredentialReadiness = async (client: Transaction, config: EvalConfig) => {
   const { connected, unsupported } = await secretCredentials(client, config);
   const credentials = [...connected, ...environmentCredentials(config)];

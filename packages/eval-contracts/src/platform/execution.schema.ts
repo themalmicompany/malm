@@ -12,6 +12,7 @@ import {
 } from './execution-status.schema.ts';
 import { trialSelectionSchema } from './trial-selection.schema.ts';
 import { workRequestSchema } from './work-request.schema.ts';
+import type { EvalAuthMethod } from '../config/eval-agent.schema.ts';
 
 export * from './execution-status.schema.ts';
 export * from './trial-selection.schema.ts';
@@ -32,6 +33,14 @@ export type ExecutionPlan = z.infer<typeof executionPlanSchema>;
 /** The plan an agent runs on when it is added: Claude Code on a Claude plan, Codex on a ChatGPT plan. */
 export const agentPlan = (agent: { kind: string }): ExecutionPlan | undefined =>
   agent.kind === 'claude' ? 'claude-plan' : agent.kind === 'codex' ? 'chatgpt-plan' : undefined;
+/** The credential this agent used: its own plan when the execution ran it, else its provider key. */
+export const agentAuthMethod = (
+  agent: { kind: string },
+  plans: readonly ExecutionPlan[],
+): EvalAuthMethod => {
+  const plan = agentPlan(agent);
+  return plan !== undefined && plans.includes(plan) ? plan : 'api-key';
+};
 /** The plans this execution runs on: Claude Code agents on a Claude plan, Codex agents on a ChatGPT plan. */
 export const executionAuthSchema = z
   .object({

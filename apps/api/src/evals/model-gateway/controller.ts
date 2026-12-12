@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/connection.ts';
 import { canonicalJson, sha256, toJsonValue } from '@malm/contracts';
-import { modelRouteForAgent, trialForId } from '@malm/eval-contracts';
+import { modelRouteForAgent, trialForId, type EvalAgent } from '@malm/eval-contracts';
 import type { z } from 'zod';
 import type { controllerModelScopeSchema } from './gateway.schema.ts';
 import {
@@ -14,31 +14,23 @@ import { withAnalysisModelAttempt } from '../analysis/model.ts';
 
 type Scope = z.infer<typeof controllerModelScopeSchema>;
 
-/** The model role can see controller ownership but cannot coordinate or launch work. */
-export const withControllerModelAttempt = <T>(
-  pool: Database,
-  scope: Scope,
-  work: (client: Transaction, row: z.infer<typeof modelRowSchema>) => Promise<T>,
-) =>
-  scope.purpose === 'analysis'
-    ? withAnalysisModelAttempt(pool, scope, work)
-    : pool
-        .transaction(async (client) => {
-          // The gateway reads the tenant's execution state through the tenant policies.
-          await client.execute(sql`SELECT set_config('malm.org_id', ${scope.org_id}, true)`);
-          await client.execute(
-            sql`SELECT id FROM malm.organizations WHERE id=${scope.org_id}::uuid FOR SHARE`,
-          );
-          await client.execute(
-            sql`SELECT id FROM malm.executions WHERE org_id=${scope.org_id} AND id=${scope.execution_id} FOR SHARE`,
-          );
-          const reviewing = scope.purpose === 'judge';
-          const owner = reviewing
-            ? sql`SELECT (r.request->>'action_revision')::int AS action_revision FROM malm.trial_actions t JOIN malm.execution_requests r ON r.org_id=t.org_id AND r.id=t.request_id WHERE t.org_id=${scope.org_id} AND t.execution_id=${scope.execution_id} AND t.request_id=${scope.request_id} AND t.trial_id=${scope.trial_id} AND t.attempt=${scope.attempt}`
-            : sql`SELECT 1 FROM malm.attempts a WHERE a.org_id=${scope.org_id} AND a.execution_id=${scope.execution_id} AND a.request_id=${scope.request_id} AND a.trial_id=${scope.trial_id} AND a.attempt=${scope.attempt} AND a.controller_id=${scope.controller_id} AND a.controller_epoch=${scope.controller_epoch}`;
-          const selected = await client.execute(owner);
-          const result =
-            await client.execute(sql`SELECT e.config AS config_snapshot,e.review_agents,
+const lockTenant = async (client: Transaction, scope: Scope) => {
+  // The gateway reads the tenant's execution state through the tenant policies.
+  await client.execute(sql`SELECT set_config('malm.org_id', ${scope.org_id}, true)`);
+  await client.execute(
+    sql`SELECT id FROM malm.organizations WHERE id=${scope.org_id}::uuid FOR SHARE`,
+  );
+  await client.execute(
+    sql`SELECT id FROM malm.executions WHERE org_id=${scope.org_id} AND id=${scope.execution_id} FOR SHARE`,
+  );
+};
+
+const ownerQuery = (scope: Scope, reviewing: boolean) =>
+  reviewing
+    ? sql`SELECT (r.request->>'action_revision')::int AS action_revision FROM malm.trial_actions t JOIN malm.execution_requests r ON r.org_id=t.org_id AND r.id=t.request_id WHERE t.org_id=${scope.org_id} AND t.execution_id=${scope.execution_id} AND t.request_id=${scope.request_id} AND t.trial_id=${scope.trial_id} AND t.attempt=${scope.attempt}`
+    : sql`SELECT 1 FROM malm.attempts a WHERE a.org_id=${scope.org_id} AND a.execution_id=${scope.execution_id} AND a.request_id=${scope.request_id} AND a.trial_id=${scope.trial_id} AND a.attempt=${scope.attempt} AND a.controller_id=${scope.controller_id} AND a.controller_epoch=${scope.controller_epoch}`;
+
+const executionQuery = (scope: Scope, reviewing: boolean) => sql`SELECT e.config AS config_snapshot,
     o.status='active'
       AND e.cancel_requested_at IS NULL AND e.current_request_id=${scope.request_id}
       AND e.status IN ('preparing','running','finalizing') AS live,
@@ -69,45 +61,85 @@ export const withControllerModelAttempt = <T>(
     JOIN malm.organizations o ON o.id=e.org_id
     JOIN malm.execution_requests r ON r.org_id=e.org_id AND r.id=e.current_request_id
     LEFT JOIN malm.execution_states st ON st.org_id=e.org_id AND st.execution_id=e.id
-    WHERE current_user='malm_gateway' AND e.org_id=${scope.org_id} AND e.id=${scope.execution_id}`);
-          const row = controllerModelRowSchema.safeParse(result.rows[0]);
-          if (!row.success || !selected.rows.length || !row.data.live || !row.data.owned) {
-            throw new ModelError('MODEL_SCOPE_INVALID');
-          }
-          const trial = trialForId(scope.execution_id, row.data.config_snapshot, scope.trial_id);
-          // A review speaks to the persisted reviewer route; the task route is unchanged.
-          const routes = reviewing ? row.data.review_agents : row.data.config_snapshot.agents;
-          const agent = trial && routes[trial.coding_agent_index];
-          if (
-            !trial ||
-            !agent ||
-            canonicalJson(toJsonValue(modelRouteForAgent(agent))).hash !==
-              canonicalJson(
-                toJsonValue({
-                  provider: scope.provider,
-                  operation: scope.operation,
-                  model: scope.model,
-                }),
-              ).hash
-          ) {
-            throw new ModelError('MODEL_SCOPE_INVALID');
-          }
-          const parsed = modelRowSchema.parse({
-            org_id: scope.org_id,
-            config_snapshot: row.data.config_snapshot,
-            selected_trials: [
-              {
-                trial_id: trial.trial_id,
-                scenario_id: trial.scenario_id,
-                coding_agent_index: trial.coding_agent_index,
-                repetition: trial.repetition,
-                attempt: scope.attempt,
-              },
-            ],
-            action_revision: selected.rows[0]?.['action_revision'] ?? row.data.action_revision,
-          });
-          return work(client, parsed);
-        })
+    WHERE current_user='malm_gateway' AND e.org_id=${scope.org_id} AND e.id=${scope.execution_id}`;
+
+const ownedRow = (
+  selected: { rows: Record<string, unknown>[] },
+  result: { rows: Record<string, unknown>[] },
+) => {
+  const row = controllerModelRowSchema.safeParse(result.rows[0]);
+  if (!row.success || !selected.rows.length || !row.data.live || !row.data.owned) {
+    throw new ModelError('MODEL_SCOPE_INVALID');
+  }
+  return row.data;
+};
+
+const agentRouteMatches = (scope: Scope, agent: EvalAgent) =>
+  canonicalJson(toJsonValue(modelRouteForAgent(agent))).hash ===
+  canonicalJson(
+    toJsonValue({ provider: scope.provider, operation: scope.operation, model: scope.model }),
+  ).hash;
+
+const checkedRoute = (
+  scope: Scope,
+  selected: { rows: Record<string, unknown>[] },
+  result: { rows: Record<string, unknown>[] },
+) => {
+  const row = ownedRow(selected, result);
+  const trial = trialForId(scope.execution_id, row.config_snapshot, scope.trial_id);
+  // A review speaks to its own trial's agent route, with the same model and credential.
+  const agent = trial && row.config_snapshot.agents[trial.coding_agent_index];
+  if (!trial || !agent || !agentRouteMatches(scope, agent)) {
+    throw new ModelError('MODEL_SCOPE_INVALID');
+  }
+  return {
+    trial,
+    actionRevision: selected.rows[0]?.['action_revision'] ?? row.action_revision,
+    config: row.config_snapshot,
+  };
+};
+
+const attemptRow = (
+  scope: Scope,
+  route: ReturnType<typeof checkedRoute>,
+): z.infer<typeof modelRowSchema> =>
+  modelRowSchema.parse({
+    org_id: scope.org_id,
+    config_snapshot: route.config,
+    selected_trials: [
+      {
+        trial_id: route.trial.trial_id,
+        scenario_id: route.trial.scenario_id,
+        coding_agent_index: route.trial.coding_agent_index,
+        repetition: route.trial.repetition,
+        attempt: scope.attempt,
+      },
+    ],
+    action_revision: route.actionRevision,
+  });
+
+const controllerAttempt = async <T>(
+  client: Transaction,
+  scope: Scope,
+  work: (client: Transaction, row: z.infer<typeof modelRowSchema>) => Promise<T>,
+) => {
+  await lockTenant(client, scope);
+  const reviewing = scope.purpose === 'judge';
+  const selected = await client.execute(ownerQuery(scope, reviewing));
+  const result = await client.execute(executionQuery(scope, reviewing));
+  return work(client, attemptRow(scope, checkedRoute(scope, selected, result)));
+};
+
+/** The model role can see controller ownership but cannot coordinate or launch work. */
+export const withControllerModelAttempt = <T>(
+  pool: Database,
+  scope: Scope,
+  work: (client: Transaction, row: z.infer<typeof modelRowSchema>) => Promise<T>,
+) =>
+  scope.purpose === 'analysis'
+    ? withAnalysisModelAttempt(pool, scope, work)
+    : pool
+        .transaction((client) => controllerAttempt(client, scope, work))
         .catch((error: unknown) => {
           if (error instanceof ModelError) {
             throw error;

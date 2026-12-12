@@ -69,7 +69,7 @@ const submitEvaluation = async (
   if (options.dryRun) {
     const plans = await previewPlans(target, connected);
     // The local login check runs before any request.
-    const note = await planNote(connected, plans);
+    const note = await planNote(plans);
     return dryRunOutput(target, await requestPreview(target, selection), note);
   }
   await awaitLocalRuntimeImages(account, options.evaluation, run);

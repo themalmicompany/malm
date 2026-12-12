@@ -42,7 +42,7 @@ export const seed = async (tenant = org, definition = evaluation) => {
     attempt: 1,
   };
   await admin.execute(
-    sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,review_agents,inputs,selection,status,current_request_id,created_by_kind,created_by_id) VALUES (${execution},${tenant},${definition},${JSON.stringify(frozen)}::jsonb,${JSON.stringify(frozen.agents)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},'api-key','fixture-key')`,
+    sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,created_by_kind,created_by_id) VALUES (${execution},${tenant},${definition},${JSON.stringify(frozen)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},'api-key','fixture-key')`,
   );
   await admin.execute(
     sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${id},${execution},${tenant},'submit',${JSON.stringify(work)}::jsonb,${JSON.stringify(resources)}::jsonb,${'a'.repeat(64)})`,
@@ -140,7 +140,7 @@ export const seedPlan = async () => {
     attempt: 1,
   };
   await admin.execute(
-    sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,review_agents,inputs,selection,status,current_request_id,uses_plan_auth,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify(frozen.agents)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},true,'api-key','fixture-key')`,
+    sql`INSERT INTO malm.executions(id,org_id,evaluation_id,config,inputs,selection,status,current_request_id,uses_claude_plan,created_by_kind,created_by_id) VALUES (${execution},${org},${evaluation},${JSON.stringify(frozen)}::jsonb,${JSON.stringify({ key: 'inputs/model-fixture', sha256: 'a'.repeat(64), bytes: 100, revision: 1 })}::jsonb,${JSON.stringify({ manifest: null, trials: [trial] })}::jsonb,'queued',${id},true,'api-key','fixture-key')`,
   );
   await admin.execute(
     sql`INSERT INTO malm.execution_requests(id,execution_id,org_id,kind,request,resources,request_sha256) VALUES (${id},${execution},${org},'submit',${JSON.stringify(work)}::jsonb,${JSON.stringify(resources)}::jsonb,${'a'.repeat(64)})`,

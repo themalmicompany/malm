@@ -212,7 +212,7 @@ test.each([
   });
 
   expect(launch).toHaveBeenCalledOnce();
-  expect((await readRunRecord(directory)).auth_method).toBe(plan ? auth : undefined);
+  expect((await readRunRecord(directory)).plans).toStrictEqual(plan ? [auth] : undefined);
   const results = await readResults(
     selected.evaluation_id,
     { execution_id: executionId },
@@ -238,6 +238,76 @@ test.each([
       `malm execution rerun --evaluation &#39;${selected.evaluation_id}&#39; --execution &#39;${executionId}&#39;${trials}`,
     );
   }
+});
+
+test('each agent records the plan or key it ran on in a mixed-plan execution', async () => {
+  const selected = evalConfigSchema.parse({
+    ...mcpConfig,
+    agents: [
+      {
+        kind: 'claude',
+        model: 'claude-sonnet-5-5',
+        auth: { kind: 'api-key', key_env: 'ANTHROPIC_API_KEY' },
+      },
+      { kind: 'codex', model: 'gpt-5.5', auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' } },
+      {
+        kind: 'opencode',
+        model: 'openai/gpt-5.5',
+        auth: { kind: 'api-key', key_env: 'OPENAI_API_KEY' },
+      },
+    ],
+    scenarios: mcpConfig.scenarios.slice(0, 1),
+    env: {
+      ANTHROPIC_API_KEY: { kind: 'env', from_env: 'ANTHROPIC_API_KEY' },
+      OPENAI_API_KEY: { kind: 'env', from_env: 'OPENAI_API_KEY' },
+    },
+    settings: { concurrency: 3, repetitions: 1 },
+  });
+  const attempts = enumerateTrials(executionId, selected);
+  const directory = join(root, 'mixed-plans');
+  const launch = vi.mocked(launchHarbor);
+  launch.mockClear();
+  launch.mockImplementation(async ({ workspaceDirectory }) => {
+    await Promise.all(
+      attempts.map((attempt) =>
+        saveTrialRecord(workspaceDirectory, { ...attempt, status: 'failed' }),
+      ),
+    );
+    return 'completed';
+  });
+  await executeAssignedEvaluation({
+    execution_id: executionId,
+    directory,
+    input_directory: root,
+    config: selected,
+    candidate,
+    attempts,
+    environment: {
+      ANTHROPIC_API_KEY: 'synthetic-anthropic-nonce',
+      OPENAI_API_KEY: 'synthetic-openai-nonce',
+    },
+    task_enforcement: { ...profile, effective_concurrency: 3 },
+    kubernetes: {
+      ...kubernetes,
+      plan_auth: { ...planAuth, plans: ['claude-plan', 'chatgpt-plan'] },
+    },
+  });
+
+  const results = await readResults(
+    selected.evaluation_id,
+    { execution_id: executionId },
+    directory,
+  );
+  expect(results.executions[0]?.agents.map((agent) => agent.auth_method)).toStrictEqual([
+    'claude-plan',
+    'chatgpt-plan',
+    'api-key',
+  ]);
+  expect(results.executions[0]?.trials.map((trial) => trial.auth_method)).toStrictEqual([
+    'claude-plan',
+    'chatgpt-plan',
+    'api-key',
+  ]);
 });
 
 test.each([

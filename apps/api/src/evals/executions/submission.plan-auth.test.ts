@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { ApiError } from '@malm/contracts';
 import type { EvalAgent } from '@malm/eval-contracts';
 import { executions } from '../database/tables/executions.ts';
-import { assertPlanAuthSubmission, submissionReviews } from './submission.ts';
+import { assertPlanAuthSubmission } from './submission.ts';
 
 const agent = {
   kind: 'claude' as const,
@@ -98,11 +98,7 @@ test('each plan applies to its own agents: a ChatGPT plan needs a Codex agent', 
 });
 
 test('the stored row carries only plan flags, never a credential', () => {
-  for (const column of [
-    executions.uses_plan_auth,
-    executions.uses_chatgpt_plan,
-    executions.uses_claude_plan,
-  ]) {
+  for (const column of [executions.uses_chatgpt_plan, executions.uses_claude_plan]) {
     expect(column.columnType).toStrictEqual('PgBoolean');
     expect(column.notNull).toStrictEqual(true);
   }
@@ -139,34 +135,4 @@ test('plan auth needs a Claude agent but allows others beside it, repeated or no
       ),
     ).toStrictEqual('TRIAL_PLAN_UNSUPPORTED');
   }
-});
-
-test('the stored row carries the reviewer resolved at submission', () => {
-  expect(executions.review_agents.columnType).toStrictEqual('PgCustomColumn');
-  expect(executions.review_agents.notNull).toStrictEqual(true);
-});
-
-test('an Anthropic key keeps the reviews; only a Claude plan without one reviews on the plan', () => {
-  const opus = { ...agent, model: 'claude-opus-5-5' };
-  const codex = {
-    kind: 'codex' as const,
-    model: 'gpt-5.5',
-    auth: { kind: 'api-key' as const, key_env: 'OPENAI_API_KEY' },
-  };
-  expect(submissionReviews(true, [agent, codex], ['claude-opus-5-5'])).toStrictEqual({
-    reviews: false,
-    reviewAgents: [opus, opus],
-  });
-  expect(submissionReviews(true, [agent, codex], ['gpt-5.5'])).toStrictEqual({
-    reviews: true,
-    reviewAgents: [agent, agent],
-  });
-  expect(submissionReviews(true, [agent], [])).toStrictEqual({
-    reviews: true,
-    reviewAgents: [agent],
-  });
-  expect(submissionReviews(false, [agent, codex], ['gpt-5.5'])).toStrictEqual({
-    reviews: false,
-    reviewAgents: [{ ...codex, model: 'gpt-5.5' }, codex],
-  });
 });

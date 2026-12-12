@@ -37,7 +37,7 @@ import { evaluationPlans, planNote, type ConnectedPlans } from './execute-plan-s
 const evaluation = '00000000-0000-4000-8000-000000000001';
 const org = '00000000-0000-4000-8000-000000000003';
 const note =
-  'Claude Code agents run on the Claude plan. AI reviews, and analysis of Claude Code agents, run on the Claude plan. Plan runs count against the plan usage limits.';
+  'Claude Code agents run on the Claude plan. Each trial is reviewed, and may be analysed, by the same agent with the same plan or key. Plan runs count against the plan usage limits.';
 let home: string;
 
 beforeEach(async () => {
@@ -120,7 +120,7 @@ const dryRun = async (
   return output.join('');
 };
 
-test('a dry run that would use the plan says AI reviews run on it, in JSON and for humans', async () => {
+test('a dry run that would use the plan says how reviews run, in JSON and for humans', async () => {
   expect(parseJson(await dryRun('json', 'claude', { planAdded: true }))).toHaveProperty(
     'data.plans',
     note,
@@ -158,7 +158,7 @@ test('a dry run refuses an agent model its plan does not accept, before any requ
   await writeFile(join(home, 'auth.json'), JSON.stringify(codexLogin(240)));
   expect(parseJson(await dryRun('json', 'codex', { chatgptModels: ['gpt-5.5'] }))).toHaveProperty(
     'data.plans',
-    'Codex agents run on the ChatGPT plan. AI reviews use provider keys. Plan runs count against the plan usage limits.',
+    'Codex agents run on the ChatGPT plan. Each trial is reviewed, and may be analysed, by the same agent with the same plan or key. Plan runs count against the plan usage limits.',
   );
   expect(
     parseJson(await dryRun('json', 'claude', { chatgptModels: ['gpt-6-luna'] })),
@@ -238,10 +238,8 @@ test('a model the plan does not accept is refused even when a key serves it', ()
   });
 });
 
-test('reviews stay on an Anthropic key; only a Claude plan without one reviews on the plan', async () => {
-  expect(await planNote(connected(['claude-opus-5-5']), ['claude-plan'])).toStrictEqual(
-    'Claude Code agents run on the Claude plan. AI reviews use provider keys. Plan runs count against the plan usage limits.',
-  );
-  expect(await planNote(connected(['gpt-5.5']), ['claude-plan'])).toStrictEqual(note);
-  expect(await planNote(connected(['gpt-5.5']), [])).toBeUndefined();
+test('each trial is reviewed on its own agent plan or key', async () => {
+  expect(await planNote(['claude-plan'])).toStrictEqual(note);
+  expect(await planNote(['claude-plan'])).toStrictEqual(note);
+  expect(await planNote([])).toBeUndefined();
 });

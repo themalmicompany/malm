@@ -6,13 +6,8 @@ const providerKeys = new Map([
   ['deepseek', 'DEEPSEEK_API_KEY'],
 ]);
 
-/** A plan reviewer sends no key: the pod reads the plan token and the nonce travels only as the grant header. */
-const planCredentials = (reviewer: EvalAgent, credential: string) => {
-  if (reviewer.kind !== 'claude') {
-    throw new Error('Only a Claude reviewer runs on the Claude plan.');
-  }
-  return { environment: {}, secrets: [credential] };
-};
+/** A plan reviewer sends no provider key: the pod reads its own plan credential and the nonce travels only as the grant header. */
+const planCredentials = (credential: string) => ({ environment: {}, secrets: [credential] });
 
 /** Select one explicit API key; never import a host login or credential cache. */
 export const acquireReviewCredentials = (reviewer: EvalAgent, credential: string, plan = false) => {
@@ -20,7 +15,7 @@ export const acquireReviewCredentials = (reviewer: EvalAgent, credential: string
     throw new Error('The selected reviewer API key is unavailable.');
   }
   if (plan) {
-    return planCredentials(reviewer, credential);
+    return planCredentials(credential);
   }
   const provider =
     reviewer.kind === 'opencode'

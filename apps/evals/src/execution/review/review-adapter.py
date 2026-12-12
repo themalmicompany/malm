@@ -15,20 +15,40 @@ class MalmAgentReview(AgentJudge):
     timeout: int | None = None
 
 
-def configure_forwarded_codex(backend):
+def write_codex_provider(backend, *, provider_auth, grant_header=None):
     base = os.environ.get('MALM_MODEL_BASE_URL')
-    if not base:
-        return
-    if not backend.codex_home or not backend.env.get('CODEX_API_KEY'):
-        raise RuntimeError('Forwarded Codex reviewer requires its assigned nonce')
+    if not base or not backend.codex_home:
+        raise RuntimeError('Codex reviewer requires its assigned gateway route')
     config = backend.codex_home / 'config.toml'
     existing = config.read_text() if config.exists() else ''
-    config.write_text('model_provider = "malm"\nweb_search = "disabled"\n' + existing + '\n' +
-                     '[model_providers.malm]\nname = "Malm model gateway"\n' +
-                     'base_url = ' + json.dumps(base.rstrip('/') + '/v1') + '\n' +
-                     'env_key = "CODEX_API_KEY"\nwire_api = "responses"\nsupports_websockets = false\n' +
-                     'request_max_retries = 0\nstream_max_retries = 0\n')
+    provider = ('[model_providers.malm]\nname = "Malm model gateway"\n' +
+                'base_url = ' + json.dumps(base.rstrip('/') + '/v1') + '\n' +
+                'wire_api = "responses"\nsupports_websockets = false\n' +
+                'request_max_retries = 0\nstream_max_retries = 0\n')
+    provider += provider_auth
+    if grant_header:
+        provider += 'env_http_headers = {"x-malm-model-grant": "MALM_MODEL_GRANT"}\n'
+    config.write_text('model_provider = "malm"\nweb_search = "disabled"\n' + existing + '\n' + provider)
     config.chmod(0o600)
+
+
+def configure_forwarded_codex(backend):
+    if not backend.env.get('CODEX_API_KEY'):
+        raise RuntimeError('Forwarded Codex reviewer requires its assigned nonce')
+    write_codex_provider(backend, provider_auth='env_key = "CODEX_API_KEY"\n')
+
+
+def configure_plan_codex(backend):
+    auth_path = os.environ.get('MALM_CODEX_AUTH_PATH')
+    if not auth_path:
+        return
+    if not backend.codex_home:
+        raise RuntimeError('ChatGPT plan reviewer requires its Codex home')
+    mounted = Path(auth_path)
+    target = backend.codex_home / 'auth.json'
+    target.unlink(missing_ok=True)
+    target.symlink_to(mounted)
+    write_codex_provider(backend, provider_auth='requires_openai_auth = true\n', grant_header=True)
 
 
 async def main():
@@ -50,7 +70,10 @@ async def main():
     try:
         async with backend:
             if request['agent'] == 'codex':
-                configure_forwarded_codex(backend)
+                if os.environ.get('MALM_CODEX_AUTH_PATH'):
+                    configure_plan_codex(backend)
+                else:
+                    configure_forwarded_codex(backend)
             stage = 'model execution'
             attempt = await backend.run(request['prompt'], request['schema'], 'review')
             result = {

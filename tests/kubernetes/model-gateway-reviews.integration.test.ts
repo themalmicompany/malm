@@ -77,15 +77,19 @@ describe.skipIf(!dbUrl)('real controller gateway, SQL and TLS: review grants', (
     );
 
     const baseline = received;
-    // A review may only use the reviewer route persisted at submission.
+    // A review may only use its own trial agent's route, never another served model.
+    const wrongNonce = randomBytes(32).toString('base64url');
     await admin.execute(
-      sql`UPDATE malm.executions SET review_agents=${JSON.stringify([{ kind: 'opencode', model: 'deepseek/deepseek-flash', auth: { kind: 'api-key', key_env: 'DEEPSEEK_API_KEY' } }])}::jsonb WHERE org_id=${org} AND id=${scope.execution_id}`,
+      sql`INSERT INTO malm.model_grants(nonce_sha256,org_id,execution_id,scope,expires_at)
+          VALUES(${sha256(Buffer.from(wrongNonce))},${org},${scope.execution_id},${JSON.stringify({
+            ...reviewGrant,
+            provider: 'deepseek',
+            operation: 'chat-completions',
+            model: 'deepseek-flash',
+          })}::jsonb,clock_timestamp()+interval '1 minute')`,
     );
-    expect((await call(nonce, 'wrong reviewer route')).status).not.toBe(200);
+    expect((await call(wrongNonce, 'wrong reviewer route')).status).not.toBe(200);
     expect(received).toBe(baseline);
-    await admin.execute(
-      sql`UPDATE malm.executions SET review_agents=config->'agents' WHERE org_id=${org} AND id=${scope.execution_id}`,
-    );
     for (let request = 1; request <= 17; request++) {
       expect((await call(nonce, 'saved review ' + String(request))).status).toBe(200);
     }

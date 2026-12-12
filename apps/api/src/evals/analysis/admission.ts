@@ -7,14 +7,12 @@ import {
   analysisSourceIdentity,
   analysisStatusSchema,
   analysisOverviewSchema,
-  resolveReviewAgent,
 } from '@malm/eval-contracts';
 import type {
   analysisInventorySchema,
   EvalAgent,
   hostedEvalConfigSchema,
 } from '@malm/eval-contracts';
-import { noReviewModelMessage } from '../executions/admission.ts';
 import type { z } from 'zod';
 import type { ReadyAnalysisSelection } from './ready.ts';
 import { analysisSourceCurrent } from './source.ts';
@@ -35,7 +33,7 @@ const analysisNotChecked = [
 /** The organization, evaluation and execution an analysis belongs to. */
 export type AnalysisExecutionScope = { org: string; evaluation: string; execution: string };
 
-/** The routes pass the agent resolved by `analysisReviewer`; without one, the chosen agent itself. */
+/** The chosen analyst is its own agent, with its own model and credential. */
 export const analystAgent = (
   config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>,
   reviewerIndex: number,
@@ -195,42 +193,15 @@ export const newerAnalysisStatuses = async (
       ORDER BY a.created_at DESC, a.id DESC`)
   ).rows.map((entry) => analysisStatusSchema.shape.status.parse(entry['status']));
 
-/** The saved execution's agents, the chosen reviewer index and the review models the gateway serves. */
+/** The saved execution's agents and the chosen analyst index. */
 type ReviewerChoice = {
   config: Pick<z.infer<typeof hostedEvalConfigSchema>, 'agents'>;
   reviewerIndex: number;
-  reviewModels: readonly string[] | undefined;
 };
 
-/**
- * The agent that runs an analysis: the chosen agent itself when it is served and not on the plan,
- * else the first served review model. Refused only when the gateway serves no review model.
- */
-export const analysisReviewerFor = (choice: ReviewerChoice, usesPlanAuth: boolean) => {
-  const agent = analystAgent(choice.config, choice.reviewerIndex);
-  const reviewer = resolveReviewAgent(
-    agent,
-    choice.reviewModels,
-    usesPlanAuth && agent.kind === 'claude',
-  );
-  if (!reviewer) {
-    throw new ApiError(400, 'TRIAL_PLAN_REVIEW_UNSUPPORTED', noReviewModelMessage('analysis'));
-  }
-  return reviewer;
-};
-
-export const analysisReviewer = async (
-  client: Transaction,
-  { org, execution }: Pick<AnalysisExecutionScope, 'org' | 'execution'>,
-  choice: ReviewerChoice,
-) => {
-  const [row] = (
-    await client.execute(
-      sql`SELECT uses_plan_auth FROM malm.executions WHERE org_id=${org}::uuid AND id=${execution}::uuid`,
-    )
-  ).rows;
-  return analysisReviewerFor(choice, row?.['uses_plan_auth'] === true);
-};
+/** The agent that runs an analysis: the chosen agent itself, with its own credential. */
+export const analysisReviewer = (choice: ReviewerChoice) =>
+  analystAgent(choice.config, choice.reviewerIndex);
 
 export const cancelAnalysis = async (
   client: Transaction,

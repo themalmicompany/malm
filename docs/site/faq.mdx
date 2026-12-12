@@ -36,9 +36,8 @@ sidebarTitle: 'FAQ'
     Yes, on a local server. For Claude Code, run `malm ai-providers add claude-plan` and paste the
     token from `claude setup-token`. For Codex, sign in with `codex login`, then run `malm
     ai-providers add chatgpt-plan`. Every agent of that kind then runs on the plan, and OpenCode
-    agents keep using their API key. Without an Anthropic key, AI reviews and the analysis of a
-    Claude Code agent's run use the Claude plan too and count against its limits. See [Run an
-    eval](/guides/run-an-eval).
+    agents keep using their API key. Each trial's review runs on the same plan or key as the trial,
+    so a plan run's reviews count against its limits. See [Run an eval](/guides/run-an-eval).
   </Accordion>
   <Accordion title="What is the admin password?">
     `malm server up` creates the admin `admin@malm.local` with a generated password and prints the

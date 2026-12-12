@@ -80,7 +80,11 @@ describe('the baseline is generated from the next/ schemas', () => {
           `\tCONSTRAINT "connections_use_check" CHECK ("use" IN ('trial', 'model', 'sandbox')),\n`,
           '',
         );
-      expect(baselineForm.trimEnd()).toBe(withoutDroppedTables(generatedSection(committed)));
+      // Migration 0014 drops the execution-wide review flag and frozen reviewer list.
+      const baselineWithoutDroppedColumns = withoutDroppedTables(generatedSection(committed))
+        .replace('\t"uses_plan_auth" boolean DEFAULT false NOT NULL,\n', '')
+        .replace('\t"review_agents" jsonb DEFAULT \'[]\'::jsonb NOT NULL,\n', '');
+      expect(baselineForm.trimEnd()).toBe(baselineWithoutDroppedColumns);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

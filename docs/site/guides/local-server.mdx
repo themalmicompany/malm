@@ -66,7 +66,9 @@ malm ai-providers add anthropic
 
 ## Claude plan
 
-Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. Claude Code agents then run on the plan, even beside an Anthropic key. AI reviews and the analysis of a Claude Code agent's run use the Anthropic key if there is one. Without one, they use the plan and count against its limits. Codex and OpenCode in the same eval use their own plan or API keys.
+Claude Code can run on your Claude plan instead of a key: `malm ai-providers add claude-plan`, then paste the token from `claude setup-token` (or use `--from-env` with `CLAUDE_CODE_OAUTH_TOKEN`). Remove it with `malm ai-providers remove claude-plan`. Claude Code agents then run on the plan, even beside an Anthropic key.
+
+A trial's review runs exactly like the trial: the same agent, model and credential. A Claude Code trial on the plan is reviewed on the plan and counts against its limits. Codex and OpenCode trials in the same eval are reviewed with their own plan or provider keys. Analysis of an execution uses the analyst agent you choose with that agent's own plan or key.
 
 ## ChatGPT plan
 
@@ -74,7 +76,7 @@ Codex can run on your ChatGPT plan instead of an OpenAI key. Sign in on this mac
 
 - Each run sends that execution only the current access token and account ID. The refresh token stays in your Codex login, and Malm never refreshes or stores it.
 - A run needs at least 12 hours left on the login, or it stops with `CHATGPT_PLAN_LOGIN_STALE`. Run `codex login` again, then run the eval again.
-- `PLAN_RATE_LIMITED` means the plan reached its usage limit. AI reviews and analysis on a ChatGPT plan run still need a provider key.
+- `PLAN_RATE_LIMITED` means the plan reached its usage limit. A Codex trial on the plan is reviewed on the ChatGPT plan, with the same access token, so a review also counts against the plan's limits.
 - The access token a trial holds gives full access to your ChatGPT account, not just Codex, for up to about 10 days.
 
 <Warning>

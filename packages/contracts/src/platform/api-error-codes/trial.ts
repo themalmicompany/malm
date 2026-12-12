@@ -23,11 +23,6 @@ export const trialErrorCodes = {
     status: 409,
     meaning: 'Output allowance stays held until the work is confirmed stopped and captured.',
   },
-  TRIAL_PLAN_REVIEW_UNSUPPORTED: {
-    status: 400,
-    meaning:
-      'Plan authentication cannot run AI analysis of a non-Claude agent when the server serves no review model. Add an Anthropic, OpenAI or DeepSeek provider key.',
-  },
   TRIAL_PLAN_SECRET_INVALID: {
     status: 409,
     meaning: "The plan Secret does not carry the exact CLI labels and the trial agent's plan key.",

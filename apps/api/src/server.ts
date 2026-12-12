@@ -68,7 +68,6 @@ type ServerOptions = {
   };
   localPlanSecrets?: boolean;
   executionModels?: readonly string[];
-  reviewModels?: readonly string[];
   browserReport?: BrowserReportAccess;
 };
 
@@ -122,7 +121,6 @@ const storageRoutes = (
     store: storage.store,
     bucket: storage.bucket,
     browserReport: options.browserReport,
-    reviewModels: options.reviewModels,
   });
   executionRoutes(publicApi, {
     withTenant,
@@ -132,7 +130,6 @@ const storageRoutes = (
     options: {
       localPlanSecrets: options.localPlanSecrets === true,
       ...(options.executionModels ? { executionModels: options.executionModels } : {}),
-      ...(options.reviewModels ? { reviewModels: options.reviewModels } : {}),
     },
   });
   savedActionRoutes(publicApi, withTenant, { ...storage, traceparent });

@@ -23,9 +23,10 @@ test('a plan reviewer sends no provider key and still redacts its nonce', () => 
   });
 });
 
-test('only a Claude reviewer can run on the plan', () => {
+test('a Codex plan reviewer sends no OpenAI key either', () => {
   const codex: EvalAgent = { ...claude, kind: 'codex', model: 'gpt-5.5' };
-  expect(() => acquireReviewCredentials(codex, nonce, true)).toThrow(
-    'Only a Claude reviewer runs on the Claude plan.',
-  );
+  expect(acquireReviewCredentials(codex, nonce, true)).toStrictEqual({
+    environment: {},
+    secrets: [nonce],
+  });
 });
