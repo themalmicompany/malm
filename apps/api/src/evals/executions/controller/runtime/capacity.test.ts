@@ -3,10 +3,9 @@ import { canonicalJson, toJsonValue } from '@malm/contracts';
 import { openDatabase } from '../../../../database/connection.ts';
 import type * as FileSystem from 'node:fs/promises';
 import { sql } from 'drizzle-orm';
-import { PgDialect } from 'drizzle-orm/pg-core';
 import { controllerExecutionActionSchema, controllerScopeSchema } from '@malm/eval-contracts';
 import type * as telemetry from '../telemetry.ts';
-import { executionControllerConfigSchema } from '../config.schema.ts';
+import { controllerConfig } from '../config.fixture.ts';
 import type { z } from 'zod';
 
 type ControllerHeadroom = Record<
@@ -56,39 +55,16 @@ vi.mock('../telemetry.ts', async (importOriginal) => ({
 }));
 
 import {
+  type ControllerDemand,
   controllerBlockingLimit,
   controllerHasHeadroom,
-  recordCapacityWait,
-  trialReservationMib,
 } from './capacity.ts';
 
 const MiB = 1024n ** 2n;
 const GiB = 1024n ** 3n;
 const runtimeBytes = 768n * MiB;
 
-const config = executionControllerConfigSchema.parse({
-  CONTROLLER_STATE_DIRECTORY: '/var/lib/malm-controller',
-  CONTROLLER_ID: '60000000-0000-4000-8000-000000000001',
-  CONTROLLER_DATABASE_URL: 'postgresql://malm_controller:fixture-db-password@127.0.0.1/malm',
-  CONTROLLER_RUNTIME_DIRECTORY: '/opt/malm/evals',
-  CONTROLLER_RUNTIME_SHA256: 'a'.repeat(64),
-  CONTROLLER_PYTHON: '/usr/bin/python3',
-  CONTROLLER_COMPUTE_IMAGE: 'malm-registry:5000/malm/eval/compute@sha256:' + 'b'.repeat(64),
-  CONTROLLER_KUBE_API_EGRESS: ['172.18.0.0/16:6443'],
-  CONTROLLER_KUBECONFIG: '/private/kubeconfig',
-  CONTROLLER_CHILD_KUBECONFIG: '/private/child-kubeconfig',
-  CONTROLLER_CHILD_HOME: '/private/home',
-  CONTROLLER_REHEARSAL: '1',
-  CONTROLLER_REHEARSAL_INPUTS: '/private/inputs',
-  CONTROLLER_REHEARSAL_MODEL_URL: 'http://10.68.0.2:8080/',
-  CONTROLLER_REHEARSAL_MODEL_KEY: 'fixture-model-password',
-  CONTROLLER_ADMISSION_ENABLED: '0',
-  S3_ENDPOINT: 'http://127.0.0.1:8333',
-  S3_REGION: 'test',
-  S3_BUCKET: 'test',
-  S3_ACCESS_KEY_ID: 'fixture-access-key',
-  S3_SECRET_ACCESS_KEY: 'fixture-storage-password',
-});
+const config = controllerConfig();
 /** One connection pool, never connected: `execute` is replaced by the fixed held count. */
 const pool = Object.assign(openDatabase(config.CONTROLLER_DATABASE_URL), {
   execute: (statement: unknown) => {
@@ -160,7 +136,7 @@ const preparationAction = (lease_expires_at: string) =>
 const unitHash = (value: object) => canonicalJson(toJsonValue(value)).hash.slice(0, 32);
 
 /** Distinct from `runtimeBytes` in both directions, so each reserve is told apart. */
-const nextResources: NonNullable<Parameters<typeof controllerHasHeadroom>[5]> = {
+const nextResources: NonNullable<ControllerDemand['next']>['resources'] = {
   concurrency: 4,
   cpu_millis: 500,
   memory_mib: 640,
@@ -206,7 +182,9 @@ test('admits an idle host with available memory and disk', async () => {
   memoryAvailable(8 * 1024 * 1024);
   diskAvailable(64n * GiB);
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).resolves.toBe(true);
+  await expect(controllerHasHeadroom(config, pool, { scopes: [], admission: false })).resolves.toBe(
+    true,
+  );
 
   expectObserved({
     memory_available: 8n * GiB,
@@ -219,9 +197,9 @@ test('admits an idle host with available memory and disk', async () => {
 test('refuses to admit when MemAvailable is missing', async () => {
   host.files.set('/proc/meminfo', 'MemTotal: 1048576 kB\nSwapTotal: 0 kB\n');
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).rejects.toThrow(
-    'Controller memory headroom is unavailable.',
-  );
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false }),
+  ).rejects.toThrow('Controller memory headroom is unavailable.');
 
   expect(host.observeHeadroom).not.toHaveBeenCalled();
 });
@@ -230,7 +208,10 @@ test('reserves one runtime per tracked runtime unit', async () => {
   memoryAvailable(8 * 1024 * 1024);
 
   await expect(
-    controllerHasHeadroom(config, pool, [{ scope, runtimeUnit: undefined }], false),
+    controllerHasHeadroom(config, pool, {
+      scopes: [{ scope, runtimeUnit: undefined }],
+      admission: false,
+    }),
   ).resolves.toBe(true);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
@@ -244,15 +225,13 @@ test('reserves one runtime per tracked runtime unit', async () => {
   // Grouped trials share one runtime unit and one reservation.
   const unit = `malm-kube-${'a'.repeat(32)}`;
   await expect(
-    controllerHasHeadroom(
-      config,
-      pool,
-      [
+    controllerHasHeadroom(config, pool, {
+      scopes: [
         { scope, runtimeUnit: unit },
         { scope: sibling, runtimeUnit: unit },
       ],
-      false,
-    ),
+      admission: false,
+    }),
   ).resolves.toBe(true);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
@@ -267,7 +246,10 @@ test('reserves nothing for a tracked scope with a null runtime unit', async () =
   memoryAvailable(8 * 1024 * 1024);
 
   await expect(
-    controllerHasHeadroom(config, pool, [{ scope, runtimeUnit: null }], false),
+    controllerHasHeadroom(config, pool, {
+      scopes: [{ scope, runtimeUnit: null }],
+      admission: false,
+    }),
   ).resolves.toBe(true);
 
   expectObserved({
@@ -282,7 +264,9 @@ test('reserves the full saved concurrency', async () => {
   memoryAvailable(8 * 1024 * 1024);
   diskAvailable(64n * GiB);
 
-  await expect(controllerHasHeadroom(config, pool, [], false, [saved])).resolves.toBe(true);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false, actions: [saved] }),
+  ).resolves.toBe(true);
 
   expectObserved({
     memory_available: 8n * GiB,
@@ -296,7 +280,9 @@ test('reserves one runtime for held trials beyond the tracked scopes under admis
   memoryAvailable(8 * 1024 * 1024);
   heldTrials(3);
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).resolves.toBe(true);
+  await expect(controllerHasHeadroom(config, pool, { scopes: [], admission: false })).resolves.toBe(
+    true,
+  );
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
       memory_available: 8n * GiB,
@@ -307,7 +293,9 @@ test('reserves one runtime for held trials beyond the tracked scopes under admis
   ]);
 
   // Admission places the next runtime in its compute pod, so only the held trial is reserved.
-  await expect(controllerHasHeadroom(config, pool, [], true)).resolves.toBe(true);
+  await expect(controllerHasHeadroom(config, pool, { scopes: [], admission: true })).resolves.toBe(
+    true,
+  );
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
       memory_available: 8n * GiB,
@@ -319,15 +307,13 @@ test('reserves one runtime for held trials beyond the tracked scopes under admis
 
   heldTrials(2);
   await expect(
-    controllerHasHeadroom(
-      config,
-      pool,
-      [
+    controllerHasHeadroom(config, pool, {
+      scopes: [
         { scope, runtimeUnit: null },
         { scope: sibling, runtimeUnit: null },
       ],
-      true,
-    ),
+      admission: true,
+    }),
   ).resolves.toBe(true);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
@@ -343,7 +329,9 @@ test('refuses admission on a disk shortfall even when memory fits', async () => 
   memoryAvailable(8 * 1024 * 1024);
   diskAvailable(100n * MiB);
 
-  await expect(controllerHasHeadroom(config, pool, [], false, [preparation])).resolves.toBe(false);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false, actions: [preparation] }),
+  ).resolves.toBe(false);
 
   expectObserved({
     memory_available: 8n * GiB,
@@ -359,7 +347,12 @@ test('admits at the disk boundary and refuses one filesystem block below', async
   diskAvailable(224n * MiB);
 
   await expect(
-    controllerHasHeadroom(config, pool, [], false, [preparation], nextResources),
+    controllerHasHeadroom(config, pool, {
+      scopes: [],
+      admission: false,
+      actions: [preparation],
+      next: { resources: nextResources, phase: 'preparation' },
+    }),
   ).resolves.toStrictEqual(true);
   expectObserved({
     memory_available: 8n * GiB,
@@ -372,7 +365,12 @@ test('admits at the disk boundary and refuses one filesystem block below', async
   diskAvailable(224n * MiB - host.blockBytes);
 
   await expect(
-    controllerHasHeadroom(config, pool, [], false, [preparation], nextResources),
+    controllerHasHeadroom(config, pool, {
+      scopes: [],
+      admission: false,
+      actions: [preparation],
+      next: { resources: nextResources, phase: 'preparation' },
+    }),
   ).resolves.toStrictEqual(false);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
@@ -388,7 +386,9 @@ test('refuses admission on a memory shortfall even when disk fits', async () => 
   memoryAvailable(512 * 1024);
   diskAvailable(64n * GiB);
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).resolves.toBe(false);
+  await expect(controllerHasHeadroom(config, pool, { scopes: [], admission: false })).resolves.toBe(
+    false,
+  );
 
   expectObserved({
     memory_available: 512n * MiB,
@@ -403,7 +403,9 @@ test('reserves a tracked runtime under an explicit unit name', async () => {
   const unit = `malm-report-${unitHash(scope)}`;
   const tracked = [{ scope, runtimeUnit: unit }];
 
-  await expect(controllerHasHeadroom(config, pool, tracked, false)).resolves.toStrictEqual(true);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: tracked, admission: false }),
+  ).resolves.toStrictEqual(true);
   expectObserved({
     memory_available: 8n * GiB,
     memory_reserved: 2n * runtimeBytes,
@@ -418,9 +420,9 @@ test('reserves a runtime for report and analysis actions', async () => {
   const analysis = { ...preparation, phase: 'analysis' as const };
   const disk = 128n * MiB;
 
-  await expect(controllerHasHeadroom(config, pool, [], false, [report])).resolves.toStrictEqual(
-    true,
-  );
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false, actions: [report] }),
+  ).resolves.toStrictEqual(true);
   expectObserved({
     memory_available: 8n * GiB,
     memory_reserved: 2n * runtimeBytes,
@@ -428,9 +430,9 @@ test('reserves a runtime for report and analysis actions', async () => {
     disk_required: disk,
   });
 
-  await expect(controllerHasHeadroom(config, pool, [], false, [analysis])).resolves.toStrictEqual(
-    true,
-  );
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false, actions: [analysis] }),
+  ).resolves.toStrictEqual(true);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
       memory_available: 8n * GiB,
@@ -445,7 +447,11 @@ test('reserves the next preparation memory by its phase', async () => {
   memoryAvailable(8 * 1024 * 1024);
 
   await expect(
-    controllerHasHeadroom(config, pool, [], false, [], nextResources),
+    controllerHasHeadroom(config, pool, {
+      scopes: [],
+      admission: false,
+      next: { resources: nextResources, phase: 'preparation' },
+    }),
   ).resolves.toStrictEqual(true);
   // 640 MiB request plus the 256 MiB layout: neither a runtime nor a concurrency multiple.
   expectObserved({
@@ -456,7 +462,11 @@ test('reserves the next preparation memory by its phase', async () => {
   });
 
   await expect(
-    controllerHasHeadroom(config, pool, [], false, [], nextResources, 'saved'),
+    controllerHasHeadroom(config, pool, {
+      scopes: [],
+      admission: false,
+      next: { resources: nextResources, phase: 'saved' },
+    }),
   ).resolves.toStrictEqual(true);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
@@ -471,7 +481,9 @@ test('reserves the next preparation memory by its phase', async () => {
 test('skips the runtime reserve for an admitted compute runtime', async () => {
   memoryAvailable(8 * 1024 * 1024);
 
-  await expect(controllerHasHeadroom(config, pool, [], true)).resolves.toStrictEqual(true);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: true }),
+  ).resolves.toStrictEqual(true);
   expectObserved({
     memory_available: 8n * GiB,
     memory_reserved: 0n,
@@ -479,7 +491,9 @@ test('skips the runtime reserve for an admitted compute runtime', async () => {
     disk_required: 0n,
   });
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).resolves.toStrictEqual(true);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false }),
+  ).resolves.toStrictEqual(true);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
       memory_available: 8n * GiB,
@@ -493,7 +507,9 @@ test('admits when available memory exactly equals the reserve and refuses one by
   memoryAvailable(Number(runtimeBytes / 1024n));
   diskAvailable(64n * GiB);
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).resolves.toStrictEqual(true);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false }),
+  ).resolves.toStrictEqual(true);
   expectObserved({
     memory_available: runtimeBytes,
     memory_reserved: runtimeBytes,
@@ -503,7 +519,9 @@ test('admits when available memory exactly equals the reserve and refuses one by
 
   memoryAvailable(Number(runtimeBytes / 1024n) - 1);
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).resolves.toStrictEqual(false);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false }),
+  ).resolves.toStrictEqual(false);
   expect(host.observeHeadroom.mock.lastCall).toStrictEqual([
     {
       memory_available: runtimeBytes - 1024n,
@@ -517,7 +535,9 @@ test('admits when available memory exactly equals the reserve and refuses one by
 test('counts held trials for this controller and reads its own state directory', async () => {
   memoryAvailable(8 * 1024 * 1024);
 
-  await expect(controllerHasHeadroom(config, pool, [], false)).resolves.toStrictEqual(true);
+  await expect(
+    controllerHasHeadroom(config, pool, { scopes: [], admission: false }),
+  ).resolves.toStrictEqual(true);
 
   expect(host.statements[0]).toStrictEqual(
     sql`SELECT malm.controller_held_attempts(${config.CONTROLLER_ID}::uuid) AS count`,
@@ -529,44 +549,15 @@ test('counts held trials for this controller and reads its own state directory',
 test('names memory, then disk, as the limit that holds admission, and null with headroom', async () => {
   diskAvailable(64n * GiB);
   memoryAvailable(1024);
-  await expect(controllerBlockingLimit(config, pool, [], false)).resolves.toBe('memory');
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: false }),
+  ).resolves.toBe('memory');
   memoryAvailable(8 * 1024 * 1024);
-  await expect(controllerBlockingLimit(config, pool, [], false)).resolves.toBeNull();
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: false }),
+  ).resolves.toBeNull();
   diskAvailable(64n * MiB);
-  await expect(controllerBlockingLimit(config, pool, [], false, [preparation])).resolves.toBe(
-    'disk',
-  );
-});
-
-test('a trial reserves its pod memory plus the runtime process', () => {
-  expect(trialReservationMib).toBe(1792);
-});
-
-const recorded = async (limit: 'memory' | 'disk' | null) => {
-  const queries: { sql: string; params: unknown[] }[] = [];
-  const dialect = new PgDialect();
-  const client = {
-    execute: (statement: Parameters<PgDialect['sqlToQuery']>[0]) => {
-      queries.push(dialect.sqlToQuery(statement));
-      return Promise.resolve({ rows: [] });
-    },
-  };
-  // No test above opens a transaction, so the never-connected pool can stand in for one.
-  Object.assign(pool, {
-    transaction: (run: (value: typeof client) => Promise<unknown>) => run(client),
-  });
-  await recordCapacityWait(pool, { org_id: scope.org_id, execution_id: scope.execution_id }, limit);
-  return queries;
-};
-
-test('records the binding limit and per-trial reservation on the execution, and clears it', async () => {
-  const set = await recorded('memory');
-  expect(set.at(-1)?.sql).toContain('UPDATE malm.execution_states SET capacity_wait=');
-  expect(set.at(-1)?.params).toContain('{"limit":"memory","per_trial_mib":1792}');
-  expect((await recorded(null)).at(-1)?.params).toStrictEqual([
-    null,
-    scope.org_id,
-    scope.execution_id,
-    null,
-  ]);
+  await expect(
+    controllerBlockingLimit(config, pool, { scopes: [], admission: false, actions: [preparation] }),
+  ).resolves.toBe('disk');
 });

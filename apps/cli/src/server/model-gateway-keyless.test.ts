@@ -39,7 +39,7 @@ describe('model gateway without a key', () => {
     const helmCalls = calls.filter((argv) => argv.includes(helmImage));
     expect(helmCalls).toStrictEqual([helmCommand(baseValues, { network: 'k3d-malm' })]);
     expect(calls.some((argv) => argv.includes('modelGateway.enabled=true'))).toBe(false);
-    // No key means no gateway Secret; the connection keys Secret is still written.
+    // No key means no gateway Secret; the secret keys Secret is still written.
     expect(inputs.some((input) => input?.includes('gateway.json'))).toBe(false);
     expect(calls.some((argv) => argv.some((arg) => arg.startsWith('modelGateway.')))).toBe(false);
   });

@@ -3,14 +3,14 @@ import { join } from 'node:path';
 import { CliError } from '../../../errors.ts';
 import { errorCode } from '@malm/os-compat';
 import type { EvalConfigDraft } from '@malm/eval-contracts';
-import type { connectionPinSchema } from './setup.schema.ts';
+import type { secretPinSchema } from './setup.schema.ts';
 import type { z } from 'zod';
 
-export type ConnectionPin = z.infer<typeof connectionPinSchema>;
-/** The pinned connections one lock entry records. */
+export type SecretPin = z.infer<typeof secretPinSchema>;
+/** The pinned secrets one lock entry records. */
 export type EvaluationPins = {
-  connections: Record<string, ConnectionPin>;
-  observations: Record<string, ConnectionPin>;
+  secrets: Record<string, SecretPin>;
+  observations: Record<string, SecretPin>;
 };
 
 /** The committed lock lives beside eval.json under `.malm/`. */
@@ -114,15 +114,15 @@ export const withEvaluationLock = async <T>(lockPath: string, action: () => Prom
   }
 };
 
-/** A pin applies only while the authored connection and field still match it. */
-const matchesAuthoredReference = (pin: ConnectionPin, reference: { name: string; field: string }) =>
-  pin.name === reference.name && pin.field === reference.field;
+/** A pin applies only while the authored secret still matches it. */
+const matchesAuthoredReference = (pin: SecretPin, reference: { secret: string }) =>
+  pin.secret === reference.secret;
 
 /**
- * Merges the recorded connection pins back into an authored config so the request
+ * Merges the recorded secret pins back into an authored config so the request
  * body carries the same id/revision the server stored. A pin whose authored
- * connection or field changed is skipped, so an edit to eval.json never reuses a
- * stale id from another connection.
+ * secret changed is skipped, so an edit to eval.json never reuses a
+ * stale id from another secret.
  */
 export const applyConnectionPins = (
   config: EvalConfigDraft,
@@ -132,17 +132,17 @@ export const applyConnectionPins = (
   if (env !== undefined) {
     env = { ...env };
     for (const [name, ref] of Object.entries(env)) {
-      if (ref.kind !== 'connection') {
+      if (!('secret' in ref)) {
         continue;
       }
-      const pin = pins.connections[name];
+      const pin = pins.secrets[name];
       if (pin && matchesAuthoredReference(pin, ref)) {
         env[name] = { ...ref, id: pin.id, revision: pin.revision };
       }
     }
   }
   const scenarios = config.scenarios.map((scenario) => {
-    const reference = scenario.observation?.read_connection;
+    const reference = scenario.observation?.read_secret;
     if (!scenario.observation || !reference) {
       return scenario;
     }
@@ -154,37 +154,36 @@ export const applyConnectionPins = (
       ...scenario,
       observation: {
         ...scenario.observation,
-        read_connection: { ...reference, id: pin.id, revision: pin.revision },
+        read_secret: { ...reference, id: pin.id, revision: pin.revision },
       },
     };
   });
   return { ...config, ...(env === undefined ? {} : { env }), scenarios };
 };
 
-/** Reads the connection pins back out of a pinned config for the lock file. */
-export const extractConnectionPins = (config: EvalConfigDraft): EvaluationPins => {
-  const connections: Record<string, ConnectionPin> = {};
+const envPins = (config: EvalConfigDraft) => {
+  const secrets: Record<string, SecretPin> = {};
   for (const [name, ref] of Object.entries(config.env ?? {})) {
-    if (ref.kind === 'connection' && ref.id !== undefined && ref.revision !== undefined) {
-      connections[name] = {
-        name: ref.name,
-        field: ref.field,
-        id: ref.id,
-        revision: ref.revision,
-      };
+    if ('secret' in ref && ref.id !== undefined && ref.revision !== undefined) {
+      secrets[name] = { secret: ref.secret, id: ref.id, revision: ref.revision };
     }
   }
-  const observations: Record<string, ConnectionPin> = {};
-  for (const scenario of config.scenarios) {
-    const ref = scenario.observation?.read_connection;
-    if (ref && ref.id !== undefined && ref.revision !== undefined) {
-      observations[scenario.id] = {
-        name: ref.name,
-        field: ref.field,
-        id: ref.id,
-        revision: ref.revision,
-      };
-    }
-  }
-  return { connections, observations };
+  return secrets;
 };
+
+const observationPins = (config: EvalConfigDraft) => {
+  const observations: Record<string, SecretPin> = {};
+  for (const scenario of config.scenarios) {
+    const ref = scenario.observation?.read_secret;
+    if (ref && ref.id !== undefined && ref.revision !== undefined) {
+      observations[scenario.id] = { secret: ref.secret, id: ref.id, revision: ref.revision };
+    }
+  }
+  return observations;
+};
+
+/** Reads the secret pins back out of a pinned config for the lock file. */
+export const extractSecretPins = (config: EvalConfigDraft): EvaluationPins => ({
+  secrets: envPins(config),
+  observations: observationPins(config),
+});

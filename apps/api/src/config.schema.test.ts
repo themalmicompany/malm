@@ -42,17 +42,17 @@ test('MIN_CLI_VERSION accepts only an exact MAJOR.MINOR.PATCH version', () => {
 const redirect = (uri: string, local: '0' | '1') =>
   apiConfigSchema.safeParse({
     ...base,
-    CONNECTION_OAUTH_REDIRECT_URI: uri,
+    SECRET_OAUTH_REDIRECT_URI: uri,
     LOCAL_PLAN_SECRETS: local,
   });
-const callback = '/v1/connections/oauth/callback';
+const callback = '/v1/secrets/oauth/callback';
 
 test('the OAuth redirect may be loopback http on the local server only', () => {
   for (const host of ['127.0.0.1:3100', '[::1]:3100', 'localhost:3100']) {
     expect(redirect(`http://${host}${callback}`, '1').success).toBe(true);
     const hosted = redirect(`http://${host}${callback}`, '0');
     expect(hosted.error?.issues.map((issue) => issue.path)).toStrictEqual([
-      ['CONNECTION_OAUTH_REDIRECT_URI'],
+      ['SECRET_OAUTH_REDIRECT_URI'],
     ]);
   }
   expect(redirect(`https://api.example.test${callback}`, '0').success).toBe(true);

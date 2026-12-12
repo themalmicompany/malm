@@ -25,7 +25,7 @@ test.each(configs)('$name is a valid hosted configuration with one trial', ({ na
     expect(existsSync(`${root}/${name}/${config.source.path}`)).toBe(true);
   }
   for (const value of Object.values(config.env ?? {})) {
-    expect(value.kind).toBe('env');
+    expect('from_env' in value).toBe(true);
   }
   expect(JSON.stringify(config)).not.toMatch(/\/private\/|\/Users\/|@[a-z-]+\.(test|com)\b/u);
 });
@@ -107,7 +107,7 @@ test('the malm-on-malm eval runs all three agents on the published CLI', async (
       'story-5-order-and-cap',
       'story-6-build-and-run-app',
       'docs-prompt-set-up-an-eval',
-      'docs-prompt-connections',
+      'docs-prompt-secrets',
       'docs-prompt-troubleshooting',
     ],
   });

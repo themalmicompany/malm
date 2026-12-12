@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { ApiError, connectionAuthSchema } from '@malm/contracts';
+import { ApiError, secretAuthSchema as connectionAuthSchema } from '@malm/contracts';
 import { NodePgSession, NodePgTransaction } from 'drizzle-orm/node-postgres';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { Database, Transaction } from '../../../database/connection.ts';
@@ -15,17 +15,17 @@ import {
 vi.mock('node:dns/promises', async () => ({
   lookup: (await import('./credentials.fixture.ts')).host.lookup,
 }));
-vi.mock('../../../connections/encryption.ts', async (importOriginal) => ({
+vi.mock('../../../secrets/encryption.ts', async (importOriginal) => ({
   ...(await importOriginal()),
-  loadConnectionCipher: (await import('./credentials.fixture.ts')).host.loadCipher,
+  loadSecretCipher: (await import('./credentials.fixture.ts')).host.loadCipher,
 }));
-vi.mock(import('../../../connections/oauth.ts'), async (importOriginal) => {
+vi.mock(import('../../../secrets/oauth.ts'), async (importOriginal) => {
   const original = await importOriginal();
   const { host } = await import('./credentials.fixture.ts');
   return {
     ...original,
-    connectionOAuth: (cipher: Parameters<typeof original.connectionOAuth>[0]) =>
-      original.connectionOAuth(cipher, undefined, host.provider),
+    secretOAuth: (cipher: Parameters<typeof original.secretOAuth>[0]) =>
+      original.secretOAuth(cipher, undefined, host.provider),
   };
 });
 vi.mock('./state.ts', async () => {
@@ -43,22 +43,25 @@ vi.mock('./actions/ownership.ts', async (importOriginal) => ({
 vi.mock('./credential-gates.ts', async () => ({
   scopeControllerConnections: (await import('./credentials.fixture.ts')).host.scopeConnections,
 }));
-vi.mock('../../connections.ts', async (importOriginal) => ({
+vi.mock('../../secrets.ts', async (importOriginal) => ({
   ...(await importOriginal()),
-  readExecutionConnections: (await import('./credentials.fixture.ts')).host.readConnections,
+  readExecutionSecrets: (await import('./credentials.fixture.ts')).host.readConnections,
 }));
 
 beforeEach(resetCredentialHost);
 
 import { controllerTargetCredentials } from './credentials.ts';
-import { connectionCipher, readCredentialsPayload } from '../../../connections/encryption.ts';
+import {
+  secretCipher as connectionCipher,
+  readCredentialsPayload,
+} from '../../../secrets/encryption.ts';
 
 describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
   const id = '70000000-0000-4000-8000-000000000003';
   const scope = scopeFor(id);
   const issuer = 'https://oauth.example.com';
   const evaluation = evaluationFor(
-    { LINEAR_KEY: { kind: 'connection', name: 'linear', field: 'access_token', id, revision: 1 } },
+    { LINEAR_KEY: { secret: 'linear', id, revision: 1 } },
     {
       kind: 'mcp-http',
       server_name: 'linear',
@@ -85,7 +88,6 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
     destinations: ['https://mcp.linear.app'],
     ...cipher.encrypt(
       JSON.stringify({
-        values: {},
         history: [],
         authorization: {
           issuer,
@@ -100,9 +102,7 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
           expires_at: Date.now() + expiresInMs,
         },
       }),
-      scope.org_id,
-      id,
-      1,
+      { org_id: scope.org_id, id, revision: 1 },
     ),
   });
   /** A real transaction whose statements are answered here: the update records what the refresh stores. */
@@ -186,8 +186,8 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
     );
     expect(error).toBeInstanceOf(ApiError);
     expect(
-      error instanceof ApiError && [error.code, error.message.includes('malm connections')],
-    ).toStrictEqual(['CONNECTION_RECONNECT_REQUIRED', true]);
+      error instanceof ApiError && [error.code, error.message.includes('malm secrets')],
+    ).toStrictEqual(['SECRET_RECONNECT_REQUIRED', true]);
     expect(stored).toStrictEqual([]);
     expect(host.saveFact).not.toHaveBeenCalled();
   });
@@ -198,13 +198,10 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
       ...rowWith(3_600_000),
       ...cipher.encrypt(
         JSON.stringify({
-          values: {},
           history: ['old-access'],
           oauth: { access_token: 'rotated-access', expires_at: Date.now() + 3_600_000 },
         }),
-        scope.org_id,
-        id,
-        1,
+        { org_id: scope.org_id, id, revision: 1 },
       ),
     };
     const { database } = storing();
@@ -229,7 +226,7 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
   test('an OAuth token is delivered only under the header auth variable', async () => {
     const { database } = storing();
     const other = evaluationFor(
-      { OTHER_KEY: { kind: 'connection', name: 'linear', field: 'access_token', id, revision: 1 } },
+      { OTHER_KEY: { secret: 'linear', id, revision: 1 } },
       evaluation.interface,
     );
     host.loadCipher.mockResolvedValue(cipher);
@@ -246,7 +243,7 @@ describe('an OAuth Connection supplies the HTTP MCP bearer token', () => {
           signal: new AbortController().signal,
         },
       ),
-    ).rejects.toMatchObject({ code: 'CONNECTION_FIELD_UNAVAILABLE' });
+    ).rejects.toMatchObject({ code: 'SECRET_VALUE_UNAVAILABLE' });
     await database.$client.end();
   });
 });

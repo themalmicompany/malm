@@ -5,9 +5,9 @@ import { createPublicationReconciler } from '../reconcile.ts';
 import { publicationSecretResolver, requirePublicationVault } from './secrets.ts';
 import { publisherConfigSchema } from './runtime.schema.ts';
 
-import { loadConnectionCipher } from '../../../connections/encryption.ts';
+import { loadSecretCipher } from '../../../secrets/encryption.ts';
 const config = publisherConfigSchema.parse(process.env);
-const connections = await loadConnectionCipher(config.CONNECTION_KEYS_FILE);
+const secrets = await loadSecretCipher(config.CONNECTION_KEYS_FILE);
 const shutdown = new AbortController();
 const operator = openDatabase(config.DISPATCH_DATABASE_URL);
 const apiPool = openDatabase(config.DATABASE_URL);
@@ -32,7 +32,7 @@ const reconcile = createPublicationReconciler({
       tenant: apiPool,
       store,
       bucket: config.S3_BUCKET,
-      ...(connections ? { connections } : {}),
+      ...(secrets ? { secrets } : {}),
     }),
     purge: () => Promise.resolve(),
   },
@@ -74,7 +74,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 
 try {
-  await requirePublicationVault(operator, Boolean(connections));
+  await requirePublicationVault(operator, Boolean(secrets));
   if (closing) {
     await closing;
   } else if (process.argv.slice(2).length === 1 && process.argv[2] === '--preflight') {

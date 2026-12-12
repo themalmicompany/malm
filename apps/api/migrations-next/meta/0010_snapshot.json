@@ -1,5 +1,5 @@
 {
-  "id": "5552fa74-de62-4bf9-b77e-35af9297ca5d",
+  "id": "999087b8-0d14-4b84-826c-d17ec9523300",
   "prevId": "ebe884ff-8d01-4461-82cc-6c811ad280a6",
   "version": "7",
   "dialect": "postgresql",
@@ -1471,6 +1471,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "use": {
+          "name": "use",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -1597,6 +1603,10 @@
         "connections_kind_auth_check": {
           "name": "connections_kind_auth_check",
           "value": "\"malm\".\"connections\".\"kind\" = \"malm\".\"connections\".\"auth\"->>'type'"
+        },
+        "connections_use_check": {
+          "name": "connections_use_check",
+          "value": "\"use\" IN ('trial', 'model', 'sandbox')"
         },
         "connections_kind_check": {
           "name": "connections_kind_check",
@@ -2134,20 +2144,6 @@
         },
         "uses_plan_auth": {
           "name": "uses_plan_auth",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "uses_claude_plan": {
-          "name": "uses_claude_plan",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "uses_chatgpt_plan": {
-          "name": "uses_chatgpt_plan",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

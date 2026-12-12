@@ -1,12 +1,10 @@
 import { z } from 'zod';
 import { sha256Schema } from '../platform/inputs.schema.ts';
-import { connectionFieldSchema, connectionNameSchema, resourceIdSchema } from '@malm/contracts';
-import { executableName, text } from './eval-source.schema.ts';
+import { text } from './eval-source.schema.ts';
+import type { evalInterfaceSchema } from './eval-interface.schema.ts';
 import { sequenceRequirementSchema, validateCallSequence } from './eval-sequence.schema.ts';
-import { pluginInterfaceSchema } from './eval-plugin.schema.ts';
 export { agentPluginFormats, pluginFormatSchema, type PluginFormat } from './eval-plugin.schema.ts';
 
-import { envName } from './eval-agent.schema.ts';
 export {
   envName,
   evalAgentSchema,
@@ -14,40 +12,6 @@ export {
   type EvalAgent,
   type EvalAuthMethod,
 } from './eval-agent.schema.ts';
-
-/** Reference to an organization connection field from an `env` entry. */
-export const evalConnectionReferenceSchema = z
-  .strictObject({
-    kind: z.literal('connection'),
-    name: connectionNameSchema.describe(
-      'Name of an organization connection that supplies this credential.',
-    ),
-    field: connectionFieldSchema.describe('Credential field on the connection to deliver.'),
-    id: resourceIdSchema
-      .optional()
-      .describe('Connection ID pinned by setup. Set together with revision.'),
-    revision: z
-      .number()
-      .int()
-      .positive()
-      .optional()
-      .describe('Connection revision pinned by setup. Set together with id.'),
-  })
-  .refine(
-    (value) => Boolean(value.id) === Boolean(value.revision),
-    'Connection ID and revision must be pinned together.',
-  );
-
-/** One entry in `env`: a host environment reference or an organization connection field. */
-export const evalEnvValueSchema = z.union(
-  [z.strictObject({ kind: z.literal('env'), from_env: envName }), evalConnectionReferenceSchema],
-  {
-    error: (issue) =>
-      typeof issue.input === 'string'
-        ? 'Replace the plain value with an environment reference: { "kind": "env", "from_env": "NAME" } for a host value, or a connection reference { "kind": "connection", "name": "connection-name", "field": "field" }.'
-        : undefined,
-  },
-);
 
 /** A value matcher used by `expect.output[]` and MCP `match.arguments[]`. */
 const valuePath = z.array(z.string());
@@ -207,56 +171,6 @@ export const evalRequirementSchema = z.discriminatedUnion('kind', [
   sequenceRequirementSchema,
 ]);
 
-export const cliInterfaceSchema = z
-  .object({
-    kind: z.literal('cli'),
-    command: executableName,
-    readiness_args: z
-      .array(z.string())
-      .min(1)
-      .optional()
-      .describe(
-        'Arguments for an offline, read-only readiness command, such as ["--version"]. Runs as the trial user without network access or credentials during preparation. Omit only when the CLI has no supported offline probe.',
-      ),
-  })
-  .strict();
-export const mcpStdioInterfaceSchema = z
-  .object({
-    kind: z.literal('mcp-stdio'),
-    server_name: text.describe('Server name the agent uses; MCP calls are attributed to it.'),
-    command: text.describe('Executable that starts the local server process.'),
-    args: z.array(z.string()).optional().describe('Arguments passed to the server command.'),
-  })
-  .strict();
-export const mcpHttpInterfaceSchema = z
-  .object({
-    kind: z.literal('mcp-http'),
-    server_name: text.describe('Server name the agent uses; MCP calls are attributed to it.'),
-    url: z.url().describe('HTTPS endpoint of the remote MCP server.'),
-    auth: z
-      .strictObject({
-        header: text.describe('HTTP header that carries the credential, usually Authorization.'),
-        key_env: envName.describe(
-          'Environment variable holding the API key. Reference it from env; never store the value here.',
-        ),
-        prefix: z
-          .string()
-          .optional()
-          .describe('Optional value prepended to the credential, such as "Bearer ".'),
-      })
-      .optional()
-      .describe('Optional header authentication for the remote server.'),
-  })
-  .strict();
-export const evalMcpInterfaceSchema = z.union([mcpStdioInterfaceSchema, mcpHttpInterfaceSchema]);
-export type EvalMcpInterface = z.infer<typeof evalMcpInterfaceSchema>;
-export const evalInterfaceSchema = z.discriminatedUnion('kind', [
-  cliInterfaceSchema,
-  mcpStdioInterfaceSchema,
-  mcpHttpInterfaceSchema,
-  pluginInterfaceSchema,
-]);
-
 /** Reference checks shared by the authored, stored and internal MTEST requirement lists. */
 export const validateRequirementReferences = (
   requirements: readonly (
@@ -400,5 +314,3 @@ export const evalScenarioSchema = z
 
 export type EvalAuthoringRequirement = z.infer<typeof evalRequirementSchema>;
 export type EvalAuthoringInterface = z.infer<typeof evalInterfaceSchema>;
-export const isMcpInterface = (value: { readonly kind: string }): value is EvalMcpInterface =>
-  value.kind === 'mcp-stdio' || value.kind === 'mcp-http';

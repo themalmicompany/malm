@@ -26,7 +26,9 @@ export const host: {
   withAttempt: Mock<WithAttempt>;
   withAction: Mock<WithAction>;
   scopeConnections: Mock<(client: unknown, orgId: string) => Promise<void>>;
-  readConnections: Mock<(client: unknown, orgId: string, config: unknown) => Promise<unknown[]>>;
+  readConnections: Mock<
+    (client: unknown, read: { orgId: string; config: unknown }) => Promise<unknown[]>
+  >;
   provider: Mock<(url: unknown, options: unknown) => Promise<Response>>;
 } = {
   lookup: vi.fn<(name: string) => Promise<{ address: string; family: number }[]>>(),
@@ -36,7 +38,8 @@ export const host: {
   withAttempt: vi.fn<WithAttempt>(),
   withAction: vi.fn<WithAction>(),
   scopeConnections: vi.fn<(client: unknown, orgId: string) => Promise<void>>(),
-  readConnections: vi.fn<(client: unknown, orgId: string, config: unknown) => Promise<unknown[]>>(),
+  readConnections:
+    vi.fn<(client: unknown, read: { orgId: string; config: unknown }) => Promise<unknown[]>>(),
   provider: vi.fn<(url: unknown, options: unknown) => Promise<Response>>(),
 };
 

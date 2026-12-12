@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test, vi } from 'vitest';
-import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
+import { secretKeysSecretName } from '../../apps/cli/src/server/secret-keys.ts';
 import { resetConfirmationMessage, serverReset } from '../../apps/cli/src/server/operations.ts';
 import {
   apiImageRepository,
@@ -51,7 +51,7 @@ describe('server reset', () => {
     if (argv.includes('get') && argv.includes('pvc')) {
       return { stdout: pvcList };
     }
-    // Reset removes the namespace, so no namespace or connection keys Secret survives it.
+    // Reset removes the namespace, so no namespace or secret keys Secret survives it.
     if (argv.includes('get') && (argv.includes('namespace') || argv.includes('secret'))) {
       return { stdout: '' };
     }
@@ -260,7 +260,7 @@ describe('server reset', () => {
         ...kubectlBase(),
         'get',
         'secret',
-        connectionKeysSecretName,
+        secretKeysSecretName,
         '--ignore-not-found',
         '--output',
         'json',

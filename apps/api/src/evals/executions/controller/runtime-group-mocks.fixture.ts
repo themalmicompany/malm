@@ -73,9 +73,11 @@ vi.mock('./telemetry.ts', () => ({
   observeControllerAgent: vi.fn(),
 }));
 vi.mock('./ownership.ts', () => ({
+  renewTrialLease: host.renewTrialLease,
+}));
+vi.mock('./ownership-release.ts', () => ({
   holdTrialFinalization: host.holdTrialFinalization,
   markTrialUncertain: host.markTrialUncertain,
-  renewTrialLease: host.renewTrialLease,
 }));
 vi.mock('./work.ts', () => ({
   readControllerWork: host.readControllerWork,

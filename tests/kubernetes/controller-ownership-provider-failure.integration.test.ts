@@ -19,19 +19,19 @@ import { trialRecord } from '../../apps/evals/src/supervision/capture/collect.fi
 import { readExecution } from '../../apps/api/src/evals/executions/service.ts';
 import {
   grantTrialStart,
-  holdTrialFinalization,
   pinTrialLaunch,
   recordTrialPod,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import {
-  applyTrialCapture,
   finishTrialCaptureFile,
   finishTrialCaptureVerification,
   planTrialCapture,
-  releaseCapturedTrial,
   reserveTrialCaptureFile,
   reserveTrialCaptureVerification,
 } from '../../apps/api/src/evals/executions/controller/capture/plans.ts';
+import { applyTrialCapture } from '../../apps/api/src/evals/executions/controller/capture/plans-apply.ts';
+import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
 import { acknowledgeTrialReleaseReceipt } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
 import { trialCaptureKey } from '../../apps/api/src/evals/executions/controller/capture/verify.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
@@ -140,13 +140,13 @@ const startedTrial = async () => {
     volume_uid: randomUUID(),
   };
   await recordTrialPod(controller, scope, identity);
-  await grantTrialStart(controller, scope, identity);
+  await grantTrialStart(controller, scope, { identity });
   const stop = {
     identity,
     node_runtime_absent: true as const,
     observed_at: new Date(Date.now() - 2000).toISOString(),
   };
-  await holdTrialFinalization(controller, scope, stop);
+  await holdTrialFinalization(controller, scope, { proof: stop });
   return { scope, launch, stop };
 };
 
@@ -157,25 +157,30 @@ const applyCapture = async (
   const { scope, launch, stop } = await startedTrial();
   const manifest = capturedCheckpoint(scope, launch, await captured(scope));
   const encoded = canonicalJson(toJsonValue(manifest));
-  await planTrialCapture(controller, scope, manifest, stop);
+  await planTrialCapture(controller, scope, { manifest, stop });
   for (const index of manifest.files.keys()) {
-    const reserved = await reserveTrialCaptureFile(controller, scope, encoded.hash, index);
-    expect.assert(reserved);
-    await finishTrialCaptureFile(
-      controller,
-      scope,
-      encoded.hash,
+    const reserved = await reserveTrialCaptureFile(controller, scope, {
+      hash: encoded.hash,
       index,
-      reserved.transfer.id,
-      true,
-    );
+    });
+    expect.assert(reserved);
+    await finishTrialCaptureFile(controller, scope, {
+      hash: encoded.hash,
+      index,
+      token: reserved.transfer.id,
+      success: true,
+    });
   }
   const verification = await reserveTrialCaptureVerification(controller, scope, encoded.hash);
   expect.assert(verification);
-  await finishTrialCaptureVerification(controller, scope, encoded.hash, verification.transfer.id, {
-    key: trialCaptureKey(manifest, encoded.hash),
-    bytes: encoded.bytes.byteLength,
-    sha256: encoded.hash,
+  await finishTrialCaptureVerification(controller, scope, {
+    hash: encoded.hash,
+    token: verification.transfer.id,
+    reference: {
+      key: trialCaptureKey(manifest, encoded.hash),
+      bytes: encoded.bytes.byteLength,
+      sha256: encoded.hash,
+    },
   });
   expect((await applyTrialCapture(controller, scope, encoded.hash)).state).toBe('applied');
   return { scope, stop, hash: encoded.hash };

@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   savedRequestHash,
   executionGradeRequestSchema,
@@ -9,6 +9,7 @@ import type { createObjectStore } from '@malm/object-storage';
 import { executionOnlyParamsSchema, readExecutionEvaluationId } from '../records.ts';
 import { orgParamsSchema } from '../../../request-handling/request.schema.ts';
 import { ApiError } from '@malm/contracts';
+import type { z } from 'zod';
 import { requestTransferSignal } from '../../transfer.ts';
 import { readSavedReplay } from './admission.ts';
 import {
@@ -19,13 +20,97 @@ import { admitControllerRerun } from '../controller/actions/rerun.ts';
 import { admitControllerSavedAction } from '../controller/actions/admission.ts';
 import { readControllerJudgeSource, checkControllerJudgeSource } from '../judging/controller.ts';
 
+type SavedActionRoutes = {
+  withTenant: Parameters<typeof evaluationRoutes>[1];
+  store: ReturnType<typeof createObjectStore>;
+  bucket: string;
+  traceparent?: (request: FastifyRequest) => string | undefined;
+};
+
+/** One admitted request: its action, parsed body and replay hash. */
+type SavedActionAdmission = {
+  action: Parameters<typeof savedRequestHash>[0];
+  request: FastifyRequest;
+  reply: FastifyReply;
+  params: { orgId: string; evaluationId: string; executionId: string };
+  body: z.infer<typeof executionGradeRequestSchema | typeof executionRenderRequestSchema>;
+  hash: string;
+};
+
+const readReviewSources = (
+  { withTenant }: SavedActionRoutes,
+  { request, params, body }: SavedActionAdmission,
+) =>
+  withTenant(request, async (client, org) => {
+    const sources = [];
+    for (const trial of body.trials) {
+      sources.push(
+        await readControllerJudgeSource(
+          client,
+          { org_id: org.id, evaluation_id: params.evaluationId, execution_id: params.executionId },
+          trial,
+        ),
+      );
+    }
+    return sources;
+  });
+
+/** Storage checks run under the request's transfer signal, outside tenant transactions. */
+const checkSavedActionSources = async (
+  routes: SavedActionRoutes,
+  admission: SavedActionAdmission,
+  row: NonNullable<Awaited<ReturnType<typeof readControllerExecutionResultRow>>>,
+) => {
+  const { store, bucket } = routes;
+  const transfer = requestTransferSignal(admission.request, admission.reply);
+  try {
+    await readControllerExecutionCheckpoint(store, bucket, row, transfer.signal);
+    if (admission.action === 'judge') {
+      const sources = await readReviewSources(routes, admission);
+      for (const source of sources) {
+        await checkControllerJudgeSource(source, { store, bucket }, transfer.signal);
+      }
+    }
+  } finally {
+    transfer.close();
+  }
+};
+
+const admitSavedAction = (
+  { withTenant, traceparent }: SavedActionRoutes,
+  { action, request, params, body, hash }: SavedActionAdmission,
+) =>
+  withTenant(request, (client, org, actor) =>
+    action === 'rerun'
+      ? admitControllerRerun(
+          client,
+          org.id,
+          params.evaluationId,
+          params.executionId,
+          body,
+          hash,
+          actor,
+          traceparent?.(request),
+        )
+      : admitControllerSavedAction(
+          action,
+          client,
+          org.id,
+          params.evaluationId,
+          params.executionId,
+          body,
+          hash,
+          actor,
+          traceparent?.(request),
+        ),
+  );
+
 export const savedActionRoutes = (
   api: FastifyInstance,
-  withTenant: Parameters<typeof evaluationRoutes>[1],
-  store: ReturnType<typeof createObjectStore>,
-  bucket: string,
-  traceparent?: (request: FastifyRequest) => string | undefined,
+  withTenant: SavedActionRoutes['withTenant'],
+  options: Omit<SavedActionRoutes, 'withTenant'>,
 ) => {
+  const routes = { withTenant, ...options };
   for (const [action, segment] of [
     ['grade', 'grade'],
     ['rerun', 'rerun'],
@@ -74,56 +159,9 @@ export const savedActionRoutes = (
               'Use the current acknowledged parent checkpoint.',
             );
           }
-          const transfer = requestTransferSignal(request, reply);
-          try {
-            await readControllerExecutionCheckpoint(store, bucket, row, transfer.signal);
-            if (action === 'judge') {
-              const sources = await withTenant(request, async (client, org) => {
-                const sources = [];
-                for (const trial of body.trials) {
-                  sources.push(
-                    await readControllerJudgeSource(
-                      client,
-                      org.id,
-                      params.evaluationId,
-                      params.executionId,
-                      trial,
-                    ),
-                  );
-                }
-                return sources;
-              });
-              for (const source of sources) {
-                await checkControllerJudgeSource(source, store, bucket, transfer.signal);
-              }
-            }
-          } finally {
-            transfer.close();
-          }
-          execution = await withTenant(request, (client, org, actor) =>
-            action === 'rerun'
-              ? admitControllerRerun(
-                  client,
-                  org.id,
-                  params.evaluationId,
-                  params.executionId,
-                  body,
-                  hash,
-                  actor,
-                  traceparent?.(request),
-                )
-              : admitControllerSavedAction(
-                  action,
-                  client,
-                  org.id,
-                  params.evaluationId,
-                  params.executionId,
-                  body,
-                  hash,
-                  actor,
-                  traceparent?.(request),
-                ),
-          );
+          const admission = { action, request, reply, params, body, hash };
+          await checkSavedActionSources(routes, admission, row);
+          execution = await admitSavedAction(routes, admission);
           reply.code(202);
         }
         return execution;

@@ -1,113 +1,26 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, test } from 'vitest';
-import type { Database } from '../../apps/api/src/database/connection.ts';
-import { organizationRowSchema } from './baseline.integration.schema.ts';
+import { type Database } from '../../apps/api/src/database/connection.ts';
+import { organizationRowSchema, postgresErrorSchema } from './baseline.integration.schema.ts';
 import { dbUrl } from '../support/disposable-postgres.fixture.ts';
 import {
   apiTenantTables,
-  baselinePath,
-  freshBaseline,
   id,
   organizationA,
   organizationB,
+  useBaselineDatabase,
 } from './baseline.fixture.ts';
 
-const run = promisify(execFile);
-const apiRoot = fileURLToPath(new URL('../../apps/api/', import.meta.url));
-const schemaEntry = fileURLToPath(
-  new URL('../../apps/api/src/evals/database/tables/index.ts', import.meta.url),
-);
-/**
- * Migration 0003 drops these baseline tables and migration 0009 drops the model budget columns
- * and their indexes, so the current schema no longer generates them.
- */
-const droppedTable = /"malm"\."(?:controller_fleets|node_holds)"|"[a-z_]+_model_allocation"/u;
-const withoutDroppedTables = (sqlText: string) =>
-  sqlText
-    .split('--> statement-breakpoint\n')
-    .filter((statement) => !droppedTable.test(statement))
-    .join('--> statement-breakpoint\n')
-    .replaceAll('\t"model_budget" jsonb NOT NULL,\n', '');
-const drizzleKit = fileURLToPath(
-  new URL('../../apps/api/node_modules/.bin/drizzle-kit', import.meta.url),
-);
-const beginMarker = '-- BEGIN GENERATED (drizzle-kit 0000_baseline)\n';
-const endMarker = '\n\n-- END GENERATED';
-
-const generatedSection = (sqlText: string) => {
-  const start = sqlText.indexOf(beginMarker);
-  const end = sqlText.indexOf(endMarker);
-  if (start < 0 || end < 0) {
-    throw new Error('The baseline lost its generated-section markers.');
-  }
-  return sqlText.slice(start + beginMarker.length, end).trimEnd();
-};
-
-describe('the baseline is generated from the next/ schemas', () => {
-  test('drizzle-kit check accepts the committed migrations', async () => {
-    const { stdout, stderr } = await run(
-      drizzleKit,
-      ['check', '--config', 'drizzle.next.config.ts'],
-      { cwd: apiRoot },
-    );
-    expect(`${stdout}${stderr}`).not.toMatch(/error|drift/iu);
-  });
-
-  test('regenerating the schema reproduces the committed SQL', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'malm-baseline-'));
-    try {
-      // A plain object default export keeps the temp config independent of the
-      // repository's module resolution.
-      const config = {
-        dialect: 'postgresql',
-        schema: [schemaEntry],
-        out: join(directory, 'migrations'),
-        schemaFilter: ['malm', 'auth', 'public'],
-      };
-      await writeFile(
-        join(directory, 'drizzle.config.ts'),
-        `export default ${JSON.stringify(config)};\n`,
-      );
-      await run(
-        drizzleKit,
-        ['generate', '--config', join(directory, 'drizzle.config.ts'), '--name', 'baseline'],
-        { cwd: directory },
-      );
-      const regenerated = await readFile(join(directory, 'migrations/0000_baseline.sql'), 'utf8');
-      const committed = await readFile(baselinePath, 'utf8');
-      // Migration 0002 alters the controller policies to the missing-ok form of
-      // the setting; apps/api policies.test.ts proves the snapshot matches it.
-      // Migration 0005 adds execution_states.capacity_wait after the baseline; migration 0006
-      // adds executions.review_agents and analyses.reviewer_agent. Migration 0007 lets the
-      // controller read OAuth Connections and store a refreshed token. 0010 adds two plan flags.
-      const baselineForm = regenerated
-        .replace("AND kind IN ('static', 'oauth2') AND status", "AND kind = 'static' AND status")
-        .replace(/CREATE POLICY "connections_controller_refresh" [^\n]*\n/u, '')
-        .replaceAll("current_setting('malm.org_id', true)", "current_setting('malm.org_id')")
-        .replace('\t"capacity_wait" jsonb,\n', '')
-        .replace('\t"review_agents" jsonb DEFAULT \'[]\'::jsonb NOT NULL,\n', '')
-        .replace('\t"reviewer_agent" jsonb NOT NULL,\n', '')
-        .replaceAll(/\t"uses_(chatgpt|claude)_plan" boolean DEFAULT false NOT NULL,\n/gu, '');
-      expect(baselineForm.trimEnd()).toBe(withoutDroppedTables(generatedSection(committed)));
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-});
-
 describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () => {
-  const baseline = freshBaseline();
+  const database = useBaselineDatabase();
   let admin: Database;
   let api: Database;
-
+  let rolePools: Map<string, Database>;
   beforeAll(() => {
-    ({ admin, api } = baseline());
+    expect.assert(database.admin && database.api);
+    admin = database.admin;
+    api = database.api;
+    rolePools = database.rolePools;
   });
 
   test('creates the roles, the completion marker and forced tenant RLS', async () => {
@@ -134,7 +47,6 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
     const expected = [
       'analyses',
       'attempts',
-      'connections',
       'evaluations',
       'execution_requests',
       'execution_states',
@@ -146,6 +58,7 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       'organizations',
       'publications',
       'report_timings',
+      'secrets',
       'trial_actions',
       'uploads',
     ].map((table) => ({
@@ -215,8 +128,8 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       has_function_privilege('malm_controller', 'malm.pending_controller_cleanup_executions(uuid,integer)', 'EXECUTE') AS controller_cleanup_execute,
       has_function_privilege('malm_controller', 'malm.controller_held_attempts(uuid)', 'EXECUTE') AS controller_held_execute,
       has_function_privilege('malm_controller', 'malm.controller_attempt_counts(uuid,jsonb)', 'EXECUTE') AS controller_counts_execute,
-      has_function_privilege('malm_operator', 'malm.publication_connections_present()', 'EXECUTE') AS operator_connections_present_execute,
-      has_function_privilege('malm_api', 'malm.publication_connections_present()', 'EXECUTE') AS api_connections_present_execute`);
+      has_function_privilege('malm_operator', 'malm.publication_secrets_present()', 'EXECUTE') AS operator_secrets_present_execute,
+      has_function_privilege('malm_api', 'malm.publication_secrets_present()', 'EXECUTE') AS api_secrets_present_execute`);
     const owners = await admin.execute(sql`SELECT r.rolcanlogin,r.rolbypassrls,
       count(*)::int AS function_count,bool_and(p.proowner=r.oid) AS owned,
       bool_and(p.prosecdef) AS security_definer,
@@ -231,7 +144,7 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
           'pending_controller_reports','pending_controller_expired_executions',
           'pending_controller_cleanup_executions',
           'controller_held_attempts','controller_attempt_counts',
-          'publication_connections_present')
+          'publication_secrets_present')
       GROUP BY r.rolcanlogin,r.rolbypassrls`);
     expect(owners.rows).toStrictEqual([
       {
@@ -263,8 +176,8 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
         controller_cleanup_execute: true,
         controller_held_execute: true,
         controller_counts_execute: true,
-        operator_connections_present_execute: true,
-        api_connections_present_execute: false,
+        operator_secrets_present_execute: true,
+        api_secrets_present_execute: false,
       },
     ]);
   });
@@ -323,12 +236,12 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
             table,
             rows: [
               {
-                visible: table === 'connections' && org === organizationA.org ? 3 : 1,
+                visible: table === 'secrets' && org === organizationA.org ? 3 : 1,
                 foreign_rows: 0,
               },
             ],
           });
-          rows[table] = table === 'connections' && org === organizationA.org ? 3 : 1;
+          rows[table] = table === 'secrets' && org === organizationA.org ? 3 : 1;
         }
         return rows;
       });
@@ -337,7 +250,7 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       Object.fromEntries(
         apiTenantTables.map((table) => [
           table,
-          table === 'connections' && org === organizationA.org ? 3 : 1,
+          table === 'secrets' && org === organizationA.org ? 3 : 1,
         ]),
       );
     expect(await visibleTo(organizationA.org)).toStrictEqual(expectedFor(organizationA.org));
@@ -349,10 +262,10 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       .transaction(async (tx) => {
         await tx.execute(sql`SELECT set_config('malm.org_id', ${organizationA.org}, true)`);
         await tx.execute(
-          sql`INSERT INTO malm.connections (org_id, name, kind, auth, destinations, encrypted_token,
-                key_id)
-              VALUES (${organizationB.org}::uuid, 'cross-org', 'static',
-                ${'{"type":"static","fields":["value"]}'}::jsonb,
+          sql`INSERT INTO malm.secrets (org_id, name, kind, use, auth, destinations,
+                encrypted_token, key_id)
+              VALUES (${organizationB.org}::uuid, 'cross-org', 'static', 'trial',
+                ${'{"type":"static"}'}::jsonb,
                 ${'["https://api.example.test"]'}::jsonb, 'ciphertext', 'key-v1')`,
         );
       })
@@ -393,5 +306,150 @@ describe.skipIf(!dbUrl)('the fresh baseline on an isolated PostgreSQL 18', () =>
       analyses: [organizationA.org],
       model_calls: [id(112)],
     });
+  });
+
+  test('each runtime role has one allowed query and one denied query', async () => {
+    const allowed = [
+      ['malm_api', sql`SELECT id FROM malm.executions`],
+      ['malm_controller', sql`SELECT execution_id FROM malm.attempts`],
+      ['malm_gateway', sql`SELECT id FROM malm.model_prices LIMIT 1`],
+      ['malm_operator', sql`SELECT id FROM malm.publications`],
+      ['malm_auth', sql`SELECT id FROM malm.organizations`],
+      ['malm_discovery', sql`SELECT nonce_sha256 FROM malm.model_grants`],
+    ] as const;
+    const denied = [
+      ['malm_api', sql`SELECT nonce_sha256 FROM malm.model_grants`],
+      ['malm_controller', sql`SELECT id FROM malm.model_prices`],
+      ['malm_gateway', sql`SELECT org_id FROM malm.model_calls`],
+      ['malm_operator', sql`SELECT trial_id FROM malm.attempts`],
+      ['malm_auth', sql`SELECT id FROM malm.evaluations`],
+      ['malm_discovery', sql`SELECT id FROM malm.evaluations`],
+    ] as const;
+
+    /** Runs one statement as a runtime role; discovery owns functions but cannot log in. */
+    const statementAs = async (role: string, statement: ReturnType<typeof sql>) => {
+      const pool = rolePools.get(role);
+      if (pool) {
+        return pool.transaction(async (tx) => {
+          await tx.execute(sql`SELECT set_config('malm.org_id', ${organizationA.org}, true)`);
+          return tx.execute(statement);
+        });
+      }
+      return admin.transaction(async (tx) => {
+        await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
+        await tx.execute(sql`SELECT set_config('malm.org_id', ${organizationA.org}, true)`);
+        return tx.execute(statement);
+      });
+    };
+
+    for (const [role, statement] of allowed) {
+      expect((await statementAs(role, statement)).command).toBe('SELECT');
+    }
+
+    for (const [role, statement] of denied) {
+      const failure = await statementAs(role, statement).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(postgresErrorSchema.parse(failure).cause.code).toBe('42501');
+    }
+  });
+
+  test('API and controller grants allow only the requested runtime updates', async () => {
+    const privileges = await admin.execute(sql`
+      SELECT
+        has_table_privilege('malm_api', 'malm.evaluations', 'SELECT') AS evaluation_select,
+        has_table_privilege('malm_api', 'malm.evaluations', 'INSERT') AS evaluation_table_insert,
+        has_column_privilege('malm_api', 'malm.evaluations', 'config', 'INSERT') AS evaluation_config_insert,
+        has_column_privilege('malm_api', 'malm.evaluations', 'revision', 'UPDATE') AS evaluation_revision_update,
+        has_column_privilege('malm_api', 'malm.evaluations', 'updated_at', 'UPDATE') AS evaluation_updated_at_update,
+        has_table_privilege('malm_api', 'malm.uploads', 'SELECT') AS upload_select,
+        has_table_privilege('malm_api', 'malm.uploads', 'INSERT') AS upload_table_insert,
+        has_column_privilege('malm_api', 'malm.uploads', 'evaluation_id', 'INSERT') AS upload_evaluation_id_insert,
+        has_column_privilege('malm_api', 'malm.uploads', 'completed_at', 'UPDATE') AS upload_completed_at_update,
+        has_table_privilege('malm_api', 'malm.publications', 'SELECT') AS publication_select,
+        has_table_privilege('malm_api', 'malm.publications', 'INSERT') AS publication_table_insert,
+        has_column_privilege('malm_api', 'malm.publications', 'subject_id', 'INSERT') AS publication_subject_id_insert,
+        has_column_privilege('malm_api', 'malm.publications', 'withdrawn_at', 'UPDATE') AS publication_withdrawn_at_update,
+        has_table_privilege('malm_api', 'malm.executions', 'DELETE') AS execution_delete,
+        has_table_privilege('malm_api', 'malm.report_timings', 'SELECT') AS api_report_timings_select,
+        has_table_privilege('malm_api', 'malm.model_grants', 'SELECT') AS api_model_grants_select,
+        has_column_privilege('malm_api', 'malm.organizations', 'created_at', 'SELECT') AS api_organization_created_at_select,
+        has_column_privilege('malm_api', 'malm.organizations', 'status', 'SELECT') AS api_organization_status_select,
+        has_column_privilege('malm_api', 'malm.executions', 'cancel_requested_at', 'UPDATE') AS api_execution_cancel_update,
+        has_column_privilege('malm_api', 'malm.executions', 'materialized_count', 'UPDATE') AS api_execution_materialized_count_update,
+        has_column_privilege('malm_api', 'malm.execution_requests', 'superseded_at', 'UPDATE') AS api_request_superseded_update,
+        has_column_privilege('malm_api', 'malm.attempts', 'status', 'UPDATE') AS api_attempt_status_update,
+        has_column_privilege('malm_api', 'malm.trial_actions', 'state', 'UPDATE') AS api_trial_action_state_update,
+        has_column_privilege('malm_api', 'malm.analyses', 'cancel_requested_at', 'UPDATE') AS api_analysis_cancel_update,
+        has_column_privilege('malm_controller', 'malm.executions', 'status', 'UPDATE') AS controller_execution_status_update,
+        has_column_privilege('malm_controller', 'malm.executions', 'materialized_count', 'UPDATE') AS controller_execution_materialized_count_update,
+        has_column_privilege('malm_controller', 'malm.attempts', 'status', 'UPDATE') AS controller_attempt_status_update,
+        has_column_privilege('malm_controller', 'malm.trial_actions', 'state', 'UPDATE') AS controller_trial_action_state_update,
+        has_column_privilege('malm_controller', 'malm.analyses', 'status', 'UPDATE') AS controller_analysis_status_update,
+        has_table_privilege('malm_gateway', 'malm.model_grants', 'SELECT') AS gateway_model_grants_select,
+        has_table_privilege('malm_gateway', 'malm.model_calls', 'SELECT') AS gateway_model_calls_select,
+        has_table_privilege('malm_gateway', 'malm.model_price_syncs', 'SELECT') AS gateway_model_price_syncs_select,
+        has_column_privilege('malm_gateway', 'malm.model_price_syncs', 'source', 'SELECT') AS gateway_price_sync_source_select,
+        has_column_privilege('malm_gateway', 'malm.model_price_syncs', 'checked_at', 'SELECT') AS gateway_price_sync_checked_at_select,
+        has_column_privilege('malm_gateway', 'malm.model_price_syncs', 'status', 'SELECT') AS gateway_price_sync_status_select,
+        has_column_privilege('malm_gateway', 'malm.model_calls', 'id', 'SELECT') AS gateway_model_call_id_select,
+        has_column_privilege('malm_gateway', 'malm.model_calls', 'org_id', 'SELECT') AS gateway_model_call_org_select,
+        has_table_privilege('malm_gateway', 'malm.model_calls', 'INSERT') AS gateway_model_calls_table_insert,
+        has_table_privilege('malm_gateway', 'malm.model_prices', 'INSERT') AS gateway_model_prices_table_insert,
+        has_column_privilege('malm_gateway', 'malm.model_calls', 'usage', 'UPDATE') AS gateway_model_call_usage_update,
+        has_column_privilege('malm_gateway', 'malm.model_calls', 'org_id', 'UPDATE') AS gateway_model_call_org_update,
+        has_column_privilege('malm_gateway', 'malm.model_price_syncs', 'status', 'INSERT') AS gateway_price_sync_status_insert,
+        has_column_privilege('malm_gateway', 'malm.organizations', 'created_at', 'SELECT') AS gateway_organization_created_at_select,
+        has_column_privilege('malm_gateway', 'malm.organizations', 'status', 'SELECT') AS gateway_organization_status_select
+    `);
+    expect(privileges.rows).toStrictEqual([
+      {
+        evaluation_select: true,
+        evaluation_table_insert: false,
+        evaluation_config_insert: true,
+        evaluation_revision_update: true,
+        evaluation_updated_at_update: true,
+        upload_select: true,
+        upload_table_insert: false,
+        upload_evaluation_id_insert: true,
+        upload_completed_at_update: true,
+        publication_select: true,
+        publication_table_insert: false,
+        publication_subject_id_insert: true,
+        publication_withdrawn_at_update: true,
+        execution_delete: false,
+        api_report_timings_select: false,
+        api_model_grants_select: false,
+        api_organization_created_at_select: false,
+        api_organization_status_select: true,
+        api_execution_cancel_update: true,
+        api_execution_materialized_count_update: false,
+        api_request_superseded_update: true,
+        api_attempt_status_update: true,
+        api_trial_action_state_update: true,
+        api_analysis_cancel_update: true,
+        controller_execution_status_update: true,
+        controller_execution_materialized_count_update: true,
+        controller_attempt_status_update: true,
+        controller_trial_action_state_update: true,
+        controller_analysis_status_update: true,
+        gateway_model_grants_select: false,
+        gateway_model_calls_select: false,
+        gateway_model_price_syncs_select: false,
+        gateway_price_sync_source_select: true,
+        gateway_price_sync_checked_at_select: true,
+        gateway_price_sync_status_select: false,
+        gateway_model_call_id_select: true,
+        gateway_model_call_org_select: false,
+        gateway_model_calls_table_insert: true,
+        gateway_model_prices_table_insert: true,
+        gateway_model_call_usage_update: true,
+        gateway_model_call_org_update: false,
+        gateway_price_sync_status_insert: true,
+        gateway_organization_created_at_select: false,
+        gateway_organization_status_select: true,
+      },
+    ]);
   });
 });

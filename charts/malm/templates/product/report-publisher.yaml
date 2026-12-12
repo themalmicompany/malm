@@ -96,8 +96,8 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-        {{- if .Values.connections.existingSecret }}
-        {{- include "malm.connectionKeysInit" (dict "root" . "image" (include "malm.image" .Values.image) "pullPolicy" .Values.image.pullPolicy "user" 1000) | nindent 8 }}
+        {{- if .Values.secretKeys.existingSecret }}
+        {{- include "malm.secretKeysInit" (dict "root" . "image" (include "malm.image" .Values.image) "pullPolicy" .Values.image.pullPolicy "user" 1000) | nindent 8 }}
         {{- end }}
       containers:
         - name: report-publisher
@@ -135,9 +135,9 @@ spec:
                 secretKeyRef:
                   name: {{ $credentials }}
                   key: object-store-secret-access-key
-            {{- if .Values.connections.existingSecret }}
+            {{- if .Values.secretKeys.existingSecret }}
             - name: CONNECTION_KEYS_FILE
-              value: /run/malm/connection-keys.json
+              value: /run/malm/secret-keys.json
             {{- end }}
             {{- if .Values.telemetry.endpoint }}
             - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
@@ -156,16 +156,16 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            {{- if .Values.connections.existingSecret }}
-            - name: connection-keys
+            {{- if .Values.secretKeys.existingSecret }}
+            - name: secret-keys
               mountPath: /run/malm
               readOnly: true
             {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
-        {{- if .Values.connections.existingSecret }}
-        {{- include "malm.connectionKeysVolumes" . | nindent 8 }}
+        {{- if .Values.secretKeys.existingSecret }}
+        {{- include "malm.secretKeysVolumes" . | nindent 8 }}
         {{- end }}
       {{- with .Values.reportPublisher.nodeSelector }}
       nodeSelector:

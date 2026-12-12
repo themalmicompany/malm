@@ -75,9 +75,12 @@
   "apps/api/src/evals/executions/controller/actions/saved.ts": {
     "judge": 8
   },
-  "apps/api/src/evals/executions/controller/capture/collect.test.ts": {
-    "coding-agent": 3,
+  "apps/api/src/evals/executions/controller/capture/collect.fixture.ts": {
+    "coding-agent": 2,
     "runs-path": 1
+  },
+  "apps/api/src/evals/executions/controller/capture/collect.test.ts": {
+    "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/capture/compute-download.test.ts": {
     "coding-agent": 1
@@ -118,8 +121,10 @@
   "apps/api/src/evals/executions/controller/model-grant.ts": {
     "judge": 4
   },
+  "apps/api/src/evals/executions/controller/observation-grading.fixture.ts": {
+    "coding-agent": 1
+  },
   "apps/api/src/evals/executions/controller/observation-grading.test.ts": {
-    "coding-agent": 1,
     "judge": 1,
     "runs-path": 1
   },
@@ -127,9 +132,12 @@
     "judge": 5,
     "judge-type": 2
   },
-  "apps/api/src/evals/executions/controller/observation-lifecycle.test.ts": {
-    "coding-agent": 6,
+  "apps/api/src/evals/executions/controller/observation-lifecycle.fixture.ts": {
+    "coding-agent": 2,
     "runs-path": 1
+  },
+  "apps/api/src/evals/executions/controller/observation-lifecycle.test.ts": {
+    "coding-agent": 4
   },
   "apps/api/src/evals/executions/controller/observation-lifecycle.ts": {
     "coding-agent": 2,
@@ -207,7 +215,7 @@
   "apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts": {
     "runs-path": 1
   },
-  "apps/api/src/evals/executions/controller/runtime/compute-placement.test.ts": {
+  "apps/api/src/evals/executions/controller/runtime/compute-placement.fixture.ts": {
     "coding-agent": 1
   },
   "apps/api/src/evals/executions/controller/runtime/members.ts": {
@@ -1017,8 +1025,8 @@
     "judge": 7,
     "judge-type": 2
   },
-  "packages/eval-contracts/src/platform/execution.schema.ts": {
-    "coding-agent": 2
+  "packages/eval-contracts/src/platform/execution-issues.ts": {
+    "coding-agent": 3
   },
   "packages/eval-contracts/src/platform/grading/validate.ts": {
     "judge": 6
@@ -1077,12 +1085,6 @@
   },
   "tests/acceptance/malm-on-malm/eval.json": {
     "runs-identifier": 1
-  },
-  "tests/connections/connection-readiness.integration.test.ts": {
-    "coding-agent": 2
-  },
-  "tests/connections/static-connections.integration.test.ts": {
-    "coding-agent": 1
   },
   "tests/flows/analysis/analysis.fixture.ts": {
     "coding-agent": 3,
@@ -1152,13 +1154,18 @@
   "tests/kubernetes/controller-capture.seed.fixture.ts": {
     "coding-agent": 3
   },
+  "tests/kubernetes/controller-observation-credential.integration.test.ts": {
+    "runs-path": 4
+  },
   "tests/kubernetes/controller-observation-grading.integration.test.ts": {
     "coding-agent": 5,
     "judge": 3
   },
   "tests/kubernetes/controller-observation.integration.test.ts": {
-    "coding-agent": 6,
-    "runs-path": 7
+    "runs-path": 3
+  },
+  "tests/kubernetes/controller-observation.suite.fixture.ts": {
+    "coding-agent": 6
   },
   "tests/kubernetes/controller-ownership-attempt-ownership.integration.test.ts": {
     "coding-agent": 1,
@@ -1252,7 +1259,16 @@
     "judge": 8,
     "judge-type": 2
   },
+  "tests/kubernetes/scheduling/postgres.fixture.ts": {
+    "coding-agent": 3
+  },
   "tests/kubernetes/scheduling/postgres.integration.test.ts": {
-    "coding-agent": 9
+    "coding-agent": 6
+  },
+  "tests/secrets/secret-readiness.integration.test.ts": {
+    "coding-agent": 2
+  },
+  "tests/secrets/static-secrets.integration.test.ts": {
+    "coding-agent": 1
   }
 }

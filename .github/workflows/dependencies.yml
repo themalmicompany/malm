@@ -9,7 +9,27 @@ permissions:
   contents: read
 
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select changed files
+        id: select
+        run: |
+          .github/scripts/select-code-changes.sh "${{ github.event_name }}" \
+            "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+
   audit:
+    needs: select
+    # A docs-only pull request skips this job, which a required check counts as
+    # passed; if selection itself fails, the audit still runs.
+    if: ${{ !cancelled() && needs.select.outputs.run != 'false' }}
     # Needs the public npm advisory and registry APIs.
     runs-on: ubuntu-latest
     timeout-minutes: 10

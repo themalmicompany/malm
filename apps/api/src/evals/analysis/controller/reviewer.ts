@@ -10,11 +10,11 @@ import { withAnalysisController, finishAnalysis } from '../controller.ts';
 import type { ReviewerOwner } from '../../executions/controller/reviewers/owner.ts';
 
 export const analysisReviewerOwner = (pool: Database): ReviewerOwner => ({
-  pin: (scope, trial, value) => pinAnalysisReviewer(pool, scope, trial, value),
+  pin: (scope, trial, value) => pinAnalysisReviewer(pool, scope, { trial, reviewer: value }),
   requestPlacement: (scope, trial) => requestAnalysisPlacement(pool, scope, trial),
-  recordPod: (scope, trial, identity) => recordAnalysisPod(pool, scope, trial, identity),
-  stop: (scope, trial, proof) => stopAnalysisReviewer(pool, scope, trial, proof),
-  release: (scope, trial, proof) => releaseAnalysisReviewer(pool, scope, trial, proof),
+  recordPod: (scope, trial, identity) => recordAnalysisPod(pool, scope, { trial, identity }),
+  stop: (scope, trial, proof) => stopAnalysisReviewer(pool, scope, { trial, proof }),
+  release: (scope, trial, proof) => releaseAnalysisReviewer(pool, scope, { trial, proof }),
   uncertain: (scope) =>
     finishAnalysis(pool, scope, {
       status: 'recovery_required',

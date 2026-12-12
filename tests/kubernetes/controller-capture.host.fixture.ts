@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { inputPathSchema } from '@malm/eval-contracts';
 import type { controllerCaptureInvocationSchema } from '@malm/eval-contracts';
 import type * as CaptureFiles from '../../apps/api/src/evals/executions/controller/capture/files.ts';
+import type { releaseSettledComputeGroup } from '../../apps/api/src/evals/executions/controller/runtime/compute-lifecycle.ts';
 import type { ExecutionControllerConfig } from '../../apps/api/src/evals/executions/controller/config.schema.ts';
 
 // Import this module before any controller module: it registers the host mocks every capture
@@ -27,7 +28,7 @@ const host = vi.hoisted(
     runDirectory: string;
     computeSpool: string;
     download: Mock<(...args: unknown[]) => Promise<unknown>>;
-    releaseCompute: Mock<(...args: unknown[]) => Promise<unknown>>;
+    releaseCompute: Mock<typeof releaseSettledComputeGroup>;
     runBoundedChild: Mock<
       (
         config: ExecutionControllerConfig,
@@ -179,7 +180,8 @@ vi.mock(
 vi.mock('../../apps/api/src/evals/executions/controller/runtime/child.ts', () => ({
   runBoundedChild: host.runBoundedChild,
 }));
-vi.mock('../../apps/api/src/evals/executions/controller/control.ts', () => ({
+vi.mock('../../apps/api/src/evals/executions/controller/control.ts', async (original) => ({
+  ...(await original<object>()),
   kubernetesControl: host.kubernetesControl,
   controllerKubectl: vi.fn(),
 }));

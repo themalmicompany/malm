@@ -75,8 +75,29 @@
     {
       "idx": 10,
       "version": "7",
-      "when": 1796991727947,
-      "tag": "0010_chatgpt_plan",
+      "when": 1797092956253,
+      "tag": "0010_connection_use",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797092957253,
+      "tag": "0011_rename_connections_to_secrets",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797092958253,
+      "tag": "0012_one_value_per_secret",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797092959253,
+      "tag": "0013_chatgpt_plan",
       "breakpoints": true
     }
   ]

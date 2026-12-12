@@ -3,14 +3,15 @@ import { text, evalSourceSchema } from './eval-source.schema.ts';
 import {
   evalAgentSchema,
   envName,
-  evalConnectionReferenceSchema,
+  evalSecretReferenceSchema,
+  plainEnvValueError,
   evalEnvValueSchema,
   evalInterfaceSchema,
   evalScenarioSchema,
 } from './eval-requirements.ts';
 import {
   mtestScenarioSchema,
-  evalScenarioObservationReadConnectionSchema,
+  evalScenarioObservationReadSecretSchema,
 } from './eval-mtest.schema.ts';
 import { evalConfigIssues } from './eval-config-issues.schema.ts';
 
@@ -51,37 +52,29 @@ export const evaluationNameSchema = z
   .max(120)
   .describe(evaluationNameDescription);
 export const evalEnvDescription =
-  'Environment values for the evaluation. Use organization connection references for API keys; never store secret values here.';
+  'Environment values for the evaluation. Use organization secret references for API keys; never store secret values here.';
 
-/** Message shown when an authored file still carries a server-owned connection pin. */
-export const authoringConnectionPinError =
-  'Remove id and version from connection references in eval.json; Malm keeps them in .malm/eval.lock.json.';
+/** Message shown when an authored file still carries a server-owned secret pin. */
+export const authoringSecretPinError =
+  'Remove id and version from secret references in eval.json; Malm keeps them in .malm/eval.lock.json.';
 /** Message shown when an authored file still carries the server-assigned id. */
 export const authoringEvaluationIdError =
   'Remove evaluation_id from eval.json; Malm keeps it in .malm/eval.lock.json.';
 /**
- * Authored connection reference: `id` and `version` are server-owned pins that
+ * Authored secret reference: `id` and `version` are server-owned pins that
  * `malm eval setup` records in `.malm/eval.lock.json`, so an authored file must
  * not carry them. The stored and request schemas keep them.
  */
-export const authoringConnectionReferenceSchema = z.strictObject({
-  kind: evalConnectionReferenceSchema.shape.kind,
-  name: evalConnectionReferenceSchema.shape.name,
-  field: evalConnectionReferenceSchema.shape.field,
-  id: z.never({ error: authoringConnectionPinError }).optional(),
-  version: z.never({ error: authoringConnectionPinError }).optional(),
+export const authoringSecretReferenceSchema = z.strictObject({
+  secret: evalSecretReferenceSchema.shape.secret,
+  id: z.never({ error: authoringSecretPinError }).optional(),
+  version: z.never({ error: authoringSecretPinError }).optional(),
 });
-/** Authored environment entry: pins are forbidden on connection references. */
+/** Authored environment entry: pins are forbidden on secret references. */
 export const evalAuthoringEnvValueSchema = z.union(
-  [
-    z.strictObject({ kind: z.literal('env'), from_env: envName }),
-    authoringConnectionReferenceSchema,
-  ],
+  [z.strictObject({ kind: z.literal('env'), from_env: envName }), authoringSecretReferenceSchema],
   {
-    error: (issue) =>
-      typeof issue.input === 'string'
-        ? 'Replace the plain value with an environment reference: { "kind": "env", "from_env": "NAME" } for a host value, or a connection reference { "kind": "connection", "name": "connection-name", "field": "field" }.'
-        : undefined,
+    error: (issue) => (typeof issue.input === 'string' ? plainEnvValueError : undefined),
   },
 );
 
@@ -226,7 +219,7 @@ export const mtestEvalConfigSchema = z
   });
 
 export type EvalConfig = z.infer<typeof mtestEvalConfigSchema>;
-/** A configuration before Malm assigns `evaluation_id`; carries connection pins when read back. */
+/** A configuration before Malm assigns `evaluation_id`; carries secret pins when read back. */
 export const evalConfigDraftSchema = z
   .object({
     ...evalConfigBaseSchema.shape,
@@ -236,10 +229,10 @@ export const evalConfigDraftSchema = z
   .omit({ evaluation_id: true })
   .superRefine(evalConfigIssues);
 export type EvalConfigDraft = z.infer<typeof evalConfigDraftSchema>;
-/** Observer connection references. They stay out of `env` so no pod or profile gate sees them. */
-export const observationConnectionReference = (config: {
+/** Observer secret references. They stay out of `env` so no pod or profile gate sees them. */
+export const observationSecretReference = (config: {
   readonly scenarios: readonly object[];
-}): z.infer<typeof evalScenarioObservationReadConnectionSchema>[] =>
+}): z.infer<typeof evalScenarioObservationReadSecretSchema>[] =>
   config.scenarios.flatMap((scenario) => {
     if (!('observation' in scenario)) {
       return [];
@@ -248,9 +241,9 @@ export const observationConnectionReference = (config: {
     if (
       typeof observation !== 'object' ||
       observation === null ||
-      !('read_connection' in observation)
+      !('read_secret' in observation)
     ) {
       return [];
     }
-    return [evalScenarioObservationReadConnectionSchema.parse(observation.read_connection)];
+    return [evalScenarioObservationReadSecretSchema.parse(observation.read_secret)];
   });

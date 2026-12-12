@@ -68,7 +68,7 @@ const runtimeEnvironment = ({ first, members, group }: RuntimePlan) => {
   const reserved = new Set([...members.values()].map((member) => member.credential));
   for (const member of members.values()) {
     const configured = first.work.config.env?.[member.modelName];
-    if (configured && configured.kind === 'env') {
+    if (configured && 'from_env' in configured) {
       if (group && reserved.has(configured.from_env)) {
         throw new Error('Model reference collides with a reserved runtime credential.');
       }

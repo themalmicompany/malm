@@ -71,7 +71,7 @@ Use one word per idea everywhere: the CLI, the API, `eval.json`, Postgres and fi
 | AI-judged statement about the result | expectation | review_expectation, criterion |
 | The model-driven tool being tested with (Claude Code, Codex, OpenCode) | agent | coding_agent |
 | The CLI, MCP server or plugin being evaluated | interface | target, product (as a noun for this) |
-| Stored customer credential | connection | secret (user-facing), credential |
+| Stored customer credential | secret | connection, credential |
 | Tenant | organization (`org_id` in columns) | workspace |
 | AI judgment of one trial | review | judge, judgment, grade (user-facing) |
 | Report-level AI summary | analysis | — |
@@ -103,7 +103,7 @@ variable is unset:
 - Services: `MALM_TEST_DATABASE_URL` (a loopback PostgreSQL cluster; see below).
 - Images: `MALM_JUDGE_TEST_IMAGE`, `MALM_OPENCODE_JUDGE_TEST_IMAGE`,
   `MALM_ANALYSIS_TEST_BASE_IMAGE`, `MALM_ANALYSIS_TEST_NODE_IMAGE`,
-  `MALM_CONNECTION_TEST_IMAGE` (with `MALM_CONNECTION_DOCKER_CHECK=1`) and
+  `MALM_SECRET_TEST_IMAGE` (with `MALM_SECRET_DOCKER_CHECK=1`) and
   `MALM_CLI_RECORDER_TEST_IMAGE`.
 
 `MALM_TEST_DATABASE_URL` points at one disposable PostgreSQL cluster on

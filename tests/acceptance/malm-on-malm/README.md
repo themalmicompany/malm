@@ -35,7 +35,7 @@ User stories (the agent authors the eval for each story and is reviewed on the r
 Docs prompts (the docs' copy-paste prompt plus a line of user context, since no user answers):
 
 - **docs-prompt-set-up-an-eval**: `guides/set-up-an-eval`, with the interview answers given up front.
-- **docs-prompt-connections**: `reference/connections`, for an MCP server that needs an API key.
+- **docs-prompt-secrets**: `reference/secrets`, for an MCP server that needs an API key.
 - **docs-prompt-troubleshooting**: `reference/troubleshooting`, with a pasted `ORIGIN_REQUIRED` error.
 
 It installs `@malmhq/malm` 0.2.0 from npm, so it runs only once that version is published.

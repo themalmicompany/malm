@@ -53,11 +53,11 @@ const synchronize = async (
       ['Evaluation', result.evaluation_id],
       ['Revision', String(result.revision)],
       ['Inputs', String(result.files.length)],
-      ...(result.connection_requirements
+      ...(result.secret_requirements
         ? [
             [
-              'Connections',
-              result.connection_requirements
+              'Secrets',
+              result.secret_requirements
                 .map((item) => `${item.name}: ${item.check_status}`)
                 .join('; '),
             ] as const,
@@ -104,8 +104,8 @@ export const registerEvaluationSetup = (
       'JSON file with {files: [...]}; entries are relative to eval.json, manifest path to cwd',
     )
     .option(
-      '--refresh-connections',
-      'Explicitly bind the draft to current versions of its named connections',
+      '--refresh-secrets',
+      'Explicitly bind the draft to current versions of its named secrets',
     )
     .option('--evaluation <id>', 'Update this server evaluation or recover an uncertain creation')
     .option('--resume', 'Resume the original unfinished setup with unchanged inputs')

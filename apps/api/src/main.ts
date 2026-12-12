@@ -6,7 +6,7 @@ import { reportBrowserAccess } from './auth/built-in/browser-session.ts';
 import { createRuntimeTelemetry } from './observability/telemetry.ts';
 import { buildServers } from './server.ts';
 import { createObjectStore } from '@malm/object-storage';
-import { loadConnectionCipher } from './connections/encryption.ts';
+import { loadSecretCipher } from './secrets/encryption.ts';
 const config = apiConfigSchema.parse(process.env);
 const pool = openDatabase(config.DATABASE_URL);
 const builtInAuth = await createBuiltInAuth({
@@ -30,11 +30,11 @@ const store = createObjectStore(
   },
   telemetry.operations,
 );
-const connections = await loadConnectionCipher(config.CONNECTION_KEYS_FILE);
+const secrets = await loadSecretCipher(config.CONNECTION_KEYS_FILE);
 const servers = await buildServers({
-  ...(connections ? { connections } : {}),
-  ...(config.CONNECTION_OAUTH_REDIRECT_URI
-    ? { connectionRedirectUri: config.CONNECTION_OAUTH_REDIRECT_URI }
+  ...(secrets ? { secrets } : {}),
+  ...(config.SECRET_OAUTH_REDIRECT_URI
+    ? { secretRedirectUri: config.SECRET_OAUTH_REDIRECT_URI }
     : {}),
   telemetry,
   pool,

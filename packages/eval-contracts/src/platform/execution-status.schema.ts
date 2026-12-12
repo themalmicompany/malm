@@ -39,7 +39,19 @@ export const executionCapacityWaitSchema = z
   })
   .strict();
 const executionCount = z.number().int().nonnegative();
-const countTotal = (counts: readonly number[]) => counts.reduce((sum, value) => sum + value, 0);
+const countTotal = (counts: Record<string, number>) =>
+  Object.values(counts).reduce((sum, value) => sum + value, 0);
+/** Every per-trial tally covers the selection; reviews never exceed it. */
+const statusCountsMatch = (status: z.infer<typeof kubernetesStatusCountsSchema>) => {
+  const { total: reviews, ...reviewCounts } = status.automatic_reviews;
+  const exact = [status.trials, status.capture, status.stop, status.release, status.verdicts];
+  return (
+    exact.every((counts) => countTotal(counts) === status.total) &&
+    countTotal(status.review_release) <= status.total &&
+    countTotal(reviewCounts) === reviews &&
+    reviews <= status.total
+  );
+};
 export const kubernetesExecutionStageSchema = z.enum([
   'queued',
   'preparing',
@@ -52,7 +64,7 @@ export const kubernetesExecutionStageSchema = z.enum([
   'cancelled',
   'unknown',
 ]);
-export const kubernetesExecutionStatusSchema = z
+const kubernetesStatusCountsSchema = z
   .object({
     observed_at: z.iso.datetime().nullable(),
     stage: kubernetesExecutionStageSchema,
@@ -146,24 +158,17 @@ export const kubernetesExecutionStatusSchema = z
       })
       .strict(),
   })
-  .strict()
-  .superRefine((status, context) => {
-    const { total: reviewTotal, ...reviewCounts } = status.automatic_reviews;
-    const balanced = [status.trials, status.capture, status.stop, status.release, status.verdicts]
-      .map((counts) => countTotal(Object.values(counts)))
-      .every((count) => count === status.total);
-    if (
-      !balanced ||
-      countTotal(Object.values(status.review_release)) > status.total ||
-      countTotal(Object.values(reviewCounts)) !== reviewTotal ||
-      reviewTotal > status.total
-    ) {
+  .strict();
+export const kubernetesExecutionStatusSchema = kubernetesStatusCountsSchema.superRefine(
+  (status, context) => {
+    if (!statusCountsMatch(status)) {
       context.addIssue({
         code: 'custom',
         message: 'Execution status counts must account for the selected attempts.',
       });
     }
-  });
+  },
+);
 export const executionTrialProgressSchema = z
   .object({
     total: z.number().int().nonnegative(),

@@ -20,19 +20,19 @@ import type { ControllerScope } from '@malm/eval-contracts';
 import {
   claimTrialAttempt,
   grantTrialStart,
-  holdTrialFinalization,
   pinTrialLaunch,
   recordTrialPod,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import {
-  applyTrialCapture,
   finishTrialCaptureFile,
   finishTrialCaptureVerification,
   planTrialCapture,
-  releaseCapturedTrial,
   reserveTrialCaptureFile,
   reserveTrialCaptureVerification,
 } from '../../apps/api/src/evals/executions/controller/capture/plans.ts';
+import { applyTrialCapture } from '../../apps/api/src/evals/executions/controller/capture/plans-apply.ts';
+import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
 import {
   trialCaptureStaging,
   verifyTrialCapture,
@@ -155,13 +155,13 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
     volume_uid: randomUUID(),
   };
   await recordTrialPod(controller, trialScope, identity);
-  await grantTrialStart(controller, trialScope, identity);
+  await grantTrialStart(controller, trialScope, { identity });
   const stop = {
     identity,
     node_runtime_absent: true as const,
     observed_at: new Date().toISOString(),
   };
-  await holdTrialFinalization(controller, trialScope, stop);
+  await holdTrialFinalization(controller, trialScope, { proof: stop });
   const manifest = controllerTrialCheckpointSchema.parse({
     ...trialScope,
     owner_epoch: trialScope.controller_epoch,
@@ -189,12 +189,15 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
     files: inventory,
   });
   const encoded = canonicalJson(toJsonValue(manifest));
-  await planTrialCapture(controller, trialScope, manifest, stop);
+  await planTrialCapture(controller, trialScope, { manifest, stop });
   const uploaded: { index: number; transfer_id: string }[] = [];
   for (const [index, file] of manifest.files.entries()) {
     const bytes = files[index];
     expect.assert(bytes);
-    const reserved = await reserveTrialCaptureFile(controller, trialScope, encoded.hash, index);
+    const reserved = await reserveTrialCaptureFile(controller, trialScope, {
+      hash: encoded.hash,
+      index,
+    });
     expect.assert(reserved);
     await store.writeStaging(
       {
@@ -208,14 +211,12 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
       },
       Readable.from([bytes]),
     );
-    await finishTrialCaptureFile(
-      controller,
-      trialScope,
-      encoded.hash,
+    await finishTrialCaptureFile(controller, trialScope, {
+      hash: encoded.hash,
       index,
-      reserved.transfer.id,
-      true,
-    );
+      token: reserved.transfer.id,
+      success: true,
+    });
     uploaded.push({ index, transfer_id: reserved.transfer.id });
   }
   const verification = await reserveTrialCaptureVerification(controller, trialScope, encoded.hash);
@@ -229,14 +230,12 @@ const captureTrial = async ({ controller, store }: Services, trialScope: Control
     uploaded,
     signal: AbortSignal.timeout(30000),
   });
-  await finishTrialCaptureVerification(
-    controller,
-    trialScope,
-    encoded.hash,
-    verification.transfer.id,
-    verified.reference,
-    verified.outcome,
-  );
+  await finishTrialCaptureVerification(controller, trialScope, {
+    hash: encoded.hash,
+    token: verification.transfer.id,
+    reference: verified.reference,
+    outcome: verified.outcome,
+  });
   await applyTrialCapture(controller, trialScope, encoded.hash);
   await releaseCapturedTrial(controller, trialScope, {
     identity,

@@ -32,7 +32,7 @@ Values most installs set:
 | `image.tag` / `image.digest`                 | `development` / empty   | A digest takes precedence over the tag                     |
 | `api.publicOrigin`                           | `http://localhost:3100` | The only trusted sign-in origin; set it to your ingress    |
 | `secrets.existingSecret`                     | empty                   | Your own credentials Secret; empty generates one           |
-| `connections.existingSecret`                 | empty                   | Connection key Secret; without it connections are disabled |
+| `secretKeys.existingSecret`                 | empty                   | Secret key Secret; without it secrets are disabled |
 | `postgresql`/`objectStore`.`enabled` | `true`                  | Set `false` and fill `external.*` to use your own          |
 
 Every value and its default is in [values.yaml](values.yaml), and
@@ -51,7 +51,7 @@ Every default pod runs as non-root with a read-only root filesystem, dropped
 capabilities, no privilege escalation and the `RuntimeDefault` seccomp profile.
 Generated Secrets and bundled volumes carry `helm.sh/resource-policy: keep`, so
 `helm uninstall` keeps credentials and data. Never commit `external` credentials
-or a connection key file.
+or a secret key file.
 
 ## Checks
 

@@ -105,17 +105,15 @@ export const requestControllerPreparation = (
       );
     }
     if (
-      !(await controllerPreparationCredentialsLive(
-        client,
-        scope.org_id,
-        row.config,
-        launch.credentialPolicy ?? [],
-      ))
+      !(await controllerPreparationCredentialsLive(client, scope.org_id, {
+        config: row.config,
+        policy: launch.credentialPolicy ?? [],
+      }))
     ) {
       throw new ApiError(
         409,
-        'CONNECTION_REFERENCE_UNAVAILABLE',
-        'A preparation credential is unavailable or overlaps an observer Connection. Restore approved access using a separate Connection.',
+        'SECRET_REFERENCE_UNAVAILABLE',
+        'A preparation credential is unavailable or overlaps an observer secret. Restore approved access using a separate secret.',
       );
     }
     const next = controllerExecutionActionSchema.parse({

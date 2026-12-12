@@ -28,13 +28,8 @@ jobs:
       - name: Select changed files
         id: select
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # shortcut: only documentation-only changes skip the suites, so a docs PR stays cheap; narrow this per suite if CI time grows.
-          code=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" | grep -v -E '^docs/|\.mdx?$' || true)
-          echo "run=$([ -n "$code" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          .github/scripts/select-code-changes.sh "${{ github.event_name }}" \
+            "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
 
   api-tests:
     needs: select
@@ -77,7 +72,7 @@ jobs:
       - name: Verify the fresh PostgreSQL 18 baseline and role boundaries
         env:
           MALM_REQUIRE_BASELINE_TEST: '1'
-        run: pnpm exec vitest run tests/database/typed-json.test.ts tests/database/baseline.integration.test.ts tests/database/baseline-grants.integration.test.ts tests/database/baseline-discovery.integration.test.ts --maxWorkers=1
+        run: pnpm exec vitest run tests/database/typed-json.test.ts tests/database/baseline*.integration.test.ts --maxWorkers=1
       - name: Verify controller credential liveness with PostgreSQL
         run: pnpm exec vitest run apps/api/src/evals/executions/controller/credential-gates.test.ts --maxWorkers=1
       - name: Verify submission recovery, error recovery and resource budgets
@@ -88,7 +83,7 @@ jobs:
         run: pnpm exec vitest run apps/api/src/auth/lifecycle/lifecycle.test.ts
       - name: Verify model pricing, tenant isolation and the CLI
         run: |
-          pnpm exec vitest run tests/api/model-usage.integration.test.ts
+          pnpm exec vitest run tests/api/model-usage.integration.test.ts tests/api/oauth-profiles.integration.test.ts
 
       - name: Verify CLI submission over HTTP with PostgreSQL
         run: pnpm exec vitest run tests/flows/execution/submission.integration.test.ts
@@ -155,13 +150,15 @@ jobs:
         env:
           MALM_KUBERNETES_REHEARSAL: '1'
         run: |
-          pnpm exec vitest run tests/kubernetes/controller-observation.integration.test.ts
+          pnpm exec vitest run --no-file-parallelism \
+            tests/kubernetes/controller-observation.integration.test.ts \
+            tests/kubernetes/controller-observation-credential.integration.test.ts
 
-      - name: Verify customer connections with PostgreSQL and the packaged CLI
+      - name: Verify customer secrets with PostgreSQL and the packaged CLI
         run: |
           pnpm --filter @malm/eval-execution... build
-          pnpm exec vitest run apps/api/src/connections tests/connections apps/evals/src/preparation/docker/containers/arguments.test.ts --maxWorkers=1
-          MALM_CONNECTION_DOCKER_CHECK=1 MALM_CONNECTION_TEST_IMAGE=malm-api-ci pnpm exec vitest run apps/evals/src/execution/connections/files.integration.test.ts
+          pnpm exec vitest run apps/api/src/secrets tests/secrets apps/evals/src/preparation/docker/containers/arguments.test.ts --maxWorkers=1
+          MALM_SECRET_DOCKER_CHECK=1 MALM_SECRET_TEST_IMAGE=malm-api-ci pnpm exec vitest run apps/evals/src/execution/connections/files.integration.test.ts
 
   evals-integration:
     needs: select
@@ -221,7 +218,8 @@ jobs:
             tests/kubernetes/controller-capture.integration.test.ts \
             tests/kubernetes/controller-capture-cancel.integration.test.ts \
             tests/kubernetes/controller-capture-release.integration.test.ts \
-            tests/kubernetes/controller-capture-stuck.integration.test.ts
+            tests/kubernetes/controller-capture-stuck.integration.test.ts \
+            tests/kubernetes/controller-recovery-placement.integration.test.ts
       - name: Verify controller report evidence staging with PostgreSQL
         env:
           MALM_KUBERNETES_REHEARSAL: '1'

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { v4 as randomUUID } from 'uuid';
 import { sql } from 'drizzle-orm';
 import { config } from '../../apps/evals/src/execution/rerun.fixture.ts';
-import { releaseUnstartedTrial } from '../../apps/api/src/evals/executions/controller/ownership.ts';
+import { releaseUnstartedTrial } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
 import { canonicalJson, toJsonValue } from '@malm/contracts';
 import {
   controllerPreparationRequest,

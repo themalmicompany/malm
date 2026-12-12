@@ -5,11 +5,11 @@ import { parse } from 'yaml';
 import { describe, expect, test, vi } from 'vitest';
 import { serverDown, serverUp } from '../../apps/cli/src/server/lifecycle.ts';
 import {
-  connectionKeyFileSchema,
-  connectionKeysSecretManifestSchema,
-} from '../../apps/cli/src/server/connection-keys.schema.ts';
-import { connectionKeysSecretName } from '../../apps/cli/src/server/connection-keys.ts';
-import { keyFileSchema } from '../../apps/api/src/connections/connections.schema.ts';
+  secretKeyFileSchema,
+  secretKeysSecretManifestSchema,
+} from '../../apps/cli/src/server/secret-keys.schema.ts';
+import { secretKeysSecretName } from '../../apps/cli/src/server/secret-keys.ts';
+import { keyFileSchema } from '../../apps/api/src/secrets/secrets.schema.ts';
 import { serverStateSchema } from '../../apps/cli/src/server/server.schema.ts';
 import {
   helmImage,
@@ -410,7 +410,7 @@ describe('local origin resolution', () => {
   });
 });
 
-describe('connection keys Secret', () => {
+describe('secret keys Secret', () => {
   const secretCreateCall = (calls: string[][]) =>
     calls.findIndex(
       (argv) =>
@@ -426,16 +426,16 @@ describe('connection keys Secret', () => {
 
     const index = secretCreateCall(calls);
     expect(calls[index]).toStrictEqual([...kubectlStdinBase(), 'create', '-f', '-']);
-    const manifest = connectionKeysSecretManifestSchema.parse(JSON.parse(inputs[index] ?? ''));
+    const manifest = secretKeysSecretManifestSchema.parse(JSON.parse(inputs[index] ?? ''));
     expect(manifest.metadata).toStrictEqual({
-      name: connectionKeysSecretName,
+      name: secretKeysSecretName,
       namespace: 'malm',
       labels: { 'malm.io/owner': 'malm-cli' },
     });
-    expect(Object.keys(manifest.stringData)).toStrictEqual(['connection-keys.json']);
+    expect(Object.keys(manifest.stringData)).toStrictEqual(['secret-keys.json']);
     // The file has exactly the shape the API parses, with a 32-byte key.
-    const stored: unknown = JSON.parse(manifest.stringData['connection-keys.json'] ?? '');
-    const keyFile = connectionKeyFileSchema.parse(stored);
+    const stored: unknown = JSON.parse(manifest.stringData['secret-keys.json'] ?? '');
+    const keyFile = secretKeyFileSchema.parse(stored);
     expect(keyFileSchema.parse(stored)).toStrictEqual(keyFile);
     expect(keyFile.keys[keyFile.active]).toMatch(/^[a-f0-9]{64}$/u);
 
@@ -445,7 +445,7 @@ describe('connection keys Secret', () => {
       expect(argv.join('\n')).not.toContain(key);
     }
     expect(calls.find((argv) => argv.includes(helmImage))).toContain(
-      `connections.existingSecret=${connectionKeysSecretName}`,
+      `secretKeys.existingSecret=${secretKeysSecretName}`,
     );
   });
 
@@ -456,11 +456,11 @@ describe('connection keys Secret', () => {
     await serverUp({ source }, { run, portInUse: () => Promise.resolve(true) });
 
     expect(secretCreateCall(calls)).toBe(-1);
-    // A new key would make every stored connection unreadable, so no manifest
+    // A new key would make every stored secret unreadable, so no manifest
     // written after the reuse carries a key file either.
-    expect(inputs.some((input) => input?.includes('connection-keys.json'))).toBe(false);
+    expect(inputs.some((input) => input?.includes('secret-keys.json'))).toBe(false);
     expect(calls.find((argv) => argv.includes(helmImage))).toContain(
-      `connections.existingSecret=${connectionKeysSecretName}`,
+      `secretKeys.existingSecret=${secretKeysSecretName}`,
     );
   });
 
@@ -470,7 +470,7 @@ describe('connection keys Secret', () => {
     const broken = Buffer.from('{"active":"k1"}').toString('base64');
     const { calls, run } = runner((argv) =>
       argv.includes(kubectlEntrypoint) && argv.includes('get') && argv.includes('secret')
-        ? { stdout: `${JSON.stringify({ data: { 'connection-keys.json': broken } })}\n` }
+        ? { stdout: `${JSON.stringify({ data: { 'secret-keys.json': broken } })}\n` }
         : runningServer(argv),
     );
     const failure = await serverUp(
@@ -479,8 +479,8 @@ describe('connection keys Secret', () => {
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({
-      code: 'CONNECTION_KEYS_INVALID',
-      details: { secret: connectionKeysSecretName, file: 'connection-keys.json' },
+      code: 'SECRET_KEYS_INVALID',
+      details: { secret: secretKeysSecretName, file: 'secret-keys.json' },
     });
     // The refusal names the Secret, never its contents, and no install ran.
     expect(JSON.stringify(failure)).not.toContain(broken);
@@ -498,7 +498,7 @@ describe('connection keys Secret', () => {
     );
     await expect(
       serverUp({ source }, { run, portInUse: () => Promise.resolve(true) }),
-    ).rejects.toMatchObject({ code: 'CONNECTION_KEYS_INVALID' });
+    ).rejects.toMatchObject({ code: 'SECRET_KEYS_INVALID' });
     expect(calls.some((argv) => argv.includes(helmImage))).toBe(false);
   });
 });

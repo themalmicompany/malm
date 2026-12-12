@@ -38,7 +38,7 @@ vi.mock('./receipts.ts', () => ({
   readTrialReleaseReceipt: host.readTrialReleaseReceipt,
   acknowledgeTrialReleaseReceipt: host.acknowledgeTrialReleaseReceipt,
 }));
-vi.mock('./plans.ts', () => ({
+vi.mock('./plans-release.ts', () => ({
   readAcknowledgedTrialCapture: host.readAcknowledgedTrialCapture,
   releaseCapturedTrial: host.releaseCapturedTrial,
 }));

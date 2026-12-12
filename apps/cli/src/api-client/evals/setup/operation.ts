@@ -17,7 +17,7 @@ import {
   readDefinitionArgv,
   scopeFor,
 } from './definition.ts';
-import { attachSetupConnections } from '../../connections/setup.ts';
+import { attachSetupSecrets } from '../../secrets/setup.ts';
 import { setupConflict } from './errors.ts';
 import type { SetupOptions, SetupSource } from './source.ts';
 
@@ -31,7 +31,7 @@ export type SetupProgress = {
   stage: string;
   retained: boolean;
   deletedEvaluation: boolean;
-  connectionChecks: Record<string, string>;
+  secretChecks: Record<string, string>;
   activeInput: { path: string; index: number } | undefined;
   continuationOptions: string[];
 };
@@ -122,8 +122,8 @@ const readCurrentDefinition = async (context: OperationContext, id: string | und
 
 type StoredDefinition = Awaited<ReturnType<typeof readCurrentDefinition>>;
 
-// Resolve the stored definition before any connection prompt so a conflict
-// fails without asking the user to rebind connections.
+// Resolve the stored definition before any secret prompt so a conflict
+// fails without asking the user to rebind secrets.
 const assertLockCurrent = (context: OperationContext, current: StoredDefinition) => {
   const { previous, account, progress } = context;
   if (
@@ -177,12 +177,10 @@ const startOperation = async (context: OperationContext, pinned: EvalConfigDraft
   const id = options.evaluation ?? previous?.evaluation_id;
   const current = await readCurrentDefinition(context, id);
   assertLockCurrent(context, current);
-  progress.connectionChecks = await attachSetupConnections(
-    pinned,
-    account,
-    context.interactive && process.stdin.isTTY && process.stdout.isTTY,
-    options.refreshConnections,
-  );
+  progress.secretChecks = await attachSetupSecrets(pinned, account, {
+    human: context.interactive && process.stdin.isTTY && process.stdout.isTTY,
+    refresh: options.refreshSecrets,
+  });
   const operation = buildOperation(context, { pinned, id, current });
   await writeLocalJson(source.pending, toJsonValue(operation), true);
   progress.retained = true;
@@ -204,7 +202,7 @@ export const prepareOperation = async (context: SetupContext, account: Account) 
   // Work on a deep copy so `config` stays the authored shape for verification and resume.
   const pinned = applyConnectionPins(
     structuredClone(source.config),
-    previous ?? { connections: {}, observations: {} },
+    previous ?? { secrets: {}, observations: {} },
   );
   if (retainedOperation) {
     assertResumable(operationContext, retainedOperation);

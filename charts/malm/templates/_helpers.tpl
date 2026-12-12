@@ -198,41 +198,41 @@ limits:
 {{- end }}
 
 {{/*
-Init container that copies the connection key Secret into a memory-backed
+Init container that copies the secret key Secret into a memory-backed
 emptyDir as 0400. The API refuses any key file with group or other bits, and a
 Secret volume cannot be 0400 for a non-root fsGroup reader, so the copy is the
 file the application reads. Takes root, a rendered image, pullPolicy and user.
 */}}
-{{- define "malm.connectionKeysInit" -}}
-- name: install-connection-keys
+{{- define "malm.secretKeysInit" -}}
+- name: install-secret-keys
   image: {{ .image }}
   imagePullPolicy: {{ .pullPolicy }}
   command:
     - install
     - -m
     - "0400"
-    - /run/connection-keys-secret/{{ .root.Values.connections.key }}
-    - /run/malm/connection-keys.json
+    - /run/secret-keys-secret/{{ .root.Values.secretKeys.key }}
+    - /run/malm/secret-keys.json
   resources:
     {{- include "malm.initResources" .root | nindent 4 }}
   securityContext:
     {{- include "malm.containerSecurityContext" .root | nindent 4 }}
     runAsUser: {{ .user }}
   volumeMounts:
-    - name: connection-keys-secret
-      mountPath: /run/connection-keys-secret
+    - name: secret-keys-secret
+      mountPath: /run/secret-keys-secret
       readOnly: true
-    - name: connection-keys
+    - name: secret-keys
       mountPath: /run/malm
 {{- end }}
 
-{{- define "malm.connectionKeysVolumes" -}}
-- name: connection-keys-secret
+{{- define "malm.secretKeysVolumes" -}}
+- name: secret-keys-secret
   secret:
-    secretName: {{ .Values.connections.existingSecret }}
+    secretName: {{ .Values.secretKeys.existingSecret }}
     # 0440 octal
     defaultMode: 288
-- name: connection-keys
+- name: secret-keys
   emptyDir:
     medium: Memory
 {{- end }}

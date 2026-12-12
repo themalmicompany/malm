@@ -13,7 +13,8 @@ const host = vi.hoisted(() => ({
   captureState: vi.fn<() => string | undefined>(),
   holdTrialFinalization: vi.fn<(...args: unknown[]) => Promise<void>>(),
   planTrialCapture: vi.fn<(...args: unknown[]) => Promise<void>>(),
-  reserveTrialCaptureFile: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  reserveTrialCaptureFile:
+    vi.fn<(pool: unknown, scope: unknown, reservation: { index: number }) => Promise<unknown>>(),
   finishTrialCaptureFile: vi.fn<(...args: unknown[]) => Promise<void>>(),
   reserveTrialCaptureVerification: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   finishTrialCaptureVerification: vi.fn<(...args: unknown[]) => Promise<void>>(),
@@ -50,6 +51,8 @@ vi.mock('../ownership.ts', () => ({
     _scope: unknown,
     work: (client: unknown, row: unknown) => Promise<unknown>,
   ) => work(null, { capture: { state: host.captureState() } }),
+}));
+vi.mock('../ownership-release.ts', () => ({
   holdTrialFinalization: host.holdTrialFinalization,
 }));
 vi.mock('./plans.ts', () => ({
@@ -58,8 +61,8 @@ vi.mock('./plans.ts', () => ({
   finishTrialCaptureFile: host.finishTrialCaptureFile,
   reserveTrialCaptureVerification: host.reserveTrialCaptureVerification,
   finishTrialCaptureVerification: host.finishTrialCaptureVerification,
-  applyTrialCapture: host.applyTrialCapture,
 }));
+vi.mock('./plans-apply.ts', () => ({ applyTrialCapture: host.applyTrialCapture }));
 vi.mock('./verify.ts', () => ({
   trialCaptureStaging: (...parts: unknown[]) => JSON.stringify(parts),
   verifyTrialCapture: host.verifyTrialCapture,
@@ -134,8 +137,8 @@ beforeEach(() => {
   host.captureState.mockReturnValue(undefined);
   host.holdTrialFinalization.mockResolvedValue();
   host.planTrialCapture.mockResolvedValue();
-  host.reserveTrialCaptureFile.mockImplementation((...args) =>
-    Promise.resolve(file(Number(args[3]))),
+  host.reserveTrialCaptureFile.mockImplementation((_pool, _scope, { index }) =>
+    Promise.resolve(file(index)),
   );
   host.finishTrialCaptureFile.mockResolvedValue();
   host.writeStaging.mockImplementation((input) => Promise.resolve(input));
@@ -184,8 +187,8 @@ test('uploads every file, verifies once and acknowledges the verified capture', 
     true,
   ]);
   expect(host.finishTrialCaptureFile.mock.calls).toStrictEqual([
-    [pool, scope, hash, 0, 'transfer-0', true],
-    [pool, scope, hash, 1, 'transfer-1', true],
+    [pool, scope, { hash, index: 0, token: 'transfer-0', success: true }],
+    [pool, scope, { hash, index: 1, token: 'transfer-1', success: true }],
   ]);
   expect(host.verifyTrialCapture.mock.calls).toStrictEqual([
     [
@@ -200,14 +203,12 @@ test('uploads every file, verifies once and acknowledges the verified capture', 
       },
     ],
   ]);
-  expect(host.finishTrialCaptureVerification).toHaveBeenCalledWith(
-    pool,
-    scope,
+  expect(host.finishTrialCaptureVerification).toHaveBeenCalledWith(pool, scope, {
     hash,
-    'verify-token',
-    'ref',
-    'ok',
-  );
+    token: 'verify-token',
+    reference: 'ref',
+    outcome: 'ok',
+  });
   expect(host.calls).toStrictEqual([
     'verify',
     'save capture-verified.json',
@@ -259,7 +260,7 @@ test('asks Kubernetes for a new stop proof when the retained one is stale', asyn
     operation: 'stop',
     identity,
   });
-  expect(host.planTrialCapture).toHaveBeenCalledWith(pool, scope, manifest, renewed);
+  expect(host.planTrialCapture).toHaveBeenCalledWith(pool, scope, { manifest, stop: renewed });
 });
 
 test.each([
@@ -270,7 +271,10 @@ test.each([
   host.readCaptureOutcome.mockResolvedValue({ scope, proof, result: { status } });
   host.captureState.mockReturnValue('reserved');
   host.planTrialCapture.mockImplementation(() => {
-    expect(host.holdTrialFinalization).toHaveBeenCalledWith(pool, scope, proof, unknown);
+    expect(host.holdTrialFinalization).toHaveBeenCalledWith(pool, scope, {
+      proof,
+      uncertain: unknown,
+    });
     return Promise.resolve();
   });
   await capture();
@@ -278,14 +282,14 @@ test.each([
 });
 
 test('skips files another owner holds and records a failed upload before rethrowing', async () => {
-  host.reserveTrialCaptureFile.mockImplementation((...args) =>
-    Promise.resolve(args[3] === 0 ? null : file(1)),
+  host.reserveTrialCaptureFile.mockImplementation((_pool, _scope, { index }) =>
+    Promise.resolve(index === 0 ? null : file(1)),
   );
   host.writeStaging.mockRejectedValue(new Error('upload failed'));
   await expect(capture()).rejects.toThrow('upload failed');
   expect(host.writeStaging).toHaveBeenCalledOnce();
   expect(host.finishTrialCaptureFile.mock.calls).toStrictEqual([
-    [pool, scope, hash, 1, 'transfer-1', false],
+    [pool, scope, { hash, index: 1, token: 'transfer-1', success: false }],
   ]);
   expect(host.reserveTrialCaptureVerification).not.toHaveBeenCalled();
 });
@@ -295,14 +299,12 @@ test('finishes a retained verification without verifying again', async () => {
   await capture();
   expect(host.reserveTrialCaptureVerification).not.toHaveBeenCalled();
   expect(host.verifyTrialCapture).not.toHaveBeenCalled();
-  expect(host.finishTrialCaptureVerification).toHaveBeenCalledWith(
-    pool,
-    scope,
+  expect(host.finishTrialCaptureVerification).toHaveBeenCalledWith(pool, scope, {
     hash,
-    'retained-token',
-    'ref',
-    'ok',
-  );
+    token: 'retained-token',
+    reference: 'ref',
+    outcome: 'ok',
+  });
 });
 
 test.each([

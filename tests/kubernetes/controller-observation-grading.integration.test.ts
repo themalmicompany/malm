@@ -53,10 +53,8 @@ const observedConfig = (declaring = true): EvalConfig => {
           ...scenario,
           observation: {
             kind: 'linear_mtest_update' as const,
-            read_connection: {
-              kind: 'connection',
-              name: 'mtest-linear-read',
-              field: 'read_token',
+            read_secret: {
+              secret: 'mtest-linear-read',
               id: '70000000-0000-4000-8000-000000000001',
               revision: 1,
             },

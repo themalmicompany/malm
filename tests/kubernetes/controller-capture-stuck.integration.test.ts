@@ -16,11 +16,11 @@ import type { ControllerScope } from '@malm/eval-contracts';
 import {
   claimTrialAttempt,
   grantTrialStart,
-  holdTrialFinalization,
   pinTrialLaunch,
   recordTrialPod,
 } from '../../apps/api/src/evals/executions/controller/ownership.ts';
-import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans.ts';
+import { holdTrialFinalization } from '../../apps/api/src/evals/executions/controller/ownership-release.ts';
+import { releaseCapturedTrial } from '../../apps/api/src/evals/executions/controller/capture/plans-release.ts';
 import { acknowledgeTrialReleaseReceipt } from '../../apps/api/src/evals/executions/controller/capture/receipts.ts';
 import { trialCaptureStateSchema } from '../../apps/api/src/evals/executions/controller/capture/trial-capture.schema.ts';
 import { boundCaptureFailures } from '../../apps/api/src/evals/executions/controller/capture/failure.ts';
@@ -100,11 +100,9 @@ describe.skipIf(!dbUrl)('one of several trials stuck in finalize (#207)', () => 
       disk_uid: randomUUID(),
     };
     await recordTrialPod(suite.controller, stuck, identity);
-    await grantTrialStart(suite.controller, stuck, identity);
+    await grantTrialStart(suite.controller, stuck, { identity });
     await holdTrialFinalization(suite.controller, stuck, {
-      identity,
-      node_runtime_absent: true,
-      observed_at: new Date().toISOString(),
+      proof: { identity, node_runtime_absent: true, observed_at: new Date().toISOString() },
     });
     // Its runtime ran in its own compute group, like the first trial's.
     const requested = controllerRequestedFactSchema.parse(

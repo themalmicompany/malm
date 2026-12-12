@@ -23,13 +23,11 @@ const admissionBlocked = async (
   pending: { org_id: string; execution_id: string },
 ) => {
   const { config, pool, scopes, parentActions } = loop;
-  const blockingLimit = await controllerBlockingLimit(
-    config,
-    pool,
-    scopes.values(),
-    true,
-    parentActions.values(),
-  );
+  const blockingLimit = await controllerBlockingLimit(config, pool, {
+    scopes: scopes.values(),
+    admission: true,
+    actions: parentActions.values(),
+  });
   if (blockingLimit !== null) {
     if (loop.capacityWaitOn && loop.capacityWaitOn.execution_id !== pending.execution_id) {
       await recordCapacityWait(pool, loop.capacityWaitOn, null);
@@ -72,7 +70,11 @@ const claimRuntimeCompanions = async (
   })) {
     if (
       !config.CONTROLLER_COMPUTE_IMAGE &&
-      !(await controllerHasHeadroom(config, pool, scopes.values(), false, parentActions.values()))
+      !(await controllerHasHeadroom(config, pool, {
+        scopes: scopes.values(),
+        admission: false,
+        actions: parentActions.values(),
+      }))
     ) {
       break;
     }
